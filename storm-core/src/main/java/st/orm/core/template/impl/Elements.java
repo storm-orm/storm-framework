@@ -437,7 +437,7 @@ public final class Elements {
         public Column {
             requireNonNull(field, "field");
             requireNonNull(scope, "scope");
-            if (Metamodel.isOuter(field)) {
+            if (OuterPaths.isOuter(field)) {
                 field = OuterPaths.strip(field);
                 scope = ResolveScope.OUTER;
             }

@@ -305,17 +305,15 @@ public class SearchIntegrationTest {
         assertEquals(List.of("upton"), suggestNames("Up", prefix(NAME_LOWER)));
         assertEquals(List.of(), suggestNames("u", prefix(NAME_LOWER)));
         // Another fallback takes the whole input in its form: at a word start, "de" matches inside the value too.
-        assertEquals(List.of("van der berg"), suggestNames("de", wordStart(NAME_LOWER).withFallback(Match::wordStart)));
+        assertEquals(List.of("van der berg"), suggestNames("de", wordStart(NAME_LOWER).withFallback(wordStart(NAME_LOWER, 2))));
         assertEquals(List.of(), suggestNames("de", wordStart(NAME_LOWER).withFallback(prefix(NAME_LOWER, 2))));
         assertEquals(List.of("dave", "davis"), suggestNames("Da", wordStart(NAME_LOWER).withFallback(prefix(NAME_LOWER, 2))));
         assertTrue(whereClause().startsWith("s.name_lower LIKE ? ESCAPE '!'"), whereClause());
         // A match given as the fallback takes an input of its own length.
         assertEquals(List.of(), suggestNames("Da", wordStart(NAME_LOWER).withFallback(prefix(NAME_LOWER, 3))));
-        // A form on the same column takes the factory, with the length of the default.
-        assertEquals(new Match.Prefix<>(NAME_LOWER, 2, false, null), wordStart(NAME_LOWER).withFallback(Match::prefix).fallback());
-        assertEquals(new Match.Prefix<>(NAME_LOWER, 2, false, null), wordStart(NAME_LOWER, 5).withFallback(Match::prefix).fallback());
-        assertEquals(List.of("dave", "davis"), suggestNames("Da", wordStart(NAME_LOWER).withFallback(Match::prefix)));
-        assertEquals(List.of(), suggestNames("d", wordStart(NAME_LOWER).withFallback(Match::prefix)));
+        // The fallback is the match as given, whatever the length of the match it falls back from.
+        assertEquals(new Match.Prefix<>(NAME_LOWER, 2, false, null), wordStart(NAME_LOWER, 5).withFallback(prefix(NAME_LOWER)).fallback());
+        assertEquals(List.of(), suggestNames("d", wordStart(NAME_LOWER).withFallback(prefix(NAME_LOWER))));
         // Its length applies to the whole input, so a fallback may take a single character.
         assertEquals(List.of("dave", "davis"), suggestNames("d", wordStart(NAME_LOWER).withFallback(prefix(NAME_LOWER, 1))));
         // Without a fallback, the column takes no part until a word reaches the length.
@@ -325,7 +323,7 @@ public class SearchIntegrationTest {
         // A fallback's own fallback takes no part, and search takes the fallback as suggest does.
         assertNull(wordStart(NAME_LOWER).withFallback(anywhere(NAME_LOWER, 2)).fallback().fallback());
         assertEquals(List.of(), searchNames("av", anywhere(NAME_LOWER).withFallback(exact(NAME_LOWER))));
-        assertEquals(List.of("upton"), searchNames("up", anywhere(NAME_LOWER).withFallback(Match::prefix)));
+        assertEquals(List.of("upton"), searchNames("up", anywhere(NAME_LOWER).withFallback(prefix(NAME_LOWER))));
         assertEquals(List.of("dave", "davis"), searchNames("av", anywhere(NAME_LOWER).withFallback(anywhere(NAME_LOWER, 2))));
     }
 

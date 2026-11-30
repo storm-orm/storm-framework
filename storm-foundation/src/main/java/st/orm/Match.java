@@ -17,7 +17,6 @@ package st.orm;
 
 import static java.util.Objects.requireNonNull;
 
-import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -48,9 +47,9 @@ import org.jspecify.annotations.Nullable;
  * and until a word of the input reaches the length, the column takes the whole input in its
  * {@link #fallback() fallback}, the start of the value, ignoring case. A match at the start of the value or of the
  * whole value is narrow on its own, so it takes words of {@value #DEFAULT_VALUE_MIN_LENGTH} characters by default,
- * without a fallback. {@link #withFallback(BiFunction)} states another form on the same column,
- * {@link #withFallback(Match)} a match on another column, and {@link #withoutFallback()} keeps the column out of the
- * statement until a word reaches the length, as for a column of a related table whose matches rank low.</p>
+ * without a fallback. {@link #withFallback(Match)} states another match, on the same column or another one, and
+ * {@link #withoutFallback()} keeps the column out of the statement until a word reaches the length, as for a column
+ * of a related table whose matches rank low.</p>
  *
  * <p>A match composes with a {@link SqlFunction}: {@code wordStart(foldAccents.apply(Owner_.lastName))} matches the
  * folded name. The match is not a path, so only {@code search} and {@code suggest} take it.</p>
@@ -88,25 +87,6 @@ public sealed interface Match<T extends Data> {
             requireMinLength(minLength);
             fallback = leaf(fallback);
         }
-
-        /**
-         * A match with the default fallback, the start of the value, ignoring case.
-         *
-         * @param path the text column.
-         * @param minLength the shortest word, in characters, by which the column takes the words in its form.
-         */
-        public Anywhere(Metamodel<T, String> path, int minLength) {
-            this(path, minLength, new Prefix<>(path, DEFAULT_VALUE_MIN_LENGTH, true));
-        }
-
-        /**
-         * A match of the default length, {@value #DEFAULT_MIN_LENGTH} characters, with the default fallback.
-         *
-         * @param path the text column.
-         */
-        public Anywhere(Metamodel<T, String> path) {
-            this(path, DEFAULT_MIN_LENGTH);
-        }
     }
 
     /**
@@ -129,25 +109,6 @@ public sealed interface Match<T extends Data> {
             requireNonNull(path, "path");
             requireMinLength(minLength);
             fallback = leaf(fallback);
-        }
-
-        /**
-         * A match with the default fallback, the start of the value, ignoring case.
-         *
-         * @param path the text column.
-         * @param minLength the shortest word, in characters, by which the column takes the words in its form.
-         */
-        public WordStart(Metamodel<T, String> path, int minLength) {
-            this(path, minLength, new Prefix<>(path, DEFAULT_VALUE_MIN_LENGTH, true));
-        }
-
-        /**
-         * A match of the default length, {@value #DEFAULT_MIN_LENGTH} characters, with the default fallback.
-         *
-         * @param path the text column.
-         */
-        public WordStart(Metamodel<T, String> path) {
-            this(path, DEFAULT_MIN_LENGTH);
         }
     }
 
@@ -172,37 +133,6 @@ public sealed interface Match<T extends Data> {
             requireMinLength(minLength);
             fallback = leaf(fallback);
         }
-
-        /**
-         * A match without a fallback, its own form being narrow.
-         *
-         * @param path the text column.
-         * @param minLength the shortest word, in characters, by which the column takes the words in its form.
-         * @param ignoreCase {@code true} to lower the column as well as the word.
-         */
-        public Prefix(Metamodel<T, String> path, int minLength, boolean ignoreCase) {
-            this(path, minLength, ignoreCase, null);
-        }
-
-        /**
-         * A match on the bare column without a fallback.
-         *
-         * @param path the text column.
-         * @param minLength the shortest word, in characters, by which the column takes the words in its form.
-         */
-        public Prefix(Metamodel<T, String> path, int minLength) {
-            this(path, minLength, false);
-        }
-
-        /**
-         * A match on the bare column of the default length, {@value #DEFAULT_VALUE_MIN_LENGTH} characters, without
-         * a fallback.
-         *
-         * @param path the text column.
-         */
-        public Prefix(Metamodel<T, String> path) {
-            this(path, DEFAULT_VALUE_MIN_LENGTH);
-        }
     }
 
     /**
@@ -224,37 +154,6 @@ public sealed interface Match<T extends Data> {
             requireNonNull(path, "path");
             requireMinLength(minLength);
             fallback = leaf(fallback);
-        }
-
-        /**
-         * A match without a fallback, its own form being narrow.
-         *
-         * @param path the text column.
-         * @param minLength the shortest word, in characters, by which the column takes the words in its form.
-         * @param ignoreCase {@code true} to lower the column as well as the word.
-         */
-        public Exact(Metamodel<T, String> path, int minLength, boolean ignoreCase) {
-            this(path, minLength, ignoreCase, null);
-        }
-
-        /**
-         * A match on the bare column without a fallback.
-         *
-         * @param path the text column.
-         * @param minLength the shortest word, in characters, by which the column takes the words in its form.
-         */
-        public Exact(Metamodel<T, String> path, int minLength) {
-            this(path, minLength, false);
-        }
-
-        /**
-         * A match on the bare column of the default length, {@value #DEFAULT_VALUE_MIN_LENGTH} characters, without
-         * a fallback.
-         *
-         * @param path the text column.
-         */
-        public Exact(Metamodel<T, String> path) {
-            this(path, DEFAULT_VALUE_MIN_LENGTH);
         }
     }
 
@@ -292,22 +191,10 @@ public sealed interface Match<T extends Data> {
     @Nullable Match<T> fallback();
 
     /**
-     * Returns this match with a fallback in another form on the same column, such as
-     * {@code wordStart(Owner_.lastName).withFallback(Match::wordStart)}, which matches a short input at every word
-     * start. The factory receives the column and the shortest input the default fallback takes,
-     * {@value #DEFAULT_VALUE_MIN_LENGTH} characters.
-     *
-     * @param form the factory of the fallback, such as {@code Match::wordStart}.
-     * @return the match.
-     */
-    default Match<T> withFallback(BiFunction<? super Navigable<T, String>, Integer, ? extends Match<T>> form) {
-        requireNonNull(form, "form");
-        return withFallback(requireNonNull(form.apply(path(), DEFAULT_VALUE_MIN_LENGTH), "fallback"));
-    }
-
-    /**
-     * Returns this match with a fallback on any column of the row, such as a {@link #prefix(Navigable) prefix} match
-     * on a stored lowered column. The fallback takes an input of its own {@link #minLength()}.
+     * Returns this match with another fallback, on the same column or any other column of the row:
+     * {@code wordStart(Owner_.lastName).withFallback(wordStart(Owner_.lastName, 2))} matches an input of two
+     * characters at every word start, and a {@link #prefix(Navigable) prefix} match on a stored lowered column lets an
+     * ordinary index serve the fallback. The fallback's {@link #minLength()} applies to the whole input.
      *
      * @param fallback the match of the whole input; its own fallback takes no part.
      * @return the match.
@@ -343,6 +230,13 @@ public sealed interface Match<T extends Data> {
     }
 
     /**
+     * Returns the default fallback of a match anywhere or at a word start: the start of the value, ignoring case.
+     */
+    private static <T extends Data> Match<T> defaultFallback(Metamodel<T, String> path) {
+        return new Prefix<>(path, DEFAULT_VALUE_MIN_LENGTH, true, null);
+    }
+
+    /**
      * Returns the fallback without a fallback of its own, which takes no part.
      */
     private static <T extends Data> @Nullable Match<T> leaf(@Nullable Match<T> fallback) {
@@ -359,7 +253,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> anywhere(Navigable<T, String> path) {
-        return new Anywhere<>(path.asMetamodel());
+        return anywhere(path, DEFAULT_MIN_LENGTH);
     }
 
     /**
@@ -374,7 +268,8 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> anywhere(Navigable<T, String> path, int minLength) {
-        return new Anywhere<>(path.asMetamodel(), minLength);
+        var column = path.asMetamodel();
+        return new Anywhere<>(column, minLength, defaultFallback(column));
     }
 
     /**
@@ -389,7 +284,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> wordStart(Navigable<T, String> path) {
-        return new WordStart<>(path.asMetamodel());
+        return wordStart(path, DEFAULT_MIN_LENGTH);
     }
 
     /**
@@ -404,7 +299,8 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> wordStart(Navigable<T, String> path, int minLength) {
-        return new WordStart<>(path.asMetamodel(), minLength);
+        var column = path.asMetamodel();
+        return new WordStart<>(column, minLength, defaultFallback(column));
     }
 
     /**
@@ -417,7 +313,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> prefix(Navigable<T, String> path) {
-        return new Prefix<>(path.asMetamodel());
+        return prefix(path, DEFAULT_VALUE_MIN_LENGTH);
     }
 
     /**
@@ -429,7 +325,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> prefix(Navigable<T, String> path, int minLength) {
-        return new Prefix<>(path.asMetamodel(), minLength);
+        return new Prefix<>(path.asMetamodel(), minLength, false, null);
     }
 
     /**
@@ -442,7 +338,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> prefixIgnoreCase(Navigable<T, String> path) {
-        return new Prefix<>(path.asMetamodel(), DEFAULT_VALUE_MIN_LENGTH, true);
+        return prefixIgnoreCase(path, DEFAULT_VALUE_MIN_LENGTH);
     }
 
     /**
@@ -455,7 +351,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> prefixIgnoreCase(Navigable<T, String> path, int minLength) {
-        return new Prefix<>(path.asMetamodel(), minLength, true);
+        return new Prefix<>(path.asMetamodel(), minLength, true, null);
     }
 
     /**
@@ -468,7 +364,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> exact(Navigable<T, String> path) {
-        return new Exact<>(path.asMetamodel());
+        return exact(path, DEFAULT_VALUE_MIN_LENGTH);
     }
 
     /**
@@ -480,7 +376,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> exact(Navigable<T, String> path, int minLength) {
-        return new Exact<>(path.asMetamodel(), minLength);
+        return new Exact<>(path.asMetamodel(), minLength, false, null);
     }
 
     /**
@@ -493,7 +389,7 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> exactIgnoreCase(Navigable<T, String> path) {
-        return new Exact<>(path.asMetamodel(), DEFAULT_VALUE_MIN_LENGTH, true);
+        return exactIgnoreCase(path, DEFAULT_VALUE_MIN_LENGTH);
     }
 
     /**
@@ -506,6 +402,6 @@ public sealed interface Match<T extends Data> {
      * @return the match.
      */
     static <T extends Data> Match<T> exactIgnoreCase(Navigable<T, String> path, int minLength) {
-        return new Exact<>(path.asMetamodel(), minLength, true);
+        return new Exact<>(path.asMetamodel(), minLength, true, null);
     }
 }

@@ -231,7 +231,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         var selectDataType = (Class<? extends Data>) selectType;
         var combined = new ArrayList<>(fetchPaths);
         for (var path : paths) {
-            if (Metamodel.isOuter(path.asMetamodel())) {
+            if (OuterPaths.isOuter(path.asMetamodel())) {
                 // A fetch names its path as a field path, which resolves no columns that would refuse it.
                 throw new PersistenceException(OuterPaths.message(path.asMetamodel()));
             }

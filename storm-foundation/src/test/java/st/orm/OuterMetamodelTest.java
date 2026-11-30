@@ -53,11 +53,11 @@ class OuterMetamodelTest {
     @Test
     void outerIsRecognisedThroughAFunctionCallAndAKeyView() {
         Metamodel<TestData, Integer> outer = Metamodel.outer(id);
-        assertTrue(Metamodel.isOuter(outer));
-        assertTrue(Metamodel.isOuter(SqlFunction.<Integer>of("abs").apply(outer)));
-        assertTrue(Metamodel.isOuter(Metamodel.key(outer)));
-        assertFalse(Metamodel.isOuter(id));
-        assertFalse(Metamodel.isOuter(SqlFunction.<Integer>of("abs").apply(id)));
+        assertTrue(Metamodel.Outer.isOuter(outer));
+        assertTrue(Metamodel.Outer.isOuter(SqlFunction.<Integer>of("abs").apply(outer)));
+        assertTrue(Metamodel.Outer.isOuter(Metamodel.key(outer)));
+        assertFalse(Metamodel.Outer.isOuter(id));
+        assertFalse(Metamodel.Outer.isOuter(SqlFunction.<Integer>of("abs").apply(id)));
     }
 
     @Test

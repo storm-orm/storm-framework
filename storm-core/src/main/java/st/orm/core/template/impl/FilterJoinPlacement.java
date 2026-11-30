@@ -868,7 +868,7 @@ final class FilterJoinPlacement {
             }
             case SearchExpression expression -> tables.add(expression.match().path().root());
             case TemplateExpression expression -> collect(expression.template(), tables);
-            case Navigable<?, ?> path when Metamodel.isOuter(path) -> { }   // A column of an enclosing query.
+            case Navigable<?, ?> path when OuterPaths.isOuter(path) -> { }   // A column of an enclosing query.
             case Navigable<?, ?> path -> tables.add(path.root());
             case Column column -> tables.add(column.field().root());
             case Columns columns -> columns.fields().forEach(field -> tables.add(field.root()));
