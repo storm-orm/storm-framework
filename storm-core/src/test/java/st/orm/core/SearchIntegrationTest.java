@@ -306,6 +306,11 @@ public class SearchIntegrationTest {
         assertEquals(List.of(), suggestNames("u", prefix(NAME_LOWER)));
         // Another fallback takes the whole input in its form: at a word start, "de" matches inside the value too.
         assertEquals(List.of("van der berg"), suggestNames("de", wordStart(NAME_LOWER).withFallback(wordStart(NAME_LOWER, 2))));
+        // A shorter length takes a short word in the form itself, each word on its own rather than the input as one.
+        assertEquals(List.of("van der berg"), suggestNames("de", wordStart(NAME_LOWER, 2)));
+        assertEquals(List.of("van der berg"), suggestNames("de b", wordStart(NAME_LOWER, 2)));
+        assertEquals(List.of(), suggestNames("de b", wordStart(NAME_LOWER).withFallback(wordStart(NAME_LOWER, 2))));
+        assertEquals(List.of(), suggestNames("d", wordStart(NAME_LOWER, 2)));
         assertEquals(List.of(), suggestNames("de", wordStart(NAME_LOWER).withFallback(prefix(NAME_LOWER, 2))));
         assertEquals(List.of("dave", "davis"), suggestNames("Da", wordStart(NAME_LOWER).withFallback(prefix(NAME_LOWER, 2))));
         assertTrue(whereClause().startsWith("s.name_lower LIKE ? ESCAPE '!'"), whereClause());
