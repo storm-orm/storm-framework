@@ -428,6 +428,9 @@
                                  returns, so the deploy must block until Central has validated and
                                  published the bundle, not merely received it. -->
                             <waitUntil>published</waitUntil>
+                            <!-- Central has taken over 30 minutes, the default, to publish a bundle;
+                                 an hour fits within the publish job's 90-minute timeout. -->
+                            <waitMaxTime>3600</waitMaxTime>
                             <!-- Makes a release tag re-runnable. A component Central already holds
                                  at this version is left out of the bundle, and with nothing left to
                                  stage the plugin skips the upload and the build succeeds, so the
