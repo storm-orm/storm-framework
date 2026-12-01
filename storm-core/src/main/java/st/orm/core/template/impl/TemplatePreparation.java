@@ -1840,7 +1840,7 @@ class TemplatePreparation {
     private void addReferencedTablePath(Class<? extends Data> rootTable,
                                         Metamodel<?, ?> metamodel,
                                         Set<String> paths) {
-        if (Metamodel.isOuter(metamodel) || !isRootedAt(rootTable, metamodel.root())) {
+        if (OuterPaths.isOuter(metamodel) || !isRootedAt(rootTable, metamodel.root())) {
             return;     // A path named in an enclosing query takes no join in this one.
         }
         String path = metamodel.path();

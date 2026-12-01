@@ -77,7 +77,7 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof Metamodel<?, ?> other) || SqlFunction.isCall(other) || Metamodel.isOuter(other)) return false;
+        if (!(o instanceof Metamodel<?, ?> other) || SqlFunction.isCall(other) || Metamodel.Outer.isOuter(other)) return false;
         return Objects.equals(this.table().fieldType(), other.table().fieldType())
                 && Objects.equals(this.path, other.path())
                 && Objects.equals(this.field, other.field());

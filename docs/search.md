@@ -159,7 +159,7 @@ Until a word reaches its length, a column without a fallback takes no part in th
 
 ### Fallbacks
 
-Each match states how its column takes the whole input while no word reaches its `minLength`: its fallback. The factories of `anywhere` and `wordStart` state one, the start of the value ignoring case, `prefixIgnoreCase` on the same column, taking an input of at least two characters. It compares the lowered column as they do, so the index that serves them serves it. A fallback only earns its place where it is narrower than the form, so `prefix`, `exact` and their `IgnoreCase` forms have none. `withFallback` states another form on the same column, taking the factory, and the fallback takes the same two characters:
+Each match states how its column takes the whole input while no word reaches its `minLength`: its fallback. The factories of `anywhere` and `wordStart` state one, the start of the value ignoring case, `prefixIgnoreCase` on the same column, taking an input of at least two characters. It compares the lowered column as they do, so the index that serves them serves it. A fallback only earns its place where it is narrower than the form, so `prefix`, `exact` and their `IgnoreCase` forms have none. To match a short word in the form itself, lower the length rather than the fallback:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -167,7 +167,7 @@ Each match states how its column takes the whole input while no word reaches its
 ```kotlin
 val owners = orm.entity(Owner::class)
     .select()
-    .where(suggest(input, wordStart(Owner_.lastName).withFallback(::wordStart)))
+    .where(suggest(input, wordStart(Owner_.lastName, minLength = 2)))
     .limit(6)
     .resultList
 ```
@@ -180,7 +180,7 @@ import static st.orm.Match.*;
 
 List<Owner> owners = orm.entity(Owner.class)
     .select()
-    .where(it -> it.suggest(input, wordStart(Owner_.lastName).withFallback(Match::wordStart)))
+    .where(it -> it.suggest(input, wordStart(Owner_.lastName, 2)))
     .limit(6)
     .getResultList();
 ```
@@ -188,7 +188,7 @@ List<Owner> owners = orm.entity(Owner.class)
 </TabItem>
 </Tabs>
 
-A short input then matches the last name at every word start, so `up` suggests "Van Upton" too, at the cost of more rows to sort for every keystroke. The fallback matches the whole input in its own form; `withFallback(::prefix)`, `Match::prefix` in Java, matches it as a prefix of a column that compares case-insensitively on its own, which an ordinary index serves. A fallback on another column of the row takes the match itself, such as a `prefix` match over a stored lowered column declared as a [query column](entities.md#query-columns), and states the length it takes: its `minLength` applies to the whole input, so `withFallback(prefix(col, 2))` takes two characters and `withFallback(prefix(col, 1))` suggests from the first keystroke. A fallback's own fallback takes no part.
+A two-letter word then matches the last name at every word start, so `up` suggests "Van Upton" too, at the cost of more rows to sort for every keystroke; one letter still takes the default fallback, which matches no rows. `withFallback` states another match for the whole input, such as a `prefix` match on a column that compares case-insensitively on its own, a stored lowered column declared as a [query column](entities.md#query-columns), which an ordinary index serves. The fallback's `minLength` applies to the whole input: `withFallback(prefix(col, 2))` takes two characters and `withFallback(prefix(col, 1))` suggests from the first keystroke. A fallback's own fallback takes no part.
 
 ## Ignoring Words
 

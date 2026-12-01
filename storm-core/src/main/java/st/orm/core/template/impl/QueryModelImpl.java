@@ -339,7 +339,7 @@ final class QueryModelImpl implements QueryModel {
         var field = FunctionCalls.column(path);
         var resolved = MetamodelFactory.canonical(field);
         List<String> columns = new ArrayList<>();
-        if (Metamodel.isOuter(metamodel)) {
+        if (OuterPaths.isOuter(metamodel)) {
             String prefix = ColumnProcessor.aliasPrefix(resolved, OUTER, compiler);
             for (var column : ColumnsProcessor.resolve(resolved, compiler)) {
                 columns.add(prefix + column.qualifiedName(template.dialect()));

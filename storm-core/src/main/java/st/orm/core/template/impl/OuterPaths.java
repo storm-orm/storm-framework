@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import st.orm.Metamodel;
+import st.orm.Navigable;
 import st.orm.SqlFunction;
 import st.orm.SqlTemplateException;
 
@@ -36,6 +37,19 @@ final class OuterPaths {
      * Returns the path as the enclosing query holds it: without the marking that names it there, and with the
      * function calls applied to it in place.
      */
+    /**
+     * Returns whether the path names a column of an enclosing query: an outer path, a function call on one, or a key
+     * view of one.
+     */
+    static boolean isOuter(Navigable<?, ?> path) {
+        return switch (path) {
+            case Metamodel.Outer<?, ?> ignore -> true;
+            case SqlFunction.Call<?, ?> call -> isOuter(call.argument());
+            case Metamodel.KeyDelegate<?, ?> key -> isOuter(key.delegate());
+            default -> false;
+        };
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     static Metamodel<?, ?> strip(Metamodel<?, ?> path) {
         return switch (path) {
@@ -52,7 +66,7 @@ final class OuterPaths {
      * @throws SqlTemplateException if the path names a column of an enclosing query.
      */
     static void refuse(Metamodel<?, ?> path) throws SqlTemplateException {
-        if (Metamodel.isOuter(path)) {
+        if (isOuter(path)) {
             throw new SqlTemplateException(message(path));
         }
     }

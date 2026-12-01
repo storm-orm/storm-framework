@@ -202,11 +202,22 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
     }
 
     /**
+     * Returns whether the field is a function call, directly or as the key it is viewed as.
+     */
+    private static boolean isCall(Metamodel<?, ?> field) {
+        return switch (field) {
+            case SqlFunction.Call<?, ?> ignore -> true;
+            case Metamodel.KeyDelegate<?, ?> key -> isCall(key.delegate());
+            default -> false;
+        };
+    }
+
+    /**
      * Returns the columns the field maps to on the updated table, refusing a field an UPDATE cannot set.
      */
     private List<Column> columnsOf(Metamodel<? extends T, ?> field) {
         requireNonNull(field, "field");
-        if (SqlFunction.isCall(field)) {
+        if (isCall(field)) {
             throw new PersistenceException("Cannot set %s: an UPDATE sets a column, not a function of one.".formatted(field));
         }
         if (field.root() != fromType) {

@@ -2288,9 +2288,9 @@ internal open class QueryBuilderTest(
             .semiJoin<Pet>().on<Owner>()
             .where(suggest("davis le", wordStart(lastName), wordStart(petName)))
             .resultList.map { it.firstName } shouldBe listOf("Betty")
-        // A fallback in another form on the same column takes the factory, with the length of the default.
-        wordStart(lastName).withFallback(::prefix).fallback() shouldBe Match.Prefix(lastName, 2, false, null)
-        wordStart(lastName).withFallback(::exact).fallback() shouldBe Match.Exact(lastName, 2, false, null)
+        // A fallback in another form on the same column is the match as given.
+        wordStart(lastName).withFallback(prefix(lastName)).fallback() shouldBe Match.Prefix(lastName, 2, false, null)
+        wordStart(lastName).withFallback(exact(lastName)).fallback() shouldBe Match.Exact(lastName, 2, false, null)
     }
 
     @Test

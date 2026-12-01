@@ -184,7 +184,7 @@ final class JoinKeys {
      * Returns {@code null} for any other column.
      */
     private static @Nullable Key key(Navigable<?, ?> path) throws SqlTemplateException {
-        if (Metamodel.isOuter(path)) {
+        if (OuterPaths.isOuter(path)) {
             return null;    // A column of an enclosing query is no key of a table the join relates.
         }
         if (path.fieldPath().isEmpty()) {

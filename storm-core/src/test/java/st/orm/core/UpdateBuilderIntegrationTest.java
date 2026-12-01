@@ -22,9 +22,11 @@ import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.EntityCallback;
+import st.orm.Metamodel;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Scrollable;
+import st.orm.SqlFunction;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
@@ -159,6 +161,17 @@ public class UpdateBuilderIntegrationTest {
         var exception = assertThrows(PersistenceException.class, () -> orm().entity(Owner.class).update()
                 .set(Owner_.address, TemplateString.of("NULL")));
         assertTrue(exception.getMessage().contains("Owner.address"), exception.getMessage());
+    }
+
+    @Test
+    public void refusesAFunctionOfAColumn() {
+        var upper = SqlFunction.<String>of("upper").apply(Owner_.firstName);
+        var exception = assertThrows(PersistenceException.class, () -> orm().entity(Owner.class).update()
+                .set(upper, "Betty"));
+        assertTrue(exception.getMessage().contains("not a function of one"), exception.getMessage());
+        var keyed = assertThrows(PersistenceException.class, () -> orm().entity(Owner.class).update()
+                .set(Metamodel.key(upper), "Betty"));
+        assertTrue(keyed.getMessage().contains("not a function of one"), keyed.getMessage());
     }
 
     @Test

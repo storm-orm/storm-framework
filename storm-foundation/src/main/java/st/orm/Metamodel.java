@@ -261,23 +261,6 @@ public interface Metamodel<T extends Data, E> extends Navigable<T, E> {
     }
 
     /**
-     * Returns whether the path names a column of an enclosing query: a path made by {@link #outer(Navigable)}, a
-     * {@link SqlFunction} call on one, or a key view of one.
-     *
-     * @param path the path to inspect.
-     * @return {@code true} if the path resolves in an enclosing query, {@code false} otherwise.
-     * @since 1.16
-     */
-    static boolean isOuter(Navigable<?, ?> path) {
-        return switch (path) {
-            case Outer<?, ?> ignore -> true;
-            case SqlFunction.Call<?, ?> call -> isOuter(call.argument());
-            case KeyDelegate<?, ?> key -> isOuter(key.delegate());
-            default -> false;
-        };
-    }
-
-    /**
      * A path named in the query that encloses the subquery it is used in, see {@link #outer(Navigable)}. It describes
      * the column it wraps, and never equals it: the wrapped path names the subquery's own tables.
      *
@@ -292,6 +275,19 @@ public interface Metamodel<T extends Data, E> extends Navigable<T, E> {
 
         public Outer {
             requireNonNull(column, "column");
+        }
+
+        /**
+         * Returns whether the path names a column of an enclosing query: an outer path, a {@link SqlFunction} call on
+         * one, or a key view of one.
+         */
+        static boolean isOuter(Navigable<?, ?> path) {
+            return switch (path) {
+                case Outer<?, ?> ignore -> true;
+                case SqlFunction.Call<?, ?> call -> isOuter(call.argument());
+                case KeyDelegate<?, ?> key -> isOuter(key.delegate());
+                default -> false;
+            };
         }
 
         @Override public boolean isColumn()                   { return column.isColumn(); }

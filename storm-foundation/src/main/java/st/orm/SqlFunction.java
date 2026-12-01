@@ -92,7 +92,7 @@ public record SqlFunction<E>(String name) {
      * @param path the path to test.
      * @return {@code true} for a function call.
      */
-    public static boolean isCall(Metamodel<?, ?> path) {
+    static boolean isCall(Metamodel<?, ?> path) {
         return switch (path) {
             case Call<?, ?> ignore -> true;
             case Metamodel.KeyDelegate<?, ?> key -> isCall(key.delegate());
