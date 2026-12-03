@@ -263,6 +263,22 @@ public final class AdviceLog {
     }
 
     /**
+     * Returns whether the advice log reports any piece of advice, which is what makes a flow carry the repository
+     * method that built it to the statement it runs once that method has returned: the advice is reported under
+     * that method, and accepted on it.
+     *
+     * @return {@code true} if a piece of advice is reported.
+     */
+    static boolean reportsAny() {
+        for (var advice : Advice.values()) {
+            if (reports(advice)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns whether the advice log reports what a transaction repeats, which is what makes a transaction record
      * its statements.
      *
@@ -314,7 +330,7 @@ public final class AdviceLog {
      * @param advisory the advice as the line reports it.
      */
     static void onDesign(Advice advice, EntityGraph graph, String advisory) {
-        if (!reports(advice) || AdviceAcceptance.accepts(advice, graph.type())
+        if (!reports(advice) || AdviceAcceptance.accepts(AdviceAcceptance.accepted(graph.type()), advice)
                 || !REPORTED_DESIGN.add(graph.type().getName() + "#" + advice.anchor())) {
             return;
         }
@@ -327,8 +343,10 @@ public final class AdviceLog {
     /**
      * Decides which advice of an executing statement the advice log reports and, at its frequency, has not reported
      * yet: once per piece of advice at {@code INFO}, once per shape at {@code DEBUG}, every time at {@code TRACE}.
-     * The call site is walked now, while the caller is on the stack; the lines go out when the execution closes,
-     * with what it cost.
+     * Advice is left out where the application accepts it: on the type the statement reads or writes, which is asked
+     * first and costs no walk, or at the statement's call site, which is walked now, while the caller is on the
+     * stack, and names the site the lines are reported under. The lines go out when the execution closes, with what
+     * it cost.
      *
      * @param context the execution.
      * @param statement the statement text, or {@code null} when unknown.
@@ -337,12 +355,29 @@ public final class AdviceLog {
      */
     static @Nullable Handle onExecute(QueryContext context, @Nullable String statement, List<String> advisories) {
         Level level = LOGGER.isTraceEnabled() ? Level.TRACE : LOGGER.isDebugEnabled() ? Level.DEBUG : Level.INFO;
-        List<String> reported = null;
+        var dataType = context.dataType().orElse(null);
+        long accepted = dataType != null ? AdviceAcceptance.accepted(dataType) : 0;
+        List<String> asked = null;
         for (var advisory : advisories) {
             var advice = Advice.of(advisory);
             // Whether the application accepts the advice is asked only of advice the log would report now.
             if (advice == null || !reports(advice) || reported(context.shapeId(), advice, level)
-                    || AdviceAcceptance.accepts(advice, context.shapeId(), context.dataType().orElse(null))
+                    || AdviceAcceptance.accepts(accepted, advice)) {
+                continue;
+            }
+            if (asked == null) {
+                asked = new ArrayList<>();
+            }
+            asked.add(advisory);
+        }
+        if (asked == null) {
+            return null;
+        }
+        var captured = CallSiteCapture.callSite(context, AdviceAcceptance::accepted);
+        List<String> reported = null;
+        for (var advisory : asked) {
+            var advice = Objects.requireNonNull(Advice.of(advisory));
+            if (AdviceAcceptance.accepts(captured.flags(), advice)
                     || !firstReport(context.shapeId(), advice, level)) {
                 continue;
             }
@@ -354,7 +389,7 @@ public final class AdviceLog {
         if (reported == null) {
             return null;
         }
-        return new Report(context, CallSiteCapture.callSite(context), statement, reported, level);
+        return new Report(context, captured.site(), statement, reported, level);
     }
 
     /** Logs a line at the frequency's level, or at INFO where the advice's own logger is set to INFO. */
@@ -415,7 +450,7 @@ public final class AdviceLog {
      * Reports the advice on what a completing transaction repeated, as one block under the call site that began the
      * transaction, at the frequency of the level counted per call site: once per piece of advice there at
      * {@code INFO}, once per repeated shape there at {@code DEBUG}, every time at {@code TRACE}. Whether the
-     * application accepts the advice was decided by the transaction, where the statement's call path was still on
+     * application accepts the advice was decided by the transaction, where the statement's call site was still on
      * the stack; a piece of advice whose logger is off is left out of the block.
      *
      * <p>The idle advice of a transaction that held its connection beyond the slow statement log's threshold is in
@@ -582,7 +617,6 @@ public final class AdviceLog {
         REPORTED.clear();
         REPORTED_TRANSACTIONS.clear();
         InListShapes.reset();
-        AdviceAcceptance.reset();
         TransactionRecord.reset();
     }
 }

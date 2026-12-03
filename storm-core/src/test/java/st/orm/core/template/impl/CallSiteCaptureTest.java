@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import clinic.Missing$Nested;
 import clinic.ReportRepository$DefaultImpls$lookUpAll$$inlined$map$1;
 import clinic.ReportService$run$$inlined$map$1;
@@ -28,10 +30,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import st.orm.core.template.impl.CallSiteCapture.BuiltBy;
+import st.orm.spi.QueryContext.ExecutionKind;
+import st.orm.spi.SqlOperation;
+import st.orm.spi.StatementOrigin;
 
 /**
  * A call site names the application frame that caused the execution: a class Kotlin copies for an inline function
@@ -83,6 +92,101 @@ class CallSiteCaptureTest {
         // carries a site: the plumbing's innermost frame, as a statement on such a stack is named.
         var site = onBareThread(() -> ReportService$run$$inlined$map$1.emit(CallSiteCapture::captureCallSite));
         assertTrue(site != null && site.startsWith("ReportService$run$$inlined$map$1.java:"), site);
+    }
+
+    @Test
+    void theFramesUpToTheSiteAreAskedForTheirFlagsAndNoneBeyondIt() {
+        var read = new ArrayList<String>();
+        var captured = Missing$Nested.call(() -> CallSiteCapture.captureCallSite(frame -> {
+            read.add(frame.getClassName());
+            return 0;
+        }));
+        assertTrue(captured.site() != null && captured.site().startsWith("Missing$Nested.java:"), captured.site());
+        assertEquals(0, captured.flags());
+        // The frame the site names is the last one read: its callers may be off the stack once something suspends.
+        assertEquals(Missing$Nested.class.getName(), read.getLast());
+        // What the frames read flag is joined.
+        assertEquals(3, Missing$Nested.call(() -> CallSiteCapture.captureCallSite(
+                frame -> frame.getDeclaringClass() == Missing$Nested.class ? 1 : 2)).flags());
+        assertEquals(0, Missing$Nested.call(() -> CallSiteCapture.captureCallSite(frame -> frame.getMethodName()
+                .equals("theFramesUpToTheSiteAreAskedForTheirFlagsAndNoneBeyondIt") ? 1 : 0)).flags());
+    }
+
+    @Test
+    void everyFrameIsAskedWhereTheStackHoldsNoSite() throws InterruptedException {
+        var read = new ArrayList<String>();
+        var captured = onBareThread(() -> CallSiteCapture.captureCallSite(frame -> {
+            read.add(frame.getMethodName());
+            return 0;
+        }));
+        assertNull(captured.site());
+        assertEquals("run", read.getLast());
+    }
+
+    @Test
+    void aStatementsCallSiteComesWithTheFlagsOfTheFramesUpToIt() {
+        var captured = Missing$Nested.call(() -> CallSiteCapture.callSite(null,
+                frame -> frame.getDeclaringClass() == Missing$Nested.class ? 1 : 0));
+        assertTrue(captured.site() != null && captured.site().startsWith("Missing$Nested.java:"), captured.site());
+        assertEquals(1, captured.flags());
+    }
+
+    private static QueryImpl.QueryContextImpl builtBy(@Nullable BuiltBy builtBy) {
+        return new QueryImpl.QueryContextImpl(SqlOperation.SELECT, false, null, ExecutionKind.QUERY, "SQL",
+                StatementOrigin.DIRECT, 1, false, null, true, null, false, builtBy, null, null);
+    }
+
+    /** Runs the work while the advice log reports, which is what makes a flow carry the repository that built it. */
+    private static <T> T whileAdviceIsReported(Supplier<T> work) {
+        var logger = (Logger) LoggerFactory.getLogger("st.orm.sql.advice");
+        var level = logger.getLevel();
+        logger.setLevel(Level.INFO);
+        AdviceLog.reset();
+        try {
+            return work.get();
+        } finally {
+            logger.setLevel(level);
+        }
+    }
+
+    @Test
+    void aFlowCarriesTheRepositoryThatBuiltItWithWhatItsFramesFlagged() {
+        // Captured where the repository method builds the flow, while the method is on the stack.
+        var builtBy = whileAdviceIsReported(() ->
+                ReportRepository$DefaultImpls$lookUpAll$$inlined$map$1.emit(CallSiteCapture::captureRepository));
+        assertEquals("ReportRepository.lookUpAll", Objects.requireNonNull(builtBy).repository());
+        // Nothing is carried where no repository builds the flow.
+        assertNull(whileAdviceIsReported(() -> Missing$Nested.call(CallSiteCapture::captureRepository)));
+        // Bound while the flow opens its statement, and unbound again, around a flow that opens another.
+        var carried = new BuiltBy("ReportRepository.lookUpAll", 4);
+        assertNull(CallSiteCapture.builtBy());
+        assertEquals(carried, CallSiteCapture.withRepository(carried, () -> {
+            assertEquals(builtBy, CallSiteCapture.withRepository(builtBy, CallSiteCapture::builtBy));
+            assertEquals(carried, CallSiteCapture.withRepository(null, CallSiteCapture::builtBy));
+            return CallSiteCapture.builtBy();
+        }));
+        assertNull(CallSiteCapture.builtBy());
+        // Where the flow is collected, after the method returned, its statement is reported under the collector
+        // and that repository method, and what the method's frames flagged counts beside the collector's.
+        var captured = Missing$Nested.call(() -> CallSiteCapture.callSite(builtBy(carried),
+                frame -> frame.getDeclaringClass() == Missing$Nested.class ? 1 : 0));
+        assertTrue(Objects.requireNonNull(captured.site()).endsWith(" -> ReportRepository.lookUpAll"),
+                captured.site());
+        assertEquals(5, captured.flags());
+    }
+
+    @Test
+    void noRepositoryIsCarriedWhileNoLogNamesCallSites() {
+        assertTrue(whileAdviceIsReported(AdviceLog::reportsAny));
+        var logger = (Logger) LoggerFactory.getLogger("st.orm.sql.advice");
+        var level = logger.getLevel();
+        logger.setLevel(Level.OFF);
+        try {
+            assertFalse(AdviceLog.reportsAny());
+            assertNull(ReportRepository$DefaultImpls$lookUpAll$$inlined$map$1.emit(CallSiteCapture::captureRepository));
+        } finally {
+            logger.setLevel(level);
+        }
     }
 
     @Test

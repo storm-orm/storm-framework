@@ -60,7 +60,8 @@ public final class TransactionRecord {
     private long id;
     private final long takenNanos = System.nanoTime();
     private final boolean fromFirstStatement;
-    private final @Nullable String beganAt;
+    /** The scope that began the transaction, which read its call site where its block was entered, or {@code null}. */
+    private final @Nullable TransactionScope began;
     private final @Nullable Repeats repeats;
     private long busyNanos;
     private int statements;
@@ -93,23 +94,24 @@ public final class TransactionRecord {
     private TransactionRecord(boolean fromFirstStatement, boolean recordRepeats) {
         this.fromFirstStatement = fromFirstStatement;
         // Read from the scope, which walked it where the block was entered; no walk of its own.
-        this.beganAt = beganAt(TransactionScope.current());
+        this.began = began(TransactionScope.current());
         this.repeats = recordRepeats ? new Repeats(false) : null;
     }
 
     /**
-     * Returns the call site that began the transaction the scope runs in: the outermost of the scopes the current
-     * one joined, since a joined block is part of the transaction it joined, which is where the repeats are
-     * counted too.
+     * Returns the scope that began the transaction the scope runs in: the outermost of the scopes the current one
+     * joined, since a joined block is part of the transaction it joined, which is where the repeats are counted too.
      */
-    private static @Nullable String beganAt(@Nullable TransactionScope scope) {
+    private static @Nullable TransactionScope began(@Nullable TransactionScope scope) {
         if (scope == null) {
             return null;
         }
-        while (scope.parent() != null && joins(scope.options().propagation())) {
-            scope = scope.parent();
+        var parent = scope.parent();
+        while (parent != null && joins(scope.options().propagation())) {
+            scope = parent;
+            parent = scope.parent();
         }
-        return scope.beganAt();
+        return scope;
     }
 
     /** Returns whether a block with the propagation joins the transaction around it rather than opening its own. */
@@ -196,15 +198,16 @@ public final class TransactionRecord {
         }
         // The call site, walked for every statement while the repeats are recorded, as in development: the repeats
         // key on it, the gaps around the statement reuse it, and the last statement, which the idle advice names
-        // once the transaction completes, is known only then.
+        // once the transaction completes, is known only then. The same walk reads what the call site accepts.
         String site = null;
         if (repeats != null) {
             repeats.observed(id(), startNanos, executedNanos);
-            site = CallSiteCapture.callSite(context);
+            var captured = CallSiteCapture.callSite(context, AdviceAcceptance::accepted);
+            site = captured.site();
             if (UnitOfWorkRepeats.candidate(context)) {
                 var repeat = repeats.record(context, startNanos, executedNanos, rows, exactRows, true, id(), site);
-                if (repeat != null && (!AdviceLog.reports(repeat.advice)
-                        || AdviceAcceptance.accepts(repeat.advice, repeat.shapeId, repeat.type))) {
+                if (repeat != null && (!AdviceLog.reports(repeat.advice) || AdviceAcceptance.accepts(
+                        captured.flags() | AdviceAcceptance.accepted(repeat.type), repeat.advice))) {
                     repeat.accepted = true;
                 }
             }
@@ -382,7 +385,21 @@ public final class TransactionRecord {
      * @return the call site, or {@code null}.
      */
     @Nullable String beganAt() {
-        return beganAt;
+        return began == null ? null : began.beganAt();
+    }
+
+    /**
+     * Returns whether the application accepts the idle-transaction advice on this transaction, at the call site the
+     * transaction is reported under: the method that runs it, its class or a repository method it runs through. A
+     * suspending block read it where the block was entered, since it completes where none of its caller is on the
+     * stack; a blocking transaction completes with the method running it on the stack, which is read now.
+     *
+     * @return {@code true} if the advice is accepted.
+     */
+    boolean acceptsIdle() {
+        long accepted = began != null && began.suspendMode() ? began.accepted()
+                : CallSiteCapture.captureCallSite(AdviceAcceptance::accepted).flags();
+        return AdviceAcceptance.accepts(accepted, Advice.IDLE_TRANSACTION);
     }
 
     /**

@@ -196,12 +196,14 @@ interface OrderRepository extends EntityRepository<Order, Integer> {
 
 - **Name the advice** by the part of its link after `#`, such as `page-count`. Without a name, every piece of advice is accepted there. A name that matches no advice is ignored.
 - **On an entity**, it accepts advice on the statements that read or write the entity, and the entity's own design advice.
-- **On a method or class**, it accepts advice on the statements that run while the method runs: a service method, a repository method, or a whole repository interface, including its built-in methods such as `page(...)`. A lambda counts as part of the method that declares it, and so does the body of a `transaction { }`. A query that a service builds from `select()` runs in the service, so accept its advice on the service method.
+- **On a method or class**, it accepts advice on the statements the method issues itself: a service method that calls a repository or runs a query it built from `select()`, a repository method, or a whole repository interface, including its built-in methods such as `page(...)`. A lambda counts as part of the method that declares it, and so does the body of a `transaction { }`.
+- **The log line names the place.** Advice reported under `ReminderService.kt:52 -> VisitRepository.findByPet` is accepted on the method at that line or its class, on `VisitRepository.findByPet`, or on `VisitRepository`. A method further up the call path does not accept it, so the answer is the same whichever caller ran first and whatever suspended on the way.
+- **On the method that runs a transaction**, or on its class, it accepts advice on the transaction itself, such as `idle-transaction`: the method that calls `transaction { }`, or the `@Transactional` method under Spring.
 - **The slow statement log still shows accepted advice.** A slow statement is a reason to look at the advice again. Advice that only the slow statement log reports, such as `page-count` or `missing-index`, therefore cannot be accepted; it appears only while the statement is slow.
 
 To silence one piece of advice everywhere, turn its logger off: `st.orm.sql.advice.deep-offset: OFF`. Each piece of advice has a logger named after its anchor.
 
-Accepting costs nothing per execution. The first execution of a statement shape that carries the advice decides whether it is accepted, with one look at the call stack, and a statement without advice pays nothing.
+A statement without advice pays nothing, and advice accepted on the entity costs nothing. Advice accepted on a method or a repository is decided at each execution the log would otherwise report, with one look at the frames of the call site, which takes a few microseconds. In production the log reports correctness advice alone, so only an accepted `unordered-limit` pays it there; accept it on the entity where that matters.
 
 ## Design: Known in Advance, and Shown by Real Use
 
@@ -299,7 +301,7 @@ transaction(tx -> {
 </TabItem>
 </Tabs>
 
-**When to leave it.** Separate commits are sometimes the point, such as an audit record that must survive the failure of what it describes. Accept the advice on that entity with `@AcceptAdvice("writes-without-transaction")`, or on the method or class that runs the unit of work.
+**When to leave it.** Separate commits are sometimes the point, such as an audit record that must survive the failure of what it describes. Accept the advice on that entity with `@AcceptAdvice("writes-without-transaction")`.
 
 **When Storm reports it.** Category: correctness. Reported by the [performance log](sql-logging.md#the-performance-log) summary of the unit of work, so the performance log has to cover it.
 

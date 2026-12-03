@@ -21,6 +21,7 @@ import static java.util.Objects.requireNonNull;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.lang.StackWalker.StackFrame;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.function.ToLongFunction;
 import org.jspecify.annotations.Nullable;
 import st.orm.StormConfig;
 import st.orm.spi.QueryContext;
@@ -134,15 +136,72 @@ public final class CallSiteCapture {
      */
     @Nullable
     public static String captureCallSite() {
-        var walked = walkFrames();
-        if (walked.application() != null) {
-            return walked.site(walked.application());
+        return captureCallSite(null).site();
+    }
+
+    /**
+     * A call site, with what the frames the walk read on its way to it flag. The site is rendered when it is asked
+     * for, so a caller that needs the flags alone, as where the application accepts a piece of advice, pays for
+     * reading the frames and not for naming one.
+     */
+    static final class Captured {
+        private final WalkedFrames walked;
+        /** The launch site carried onto this thread, read while the walk's thread is the current one. */
+        private final @Nullable String hint;
+        /** Whether a repository method names the site alone where no caller does, as a statement's site does. */
+        private final boolean statement;
+        private final long flags;
+
+        private Captured(WalkedFrames walked, boolean statement, long flags) {
+            this.walked = walked;
+            this.hint = walked.application() == null ? CALL_SITE_HINT.get() : null;
+            this.statement = statement;
+            this.flags = flags;
         }
-        String hint = CALL_SITE_HINT.get();
-        if (hint != null) {
-            return walked.site(hint);
+
+        /**
+         * Returns the call site, rendered at each call: it is asked for where a line is reported.
+         *
+         * @return the call site, or {@code null} when there is none.
+         */
+        @Nullable String site() {
+            if (walked.application() != null) {
+                return walked.site(format(walked.application()));
+            }
+            if (hint != null) {
+                return walked.site(hint);
+            }
+            if (statement && walked.repository() != null) {
+                return walked.repository();
+            }
+            return walked.plumbing() == null ? null : format(walked.plumbing());
         }
-        return walked.plumbing();
+
+        /**
+         * Returns what the frames read flag.
+         *
+         * @return the flags of the frames read, joined with {@code |}.
+         */
+        long flags() {
+            return flags;
+        }
+    }
+
+    /**
+     * Returns the call site as {@link #captureCallSite()} does, with what the frames the walk read flag: the
+     * application frame the site names, and the frames between it and the framework, such as a repository method.
+     *
+     * <p>Those frames are the method that made the call and what it called on the way here, which are on the stack
+     * whatever suspended before the call. The callers beyond them are there only while nothing between them and the
+     * call has suspended, so they are not asked: the answer depends on the code alone. No frame is read that
+     * {@link #captureCallSite()} does not read.</p>
+     *
+     * @param flags what a frame flags, such as the advice it accepts, or {@code null} to ask nothing of the frames.
+     * @return the call site, and the flags of the frames read.
+     */
+    static Captured captureCallSite(@Nullable ToLongFunction<StackFrame> flags) {
+        var walked = walkFrames(flags);
+        return new Captured(walked, false, walked.flags());
     }
 
     /**
@@ -155,7 +214,7 @@ public final class CallSiteCapture {
      */
     @Nullable
     public static String callSite() {
-        return callSite((String) null);
+        return callSite(null, null).site();
     }
 
     /**
@@ -168,26 +227,60 @@ public final class CallSiteCapture {
      */
     @Nullable
     public static String callSite(@Nullable QueryContext context) {
-        return callSite(context instanceof QueryImpl.QueryContextImpl impl ? impl.builtBy() : null);
+        return callSite(context, null).site();
     }
 
+    /**
+     * Returns the call site of the execution the context describes as {@link #callSite(QueryContext)} does, with what
+     * the frames the walk read flag, as {@link #captureCallSite(ToLongFunction)} reads them.
+     *
+     * @param context the context of the execution, or {@code null}.
+     * @param flags what a frame flags, such as the advice it accepts, or {@code null} to ask nothing of the frames.
+     * @return the call site, and the flags of the frames read.
+     */
+    static Captured callSite(@Nullable QueryContext context,
+                             @Nullable ToLongFunction<StackFrame> flags) {
+        var walked = walkFrames(flags);
+        var builtBy = builtBy(context);
+        if (builtBy == null) {
+            return new Captured(walked, true, walked.flags());
+        }
+        // The repository method that built a flow is part of the call site, though no longer on the stack.
+        return new Captured(walked.orRepository(builtBy.repository()), true, walked.flags() | builtBy.flags());
+    }
+
+    private static @Nullable BuiltBy builtBy(@Nullable QueryContext context) {
+        return context instanceof QueryImpl.QueryContextImpl impl ? impl.builtBy() : null;
+    }
+
+    /**
+     * The repository method that built a flow, as a statement the flow runs once the method has returned carries it:
+     * its name for the call site, and what the frames around it flagged while they were on the stack.
+     *
+     * @param repository the repository method, such as {@code VisitRepository.findByPet}.
+     * @param flags the flags of the frames read where the flow was built, joined with {@code |}.
+     */
+    public record BuiltBy(String repository, long flags) {}
+
     /** The repository method that built the statement about to run, bound while a flow opens its stream. */
-    private static final ThreadLocal<String> BUILT_BY = new ThreadLocal<>();
+    private static final ThreadLocal<BuiltBy> BUILT_BY = new ThreadLocal<>();
 
     /**
      * Returns the repository method building a flow now, for the flow to carry to the execution it runs when it is
      * collected, after the method has returned: the outermost repository frame on the stack, or a built-in
-     * repository call. Walks the stack only while call sites are recorded.
+     * repository call, with the advice the frames up to its caller accept. Walks the stack only while a log may
+     * name the call site of the statement: the advice log, the slow statement log or a recording scope.
      *
-     * @return the repository method, or {@code null} when none is on the stack or call sites are not recorded.
+     * @return the repository method, or {@code null} when none is on the stack or no log names call sites.
      */
     @Nullable
-    public static String captureRepository() {
-        if (!AdviceLog.recordsRepeats() && !SlowStatementLog.timesStatements()
+    public static BuiltBy captureRepository() {
+        if (!AdviceLog.reportsAny() && !SlowStatementLog.timesStatements()
                 && SqlInterceptorManager.localOperators() == null) {
             return null;
         }
-        return walkFrames().repository();
+        var walked = walkFrames(AdviceAcceptance::accepted);
+        return walked.repository() == null ? null : new BuiltBy(walked.repository(), walked.flags());
     }
 
     /**
@@ -199,11 +292,11 @@ public final class CallSiteCapture {
      * @return what the work returns.
      * @param <T> the type of what the work returns.
      */
-    public static <T> T withRepository(@Nullable String repository, Supplier<T> work) {
+    public static <T> T withRepository(@Nullable BuiltBy repository, Supplier<T> work) {
         if (repository == null) {
             return work.get();
         }
-        String previous = BUILT_BY.get();
+        BuiltBy previous = BUILT_BY.get();
         BUILT_BY.set(repository);
         try {
             return work.get();
@@ -217,37 +310,19 @@ public final class CallSiteCapture {
     }
 
     /** Returns the repository method bound for the statement about to run, or {@code null}. */
-    static @Nullable String builtBy() {
+    static @Nullable BuiltBy builtBy() {
         return BUILT_BY.get();
-    }
-
-    /**
-     * Returns the call site, naming the given repository method where the walk passes no repository of its own.
-     */
-    @Nullable
-    private static String callSite(@Nullable String builtBy) {
-        var walked = walkFrames().orRepository(builtBy);
-        if (walked.application() != null) {
-            return walked.site(walked.application());
-        }
-        String hint = CALL_SITE_HINT.get();
-        if (hint != null) {
-            return walked.site(hint);
-        }
-        if (walked.repository() != null) {
-            return walked.repository();
-        }
-        return walked.plumbing();
     }
 
     /**
      * The frames a walk can surface: the first application frame, the outermost repository frame before it, or the
      * built-in repository call where the walk passed no repository of the application's, and the innermost plumbing
-     * frame.
+     * frame; and what the frames the walk read flag, where it was asked.
      */
-    private record WalkedFrames(@Nullable String application,
+    private record WalkedFrames(@Nullable StackFrame application,
                                 @Nullable String repository,
-                                @Nullable String plumbing) {
+                                @Nullable StackFrame plumbing,
+                                long flags) {
 
         /**
          * Returns the caller's site, followed by the repository method it called where the walk passed one, in the
@@ -262,22 +337,28 @@ public final class CallSiteCapture {
 
         /** Returns the walk with the given repository method where the walk passed none of its own. */
         WalkedFrames orRepository(@Nullable String fallback) {
-            return repository != null || fallback == null ? this : new WalkedFrames(application, fallback, plumbing);
+            return repository != null || fallback == null ? this
+                    : new WalkedFrames(application, fallback, plumbing, flags);
         }
     }
 
     /**
      * Walks the stack lazily, as far as the first application frame and no further: every check is made on the frame
-     * at hand, so a walk reads only the frames above the caller.
+     * at hand, so a walk reads only the frames above the caller. Every frame read, the application frame included,
+     * is asked for its flags where the walk is given what to ask.
      */
-    private static WalkedFrames walkFrames() {
+    private static WalkedFrames walkFrames(@Nullable ToLongFunction<StackFrame> flags) {
         return CALL_SITE_WALKER.walk(frames -> {
             String repository = null;
             String builtIn = null;
             String proxied = null;
-            String plumbing = null;
+            StackFrame plumbing = null;
+            long flagged = 0;
             for (var iterator = frames.iterator(); iterator.hasNext(); ) {
                 var frame = iterator.next();
+                if (flags != null) {
+                    flagged |= flags.applyAsLong(frame);
+                }
                 // The proxy or the class Storm wrote for a repository dispatches the call; the method it dispatches
                 // to is the repository's frame, and the dispatching one would shadow it as the outermost one. The
                 // repository it stands for names the built-in call it dispatched, PetRepository.findAllByRef.
@@ -307,20 +388,21 @@ public final class CallSiteCapture {
                 // caller's class with the library's file and line: it reads as the caller's frame but is not.
                 if (isInlinedFromElsewhere(frame)) {
                     if (plumbing == null) {
-                        plumbing = format(frame);
+                        plumbing = frame;
                     }
                     continue;
                 }
                 if (isDeclaredPlumbing(frame.getClassName(), frame.getFileName())) {
                     if (plumbing == null) {
-                        plumbing = format(frame);
+                        plumbing = frame;
                     }
                     continue;
                 }
-                return new WalkedFrames(format(frame), repository != null ? repository : builtIn(builtIn, proxied),
-                        plumbing);
+                return new WalkedFrames(frame, repository != null ? repository : builtIn(builtIn, proxied),
+                        plumbing, flagged);
             }
-            return new WalkedFrames(null, repository != null ? repository : builtIn(builtIn, proxied), plumbing);
+            return new WalkedFrames(null, repository != null ? repository : builtIn(builtIn, proxied), plumbing,
+                    flagged);
         });
     }
 
@@ -359,7 +441,7 @@ public final class CallSiteCapture {
      * as {@code findById} or {@code insert}: a method of a {@code ...RepositoryImpl} class in one of Storm's repository
      * packages, and no lambda or constructor of one.
      */
-    private static boolean isBuiltInRepositoryCall(StackWalker.StackFrame frame) {
+    private static boolean isBuiltInRepositoryCall(StackFrame frame) {
         String className = frame.getClassName();
         if (!(className.startsWith("st.orm.core.repository.impl.") || className.startsWith("st.orm.repository.impl."))
                 || !className.endsWith("RepositoryImpl")) {
@@ -374,7 +456,7 @@ public final class CallSiteCapture {
      * to, so a Kotlin default method run through the interface's default implementations reads as the method of the
      * interface, as a Java default method does.
      */
-    private static String repositoryMethod(StackWalker.StackFrame frame) {
+    private static String repositoryMethod(StackFrame frame) {
         String className = frame.getClassName();
         int inlined = className.indexOf(INLINED);
         if (inlined >= 0) {
@@ -414,7 +496,7 @@ public final class CallSiteCapture {
      * function's source file, so its frame names the library's file rather than the one named after its top-level
      * class. Decided on the frame alone, so the walk stops at the first application frame.
      */
-    private static boolean isInlinedFromElsewhere(StackWalker.StackFrame frame) {
+    private static boolean isInlinedFromElsewhere(StackFrame frame) {
         String className = frame.getClassName();
         String file = frame.getFileName();
         if (file == null || !className.contains(INLINED)) {
@@ -585,7 +667,7 @@ public final class CallSiteCapture {
         return nested < 0 ? className : className.substring(0, nested);
     }
 
-    private static String format(StackWalker.StackFrame frame) {
+    private static String format(StackFrame frame) {
         String file = frame.getFileName();
         if (file != null && !file.equals("<generated>")) {
             return "%s:%d".formatted(file, InlinedLines.callSiteLine(frame.getDeclaringClass(), frame.getLineNumber()));

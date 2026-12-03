@@ -34,6 +34,7 @@ import st.orm.core.spi.ExternalTransactionProvider;
 import st.orm.core.spi.TransactionContext;
 import st.orm.core.spi.TransactionTemplate.TransactionHandle;
 import st.orm.core.spi.TransactionTemplateProvider;
+import st.orm.core.template.impl.CallSiteCapture.Captured;
 import st.orm.spi.QueryObserver;
 
 /**
@@ -98,7 +99,7 @@ public final class TransactionScope {
      * @return the newly opened scope.
      */
     public static TransactionScope open(TransactionOptions options, boolean suspendMode) {
-        var scope = new TransactionScope(options, suspendMode, CURRENT.get());
+        var scope = new TransactionScope(options, suspendMode, CURRENT.get(), null);
         CURRENT.set(scope);
         return scope;
     }
@@ -116,7 +117,27 @@ public final class TransactionScope {
      */
     public static TransactionScope create(TransactionOptions options, boolean suspendMode,
                                           @Nullable TransactionScope parent) {
-        return new TransactionScope(options, suspendMode, parent);
+        return new TransactionScope(options, suspendMode, parent, null);
+    }
+
+    /**
+     * Creates the scope of a rerun of a block, as {@link #create(TransactionOptions, boolean, TransactionScope)}
+     * creates the scope of its first attempt.
+     *
+     * <p>A suspending block pauses before a rerun, so the rerun starts with nothing of its caller on the stack. Its
+     * scope therefore takes over what the first attempt's scope read from the stack: the call site that began the
+     * block, and whether the method that runs it accepts the advice on its transaction.</p>
+     *
+     * @param options the requested transaction options.
+     * @param suspendMode whether the transaction is created to be used in suspend mode.
+     * @param parent the parent scope, or {@code null} when this is an outermost scope.
+     * @param firstAttempt the scope of the block's first attempt.
+     * @return the new scope.
+     * @since 1.16
+     */
+    public static TransactionScope createRerun(TransactionOptions options, boolean suspendMode,
+                                               @Nullable TransactionScope parent, TransactionScope firstAttempt) {
+        return new TransactionScope(options, suspendMode, parent, firstAttempt);
     }
 
     /**
@@ -184,7 +205,7 @@ public final class TransactionScope {
     private final boolean suspendMode;
     private final @Nullable TransactionScope parent;
     private final @Nullable Long deadlineNanos;
-    private final @Nullable String beganAt;
+    private final @Nullable Captured began;
 
     private volatile @Nullable TransactionTemplateProvider owner;
     private volatile @Nullable TransactionHandle handle;
@@ -196,22 +217,47 @@ public final class TransactionScope {
     private volatile boolean cancelled;
     private @Nullable Set<Throwable> transientFailures; // Guarded by this.
 
-    private TransactionScope(TransactionOptions options, boolean suspendMode, @Nullable TransactionScope parent) {
+    private TransactionScope(TransactionOptions options, boolean suspendMode, @Nullable TransactionScope parent,
+                             @Nullable TransactionScope firstAttempt) {
         this.options = options;
         this.suspendMode = suspendMode;
         this.parent = parent;
         this.deadlineNanos = options.timeoutSeconds() != null
                 ? System.nanoTime() + options.timeoutSeconds() * 1_000_000_000L
                 : null;
-        // The caller is on the stack where the scope is created, which a suspending block's completion is not.
-        // Walked while the advice log reports what a transaction repeats and, for a suspending block, while the
-        // slow statement log watches transactions, since nothing of the caller is on the stack when such a block
-        // completes: one walk per suspending transaction, which the gap walks of a transaction already cost. A
-        // blocking transaction completes with the method running it on the stack, where the slow statement log
-        // walks it only once the transaction was idle too long, so production pays nothing for one.
-        this.beganAt = AdviceLog.recordsRepeats() || suspendMode && SlowStatementLog.watchesTransactions()
-                ? CallSiteCapture.captureCallSite()
-                : null;
+        if (firstAttempt != null) {
+            // A rerun begins where the first attempt did, which read it from a stack the rerun no longer has.
+            this.began = firstAttempt.began;
+        } else if (suspendMode && SlowStatementLog.watchesTransactions()) {
+            // The method that runs a suspending block is on the stack where the scope is created, which the block's
+            // completion is not, so the slow statement log's questions are answered here, in one walk per suspending
+            // transaction that reads no further than the frame that began it: where the transaction began, which is
+            // rendered only once it is reported, and what advice on the transaction that method accepts. The callers
+            // beyond that frame are not asked, since they are on the stack only while nothing has suspended on the
+            // way here. A blocking transaction completes with the method running it on the stack, where the slow
+            // statement log walks it only once the transaction was idle too long, so production pays nothing for
+            // one.
+            this.began = CallSiteCapture.captureCallSite(AdviceAcceptance::accepted);
+        } else {
+            // Walked while the advice log reports what a transaction repeats, which is reported under the site.
+            this.began = AdviceLog.recordsRepeats() ? CallSiteCapture.captureCallSite(null) : null;
+        }
+    }
+
+    /**
+     * Returns whether this scope runs a suspending block, which completes where none of its caller is on the stack.
+     */
+    boolean suspendMode() {
+        return suspendMode;
+    }
+
+    /**
+     * Returns the advice on its transaction that the call site of a suspending block accepts: the method that runs
+     * the block, its class and a repository method it runs through, read as the block was entered while the slow
+     * statement log watched transactions; none otherwise.
+     */
+    long accepted() {
+        return began == null ? 0 : began.flags();
     }
 
     /**
@@ -225,7 +271,9 @@ public final class TransactionScope {
      * @since 1.16
      */
     public @Nullable String beganAt() {
-        return beganAt;
+        // Rendered when asked for, which is when a transaction is reported: reading the frames is what the walk
+        // costs every suspending transaction, and naming one is left to the few that are reported.
+        return began == null ? null : began.site();
     }
 
     /**

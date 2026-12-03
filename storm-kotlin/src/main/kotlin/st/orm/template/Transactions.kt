@@ -218,14 +218,16 @@ public suspend fun <T> transaction(
     }
     val failures = mutableListOf<Throwable>()
     var rerun = 0
+    var firstAttempt: TransactionScope? = null
     while (true) {
-        val attempt = Attempt()
+        val attempt = Attempt(firstAttempt)
         try {
             return runAttempt(dispatcher, options, resolvedPropagation, scopeOptions, attempt, block)
         } catch (failure: Throwable) {
             if (!attempt.transientFailure || rerun == retries) {
                 throw TransactionRetries.withEarlierFailures(failure, failures)
             }
+            firstAttempt = firstAttempt ?: attempt.scope
             failures += failure
             rerun++
             TransactionRetries.logRerun(rerun, retries, failure)
@@ -237,9 +239,12 @@ public suspend fun <T> transaction(
 }
 
 /**
- * The outcome of one attempt of a block that reruns: whether it failed transiently.
+ * One attempt of a block that reruns: the scope of the block's first attempt when this one is a rerun, the scope the
+ * attempt ran in, and whether it failed transiently. The pause before a rerun suspends the block, so a rerun starts
+ * with nothing of its caller on the stack and takes what the first attempt's scope read from it.
  */
-private class Attempt {
+private class Attempt(val firstAttempt: TransactionScope?) {
+    var scope: TransactionScope? = null
     var transientFailure: Boolean = false
 }
 
@@ -257,7 +262,13 @@ private suspend fun <T> runAttempt(
 ): T {
     val currentContext = currentCoroutineContext()
     val parentScope = TransactionScope.current()
-    val scope = TransactionScope.create(scopeOptions, true, parentScope)
+    val firstAttempt = attempt?.firstAttempt
+    val scope = if (firstAttempt == null) {
+        TransactionScope.create(scopeOptions, true, parentScope)
+    } else {
+        TransactionScope.createRerun(scopeOptions, true, parentScope, firstAttempt)
+    }
+    attempt?.scope = scope
     val parentCallbacks = currentContext[CallbacksKey]?.callbacks
     // A block joins the callbacks of the enclosing block only when it joins that block's transaction; a block inside
     // one that runs without a transaction starts a transaction of its own and settles its own callbacks.

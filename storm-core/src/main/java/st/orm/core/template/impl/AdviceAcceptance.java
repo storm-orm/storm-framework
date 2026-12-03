@@ -15,30 +15,33 @@
  */
 package st.orm.core.template.impl;
 
-import static java.lang.StackWalker.Option.RETAIN_CLASS_REFERENCE;
 import static java.util.Objects.requireNonNullElse;
 
+import java.lang.StackWalker.StackFrame;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 import st.orm.AcceptAdvice;
 
 /**
- * Decides whether the application accepts a piece of advice, by {@link AcceptAdvice} on the entity the statement
- * reads or writes, or on a method or class on the statement's call path.
+ * Reads what the application accepts with {@link AcceptAdvice}: on the entity a statement reads or writes, and at
+ * the call site a piece of advice is reported under.
  *
- * <p>A frame counts through its method and its class. A lambda counts as the method that declares it, an anonymous
- * class or a Kotlin interface's default implementations as the class that declares them, and a repository proxy as
- * the repository interface it implements.</p>
+ * <p>What is accepted is a set of advice, held as the bits of a {@code long}, one per piece of {@link Advice}, so
+ * what several frames accept is joined with {@code |} and one read of a call site answers for every piece of advice
+ * at once.</p>
  *
- * <p>The decision is made once per statement shape and piece of advice, from the execution that first asks, and only
- * for advice the log would otherwise report; a statement without advice never gets here. The record of decisions
- * holds at most {@link AdviceLog#MAX_REPORTED} entries and starts over when full.</p>
+ * <p>A frame accepts through its method and its class. A lambda counts as the method that declares it, through every
+ * lambda or coroutine it is declared in, an anonymous class or a Kotlin interface's default implementations as the
+ * class that declares them, and a repository proxy as the repository interface it implements.</p>
+ *
+ * <p>Nothing is decided here and nothing is remembered about a decision: a caller asks the entity, which costs no
+ * walk, and the frames of the call site it reports under, which {@link CallSiteCapture} reads while they are on the
+ * stack. What a class declares is read once per class.</p>
  *
  * @since 1.16
  */
@@ -47,147 +50,158 @@ final class AdviceAcceptance {
     private AdviceAcceptance() {
     }
 
-    private static final StackWalker WALKER = StackWalker.getInstance(RETAIN_CLASS_REFERENCE);
+    /** Every piece of advice, as an annotation without values accepts. */
+    private static final long EVERYTHING = -1L;
 
     /** Packages whose classes never carry the annotation, skipped without reading them. */
     private static final List<String> SKIPPED = List.of("java.", "jdk.", "sun.", "kotlin.", "kotlinx.",
             "org.springframework.", "org.apache.", "org.junit.", "io.ktor.", "io.netty.", "org.eclipse.jetty.");
 
-    /** The advice accepted where an annotation is, or {@code null} where none is. */
-    private record Accepted(List<String> anchors) {
-
-        boolean accepts(Advice advice) {
-            return anchors.isEmpty() || anchors.contains(advice.anchor());
+    /** Returns the advice an annotation accepts; none where there is no annotation. */
+    private static long accepted(@Nullable AcceptAdvice annotation) {
+        if (annotation == null) {
+            return 0;
         }
-
-        /** Joins what two overloads of a method accept. */
-        Accepted and(Accepted other) {
-            if (anchors.isEmpty() || other.anchors.isEmpty()) {
-                return new Accepted(List.of());
+        if (annotation.value().length == 0) {
+            return EVERYTHING;
+        }
+        long accepted = 0;
+        for (var anchor : annotation.value()) {
+            for (var advice : Advice.values()) {
+                // A value that names no advice is ignored.
+                if (advice.anchor().equals(anchor)) {
+                    accepted |= bit(advice);
+                }
             }
-            var joined = new ArrayList<>(anchors);
-            joined.addAll(other.anchors);
-            return new Accepted(List.copyOf(joined));
         }
-
-        static @Nullable Accepted of(@Nullable AcceptAdvice annotation) {
-            return annotation == null ? null : new Accepted(List.of(annotation.value()));
-        }
+        return accepted;
     }
 
-    /** What a class accepts: on the class itself, and on its methods by name. */
-    private record Declared(@Nullable Accepted type, Map<String, Accepted> methods) {}
+    private static long bit(Advice advice) {
+        return 1L << advice.ordinal();
+    }
+
+    /** What a class accepts: on the class itself, and on its methods by name, the overloads of a name joined. */
+    private record Declared(long type, Map<String, Long> methods) {}
 
     private static final ClassValue<Declared> DECLARED = new ClassValue<>() {
         @Override
         protected Declared computeValue(Class<?> type) {
-            Map<String, Accepted> methods = new HashMap<>();
+            Map<String, Long> methods = new HashMap<>();
             try {
                 for (Method method : type.getDeclaredMethods()) {
-                    var accepted = Accepted.of(method.getAnnotation(AcceptAdvice.class));
-                    if (accepted != null) {
-                        methods.merge(method.getName(), accepted, Accepted::and);
+                    long accepted = accepted(method.getAnnotation(AcceptAdvice.class));
+                    if (accepted != 0) {
+                        methods.merge(method.getName(), accepted, (first, second) -> first | second);
                     }
                 }
-                return new Declared(Accepted.of(type.getAnnotation(AcceptAdvice.class)), Map.copyOf(methods));
+                return new Declared(accepted(type.getAnnotation(AcceptAdvice.class)), Map.copyOf(methods));
             } catch (LinkageError e) {
                 // A class whose methods cannot be resolved accepts nothing.
-                return new Declared(null, Map.of());
+                return new Declared(0, Map.of());
             }
         }
     };
 
-    private record Decision(long shapeId, Advice advice) {}
-
-    private static final Map<Decision, Boolean> DECIDED = new ConcurrentHashMap<>();
-
     /**
-     * Returns whether the entity accepts its own design advice.
+     * Returns whether a set of accepted advice holds the advice.
      *
+     * @param accepted the accepted advice, as {@link #accepted(Class)} and {@link #accepted(StackFrame)}
+     *                 return it.
      * @param advice the advice.
-     * @param entity the entity the advice is about.
-     * @return {@code true} if the entity accepts the advice.
-     */
-    static boolean accepts(Advice advice, Class<?> entity) {
-        var accepted = DECLARED.get(entity).type();
-        return accepted != null && accepted.accepts(advice);
-    }
-
-    /**
-     * Returns whether the application accepts advice on the executing statement, by the type it reads or writes or
-     * by its call path; decided once per shape.
-     *
-     * @param advice the advice.
-     * @param shapeId the statement's shape, or {@code 0} when it has none, which is decided at every execution.
-     * @param dataType the type the statement reads or writes, or {@code null} when none.
      * @return {@code true} if the advice is accepted.
      */
-    static boolean accepts(Advice advice, long shapeId, @Nullable Class<?> dataType) {
-        if (shapeId == 0) {
-            return decide(advice, dataType);
-        }
-        var decision = new Decision(shapeId, advice);
-        var decided = DECIDED.get(decision);
-        if (decided != null) {
-            return decided;
-        }
-        if (DECIDED.size() >= AdviceLog.MAX_REPORTED) {
-            DECIDED.clear();
-        }
-        boolean accepted = decide(advice, dataType);
-        DECIDED.put(decision, accepted);
-        return accepted;
+    static boolean accepts(long accepted, Advice advice) {
+        return (accepted & bit(advice)) != 0;
     }
 
-    private static boolean decide(Advice advice, @Nullable Class<?> dataType) {
-        if (dataType != null && accepts(advice, dataType)) {
-            return true;
-        }
-        return WALKER.walk(frames -> frames.anyMatch(frame ->
-                accepts(advice, frame.getDeclaringClass(), frame.getMethodName())));
+    /**
+     * Returns the advice a type accepts: an entity for the statements that read or write it, and for its own design
+     * advice.
+     *
+     * @param type the type the advice is about.
+     * @return the accepted advice.
+     */
+    static long accepted(Class<?> type) {
+        return DECLARED.get(type).type();
     }
 
-    private static boolean accepts(Advice advice, Class<?> type, String method) {
+    /**
+     * A class whose annotations count for the frames of a class, with the method such a frame stands for there, or
+     * {@code null} where it stands for its own method.
+     */
+    private record Standing(Declared declared, @Nullable String method) {}
+
+    /**
+     * Where the frames of a class stand, read once per class: only the classes that carry an annotation, so the
+     * frames of a class without one, which is nearly every frame, are passed without reading their method.
+     */
+    private static final ClassValue<List<Standing>> STANDINGS = new ClassValue<>() {
+        @Override
+        protected List<Standing> computeValue(Class<?> type) {
+            var standings = new ArrayList<Standing>();
+            collect(type, null, standings);
+            return List.copyOf(standings);
+        }
+    };
+
+    private static void collect(Class<?> type, @Nullable String method, List<Standing> standings) {
         if (Proxy.isProxyClass(type)) {
             for (var repository : type.getInterfaces()) {
-                if (accepts(advice, DECLARED.get(repository), method)) {
-                    return true;
-                }
+                add(DECLARED.get(repository), method, standings);
             }
-            return false;
-        }
-        // A subclass generated at runtime, such as the proxy Spring puts around a transactional service, carries
-        // none of the annotations of the class it extends; it counts as that class.
-        if (type.getName().contains("$$")) {
-            return accepts(advice, requireNonNullElse(type.getSuperclass(), Object.class), method);
+            return;
         }
         var name = type.getName();
+        // A subclass generated at runtime, such as the proxy Spring puts around a transactional service, carries
+        // none of the annotations of the class it extends; it counts as that class.
+        if (name.contains("$$")) {
+            collect(requireNonNullElse(type.getSuperclass(), Object.class), method, standings);
+            return;
+        }
         for (var skipped : SKIPPED) {
             if (name.startsWith(skipped)) {
-                return false;
+                return;
             }
         }
-        var declared = DECLARED.get(type);
-        if (accepts(advice, declared, method)) {
-            return true;
-        }
+        add(DECLARED.get(type), method, standings);
         // An anonymous or local class, such as a lambda or a coroutine, and a Kotlin interface's default
-        // implementations, count as the method and class that declare them.
+        // implementations, count as the method and class that declare them, through every lambda or coroutine a
+        // lambda is declared in: none of the enclosing frames need be on the stack, as when a coroutine is launched.
         Class<?> enclosing = type.getEnclosingClass();
         if (enclosing == null || !(type.isAnonymousClass() || type.isLocalClass()
                 || type.getSimpleName().equals("DefaultImpls"))) {
-            return false;
+            return;
         }
         Method enclosingMethod = type.getEnclosingMethod();
-        return accepts(advice, DECLARED.get(enclosing), enclosingMethod != null ? enclosingMethod.getName() : method);
+        collect(enclosing, enclosingMethod != null ? enclosingMethod.getName() : method, standings);
     }
 
-    private static boolean accepts(Advice advice, Declared declared, String method) {
-        if (declared.type() != null && declared.type().accepts(advice)) {
-            return true;
+    private static void add(Declared declared, @Nullable String method, List<Standing> standings) {
+        if (declared.type() != 0 || !declared.methods().isEmpty()) {
+            standings.add(new Standing(declared, method));
         }
-        var accepted = declared.methods().get(declaringMethod(method));
-        return accepted != null && accepted.accepts(advice);
+    }
+
+    /**
+     * Returns the advice a frame accepts: by its method and its class, or by the method and class it stands for.
+     *
+     * @param frame a frame of a walk that retains the class references.
+     * @return the accepted advice.
+     */
+    static long accepted(StackFrame frame) {
+        var standings = STANDINGS.get(frame.getDeclaringClass());
+        long accepted = 0;
+        // Nearly every frame: its class carries no annotation, so its method is not read.
+        for (var standing : standings) {
+            var declared = standing.declared();
+            accepted |= declared.type();
+            if (!declared.methods().isEmpty()) {
+                String method = standing.method() != null ? standing.method() : frame.getMethodName();
+                accepted |= declared.methods().getOrDefault(declaringMethod(method), 0L);
+            }
+        }
+        return accepted;
     }
 
     /**
@@ -201,10 +215,5 @@ final class AdviceAcceptance {
         }
         int end = method.indexOf('$');
         return end <= 0 ? method : method.substring(0, end);
-    }
-
-    /** Forgets the decisions made. */
-    static void reset() {
-        DECIDED.clear();
     }
 }

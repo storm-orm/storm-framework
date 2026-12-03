@@ -12,6 +12,14 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a suspending `transaction { }` ignoring `@AcceptAdvice("idle-transaction")` on the method that runs it (#930). A rerun after a transient failure is accepted, and named, where the first attempt began.
+- Fixed `@AcceptAdvice` depending on which caller ran first and, in suspending code, on what suspended before (#931). Advice is accepted on the entity, or at the call site its log line names: the method at that line or its class, and the repository method or interface after `->`. A method that accepts no longer hides the advice of another method that issues the same statement.
+- Upgrade note: `@AcceptAdvice` on a method further up the call path than the one the log line names no longer accepts; move it to that method, its class or the entity. `writes-without-transaction` is accepted on the entity only.
+
+## [1.16.0] - 2026-12-01
+
 A significant release, built around ease of use and performance. Search gains `suggest` and a match form per column that finds the same rows on every database and leaves the column bare where an ordinary index serves it. Semi-joins and anti-joins filter through related tables without adding rows, a join takes a condition or a predicate, a predicate compares two columns, and `update()` updates rows by condition. A refused constraint throws a typed `IntegrityViolationException`, an entity can be validated before the write, a transactional block reruns on a transient failure, and statement advice names what a statement, a transaction or a unit of work should change. Storm spends less time per statement and repositories on Java 24 run without reflection. Several changes alter behaviour code may rely on; the upgrade notes say how to adapt.
 
 ### Queries

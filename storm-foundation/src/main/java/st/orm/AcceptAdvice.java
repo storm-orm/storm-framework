@@ -25,12 +25,13 @@ import java.lang.annotation.Target;
 /**
  * Accepts advice for the annotated entity, repository, class or method, so the advice log stops reporting it there.
  *
- * <p>Advice on a statement is accepted when the entity the statement reads or writes accepts it, or when a method or
- * class on the statement's call path does: the service method that issues a query, or a repository interface or one
- * of its methods, including the methods a repository inherits. Advice on a transaction is accepted on the method
- * that runs it, through the proxy Spring puts around a transactional service as well. An entity's own design advice
- * is accepted on the entity. The slow statement log and the performance summary still show accepted advice, labelled
- * {@code accepted:}.</p>
+ * <p>Advice on a statement is accepted when the entity the statement reads or writes accepts it, or at the call site
+ * the advice is reported under: the method that issues the statement or its class, such as the service method that
+ * calls a repository or runs a query it built, and the repository method or interface the statement runs through,
+ * including the methods a repository inherits. Advice on a transaction is accepted on the method that runs it or its
+ * class, through the proxy Spring puts around a transactional service as well. A method further up the call path
+ * does not accept either, so the answer depends on the code alone. Advice a summary gives on a unit of work, and an
+ * entity's own design advice, are accepted on the entity. The slow statement log still shows accepted advice.</p>
  *
  * <p>Without values, every piece of advice is accepted. With values, only the advice they name is accepted, by the
  * anchor its log line links to, such as {@code page-count} in {@code https://orm.st/docs/advice#page-count}. A value

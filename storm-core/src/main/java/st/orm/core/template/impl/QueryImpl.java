@@ -66,6 +66,7 @@ import st.orm.core.template.PreparedQuery;
 import st.orm.core.template.Query;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate.Parameter;
+import st.orm.core.template.impl.CallSiteCapture.BuiltBy;
 import st.orm.spi.QueryContext;
 import st.orm.spi.QueryContext.ExecutionKind;
 import st.orm.spi.QueryObserver;
@@ -1456,7 +1457,7 @@ class QueryImpl implements Query, KeyedQuery {
                                     boolean readsRecords,
                                     @Nullable RepositoryCall call,
                                     boolean upsertTakesGeneratedKey,
-                                    @Nullable String builtBy,
+                                    @Nullable BuiltBy builtBy,
                                     @Nullable IndexUsage indexUsage,
                                     @Nullable DataSource dataSource)
             implements QueryContext {
