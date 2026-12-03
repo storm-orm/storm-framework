@@ -318,8 +318,9 @@ public class SqlLogRendererTest {
 
     @Test
     @AcceptAdvice("writes-without-transaction")
-    public void relatedWritesAcceptedOnTheMethodRunningTheUnitOfWorkDrawNoAdvice() {
-        assertEquals(List.of(), SqlLogRenderer.advisories(writes(false, Owner.class, Pet.class)));
+    public void relatedWritesAreNotAcceptedByTheMethodThatRendersTheSummary() {
+        // A summary is rendered wherever it is read, so its advice does not depend on who reads it.
+        assertEquals(1, SqlLogRenderer.advisories(writes(false, Owner.class, Pet.class)).size());
     }
 
     @Test

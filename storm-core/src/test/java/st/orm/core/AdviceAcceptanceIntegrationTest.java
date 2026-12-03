@@ -45,7 +45,7 @@ import st.orm.core.template.impl.AdviceLog;
 import st.orm.core.template.impl.AdviceLogTestSupport;
 
 /**
- * {@link AcceptAdvice} on the entity a statement reads, or on a method, class or repository on its call path, keeps
+ * {@link AcceptAdvice} on the entity a statement reads, or on the method, class or repository at its call site, keeps
  * the advice it names out of the advice log; other advice, and the same advice elsewhere, is still reported. Each
  * statement below reads a page of its own size, so each has a shape of its own.
  */

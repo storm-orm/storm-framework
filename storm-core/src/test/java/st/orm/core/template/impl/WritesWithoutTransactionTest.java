@@ -48,6 +48,10 @@ class WritesWithoutTransactionTest {
 
     public record Pet(@PK @Nullable Integer id, String name, @FK Owner owner) implements Entity<Integer> {}
 
+    /** A line of an audit trail, which stays when the work it describes fails, by design. */
+    @AcceptAdvice("writes-without-transaction")
+    public record OwnerAudit(@PK @Nullable Integer id, String change, @FK Owner owner) implements Entity<Integer> {}
+
     private ORMTemplate orm;
 
     @BeforeEach
@@ -57,6 +61,8 @@ class WritesWithoutTransactionTest {
             statement.execute("CREATE TABLE owner (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL)");
             statement.execute("CREATE TABLE pet (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL, "
                     + "owner_id INTEGER NOT NULL REFERENCES owner(id))");
+            statement.execute("CREATE TABLE owner_audit (id INTEGER AUTO_INCREMENT PRIMARY KEY, "
+                    + "change VARCHAR(50) NOT NULL, owner_id INTEGER NOT NULL REFERENCES owner(id))");
         }
         // Storm's own providers, whatever the module's test classpath registers for its other tests.
         orm = ORMTemplate.builder(h2)
@@ -105,9 +111,11 @@ class WritesWithoutTransactionTest {
     }
 
     @Test
-    @AcceptAdvice("writes-without-transaction")
-    void acceptedOnTheMethodRunningTheUnitOfWorkTheyAreNot() {
-        var summary = summary(this::ownerThenPet);
+    void acceptedOnTheTypeWrittenSecondTheyAreNot() {
+        var summary = summary(() -> {
+            var owner = orm.entity(Owner.class).insertAndFetch(new Owner(null, "Betty"));
+            orm.entity(OwnerAudit.class).insert(new OwnerAudit(null, "created", owner));
+        });
         assertFalse(summary.contains("advice:"), summary);
     }
 }

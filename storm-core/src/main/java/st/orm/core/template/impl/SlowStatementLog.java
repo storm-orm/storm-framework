@@ -694,8 +694,8 @@ public final class SlowStatementLog {
      * Reports, as a transaction returns its connection, what the advice log has to say on what it repeated, and
      * decides whether it held the connection idle for longer than the threshold: the time it held the connection
      * less the time its statements spent on it. A transaction that did is reported with the call site that began
-     * it, unless the method running it accepts the advice; the stack is walked for both only for a transaction that
-     * was idle too long.
+     * it, unless the method that runs it accepts the advice; for a blocking transaction, the stack is walked for
+     * both only once it was idle too long, while a suspending block read both from the stack as it was entered.
      *
      * @param record the record of the transaction.
      * @param now the moment the connection is returned.
@@ -704,9 +704,7 @@ public final class SlowStatementLog {
         long threshold = transactionThresholdNanos;
         long heldNanos = now - record.takenNanos();
         long idleNanos = heldNanos - record.busyNanos();
-        // The method that runs the transaction is still on the stack while the transaction completes.
-        boolean idle = threshold != 0 && idleNanos >= threshold
-                && !AdviceAcceptance.accepts(Advice.IDLE_TRANSACTION, 0, null);
+        boolean idle = threshold != 0 && idleNanos >= threshold && !record.acceptsIdle();
         long lockedIdleNanos = record.lockedIdleNanos(now);
         // Idle time is worth acting on where it is a fair part of the hold, or where the row locks were held through
         // enough of it to keep other transactions waiting; below that, the statements are the cost, and the

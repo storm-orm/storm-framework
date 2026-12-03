@@ -31,6 +31,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -190,6 +191,98 @@ class IdleTransactionLogTest {
         assertNull(TransactionScope.create(REQUIRED_OPTIONS, false, null).beganAt());
         SlowStatementLog.transactionThreshold(null);
         assertNull(TransactionScope.create(REQUIRED_OPTIONS, true, null).beganAt());
+    }
+
+    @Test
+    @AcceptAdvice("idle-transaction")
+    void aSuspendingScopeDecidesTheAcceptanceWhereItIsEnteredWhileTransactionsAreWatched() {
+        // The accepting method is on the stack as the block is entered, and gone by the time it completes.
+        var suspending = TransactionScope.create(REQUIRED_OPTIONS, true, null);
+        assertTrue(suspending.suspendMode());
+        assertTrue(acceptsIdle(suspending));
+        // A blocking scope leaves the decision to its completion.
+        assertFalse(acceptsIdle(TransactionScope.create(REQUIRED_OPTIONS, false, null)));
+        SlowStatementLog.transactionThreshold(null);
+        assertFalse(acceptsIdle(TransactionScope.create(REQUIRED_OPTIONS, true, null)));
+    }
+
+    @Test
+    void aSuspendingScopeIsNotAcceptedWhereNoFrameAcceptsTheAdvice() {
+        assertFalse(acceptsIdle(TransactionScope.create(REQUIRED_OPTIONS, true, null)));
+    }
+
+    @Test
+    void aRerunBeginsWhereTheFirstAttemptDid() {
+        var first = acceptedFirstAttempt();
+        // Created here, where nothing accepts the advice, as a rerun is created after its pause suspended the block.
+        var rerun = TransactionScope.createRerun(REQUIRED_OPTIONS, true, null, first);
+        assertTrue(rerun.suspendMode());
+        assertTrue(acceptsIdle(rerun));
+        assertEquals(first.beganAt(), rerun.beganAt());
+        // Not walked again, even where nothing is watched any more.
+        SlowStatementLog.transactionThreshold(null);
+        assertEquals(first.beganAt(), TransactionScope.createRerun(REQUIRED_OPTIONS, true, null, first).beganAt());
+    }
+
+    private static boolean acceptsIdle(TransactionScope scope) {
+        return AdviceAcceptance.accepts(scope.accepted(), Advice.IDLE_TRANSACTION);
+    }
+
+    @AcceptAdvice("idle-transaction")
+    private static TransactionScope acceptedFirstAttempt() {
+        return TransactionScope.create(REQUIRED_OPTIONS, true, null);
+    }
+
+    @Test
+    void aClassDeclaredInAClassOfAnAcceptingMethodAcceptsWithNeitherOnTheStack() {
+        // As a coroutine launched from a lambda runs: with the lambda's frame and the method's both gone.
+        assertTrue(acceptsIdle(declaredTwoClassesDeepInAnAcceptingMethod().get()));
+    }
+
+    @AcceptAdvice("idle-transaction")
+    private static Supplier<TransactionScope> declaredTwoClassesDeepInAnAcceptingMethod() {
+        return new Supplier<Supplier<TransactionScope>>() {
+            @Override
+            public Supplier<TransactionScope> get() {
+                return new Supplier<>() {
+                    @Override
+                    public TransactionScope get() {
+                        return TransactionScope.create(REQUIRED_OPTIONS, true, null);
+                    }
+                };
+            }
+        }.get();
+    }
+
+    /** Accepts the advice for the transactions its methods run. */
+    @AcceptAdvice("idle-transaction")
+    static class AcceptingService {
+        TransactionScope begin() {
+            return TransactionScope.create(REQUIRED_OPTIONS, true, null);
+        }
+    }
+
+    /** Named as a subclass generated at runtime is, such as the proxy Spring puts around a service. */
+    static class AcceptingService$$Generated extends AcceptingService {
+        @Override
+        TransactionScope begin() {
+            return TransactionScope.create(REQUIRED_OPTIONS, true, null);
+        }
+    }
+
+    /** Accepts another piece of advice, and so not the one on its transactions. */
+    @AcceptAdvice("deep-offset")
+    static class OtherwiseAcceptingService {
+        TransactionScope begin() {
+            return TransactionScope.create(REQUIRED_OPTIONS, true, null);
+        }
+    }
+
+    @Test
+    void aSuspendingScopeIsAcceptedOnTheClassOfTheMethodThatRunsIt() {
+        assertTrue(acceptsIdle(new AcceptingService().begin()));
+        assertTrue(acceptsIdle(new AcceptingService$$Generated().begin()));
+        assertFalse(acceptsIdle(new OtherwiseAcceptingService().begin()));
     }
 
     @Test

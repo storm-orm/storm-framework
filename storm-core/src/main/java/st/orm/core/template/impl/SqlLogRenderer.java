@@ -124,9 +124,10 @@ public final class SqlLogRenderer {
             }
             if (!statement.transactional() && writes(statement.operation(), statement.upsert())) {
                 for (var target : ForeignKeyTargets.of(dataType)) {
-                    // Accepted on the type written second, or on the method or class running the unit of work.
-                    if (writtenOutside.contains(target)
-                            && !AdviceAcceptance.accepts(Advice.WRITES_WITHOUT_TRANSACTION, 0, dataType)) {
+                    // Accepted on the type written second: the advice names two types and no call site, and a
+                    // summary is rendered wherever it is read, so its advice is a function of the summary alone.
+                    if (writtenOutside.contains(target) && !AdviceAcceptance.accepts(
+                            AdviceAcceptance.accepted(dataType), Advice.WRITES_WITHOUT_TRANSACTION)) {
                         relatedWrites.add(target.getSimpleName() + "\u0000" + dataType.getSimpleName());
                     }
                 }
