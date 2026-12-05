@@ -56,7 +56,7 @@ const CODE_STORM_UPSERT = [
 ].join('');
 
 const SQL_STORM_UPSERT = [
-  QC('-- PostgreSQL'), '\n',
+  QC('-- PostgreSQL, SQLite'), '\n',
   QK('INSERT INTO'), ' city (code, name, population)\n',
   QK('VALUES'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
   QK('ON CONFLICT'), ' (code) ', QK('DO UPDATE SET'), ' name = EXCLUDED.name, population = EXCLUDED.population\n\n',

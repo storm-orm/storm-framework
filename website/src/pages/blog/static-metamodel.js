@@ -13,23 +13,23 @@ const BODY = `
 <div class="art">
   <div class="crumbs"><a href="/blog/">Blog</a><span class="sep">/</span>The static metamodel</div>
   <h1>The static <span class="grad">metamodel</span></h1>
-  <p class="dek">Every entity you write gets a metamodel class generated at compile time. It is a small part of the design, and it is why type safety and speed in ST/ORM come from the same decision.</p>
+  <p class="dek">With KSP or the annotation processor in your build, every entity gets a metamodel class generated at compile time. It is a small class, and it is where both the type safety and much of the speed of ST/ORM come from.</p>
   <div class="meta"><span>March 3, 2026</span><span>Internals</span><span>4 min read</span></div>
 
   <h2>A generated metamodel class</h2>
-  <p>For an entity like <code>City</code>, ST/ORM generates a small metamodel class, <code>City_</code>, at compile time, and you write nothing in it by hand. The metamodel does not define the data model. It exposes the database-backed shape of the entity to application code, with one typed handle per field and one per relationship for the columns and paths you can reach from that row. It is regenerated whenever the entity changes, so it stays in step with the entity it describes.</p>
+  <p>For an entity like <code>City</code>, the build generates <code>City_</code>, and you never edit it. It holds a typed handle for each field and each relationship, so every column and path you can reach from a city has a name the compiler knows. The metamodel does not define your data model. The entity does that, and the metamodel is regenerated whenever the entity changes.</p>
 
-  <h2>Type safety you cannot forget to ask for</h2>
-  <p>Those handles are real, typed code, so the compiler checks every reference a query is built from. In <code>User_.city.name eq "Sunnyvale"</code> the path is one the compiler knows, where a string would only happen to match a column. A renamed field, a broken path, or a wrong type becomes a build error instead of something you find in production. This is the same generated metamodel that lets <a class="tlink" href="/blog/data-layer-first-principles">a relationship become a query across the graph</a>, and that keeps <a class="tlink" href="/blog/stop-hiding-my-sql">real SQL templates checked</a> against known fields and types. There is nothing to opt in to, since the references only exist in this typed form.</p>
+  <h2>Type-checked references</h2>
+  <p>Because the handles are ordinary typed code, the compiler checks every reference a query is built from. In <code>User_.city.name eq "Sunnyvale"</code> the path is one the compiler knows, where a string would only match a column by luck. Rename a field, break a path or compare against the wrong type, and the build fails instead of a request in production. The same metamodel lets <a class="tlink" href="/blog/data-layer-first-principles">a query follow a relationship across the graph</a>, and keeps <a class="tlink" href="/blog/stop-hiding-my-sql">SQL templates checked</a> against real fields and types.</p>
 
   <h2>Generated paths, not reflection</h2>
-  <p>The other half is what the runtime no longer has to do. Many ORMs discover your fields by reflection: while the program runs, they ask the class what it has, then read and write fields through that reflective handle. This works, but it is slower than plain field access, and it moves a class of errors from the compiler to the first request that reaches the path. ST/ORM already holds the metamodel as generated code, so the paths are known ahead of time and reading or writing a field is direct generated access, with no per-row reflective lookup in the way.</p>
+  <p>The other half is what the runtime no longer has to do. Many ORMs find your fields by reflection while the program runs: they ask the class what it has, then read and write through reflective handles. That works, but it is slower than plain field access, and it turns some mistakes into errors on the first request that reaches the path. With a generated metamodel the paths are known ahead of time, and reading or writing a field is a direct call into generated code.</p>
 
   <h2>Where it pays off: hydration</h2>
-  <p>You notice this most in hydration, the step that turns a result row into an entity. It runs for every row of every query, so it has to be fast. With a generated metamodel, hydration is generated code as well. Each column is read through a known path into the right constructor argument, and nothing asks the class at runtime what to do with it. Without per-row reflection to pay for, the mapping runs close to the cost of the work itself.</p>
+  <p>Hydration, turning a result row into an entity, is where this shows most, because it runs for every row of every query. For a generated type, hydration is generated code too: each column goes through a known path into the right constructor argument, and nothing asks the class at runtime what to do. A type without a generated metamodel, such as an ad-hoc result class, still works. ST/ORM then builds it through its constructor by reflection.</p>
 
-  <h2>One decision</h2>
-  <p>Both properties come from generating the model's shape once, at compile time. The compiler checks your queries against it, and the runtime skips reflection entirely, so there are no two features to balance against each other. Everything downstream, from a query predicate to change detection, uses those generated paths instead of discovering fields at runtime.</p>
+  <h2>Generated once, used twice</h2>
+  <p>Type safety and speed both come from generating the model's shape once, at compile time. The compiler checks your queries against it, and at runtime hydration and change detection read through it instead of looking fields up by reflection.</p>
 
   <div class="cta">
     <a href="/docs/metamodel" class="btn primary">The metamodel →</a>

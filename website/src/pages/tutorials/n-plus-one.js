@@ -80,7 +80,7 @@ const CODE_STORM_LOOP = [
 
 const SQL_STORM_LOOP = [
   QC('-- findAll() loads the owner graph in the same round trip'), '\n',
-  QK('SELECT'), ' p.id, p.name, p.birth_date, o.id, o.first_name, o.last_name\n',
+  QK('SELECT'), ' p.id, p.name, p.birth_date, p.owner_id, o.first_name, o.last_name\n',
   QK('FROM'), ' pet p\n',
   QK('INNER JOIN'), ' owner o ', QK('ON'), ' p.owner_id = o.id\n',
   QC('-- 50 pets of 50 owners: 1 round trip'),
@@ -107,7 +107,7 @@ const CODE_STORM_FETCH_PLAN = [
 
 const SQL_STORM_FETCH_PLAN = [
   QC('-- the ref field is unchanged; this query joins the owner'), '\n',
-  QK('SELECT'), ' p.id, p.name, p.birth_date, o.id, o.first_name, o.last_name\n',
+  QK('SELECT'), ' p.id, p.name, p.birth_date, p.owner_id, o.first_name, o.last_name\n',
   QK('FROM'), ' pet p\n',
   QK('INNER JOIN'), ' owner o ', QK('ON'), ' p.owner_id = o.id',
 ].join('');
@@ -171,7 +171,7 @@ ${navHtml('tutorials')}
   <p><code>Owner</code> means loaded, <code>Ref&lt;Owner&gt;</code> means not loaded. A loop that calls <code>fetch()</code> per row is an N+1, and the call is in the code where a reviewer sees it. A <code>Ref</code> fetched twice queries once, and inside a transaction <code>fetch()</code> first checks the <a class="tlink" href="/docs/entity-cache">entity cache</a>, so an owner an earlier read already loaded usually costs no query.</p>
   <p>A query whose caller does need the owners says so with <code>fetch(...)</code>. The field stays a <code>Ref</code>, and the refs come back loaded from the same statement:</p>
   ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_FETCH_PLAN, sql: SQL_STORM_FETCH_PLAN})}
-  <p>Read a resolved ref with <code>getOrThrow()</code>. It never queries, so if someone removes the <code>fetch(...)</code>, the code fails at that line instead of turning into one query per row. In development, Storm also reports the loop itself: a transaction that fetches ten or more references of one type one at a time draws <code>repeated-fetch</code> advice in the log, with the call site and the time the fetches took. See <a class="tlink" href="/tutorials/advice">Statement advice</a>.</p>
+  <p>Read a resolved ref with <code>getOrThrow()</code>. It never queries, so if someone removes the <code>fetch(...)</code>, the code fails at that line instead of turning into one query per row. In development, Storm also reports the loop itself: a transaction that fetches ten or more references of one type one at a time, for 50 ms or more in total, draws <code>repeated-fetch</code> advice in the log, with the call site and the time the fetches took. See <a class="tlink" href="/tutorials/advice">Statement advice</a>.</p>
 
   <h2><span class="hno">06</span>Prove it in a test</h2>
   <p>A query count is something a test can assert. Storm's test module captures the SQL a block runs, so a change that adds a query fails the build:</p>

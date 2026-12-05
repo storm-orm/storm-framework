@@ -94,8 +94,8 @@ const CODE_STORM_FETCH = [
 
 const CODE_STORM_REMOVE = [
   C('// remove deletes exactly what you pass, children before parents\n'),
-  P('orm.'), F('writeSet'), P('().'), F('remove'), P('(owner, wolfie, visit)\n'),
-  C('// executed as: visit, wolfie, owner\n'), P('\n'),
+  P('orm.'), F('writeSet'), P('().'), F('remove'), P('(saved.pet.owner, saved.pet, saved)\n'),
+  C('// executed as: visit, pet, owner\n'), P('\n'),
   C('// reactive cleanup of dependents is the schema\'s job:\n'),
   C('// pet.owner_id REFERENCES owner(id) ON DELETE CASCADE'),
 ].join('');

@@ -30,22 +30,23 @@ const CODE_CONFIG = [
 ].join('');
 
 const CODE_DISTINCT = [
-  C('// Owners with a pet called Leo\n'),
+  C('// Owners with a cat, each once\n'),
   K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
   P('    .'), F('select'), P('()\n'),
-  P('    .'), F('innerJoin'), P('<'), T('Pet'), P('>().'), F('on'), P('<'), T('Owner'), P('>()\n'),
-  P('    .'), F('where'), P('('), T('Pet_'), P('.name '), F('eq'), P(' '), S('"Leo"'), P(')\n'),
   P('    .'), F('distinct'), P('()\n'),
+  P('    .'), F('innerJoin'), P('<'), T('Pet'), P('>().'), F('on'), P('<'), T('Owner'), P('>()\n'),
+  P('    .'), F('where'), P('('), T('Pet_'), P('.type.name '), F('eq'), P(' '), S('"cat"'), P(')\n'),
   P('    .resultList'),
 ].join('');
 
 const LOG_DISTINCT = [
-  P('SQL advice (SELECT Owner): 0.46 ms in database, 3 rows, OwnerService.kt:42\n'),
+  P('SQL advice (SELECT Owner): 0.52 ms in database, 2 rows, OwnerService.kt:42\n'),
   M('	SELECT DISTINCT o.id, o.first_name, o.last_name, …\n'),
   M('	FROM owner o\n'),
   M('	INNER JOIN pet p ON p.owner_id = o.id\n'),
-  M('	WHERE p.name = ?\n'),
-  M('	shape: 919b615157cb9fda\n'),
+  M('	INNER JOIN pet_type pt ON p.type_id = pt.id\n'),
+  M('	WHERE pt.name = ?\n'),
+  M('	shape: f92a63a6937a0452\n'),
   P('	'), K('advice:'), P(' the join to Pet repeats each row once per related row, and DISTINCT removes the copies afterwards.\n'),
   P('		'), K('fix:'), P(' semiJoin(Pet) filters by Pet without repeating rows, so the query needs no DISTINCT.\n'),
   P('		'), K('see:'), P(' https://orm.st/docs/advice#distinct-over-join'),
@@ -55,14 +56,18 @@ const CODE_SEMI = [
   K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
   P('    .'), F('select'), P('()\n'),
   P('    .'), F('semiJoin'), P('<'), T('Pet'), P('>().'), F('on'), P('<'), T('Owner'), P('>()\n'),
-  P('    .'), F('where'), P('('), T('Pet_'), P('.name '), F('eq'), P(' '), S('"Leo"'), P(')\n'),
+  P('    .'), F('where'), P('('), T('Pet_'), P('.type.name '), F('eq'), P(' '), S('"cat"'), P(')\n'),
   P('    .resultList'),
 ].join('');
 
 const SQL_SEMI = [
   QK('SELECT'), ' o.id, o.first_name, o.last_name, …\n',
   QK('FROM'), ' owner o\n',
-  QK('WHERE EXISTS'), ' (', QK('SELECT'), ' 1 ', QK('FROM'), ' pet p ', QK('WHERE'), ' p.owner_id = o.id ', QK('AND'), ' p.name = ', QQ('?'), ')\n',
+  QK('WHERE EXISTS'), ' (\n',
+  '  ', QK('SELECT'), ' 1 ', QK('FROM'), ' pet p\n',
+  '  ', QK('INNER JOIN'), ' pet_type pt ', QK('ON'), ' p.type_id = pt.id\n',
+  '  ', QK('WHERE'), ' p.owner_id = o.id ', QK('AND'), ' pt.name = ', QQ('?'), '\n',
+  ')\n',
   QC('-- each owner once, nothing to remove afterwards'),
 ].join('');
 
@@ -158,11 +163,11 @@ ${navHtml('tutorials')}
   <p>At <code>INFO</code> the advice log reports each piece of advice once. At <code>DEBUG</code> it reports it once per statement shape, which gives you a list to work through after a test run.</p>
 
   <h2><span class="hno">04</span>Advice on a statement</h2>
-  <p>The front desk wants every owner with a pet called Leo. A join plus <code>distinct</code> is the usual way to write that:</p>
+  <p>The clinic mails a reminder about cat flu to every owner with a cat. The owner of two cats should get one letter, not two, so a join plus <code>distinct</code> is the usual way to write it:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_DISTINCT})}
   <p>In development, the advice log reports it the first time the statement runs:</p>
   ${editor({file: 'console', tag: 'st.orm.sql.advice', code: LOG_DISTINCT})}
-  <p>The join returns an owner once per matching pet, and <code>DISTINCT</code> sorts or hashes the whole result to remove the copies. A semi-join keeps each owner that has a matching pet, once:</p>
+  <p>The join returns an owner once per cat, and <code>DISTINCT</code> sorts or hashes the whole result to remove the copies. A semi-join keeps each owner that has a cat, once. The path to the pet type is joined inside the subquery:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_SEMI, sql: SQL_SEMI})}
   <p>Every line has the same layout: what the statement costs, a <code>fix:</code>, and a <code>see:</code> link to a section that explains the trade-off. The links stay valid as long as Storm gives the advice. The same mechanism catches a <code>limit</code> without an <code>orderBy</code> (correctness), an offset of a thousand rows or more (use <code>scroll</code>), and an <code>IN</code> list that runs in many lengths and fills the database's plan cache.</p>
 

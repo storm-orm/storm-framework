@@ -528,7 +528,7 @@ Pick the form by the direction of the relation and by whether the related rows b
 | The query needs | Use |
 |-----------------|-----|
 | A column of a row the root references (to-one: a pet's owner) | A path: `where(Pet_.owner.lastName, EQUALS, "Davis")`, no join |
-| The rows **with** a related row matching a condition (to-many: owners of a pet named Leo) | `semiJoin(Pet.class).on(Owner.class)` with the condition in `where` |
+| The rows **with** a related row matching a condition (to-many: owners of a cat) | `semiJoin(Pet.class).on(Owner.class)` with the condition in `where` |
 | A search over the row and its related rows (owner name and pet names) | `semiJoin(Pet.class).on(Owner.class)` with `it.search(input, Owner_.lastName, Pet_.name)` |
 | The rows **without** a related row matching a condition (pets that never had a rabies shot) | `antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))` |
 | The rows with a related row that references a row matching a condition (to-many, then to-one: owners who sat a pet named Leo) | `semiJoin(PetSitting.class).on(Owner.class)` with a path through the related row's foreign key in `where`: `where(PetSitting_.pet.name, EQUALS, "Leo")`, never a second semi-join |
@@ -587,17 +587,17 @@ Reach for an explicit join when a path cannot express the query:
 **Filter by the to-many side with `semiJoin` or `antiJoin`, never with a join and `distinct`.** A join to the many side returns a row per related row, which takes `distinct` to undo, and a `DISTINCT` query can only order by the columns it selects.
 
 ```java
-// ✅ Owners of a Leo, each once
+// ✅ Owners of a cat, each once
 owners.select()
     .semiJoin(Pet.class).on(Owner.class)
-    .where(Pet_.name, EQUALS, "Leo")
+    .where(Pet_.type.name, EQUALS, "cat")
     .getResultList();
 
-// ❌ A row per matching pet, folded back with distinct
+// ❌ A row per cat, folded back with distinct
 owners.select()
     .distinct()
     .innerJoin(Pet.class).on(Owner.class)
-    .where(Pet_.name, EQUALS, "Leo")
+    .where(Pet_.type.name, EQUALS, "cat")
     .getResultList();
 
 // ✅ Pets without a rabies shot: the anti-join's condition goes on the join, never in where

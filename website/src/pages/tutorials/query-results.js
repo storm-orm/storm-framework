@@ -37,20 +37,21 @@ const CODE_JPA_CONSTRUCTOR = [
 ].join('');
 
 const CODE_STORM_BUILDER = [
-  K('data class '), T('CityCount'), P('('), K('val '), P('city: '), T('String'), P(', '), K('val '), P('count: '), T('Long'), P(')\n\n'),
+  K('data class '), T('CityCount'), P('('), K('val '), P('city: '), T('City'), P(', '), K('val '), P('count: '), T('Long'), P(')\n\n'),
   K('val '), P('counts = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
-  P('    .'), F('select'), P('('), T('CityCount'), P('::'), K('class'), P(') { '), S('"${Owner_.city}, COUNT(*)"'), P(' }\n'),
-  P('    .'), F('where'), P('('), T('Owner_'), P('.city '), K('like'), P(' '), S('"S%"'), P(')\n'),
-  P('    .'), F('groupBy'), P('('), T('Owner_'), P('.city)\n'),
+  P('    .'), F('select'), P('('), T('CityCount'), P('::'), K('class'), P(') { '), S('"${City::class}, COUNT(*)"'), P(' }\n'),
+  P('    .'), F('where'), P('('), T('Owner_'), P('.address.city.name '), K('like'), P(' '), S('"S%"'), P(')\n'),
+  P('    .'), F('groupBy'), P('('), T('Owner_'), P('.address.city)\n'),
   P('    .resultList'),
 ].join('');
 
 const SQL_STORM_BUILDER = [
   QC('-- the select clause is the template; the rest comes from the builder'), '\n',
-  QK('SELECT'), ' o.city, ', QK('COUNT'), '(*)\n',
+  QK('SELECT'), ' c.id, c.name, c.population, ', QK('COUNT'), '(*)\n',
   QK('FROM'), ' owner o\n',
-  QK('WHERE'), ' o.city ', QK('LIKE'), ' ', QQ('?'), '\n',
-  QK('GROUP BY'), ' o.city',
+  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
+  QK('WHERE'), ' c.name ', QK('LIKE'), ' ', QQ('?'), '\n',
+  QK('GROUP BY'), ' c.id',
 ].join('');
 
 const CODE_STORM_RESULT = [
@@ -103,7 +104,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">03</span>The Storm way</h2>
   <p>In Storm a result type is a data class whose constructor matches the selected columns by position. The query builder takes it with a select clause of your own, and the filter and grouping stay metamodel paths:</p>
   ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_BUILDER, sql: SQL_STORM_BUILDER})}
-  <p>The result is a list of immutable <code>CityCount</code> values, ready to serialize. <code>groupBy</code> also takes a relationship, such as <code>Pet_.owner</code>, and then groups by the related row's key in the form each database accepts.</p>
+  <p>The result is a list of immutable <code>CityCount</code> values, ready to serialize. <code>groupBy</code> takes the relationship and groups by the city's key, in the form each database accepts: <code>GROUP BY c.id</code> here, the full column list on SQL Server and Oracle.</p>
 
   <h2><span class="hno">04</span>Full SQL maps the same way</h2>
   <p>A SQL template maps its rows by position too, onto a class defined next to the query:</p>

@@ -34,16 +34,16 @@ const CODE_STORM_PAGE = [
 
 const SQL_STORM_PAGE = [
   QC('-- the page'), '\n',
-  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, c.id, c.name, c.population, o.telephone\n',
+  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, o.city_id, c.name, c.population, o.telephone\n',
   QK('FROM'), ' owner o\n',
-  QK('LEFT JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
+  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('WHERE'), ' o.city_id = ', QQ('?'), '\n',
   QK('ORDER BY'), ' o.last_name\n',
   QK('LIMIT'), ' 10 ', QK('OFFSET'), ' 0\n\n',
   QC('-- the total, counted only when the page is full'), '\n',
   QK('SELECT COUNT'), '(*)\n',
   QK('FROM'), ' owner o\n',
-  QK('LEFT JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
+  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('WHERE'), ' o.city_id = ', QQ('?'),
 ].join('');
 
@@ -60,15 +60,15 @@ const CODE_STORM_SCROLL = [
 
 const SQL_STORM_SCROLL = [
   QC('-- first window: one row beyond the size sets hasNext'), '\n',
-  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, c.id, c.name, c.population, o.telephone\n',
+  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, o.city_id, c.name, c.population, o.telephone\n',
   QK('FROM'), ' owner o\n',
-  QK('LEFT JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
+  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('ORDER BY'), ' o.last_name, o.id\n',
   QK('LIMIT'), ' 21\n\n',
   QC('-- next window: continues after the last name and id of the last row'), '\n',
-  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, c.id, c.name, c.population, o.telephone\n',
+  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, o.city_id, c.name, c.population, o.telephone\n',
   QK('FROM'), ' owner o\n',
-  QK('LEFT JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
+  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('WHERE'), ' (o.last_name > ', QQ('?'), ' ', QK('OR'), ' (o.last_name = ', QQ('?'), ' ', QK('AND'), ' o.id > ', QQ('?'), '))\n',
   QK('ORDER BY'), ' o.last_name, o.id\n',
   QK('LIMIT'), ' 21',

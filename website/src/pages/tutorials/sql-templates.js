@@ -54,9 +54,9 @@ const CODE_STORM_TEMPLATE = [
 const SQL_STORM_TEMPLATE = [
   QC('-- Owner expands to its columns and those of its city, FROM gains the @FK join,'), '\n',
   QC('-- and Owner_.address.city.name resolves to the city alias'), '\n',
-  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, c.id, c.name, c.population, o.telephone\n',
+  QK('SELECT'), ' o.id, o.first_name, o.last_name, o.street, o.city_id, c.name, c.population, o.telephone\n',
   QK('FROM'), ' owner o\n',
-  QK('LEFT JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
+  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('WHERE'), ' c.name = ', QQ('?'),
 ].join('');
 
