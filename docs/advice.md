@@ -391,7 +391,7 @@ the join to Pet repeats each row once per related row, and DISTINCT removes the 
 fix: semiJoin(Pet) filters by Pet without repeating rows, so the query needs no DISTINCT.
 ```
 
-**What it means.** An inner join to the many side of a relation returns a row per related row. An owner with three matching pets comes back three times, and `distinct` removes the copies again. The database builds every copy first, then sorts or hashes the whole result to find them.
+**What it means.** An inner join to the many side of a relation returns a row per related row. Finding the owners of a cat through a join returns the owner of two cats twice, and `distinct` removes the copy again. The database builds every copy first, then sorts or hashes the whole result to find them.
 
 **How to fix it.** If the joined table only filters the query, use a semi-join. It keeps each row that has a matching related row, once, with no copies to remove:
 
@@ -402,7 +402,7 @@ fix: semiJoin(Pet) filters by Pet without repeating rows, so the query needs no 
 val owners = orm.entity(Owner::class)
     .select()
     .semiJoin<Pet>().on<Owner>()
-    .where(Pet_.name eq "Leo")
+    .where(Pet_.type.name eq "cat")
     .resultList
 ```
 
@@ -413,7 +413,7 @@ val owners = orm.entity(Owner::class)
 List<Owner> owners = orm.entity(Owner.class)
     .select()
     .semiJoin(Pet.class).on(Owner.class)
-    .where(Pet_.name, EQUALS, "Leo")
+    .where(Pet_.type.name, EQUALS, "cat")
     .getResultList();
 ```
 

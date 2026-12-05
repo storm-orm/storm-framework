@@ -63,7 +63,7 @@ const CODE_STORM_MODEL = [
 
 const SQL_STORM_MODEL = [
   QC('-- one query, for every caller'), '\n',
-  QK('SELECT'), ' p.id, p.name, o.id, o.first_name, o.last_name\n',
+  QK('SELECT'), ' p.id, p.name, p.owner_id, o.first_name, o.last_name\n',
   QK('FROM'), ' pet p\n',
   QK('INNER JOIN'), ' owner o ', QK('ON'), ' p.owner_id = o.id',
 ].join('');

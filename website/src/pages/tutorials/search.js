@@ -46,7 +46,7 @@ const CODE_SEARCH = [
 const SQL_SEARCH = [
   QK('SELECT'), ' o.id, o.first_name, o.last_name, …, c.name\n',
   QK('FROM'), ' owner o\n',
-  QK('LEFT JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
+  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('WHERE'), ' (', QK('LOWER'), '(o.last_name) ', QK('LIKE'), ' ', QK('LOWER'), '(', QQ('?'), ") ", QK('ESCAPE'), " '!' ", QK('OR'), ' ', QK('LOWER'), '(c.name) ', QK('LIKE'), ' ', QK('LOWER'), '(', QQ('?'), ") ", QK('ESCAPE'), " '!')\n",
   '  ', QK('AND'), ' (', QK('LOWER'), '(o.last_name) ', QK('LIKE'), ' ', QK('LOWER'), '(', QQ('?'), ") ", QK('ESCAPE'), " '!' ", QK('OR'), ' ', QK('LOWER'), '(c.name) ', QK('LIKE'), ' ', QK('LOWER'), '(', QQ('?'), ") ", QK('ESCAPE'), " '!')\n",
   QK('ORDER BY'), ' o.last_name\n',
@@ -181,7 +181,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">05</span>Match forms and noise words</h2>
   <p>Each column can state how a word matches it: <code>anywhere</code>, <code>wordStart</code>, <code>prefix</code> or <code>exact</code>, plus <code>IgnoreCase</code> variants of the last two. Some words narrow nothing. In a Dutch clinic, <code>van</code> starts a large share of last names and also occurs inside "Sullivan", so it costs the most to test and drops owners who lack it. Pass a set of words to ignore after the input:</p>
   ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_FORMS})}
-  <p>With that box, <code>van berg</code> matches on <code>berg</code> alone, and a quoted <code>"van"</code> still counts. A telephone number matches only whole, which an ordinary index serves. <code>withoutFallback()</code> keeps the pets out of the statement until a word reaches three characters: for <code>le</code>, the query reads only the owners, and pets join in at <code>leo</code>. Pet names that merely start with "le" would rank below the owners' own names anyway, and reading them is the expensive part.</p>
+  <p>With that box, <code>van berg</code> matches on <code>berg</code> alone, and a quoted <code>"van"</code> still counts. A telephone number matches only whole, which an ordinary index serves. <code>withoutFallback()</code> keeps the pets out of the statement until a word reaches three characters: for <code>le</code>, the query reads only the owners, and pets join in at <code>leo</code>. Two letters of a pet name narrow little, and reading the pets is the expensive part.</p>
 
   <h2><span class="hno">06</span>The index that keeps it fast</h2>
   <p><code>search</code> and <code>suggest</code> compare <code>LOWER(column)</code> against a pattern that can start anywhere in the value. An ordinary B-tree index cannot serve that. On PostgreSQL, a trigram index over the same expression serves both the <code>LIKE</code> and the word-start expression:</p>

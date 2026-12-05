@@ -85,7 +85,7 @@ const POSTS = [
     tag: 'Hibernate',
     title: "LazyInitializationException, and what it's telling you",
     blurb:
-      'The most-googled Hibernate error comes from a lazy load that runs after the session has closed, rather than from a bug in your code. Value entities cannot throw it.',
+      'One of the most common Hibernate errors comes from a lazy load that runs after its session has closed, not from a bug in your code. Value entities cannot throw it.',
   },
   {
     slug: 'entities-should-be-values',

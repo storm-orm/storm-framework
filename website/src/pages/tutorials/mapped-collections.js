@@ -86,7 +86,7 @@ const CODE_STORM_MANY_TO_MANY = [
 ].join('');
 
 const SQL_STORM_MANY_TO_MANY = [
-  QC('-- the second form: one query, each role once'), '\n',
+  QC('-- the second form: the roles only, the user row is not read'), '\n',
   QK('SELECT'), ' r.id, r.name\n',
   QK('FROM'), ' role r\n',
   QK('WHERE EXISTS'), ' (', QK('SELECT'), ' 1 ', QK('FROM'), ' user_role ur\n',
@@ -123,7 +123,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">04</span>The Storm way: many-to-many</h2>
   <p>For many-to-many, Storm models the join table as the database has it, an entity with a composite key:</p>
   ${editor({file: 'UserRole.kt', tag: 'Kotlin · Storm', code: CODE_STORM_MANY_TO_MANY, sql: SQL_STORM_MANY_TO_MANY})}
-  <p>The second form uses <code>semiJoin</code>: the join table filters the roles without adding rows, so each role comes back once and the query needs no <code>distinct</code>. See <a class="tlink" href="/docs/queries#filtering-by-related-rows">Filtering by Related Rows</a>.</p>
+  <p>The second form uses <code>semiJoin</code>: the join table filters the roles and adds no columns, so the query reads roles only, where the first form reads each <code>UserRole</code> with its user and its role. For the roles of a team, <code>UserRole_.user inList members</code>, a join returns a role once per member who holds it, while the semi-join returns each role once and needs no <code>distinct</code>. See <a class="tlink" href="/docs/queries#filtering-by-related-rows">Filtering by Related Rows</a>.</p>
   <p>This is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, writes are plain inserts and deletes of <code>UserRole</code> rows, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
 
   <h2><span class="hno">05</span>Side by side</h2>

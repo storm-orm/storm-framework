@@ -1220,7 +1220,7 @@ Two semi-joins keep the rows both keys refer to, the owners who sent a pet and r
 
 ### Filtering by Related Rows
 
-A join to the many side of a relation returns a row per related row: an owner of two pets that match the condition comes back twice, and returning each owner once takes `distinct`. `semiJoin` filters by the related table without joining its rows. The query keeps the rows that have a related row matching the conditions that name the table, and returns each of them once:
+A join to the many side of a relation returns a row per related row: joined to their pets to find the owners of a cat, an owner of two cats comes back twice, and returning each owner once takes `distinct`. `semiJoin` filters by the related table without joining its rows. The query keeps the rows that have a related row matching the conditions that name the table, and returns each of them once:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -1229,7 +1229,7 @@ A join to the many side of a relation returns a row per related row: an owner of
 val owners = orm.entity(Owner::class)
     .select()
     .semiJoin<Pet>().on<Owner>()
-    .where(Pet_.name eq "Leo")
+    .where(Pet_.type.name eq "cat")
     .resultList
 ```
 
@@ -1240,7 +1240,7 @@ val owners = orm.entity(Owner::class)
 List<Owner> owners = orm.entity(Owner.class)
     .select()
     .semiJoin(Pet.class).on(Owner.class)
-    .where(Pet_.name, EQUALS, "Leo")
+    .where(Pet_.type.name, EQUALS, "cat")
     .getResultList();
 ```
 
@@ -1250,17 +1250,22 @@ List<Owner> owners = orm.entity(Owner.class)
 ```sql
 SELECT ...
 FROM owner o
-WHERE EXISTS (SELECT 1 FROM pet p WHERE p.owner_id = o.id AND p.name = ?)
+WHERE EXISTS (
+  SELECT 1
+  FROM pet p
+  INNER JOIN pet_type pt ON p.type_id = pt.id
+  WHERE p.owner_id = o.id AND pt.name = ?
+)
 ```
 
-`on` resolves the foreign key between the two tables as it does for the other joins. The conditions on the semi-joined table are answered by its related rows:
+`on` resolves the foreign key between the two tables as it does for the other joins. A to-one relation of the semi-joined table is a path, as it is from the root, and is joined inside the subquery. The conditions on the semi-joined table are answered by its related rows:
 
-- Conditions joined by `and` hold for the same related row. `(Pet_.name eq "Leo") and (Pet_.birthDate gt date)` finds the owners of a Leo born after the date, not the owners of a Leo and of some other pet born after it.
+- Conditions joined by `and` hold for the same related row. `(Pet_.type.name eq "cat") and (Pet_.birthDate gt date)` finds the owners of a cat born after the date, not the owners of a cat and of some other pet born after it.
 - A part of the condition that names only the query's own tables holds without a related row, so `(Owner_.lastName eq "Davis") or (Pet_.name eq "Leo")` also finds a Davis without pets.
 - An `or` across two semi-joined tables holds where either side holds, each answered by a related row of its own table: with `semiJoin<Visit>().on<Pet>()` and `semiJoin<PetExtension>().on<Pet>()`, `(Visit_.description eq "neutered") or (PetExtension_.notes eq "Indoor cat")` finds the pets with either, as one `IN` over a `UNION` with a branch per table. Where the database runs an `IN` over a `UNION` once per outer row rather than once (`SqlDialect.flattensInOverUnion()`), the `or` renders as an `EXISTS` per table instead, each correlated through its foreign key. A term comparing columns of two semi-joined tables is refused, since no row of either answers it.
 - `search` matches each word on its own, so its words may match different related rows, of one semi-joined table or of several; see [Searching Related Rows](search.md#searching-related-rows).
 
-The condition may also be stated on the join, as `semiJoin<Pet>().on(Owner::class, Pet_.name eq "Leo")` in Kotlin and `semiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Leo"))` in Java, which finds the same owners. Both forms are supported, and which one to write is a matter of what reads best:
+The condition may also be stated on the join, as `semiJoin<Pet>().on(Owner::class, Pet_.type.name eq "cat")` in Kotlin and `semiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.type.name, EQUALS, "cat"))` in Java, which finds the same owners. Both forms are supported, and which one to write is a matter of what reads best:
 
 - With one semi-join, the condition in `where` reads well, as in the example above.
 - With several semi-joins or anti-joins, a condition on its join sits with the relation it filters.

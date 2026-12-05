@@ -13,7 +13,7 @@ const BODY = `
 <div class="art">
   <div class="crumbs"><a href="/blog/">Blog</a><span class="sep">/</span>Three abstractions</div>
   <h1><span class="grad">Three abstractions</span> and nothing else</h1>
-  <p class="dek">Framework complexity is easy to mistake for capability, and the parts of a model you cannot keep in your head tend to show up later in a debugger. ST/ORM has three user-facing concepts, and together they cover the whole framework.</p>
+  <p class="dek">A framework with many concepts can look capable, but whatever you cannot keep in your head tends to resurface later, in the debugger. ST/ORM has three concepts you work with, and they cover the whole framework.</p>
   <div class="meta"><span>February 17, 2026</span><span>Design</span><span>4 min read</span></div>
 
   <h2>Entity</h2>
@@ -23,11 +23,11 @@ const BODY = `
   <p>A repository gives you CRUD operations and type-safe queries for one entity. You define an interface and write the bodies of its query methods with the DSL. ST/ORM does not parse a method name like <code>findByStatusAndCreatedAtAfter</code> into a hidden query, and there is no generated query you have to reverse-engineer from a log. Any query a repository runs is one you wrote and can read.</p>
 
   <h2>SQL Template</h2>
-  <p>SQL templates give you direct SQL with type-safe binding and result mapping, for the cases where the DSL is the wrong tool: joins, reports, database-specific features, or queries that should stay SQL. A template sits beside the DSL rather than under it, and using one is an ordinary design choice. Type references and metamodel columns keep it checked, and parameters are bound automatically. The reasoning behind it is in <a class="tlink" href="/blog/stop-hiding-my-sql">keeping SQL in view rather than hiding it</a>.</p>
+  <p>SQL templates give you direct SQL with type-safe binding and result mapping, for the queries that read best as SQL: reports, window functions, database-specific features. A template sits next to the DSL, not underneath it as an escape hatch, and choosing one is a normal design decision. Type references and metamodel columns keep it checked, and parameters are bound automatically. The reasoning behind it is in <a class="tlink" href="/blog/stop-hiding-my-sql">keeping SQL in view rather than hiding it</a>.</p>
 
-  <h2>Why a small model is the point</h2>
+  <h2>Why stop at three</h2>
   <p>There is more underneath, of course: transactions, a static metamodel, change detection, generated code. All of it exists to support these three concepts, and none of it adds a fourth one you have to learn.</p>
-  <p>The three follow one rule, which is that what happens can be seen in the code. No query runs that you did not write, the SQL each one produces is predictable, relationships load when you ask for them, and transaction boundaries are declared instead of inferred. That makes the model something you can teach a new engineer in an afternoon, and you never have to reconstruct what the framework decided to do on your behalf.</p>
+  <p>All three follow one rule: what happens is visible in the code. No query runs that you did not write, each one produces predictable SQL, relationships load when you ask, and transaction boundaries are declared. A new engineer can learn the model in an afternoon, and nobody has to reconstruct what the framework decided on their behalf.</p>
 
   <div class="cta">
     <a href="/docs/getting-started" class="btn primary">Get started →</a>

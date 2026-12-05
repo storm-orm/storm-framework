@@ -13,18 +13,18 @@ const BODY = `
 <div class="art">
   <div class="crumbs"><a href="/blog/">Blog</a><span class="sep">/</span>Dirty checking without proxies</div>
   <h1>Dirty checking <span class="grad">without proxies</span></h1>
-  <p class="dek">Dirty checking is one of the nice things a traditional ORM does for you: it skips entities you did not change and can limit an UPDATE to the columns you did. The usual objection to value-based ORMs is that they give this up. ST/ORM keeps it.</p>
+  <p class="dek">A traditional ORM skips the entities you did not change, and can limit an UPDATE to the columns you did. People often assume an ORM built on immutable values has to give that up. ST/ORM does not.</p>
   <div class="meta"><span>March 17, 2026</span><span>Internals</span><span>4 min read</span></div>
 
   <h2>How the classic approach works</h2>
-  <p>Hibernate has two ways to know what changed. It can snapshot every managed entity when it loads and, at flush time, diff the current state against that snapshot to build the UPDATE. Or it can enhance your bytecode so that setters record which fields were touched. Both are clever, and both need the session to own your objects, because the change tracking belongs to the managed lifecycle rather than to the data. That ownership is also where detached-state bugs and <a class="tlink" href="/blog/lazyinitializationexception">proxies that outlive their session</a> come from.</p>
+  <p>Hibernate has two ways to know what changed. By default it keeps a snapshot of every managed entity it loads and, at flush time, compares the current state with that snapshot to build the UPDATE. With bytecode enhancement, setters record which fields were touched instead. Either way the session has to own your objects, because the tracking is part of the managed lifecycle. The same ownership is behind detached-state bugs and <a class="tlink" href="/blog/lazyinitializationexception">proxies that outlive their session</a> come from.</p>
 
   <h2>How ST/ORM does it</h2>
   <p>ST/ORM compares the entity you write with the entity you read in the same transaction. If they match, it skips the UPDATE. If they differ, the default mode writes the row and field mode writes only the columns that changed. No proxy or bytecode enhancement is involved, and no session keeps a snapshot of your objects. The value observed at read time belongs to the transaction and is discarded when it ends. You read a <code>User</code>, produce an updated copy and save it, and ST/ORM works out the difference.</p>
-  <p>Because entities are immutable, an updated copy is the natural way to change one anyway, and it leaves the before and the after as two distinct values, which is what a diff needs. Immutability helps a second time when you save the same value you read. It is the same object, so reference identity settles the question before any field is compared, and nothing is written. When there is a change to inspect, ST/ORM reads the fields through the <a class="tlink" href="/blog/static-metamodel">generated metamodel</a> instead of by reflection, so the comparison goes through generated accessors with no runtime lookup in the path.</p>
+  <p>Immutability makes this cheap. You change an entity by copying it, so the version you read and the version you save are two separate values, which is exactly what a diff needs. If you save the value you read without changing it, it is the same object, so a reference comparison settles it before any field is looked at, and nothing is written. When there is a change, ST/ORM compares the fields through the <a class="tlink" href="/blog/static-metamodel">generated metamodel</a> rather than by reflection.</p>
 
-  <h2>What that changes</h2>
-  <p>You get the same minimal updates with a different cost structure. Change detection becomes a function of two values instead of a lifecycle you have to keep an entity inside. Outside a transaction an entity is plain data: nothing tracks it, nothing will flush it, and it cannot go stale the way a managed object can.</p>
+  <h2>What changes for you</h2>
+  <p>Unchanged rows are still skipped, and field mode still writes only the changed columns. What goes away is the lifecycle: change detection needs two values, not an entity kept inside a session. Outside a transaction an entity is plain data. Nothing tracks it, and nothing will flush it.</p>
 
   <div class="cta">
     <a href="/docs/dirty-checking" class="btn primary">How dirty checking works →</a>

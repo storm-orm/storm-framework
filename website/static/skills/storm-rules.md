@@ -123,7 +123,7 @@ Every rule has one authority and is checked there, once.
   - A join widens the query: from the join onward, `where`/`orderBy`/`groupBy`/`having` accept paths from any entity in the query, so joined-entity fields need no special form. Put joins before the clauses that reference them.
   - Use the builder form (Kotlin `whereBuilder { }`, Java `where(it -> ...)`) only for what a plain predicate cannot express: AND/OR grouping in Java, or EXISTS/NOT EXISTS and id/ref/record matching inside compound logic.
 - **Filter by a to-many relation with `semiJoin` or `antiJoin`, never with a join and `distinct`.** See the query skill's **Filtering by Related Rows**.
-  - Rows *with* a matching related row (owners of a pet named Leo, a search over a row and its related rows) take `semiJoin`. Rows *without* one take `antiJoin`, with its condition on the join. A to-one relation takes a path.
+  - Rows *with* a matching related row (owners of a cat, a search over a row and its related rows) take `semiJoin`. Rows *without* one take `antiJoin`, with its condition on the join. A to-one relation takes a path.
   - A regular join is for when the related rows' columns belong in the result, the ordering or the grouping.
   - This holds whichever table the join is on: `on` names any table of the query, one the root reaches through a path included. A select of the root with `distinct` and an inner join that only filters is this pattern, also where a comment calls the `distinct` required.
   - Two to-many hops chain two semi-joins, never two joins and `distinct`: `on` names a semi-joined table, or the table a semi-joined link row points at.
