@@ -68,7 +68,7 @@ One plugin application imports the BOM, adds the core dependencies, wires the me
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.0"
+    kotlin("jvm") version "2.5.0"
     id("st.orm") version "@@STORM_VERSION@@"
 }
 ```

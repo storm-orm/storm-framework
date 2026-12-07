@@ -341,8 +341,9 @@ public class StormPlugin implements Plugin<Project> {
         } catch (ReflectiveOperationException e) {
             throw new GradleException("""
                     Storm: cannot determine the Kotlin version from the Kotlin JVM plugin. Pin the Storm \
-                    compiler-plugin variant explicitly with storm { compilerPluginVariant.set("2.4") } or \
-                    disable it with storm { compilerPlugin.set(false) }.""", e);
+                    compiler-plugin variant explicitly with storm { compilerPluginVariant.set("%s") } or \
+                    disable it with storm { compilerPlugin.set(false) }."""
+                    .formatted(KotlinVariants.newestVariant()), e);
         }
     }
 }

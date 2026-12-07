@@ -14,7 +14,7 @@ Help the user set up Storm ORM in their project.
 
 Defaults when the project does not specify a version:
 - Storm: `@@STORM_VERSION@@`.
-- Kotlin: the latest stable release Storm supports, any 2.0.x to 2.4.x. The compiler plugin ships the variants `storm-compiler-plugin-2.0` through `-2.4`.
+- Kotlin: the latest stable release Storm supports, any 2.0.x to 2.5.x. The compiler plugin ships the variants `storm-compiler-plugin-2.0` through `-2.5`.
 - Spring Boot: the current stable release. 3.x works with `storm-jackson2`, 4.x with `storm-jackson3`.
 
 KSP versions come in two shapes:
@@ -75,7 +75,7 @@ dependencies {
 }
 ```
 
-**Match the compiler plugin suffix to the project's Kotlin version.** 2.0.x uses `storm-compiler-plugin-2.0`, 2.1.x uses `storm-compiler-plugin-2.1`, and so on. The published variants are `-2.0`, `-2.1`, `-2.2`, `-2.3` and `-2.4`, all version-managed by the Storm BOM.
+**Match the compiler plugin suffix to the project's Kotlin version.** 2.0.x uses `storm-compiler-plugin-2.0`, 2.1.x uses `storm-compiler-plugin-2.1`, and so on. The published variants are `-2.0`, `-2.1`, `-2.2`, `-2.3`, `-2.4` and `-2.5`, all version-managed by the Storm BOM.
 
 ### Kotlin (Maven)
 - Import `st.orm:storm-bom` in dependencyManagement

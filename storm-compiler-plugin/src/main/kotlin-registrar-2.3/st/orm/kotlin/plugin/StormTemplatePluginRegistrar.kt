@@ -34,6 +34,6 @@ class StormTemplatePluginRegistrar : CompilerPluginRegistrar() {
 
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
         val messageCollector = configuration.get(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
-        IrGenerationExtension.registerExtension(StormTemplateIrGenerationExtension(messageCollector))
+        IrGenerationExtension.registerExtension(StormTemplateIrGenerationExtension { messageCollector })
     }
 }

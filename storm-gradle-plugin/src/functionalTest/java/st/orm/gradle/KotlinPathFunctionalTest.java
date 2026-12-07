@@ -50,6 +50,7 @@ public class KotlinPathFunctionalTest {
             "2.0.21, 2.0.21-1.0.28, 2.0",
             "2.2.21, 2.3.10, 2.2",
             "2.4.0, 2.3.10, 2.4",
+            "2.5.0, 2.3.10, 2.5",
     })
     public void wiresTheKotlinPathWithTheMatchingVariant(String kotlinVersion, String kspVersion, String variant)
             throws Exception {
@@ -78,7 +79,7 @@ public class KotlinPathFunctionalTest {
     public void wiresTheProcessorIntoEverySourceSetsKspConfiguration() throws Exception {
         var output = runDump("""
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     id("st.orm")
                 }
@@ -95,7 +96,7 @@ public class KotlinPathFunctionalTest {
     public void compilerPluginVariantOverrideWins() throws Exception {
         var output = runDump("""
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     id("st.orm")
                 }
@@ -110,7 +111,7 @@ public class KotlinPathFunctionalTest {
     public void metamodelCanBeDisabledWithKspApplied() throws Exception {
         var output = runDump("""
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     id("st.orm")
                 }
@@ -126,7 +127,7 @@ public class KotlinPathFunctionalTest {
     public void compilerPluginCanBeDisabled() throws Exception {
         var output = runDump("""
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     id("st.orm")
                 }

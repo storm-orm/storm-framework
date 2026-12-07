@@ -32,13 +32,14 @@ public class KotlinVariantsTest {
         assertEquals("2.2", KotlinVariants.variantFor("2.2.21"));
         assertEquals("2.3", KotlinVariants.variantFor("2.3.21"));
         assertEquals("2.4", KotlinVariants.variantFor("2.4.0"));
+        assertEquals("2.5", KotlinVariants.variantFor("2.5.0"));
     }
 
     @Test
     public void unknownKotlinVersionFailsWithOverrideHints() {
-        var exception = assertThrows(GradleException.class, () -> KotlinVariants.variantFor("2.5.0"));
-        assertTrue(exception.getMessage().contains("Kotlin 2.5.0"));
-        assertTrue(exception.getMessage().contains("compilerPluginVariant.set(\"2.4\")"));
+        var exception = assertThrows(GradleException.class, () -> KotlinVariants.variantFor("2.6.0"));
+        assertTrue(exception.getMessage().contains("Kotlin 2.6.0"));
+        assertTrue(exception.getMessage().contains("compilerPluginVariant.set(\"2.5\")"));
         assertTrue(exception.getMessage().contains("compilerPlugin.set(false)"));
     }
 
@@ -49,8 +50,9 @@ public class KotlinVariantsTest {
         assertEquals("2.3.10", KotlinVariants.kspFor("2.2.21"));
         assertEquals("2.3.10", KotlinVariants.kspFor("2.3.21"));
         assertEquals("2.3.10", KotlinVariants.kspFor("2.4.0"));
-        // Unknown versions fall back to the newest known recommendation.
         assertEquals("2.3.10", KotlinVariants.kspFor("2.5.0"));
+        // Unknown versions fall back to the newest known recommendation.
+        assertEquals("2.3.10", KotlinVariants.kspFor("2.6.0"));
     }
 
     @Test
@@ -67,8 +69,9 @@ public class KotlinVariantsTest {
         assertTrue(KotlinVariants.pairs("2.2.21", "2.3.10"));
         assertTrue(KotlinVariants.pairs("2.3.21", "2.3.10"));
         assertTrue(KotlinVariants.pairs("2.4.0", "2.3.11"));
-        // Unknown newer Kotlin versions take the newest recommendation, which is Kotlin-independent.
         assertTrue(KotlinVariants.pairs("2.5.0", "2.3.10"));
+        // Unknown newer Kotlin versions take the newest recommendation, which is Kotlin-independent.
+        assertTrue(KotlinVariants.pairs("2.6.0", "2.3.10"));
         assertFalse(KotlinVariants.pairs("2.1.21", "2.3.10"));
         assertFalse(KotlinVariants.pairs("2.0.21", "2.3.10"));
     }

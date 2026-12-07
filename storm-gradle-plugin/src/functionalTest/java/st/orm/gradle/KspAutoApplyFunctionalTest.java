@@ -37,7 +37,7 @@ public class KspAutoApplyFunctionalTest {
     private static String pluginBlock() {
         return """
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("st.orm") version "%s"
                 }
                 """.formatted(System.getProperty("storm.plugin.version"));
@@ -60,7 +60,7 @@ public class KspAutoApplyFunctionalTest {
     public void kotlin22GetsTheBundledKspApplied() throws Exception {
         // Kotlin 2.2 is the oldest line the bundled KSP pairs with; SmokeCompileTest proves the compile.
         FunctionalTestSupport.writeProject(projectDir, FunctionalTestSupport.SETTINGS_MAVEN_LOCAL,
-                pluginBlock().replace("2.4.0", "2.2.21"));
+                pluginBlock().replace("2.5.0", "2.2.21"));
         var result = GradleRunner.create()
                 .withProjectDir(projectDir.toFile())
                 .withArguments("stormDump", "-q")
@@ -106,7 +106,7 @@ public class KspAutoApplyFunctionalTest {
     public void explicitKspStaysAuthoritative() throws Exception {
         FunctionalTestSupport.writeProject(projectDir, FunctionalTestSupport.SETTINGS_MAVEN_LOCAL, """
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     id("st.orm") version "%s"
                 }
