@@ -16,8 +16,10 @@
 package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.TransactionPropagation.REQUIRED;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
@@ -25,6 +27,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,17 +36,23 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Pageable;
+import st.orm.TransactionOptions;
 import st.orm.core.model.DesignModel.Chain0;
 import st.orm.core.model.DesignModel.ChainRoot;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
+import st.orm.core.spi.ExternalTransactionProvider;
+import st.orm.core.spi.JdbcTransactionTemplateProviderImpl;
+import st.orm.core.spi.TransactionRunner;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.impl.AdviceLog;
 import st.orm.core.template.impl.AdviceLogTestSupport;
+import st.orm.core.testsupport.TestExternalTransactionProvider;
 
 /**
  * The advice log reports the categories of advice the application asks for, correctness by default, each piece of
@@ -266,5 +275,51 @@ public class AdviceLogIntegrationTest {
     public void designAdviceIsLeftOutWhenTheCategoryIsNot() {
         AdviceLog.categories(List.of("correctness"));
         assertEquals(List.of(), capture(Level.TRACE, () -> AdviceLogTestSupport.checkDesign(List.of(Chain0.class))));
+    }
+
+    /** Counts on a template that manages its own transactions, as one without a framework's integration does. */
+    private long countOwners() {
+        return ORMTemplate.builder(dataSource)
+                .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
+                .build()
+                .query("SELECT COUNT(*) FROM owner")
+                .getSingleResult(Long.class);
+    }
+
+    @Test
+    public void aStatementOutsideAnExternalTransactionThatHoldsItsDataSourceIsReported() {
+        var events = capture(Level.INFO, () -> TestExternalTransactionProvider.holding(dataSource, this::countOwners));
+        assertEquals(1, events.size(), events.toString());
+        assertEquals(LOGGER + ".unjoined-transaction", events.getFirst().getLoggerName());
+        var line = events.getFirst().getFormattedMessage();
+        assertTrue(line.contains("\tadvice: the statement ran on a connection of its own"), line);
+        assertTrue(line.endsWith("\t\tsee: https://orm.st/docs/advice#unjoined-transaction"), line);
+    }
+
+    @Test
+    public void aStatementInATransactionOfItsTemplateIsNotReported() {
+        assertEquals(List.of(), capture(Level.TRACE, () -> TestExternalTransactionProvider.holding(dataSource, () ->
+                TransactionRunner.<Long, RuntimeException>execute(new TransactionOptions(REQUIRED, null, null, null),
+                        transaction -> countOwners()))));
+    }
+
+    @Test
+    public void anExternalTransactionOnAnotherDataSourceIsNotReported() {
+        DataSource other = new DelegatingDataSource(dataSource);
+        assertEquals(List.of(), capture(Level.TRACE, () ->
+                TestExternalTransactionProvider.holding(other, this::countOwners)));
+    }
+
+    @Test
+    public void anUnjoinedStatementIsLeftOutWhenCorrectnessIsNot() {
+        AdviceLog.categories(List.of("performance"));
+        assertEquals(List.of(), capture(Level.TRACE, () ->
+                TestExternalTransactionProvider.holding(dataSource, this::countOwners)));
+    }
+
+    @Test
+    public void aProviderHoldsNoConnectionUnlessItSaysSo() {
+        ExternalTransactionProvider provider = Optional::empty;
+        assertFalse(provider.holdsConnection(dataSource));
     }
 }

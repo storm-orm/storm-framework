@@ -59,6 +59,7 @@ import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
+import st.orm.core.spi.Providers;
 import st.orm.core.spi.RefFactory;
 import st.orm.core.spi.TransactionTemplateProvider;
 import st.orm.core.spi.WeakInterner;
@@ -283,6 +284,11 @@ class QueryImpl implements Query, KeyedQuery {
             boolean transactional = !observable
                     || TransactionScope.inTransaction(environment.transactionTemplateProvider());
             var advisories = environment.advisories();
+            if (unjoined()) {
+                // Unlike the rest of the advice, this depends on the thread rather than the statement.
+                advisories = Stream.concat(advisories.stream(), Stream.of(Advice.UNJOINED_TRANSACTION.format()))
+                        .toList();
+            }
             StatementListener.Handle advice = null;
             if (!advisories.isEmpty() && AdviceLog.enabled(advisories)) {
                 // Advice is decided when the statement is built; a statement without any costs this test alone.
@@ -311,7 +317,7 @@ class QueryImpl implements Query, KeyedQuery {
             if (slowLog) {
                 // The slow log listens the way a scope does, at the same point, for every execution.
                 handles = append(handles, SlowStatementLog.onExecute(context, environment.parameters(),
-                        environment.sqlCommenter(), environment.advisories(), environment.indexUsage(),
+                        environment.sqlCommenter(), advisories, environment.indexUsage(),
                         environment.dataSource(), environment.transactionTemplateProvider()));
             }
             if (advice != null) {
@@ -324,6 +330,28 @@ class QueryImpl implements Query, KeyedQuery {
         } catch (Throwable ignore) {
             return Observation.NOOP;
         }
+    }
+
+    /**
+     * Returns whether the statement runs outside a transaction that an external transaction manager holds on the
+     * thread with a connection of the template's data source, while the advice log reports it: outside every
+     * transaction of the template, the statement takes a connection of its own, so it neither reads in that
+     * transaction nor commits or rolls back with it. Without an external transaction provider, as outside Spring,
+     * this costs one test of an empty list; with one, a test of the thread's transaction state.
+     */
+    private boolean unjoined() {
+        var providers = Providers.getExternalTransactionProviders();
+        var dataSource = environment.dataSource();
+        if (providers.isEmpty() || dataSource == null) {
+            return false;
+        }
+        for (var provider : providers) {
+            if (provider.holdsConnection(dataSource)) {
+                return AdviceLog.reports(Advice.UNJOINED_TRANSACTION)
+                        && !TransactionScope.inTransaction(environment.transactionTemplateProvider());
+            }
+        }
+        return false;
     }
 
     /**

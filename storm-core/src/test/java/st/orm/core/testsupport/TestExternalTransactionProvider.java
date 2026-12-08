@@ -17,17 +17,20 @@ package st.orm.core.testsupport;
 
 import java.util.Optional;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
 import st.orm.Transaction;
 import st.orm.core.spi.ExternalTransactionProvider;
 
 /**
  * Test-only external transaction provider that reports a transaction while a test runs code through
  * {@link #during(Transaction, Supplier)}, as an external transaction manager reports the transaction it has active
- * on the calling thread. It reports none otherwise, so it leaves every other test alone.
+ * on the calling thread, and a connection that transaction holds while a test runs code through
+ * {@link #holding(DataSource, Runnable)}. It reports neither otherwise, so it leaves every other test alone.
  */
 public class TestExternalTransactionProvider implements ExternalTransactionProvider {
 
     private static final ThreadLocal<Transaction> ACTIVE = new ThreadLocal<>();
+    private static final ThreadLocal<DataSource> HELD = new ThreadLocal<>();
 
     /**
      * Runs the given code with the given transaction reported as the external transaction of the calling thread.
@@ -41,8 +44,26 @@ public class TestExternalTransactionProvider implements ExternalTransactionProvi
         }
     }
 
+    /**
+     * Runs the given code with a connection of the given data source reported as held by the external transaction
+     * of the calling thread.
+     */
+    public static void holding(DataSource dataSource, Runnable code) {
+        HELD.set(dataSource);
+        try {
+            code.run();
+        } finally {
+            HELD.remove();
+        }
+    }
+
     @Override
     public Optional<Transaction> currentTransaction() {
         return Optional.ofNullable(ACTIVE.get());
+    }
+
+    @Override
+    public boolean holdsConnection(DataSource dataSource) {
+        return HELD.get() == dataSource;
     }
 }

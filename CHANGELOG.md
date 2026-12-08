@@ -12,6 +12,10 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 ## [Unreleased]
 
+### Added
+
+- Added `unjoined-transaction` correctness advice (#938): a statement of a template without Spring's transaction integration, run inside a Spring transaction that holds a connection of the same data source, takes a connection of its own and commits on its own. SPI: `ExternalTransactionProvider.holdsConnection(DataSource)`.
+
 ### Fixed
 
 - Fixed a suspending `transaction { }` ignoring `@AcceptAdvice("idle-transaction")` on the method that runs it (#930). A rerun after a transient failure is accepted, and named, where the first attempt began.
