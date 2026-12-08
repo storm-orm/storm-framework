@@ -93,6 +93,7 @@ The link after `see:` stays valid for as long as Storm gives the advice, so a lo
 |--------|-------------------|----------|-------------|
 | [`unordered-limit`](#unordered-limit) | A limit or offset without an ORDER BY returns an unpredictable part of the result. | correctness | advice log, everywhere |
 | [`writes-without-transaction`](#writes-without-transaction) | Related writes commit one by one, so a failure leaves half the work behind. | correctness | performance log |
+| [`unjoined-transaction`](#unjoined-transaction) | A statement runs on a connection of its own inside a transaction it was meant to join. | correctness | advice log, everywhere |
 | [`deep-offset`](#deep-offset) | A large offset reads and discards every row it skips. | performance | advice log |
 | [`page-count`](#page-count) | A page runs a count of every matching row to report its total. | performance | slow statement log |
 | [`distinct-over-join`](#distinct-over-join) | A join repeats rows that DISTINCT then removes again. | performance | advice log |
@@ -143,6 +144,7 @@ The slow statement log shows all the advice a statement carries, including advic
 | Advice | Derived per | Reported |
 |--------|-------------|----------|
 | `unordered-limit`, `deep-offset`, `distinct-over-join`, `in-list-shapes` | statement shape, for the life of the application | the advice log, once per shape, with the call site and the cost of the execution; every slow line of the shape |
+| `unjoined-transaction` | execution, from the transaction active on the thread | the advice log, once per shape, with the call site; every slow line of the statement |
 | `repeated-select`, `repeated-write`, `repeated-fetch` within a transaction | transaction | the advice log when the transaction completes, one block under its call site |
 | the same, across transactions, and `writes-without-transaction` | the unit of work a performance log scope covers, less the executions a transaction already advised on | the performance log summary |
 | `idle-transaction` | transaction | the slow statement log when the transaction completes |
@@ -203,7 +205,7 @@ interface OrderRepository extends EntityRepository<Order, Integer> {
 
 To silence one piece of advice everywhere, turn its logger off: `st.orm.sql.advice.deep-offset: OFF`. Each piece of advice has a logger named after its anchor.
 
-A statement without advice pays nothing, and advice accepted on the entity costs nothing. Advice accepted on a method or a repository is decided at each execution the log would otherwise report, with one look at the frames of the call site, which takes a few microseconds. In production the log reports correctness advice alone, so only an accepted `unordered-limit` pays it there; accept it on the entity where that matters.
+A statement without advice pays nothing, and advice accepted on the entity costs nothing. Advice accepted on a method or a repository is decided at each execution the log would otherwise report, with one look at the frames of the call site, which takes a few microseconds. In production the log reports correctness advice alone, so only an accepted `unordered-limit` or `unjoined-transaction` pays it there; accept it on the entity where that matters.
 
 ## Design: Known in Advance, and Shown by Real Use
 
@@ -311,6 +313,64 @@ transaction(tx -> {
 Writes outside a transaction are often deliberate: a batch job that commits as it goes, an outbox row, an audit record. Advice on every unit of work with several writes would be noise. Storm advises on one shape that is almost never deliberate: a write to a table that references a table an earlier write of the same unit of work wrote.
 
 Each recorded statement keeps whether it ran in a transaction. The summary walks the writes once and advises once per pair of types. The check is by type, from the model's foreign keys, not by row, so two writes to related types that touch unrelated rows are advised as well. Writes Storm does not run, such as through another library, are not seen.
+
+</details>
+
+## A Statement Outside the Transaction Around It {#unjoined-transaction}
+
+```text
+the statement ran on a connection of its own while a transaction that the template does not take part in held a connection of the same data source, so it reads outside that transaction and commits on its own, whether the transaction commits or rolls back.
+fix: give the template the transaction integration of the manager that opened the transaction, or run the work in a transaction block of the template.
+```
+
+**What it means.** A template takes part in its own transaction blocks. It takes part in a Spring transaction only when it is built with Spring's transaction integration, as the Spring Boot starters build it. A template without that integration does not see a `@Transactional` method around it. Its statements each take a connection of their own from the pool and commit on their own. A read does not see what the transaction wrote, and a write stays when the transaction rolls back.
+
+An application that uses the suspending `transaction { }` runs this way on purpose: it excludes `StormTransactionAutoConfiguration`, because a template wired to Spring refuses suspend mode. See [Transaction Integration](spring-integration.md#transaction-integration). A `@Transactional` method in that application looks like it groups its reads, but it does not:
+
+```kotlin
+@Transactional(readOnly = true)
+fun statistics(): Statistics = Statistics(
+    movies.countPerDecade(),     // a connection of its own
+    genres.ratingStatistics(),   // and another
+)
+```
+
+**How to fix it.** Put the boundary where the template takes part. In an application that uses suspend transactions, open it with a Storm block:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+fun statistics(): Statistics = transactionBlocking(readOnly = true) {
+    Statistics(movies.countPerDecade(), genres.ratingStatistics())
+}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+Statistics statistics() {
+    return transaction(TransactionOptions.defaults().withReadOnly(true), tx ->
+            new Statistics(movies.countPerDecade(), genres.ratingStatistics()));
+}
+```
+
+</TabItem>
+</Tabs>
+
+Otherwise, give the template Spring's transaction integration, so its statements join `@Transactional`. Keep the starter's `StormTransactionAutoConfiguration`, or build the template with `springOrmTemplate` in Kotlin or `SpringOrmTemplate.of` in Java instead of `dataSource.orm` or `ORMTemplate.of`.
+
+**When to leave it.** A statement that must commit on its own, such as an audit record that has to survive a rollback, says so best in a block of its own: `transaction(propagation = REQUIRES_NEW) { }`, which the advice log does not report. To keep the statement as it is, accept the advice on its method with `@AcceptAdvice("unjoined-transaction")`.
+
+**When Storm reports it.** Category: correctness. Reported by the advice log everywhere, production included, and on every slow line of the statement. Logger: `st.orm.sql.advice.unjoined-transaction`. A transaction of Spring's `DataSourceTransactionManager` or `JpaTransactionManager` counts. A transaction on another data source does not, since the statement has nothing to join there.
+
+<details>
+<summary>How Storm decides</summary>
+
+Storm asks for a template that takes its connections from the data source itself, as a template without Spring's transaction integration does. A template with a connection provider of its own, such as a Spring-wired template, is given the connection that provider binds, the transaction's included, so there is nothing to ask.
+
+When a statement of such a template runs outside every transaction of the template, Storm asks whether a transaction of another transaction manager is active on the thread and holds a connection of the template's data source. Under Spring, that is the connection Spring has bound for the data source, the one a Spring-wired template would have used. The answer depends on the thread rather than on the statement, so Storm asks at each execution, which costs a test of the thread's transaction state. A Spring-wired template pays nothing, and neither does any template in an application without Spring.
 
 </details>
 

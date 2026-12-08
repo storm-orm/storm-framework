@@ -84,6 +84,18 @@ enum Advice {
                     + "change between executions, and pages can repeat or skip rows.\n"
                     + "fix: order by a unique key, or by sort fields that end in one."),
 
+    /**
+     * A statement outside any transaction of its template while a transaction that an external transaction manager
+     * owns holds a connection of the same data source on the thread: the statement runs on a connection of its own,
+     * which the application meant to be that transaction's.
+     */
+    UNJOINED_TRANSACTION("unjoined-transaction", Category.CORRECTNESS, false,
+            "the statement ran on a connection of its own while a transaction that the template does not take part "
+                    + "in held a connection of the same data source, so it reads outside that transaction and commits "
+                    + "on its own, whether the transaction commits or rolls back.\n"
+                    + "fix: give the template the transaction integration of the manager that opened the transaction, "
+                    + "or run the work in a transaction block of the template."),
+
     /** An offset of at least {@link #DEEP_OFFSET_ROWS} rows. */
     DEEP_OFFSET("deep-offset", Category.PERFORMANCE, false,
             "the database reads and discards the %d rows the offset skips before it returns any.\n"

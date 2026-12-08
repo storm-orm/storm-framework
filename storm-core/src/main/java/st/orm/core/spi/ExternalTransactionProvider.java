@@ -16,6 +16,7 @@
 package st.orm.core.spi;
 
 import java.util.Optional;
+import javax.sql.DataSource;
 import st.orm.Transaction;
 
 /**
@@ -28,6 +29,9 @@ import st.orm.Transaction;
  * transaction provider. This SPI covers the one remaining case, where neither exists: a block that only
  * registers callbacks inside a transaction the application opened through its framework, such as Spring's
  * {@code @Transactional}.</p>
+ *
+ * <p>The advice log asks the same providers whether such a transaction holds a connection of the data source a
+ * statement runs on, to report a statement that runs outside a transaction the application meant it to join.</p>
  *
  * <p>Implementations must be stateless, answering from the external manager's own thread-bound state alone.
  * They carry no configuration, and they are never consulted for query execution or transaction control, so
@@ -50,4 +54,17 @@ public interface ExternalTransactionProvider extends Provider {
      * transaction active on the current thread.
      */
     Optional<Transaction> currentTransaction();
+
+    /**
+     * Returns whether the externally managed transaction active on the current thread holds a connection of the
+     * given data source, so that a statement that obtains its own connection from that data source runs outside it.
+     *
+     * @param dataSource the data source a statement obtains its connection from.
+     * @return {@code true} if this provider's transaction manager has a transaction active on the current thread that
+     * holds a connection of the data source.
+     * @since 1.16
+     */
+    default boolean holdsConnection(DataSource dataSource) {
+        return false;
+    }
 }

@@ -747,7 +747,7 @@ transaction(REQUIRES_NEW, tx -> {
 **A block that may be rerun touches nothing outside the database except through `tx.onCommit(...)`.** A side effect that must not be lost goes into an outbox row written in the transaction: `onCommit` runs at most once, and a crash between the commit and the callback loses it. State the block mutates outside itself (a captured list or counter) and writes outside the database made from the block itself repeat once per attempt. Each failed attempt fires its own `onRollback`, so a counter there counts attempts.
 
 ### Spring Boot
-**Both styles work and cooperate.** `@Transactional` on service methods is first-class. Storm's `transaction(...)` blocks run through Spring's transaction managers when the template is Spring-composed (the starter does this automatically), so a Storm block inside a `@Transactional` method joins it.
+**Both styles work and cooperate.** `@Transactional` on service methods is first-class. Storm's `transaction(...)` blocks run through Spring's transaction managers when the template is Spring-composed (the starter does this automatically), so a Storm block inside a `@Transactional` method joins it. A template built with `ORMTemplate.of(dataSource)` is not Spring-composed: inside `@Transactional` its statements take connections of their own and commit on their own, and the advice log reports them as `unjoined-transaction`. Use the starter's template or `SpringOrmTemplate.of`.
 ```java
 @Service
 public class UserService {

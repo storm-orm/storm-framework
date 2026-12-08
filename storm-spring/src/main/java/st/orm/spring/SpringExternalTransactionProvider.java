@@ -23,6 +23,7 @@ import static org.springframework.transaction.support.TransactionSynchronization
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.NoTransactionException;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
@@ -44,6 +45,10 @@ import st.orm.core.spi.ExternalTransactionProvider;
  * configuration, such as the transaction managers a template runs through, stays on the composed
  * {@link SpringTransactionTemplateProvider}.</p>
  *
+ * <p>The advice log asks it whether the Spring transaction holds a connection of a statement's data source, to
+ * report a statement of a template without the Spring transaction integration that runs inside
+ * {@code @Transactional} on a connection of its own.</p>
+ *
  * <p>Callbacks are registered as a {@link TransactionSynchronization} on the physical transaction, which is
  * what makes {@code onCommit} mean the same thing here as inside a Storm-managed transaction: it runs after
  * Spring commits, and not at all when Spring rolls back.</p>
@@ -58,6 +63,17 @@ public class SpringExternalTransactionProvider implements ExternalTransactionPro
             return empty();
         }
         return of(new SpringTransaction());
+    }
+
+    /**
+     * Returns whether the Spring transaction active on the current thread holds a connection of the data source: the
+     * transaction manager binds the connection under its data source, the same key {@code DataSourceUtils} looks it
+     * up by.
+     */
+    @Override
+    public boolean holdsConnection(DataSource dataSource) {
+        return TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.getResource(dataSource) != null;
     }
 
     /**

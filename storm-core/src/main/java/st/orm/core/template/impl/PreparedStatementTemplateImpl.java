@@ -54,6 +54,8 @@ import st.orm.ReadOnlyTransactionException;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.core.spi.ConnectionProvider;
+import st.orm.core.spi.ExternalTransactionProvider;
+import st.orm.core.spi.JdbcConnectionProviderImpl;
 import st.orm.core.spi.JsonString;
 import st.orm.core.spi.Provider;
 import st.orm.core.spi.Providers;
@@ -142,6 +144,13 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
     private final StormConfig config;
     private final SqlDialect dialect;
     private final IntegrityViolations integrityViolations;
+    /**
+     * The providers of the external transactions a statement of this template can run outside of: those discovered
+     * when the template takes its connections from the data source itself, and none otherwise. A connection provider
+     * of another kind binds its connections in its own way, to an external transaction as much as to anything else,
+     * and a template on a single connection takes none.
+     */
+    private final List<ExternalTransactionProvider> externalTransactionProviders;
 
     public PreparedStatementTemplateImpl(DataSource dataSource) {
         this(dataSource, StormConfig.defaults());
@@ -310,6 +319,9 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
         this.strategies = strategies;
         this.config = config;
         this.integrityViolations = new IntegrityViolations(dialect, dataSource, modelBuilder);
+        this.externalTransactionProviders = strategies.connectionProvider() instanceof JdbcConnectionProviderImpl
+                ? Providers.getExternalTransactionProviders()
+                : List.of();
         this.sqlTemplate = createSqlTemplate();
     }
 
@@ -813,6 +825,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
                 impl != null ? impl.advisories() : List.of(),
                 impl != null ? impl.indexUsage() : null,
                 dataSource,
+                externalTransactionProviders,
                 dialect);
         return new QueryImpl(environment, unsafe -> {
             try {

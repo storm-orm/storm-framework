@@ -78,6 +78,22 @@ class SpringExternalTransactionProviderTest {
     }
 
     @Test
+    void theTransactionHoldsAConnectionOfItsOwnDataSourceOnly() {
+        var dataSource = transactionManager.getDataSource();
+        assertFalse(provider.holdsConnection(dataSource), "no transaction holds a connection yet");
+        var other = DataSourceBuilder.create()
+                .url("jdbc:h2:mem:externaltxother;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=false")
+                .username("sa")
+                .password("")
+                .driverClassName("org.h2.Driver")
+                .build();
+        transactionTemplate.executeWithoutResult(status -> {
+            assertTrue(provider.holdsConnection(dataSource));
+            assertFalse(provider.holdsConnection(other));
+        });
+    }
+
+    @Test
     void noHandleWithoutASpringTransaction() {
         assertTrue(provider.currentTransaction().isEmpty());
         // The runner asks the same providers, so it sees none either.

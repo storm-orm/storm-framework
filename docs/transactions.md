@@ -1299,6 +1299,11 @@ is a property of Storm-managed [suspend transactions](#suspend-transactions), as
 application written with suspending functions keeps a Storm-managed template for that reason, see
 [Transaction Integration](spring-integration.md#transaction-integration).
 
+A Storm-managed template does not join `@Transactional`. In such an application, a `@Transactional` method that
+calls Storm runs each statement on a connection of its own, which commits on its own. Open the transaction with
+`transactionBlocking { }` instead. The advice log reports a statement that runs inside a Spring transaction on a
+connection of its own, see [unjoined-transaction](advice.md#unjoined-transaction).
+
 #### Using Storm Without @Transactional
 
 You can also use Storm's programmatic transactions without Spring's `@Transactional`. With the Spring-composed

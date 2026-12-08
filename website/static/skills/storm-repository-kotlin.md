@@ -889,7 +889,7 @@ Two placement rules apply, and they are separate concerns:
 
 ### Spring Boot
 
-**Exclude Storm's Spring transaction integration when using suspend `transaction { }`.** Spring's transaction context is thread-bound and coroutines are not, so Storm fails fast with "Suspend mode is not supported when spring-managed transactions are enabled". Keep the integration (the default) when using `@Transactional` or `transactionBlocking { }` that must join Spring-managed transactions:
+**Exclude Storm's Spring transaction integration when using suspend `transaction { }`.** Spring's transaction context is thread-bound and coroutines are not, so Storm fails fast with "Suspend mode is not supported with Spring-managed transactions". Keep the integration (the default) when using `@Transactional` or `transactionBlocking { }` that must join Spring-managed transactions:
 
 ```yaml
 spring:
@@ -917,7 +917,7 @@ class UserController(private val userService: UserService) {
 }
 ```
 
-Declarative `@Transactional` on service methods also works (standard Spring) for teams that prefer it.
+**With the integration excluded, `@Transactional` does not reach Storm.** Each statement in such a method takes a connection of its own and commits on its own; the advice log reports it as `unjoined-transaction`. Blocking code there opens its transaction with `transactionBlocking { }`. Declarative `@Transactional` on service methods works when the integration is kept, for teams that prefer it.
 
 ### Ktor
 

@@ -17,6 +17,7 @@ package st.orm.core.template.impl;
 
 import static java.lang.Integer.toHexString;
 import static java.lang.System.identityHashCode;
+import static java.util.Objects.requireNonNull;
 import static java.util.Optional.ofNullable;
 import static st.orm.core.template.impl.LazySupplier.lazy;
 import static st.orm.core.template.impl.ObjectMapperFactory.getObjectMapper;
@@ -59,6 +60,7 @@ import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
+import st.orm.core.spi.ExternalTransactionProvider;
 import st.orm.core.spi.RefFactory;
 import st.orm.core.spi.TransactionTemplateProvider;
 import st.orm.core.spi.WeakInterner;
@@ -98,6 +100,7 @@ class QueryImpl implements Query, KeyedQuery {
                        List<String> advisories,
                        @Nullable IndexUsage indexUsage,
                        @Nullable DataSource dataSource,
+                       List<ExternalTransactionProvider> externalTransactionProviders,
                        SqlDialect dialect) {
 
         /**
@@ -283,6 +286,11 @@ class QueryImpl implements Query, KeyedQuery {
             boolean transactional = !observable
                     || TransactionScope.inTransaction(environment.transactionTemplateProvider());
             var advisories = environment.advisories();
+            if (unjoined()) {
+                // Unlike the rest of the advice, this depends on the thread rather than the statement.
+                advisories = Stream.concat(advisories.stream(), Stream.of(Advice.UNJOINED_TRANSACTION.format()))
+                        .toList();
+            }
             StatementListener.Handle advice = null;
             if (!advisories.isEmpty() && AdviceLog.enabled(advisories)) {
                 // Advice is decided when the statement is built; a statement without any costs this test alone.
@@ -311,7 +319,7 @@ class QueryImpl implements Query, KeyedQuery {
             if (slowLog) {
                 // The slow log listens the way a scope does, at the same point, for every execution.
                 handles = append(handles, SlowStatementLog.onExecute(context, environment.parameters(),
-                        environment.sqlCommenter(), environment.advisories(), environment.indexUsage(),
+                        environment.sqlCommenter(), advisories, environment.indexUsage(),
                         environment.dataSource(), environment.transactionTemplateProvider()));
             }
             if (advice != null) {
@@ -324,6 +332,23 @@ class QueryImpl implements Query, KeyedQuery {
         } catch (Throwable ignore) {
             return Observation.NOOP;
         }
+    }
+
+    /**
+     * Returns whether the statement runs outside a transaction that an external transaction manager holds on the
+     * thread with a connection of the template's data source: outside every transaction of the template, the
+     * statement takes a connection of its own, so it neither reads in that transaction nor commits or rolls back
+     * with it. The template names the providers to ask, and names none unless its statements take their connections
+     * from the data source itself, so a statement of any other template pays the walk of an empty list; with a
+     * provider, a statement pays a test of the thread's transaction state.
+     */
+    private boolean unjoined() {
+        for (var provider : environment.externalTransactionProviders()) {
+            if (provider.holdsConnection(requireNonNull(environment.dataSource()))) {
+                return !TransactionScope.inTransaction(environment.transactionTemplateProvider());
+            }
+        }
+        return false;
     }
 
     /**

@@ -15,6 +15,7 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 ### Added
 
 - Kotlin 2.5 support (#935): added the `storm-compiler-plugin-2.5` variant, built against the Kotlin 2.5.0 compiler API and managed by the BOM, and the Kotlin 2.5 line in the Gradle plugin, which selects the variant and applies its bundled KSP. The variant reports its diagnostics through the compiler's diagnostic reporter, since Kotlin 2.5 closes the message collector to plugins; the messages and their locations read the same.
+- Added `unjoined-transaction` correctness advice (#938): a statement of a template without Spring's transaction integration, run inside a Spring transaction that holds a connection of the same data source, takes a connection of its own and commits on its own. SPI: `ExternalTransactionProvider.holdsConnection(DataSource)`.
 
 ### Fixed
 
