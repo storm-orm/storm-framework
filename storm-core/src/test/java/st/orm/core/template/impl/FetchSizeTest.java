@@ -92,6 +92,7 @@ public class FetchSizeTest {
                 java.util.List.of(),
                 null,
                 null,
+                List.of(),
                 new st.orm.core.spi.DefaultSqlDialect());
         return new QueryImpl(
                 environment,

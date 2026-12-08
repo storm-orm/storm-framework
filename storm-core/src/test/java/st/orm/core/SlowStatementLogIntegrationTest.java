@@ -23,9 +23,14 @@ import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.core.model.City;
+import st.orm.core.spi.JdbcConnectionProviderImpl;
+import st.orm.core.spi.JdbcTransactionTemplateProviderImpl;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.impl.AdviceLog;
+import st.orm.core.template.impl.AdviceLogTestSupport;
 import st.orm.core.template.impl.SlowStatementLog;
 import st.orm.core.template.impl.SlowStatementLogTestSupport;
+import st.orm.core.testsupport.TestExternalTransactionProvider;
 
 /**
  * Verifies that an execution whose database time exceeds the threshold is reported on its own, wherever it runs:
@@ -234,5 +239,24 @@ public class SlowStatementLogIntegrationTest {
         // The time to the failure is database time; the failure is named by class, whose message may quote values.
         assertTrue(message.matches("(?s)SQL slow \\(SELECT\\): [\\d.]+ ms in database, failed \\(\\w+\\), .*"), message);
         assertFalse(message.contains("rows"), message);
+    }
+
+    @Test
+    public void testASlowLineShowsAdviceOnAnUnjoinedStatementTheAdviceLogLeavesOut() {
+        // A template that takes its connections from the data source itself and manages its own transactions.
+        var orm = ORMTemplate.builder(dataSource)
+                .connectionProvider(new JdbcConnectionProviderImpl())
+                .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
+                .build();
+        AdviceLog.categories(List.of("performance"));
+        try {
+            var events = capture(Level.WARN, () -> TestExternalTransactionProvider.holding(dataSource, () ->
+                    orm.query("SELECT COUNT(*) FROM owner").getSingleResult(Long.class)));
+            assertEquals(1, events.size(), events.toString());
+            String message = events.getFirst().getFormattedMessage();
+            assertTrue(message.contains("\tadvice: the statement ran on a connection of its own"), message);
+        } finally {
+            AdviceLogTestSupport.reset();
+        }
     }
 }

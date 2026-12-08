@@ -154,6 +154,20 @@ class UnjoinedTransactionAdviceTest {
     }
 
     @Test
+    void aStatementOnTheConnectionOfTheSpringTransactionIsNotReported() {
+        // Spring's connection provider hands out the connection of the transaction, whichever provider runs the
+        // template's own transactions, so the write is the transaction's to roll back.
+        var onSpringConnections = ORMTemplate.builder(dataSource)
+                .connectionProvider(new SpringConnectionProvider())
+                .build();
+        assertEquals(List.of(), capture(() -> transactionTemplate.executeWithoutResult(status -> {
+            onSpringConnections.query("INSERT INTO unjoined_visit (id) VALUES (1)").executeUpdate();
+            status.setRollbackOnly();
+        })));
+        assertEquals(0, count(unjoined));
+    }
+
+    @Test
     void aStatementInABlockOfItsOwnTemplateIsNotReported() {
         // The block is the template's transaction, which the application opened on purpose.
         assertEquals(List.of(), capture(() -> transactionTemplate.executeWithoutResult(status ->

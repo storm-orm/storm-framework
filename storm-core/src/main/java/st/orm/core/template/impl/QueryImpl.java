@@ -17,6 +17,7 @@ package st.orm.core.template.impl;
 
 import static java.lang.Integer.toHexString;
 import static java.lang.System.identityHashCode;
+import static java.util.Objects.requireNonNull;
 import static java.util.Optional.ofNullable;
 import static st.orm.core.template.impl.LazySupplier.lazy;
 import static st.orm.core.template.impl.ObjectMapperFactory.getObjectMapper;
@@ -59,7 +60,7 @@ import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
-import st.orm.core.spi.Providers;
+import st.orm.core.spi.ExternalTransactionProvider;
 import st.orm.core.spi.RefFactory;
 import st.orm.core.spi.TransactionTemplateProvider;
 import st.orm.core.spi.WeakInterner;
@@ -99,6 +100,7 @@ class QueryImpl implements Query, KeyedQuery {
                        List<String> advisories,
                        @Nullable IndexUsage indexUsage,
                        @Nullable DataSource dataSource,
+                       List<ExternalTransactionProvider> externalTransactionProviders,
                        SqlDialect dialect) {
 
         /**
@@ -334,21 +336,16 @@ class QueryImpl implements Query, KeyedQuery {
 
     /**
      * Returns whether the statement runs outside a transaction that an external transaction manager holds on the
-     * thread with a connection of the template's data source, while the advice log reports it: outside every
-     * transaction of the template, the statement takes a connection of its own, so it neither reads in that
-     * transaction nor commits or rolls back with it. Without an external transaction provider, as outside Spring,
-     * this costs one test of an empty list; with one, a test of the thread's transaction state.
+     * thread with a connection of the template's data source: outside every transaction of the template, the
+     * statement takes a connection of its own, so it neither reads in that transaction nor commits or rolls back
+     * with it. The template names the providers to ask, and names none unless its statements take their connections
+     * from the data source itself, so a statement of any other template pays the walk of an empty list; with a
+     * provider, a statement pays a test of the thread's transaction state.
      */
     private boolean unjoined() {
-        var providers = Providers.getExternalTransactionProviders();
-        var dataSource = environment.dataSource();
-        if (providers.isEmpty() || dataSource == null) {
-            return false;
-        }
-        for (var provider : providers) {
-            if (provider.holdsConnection(dataSource)) {
-                return AdviceLog.reports(Advice.UNJOINED_TRANSACTION)
-                        && !TransactionScope.inTransaction(environment.transactionTemplateProvider());
+        for (var provider : environment.externalTransactionProviders()) {
+            if (provider.holdsConnection(requireNonNull(environment.dataSource()))) {
+                return !TransactionScope.inTransaction(environment.transactionTemplateProvider());
             }
         }
         return false;

@@ -368,7 +368,9 @@ Otherwise, give the template Spring's transaction integration, so its statements
 <details>
 <summary>How Storm decides</summary>
 
-When a statement runs outside every transaction of its template, Storm asks whether a transaction of another transaction manager is active on the thread and holds a connection of the template's data source. Under Spring, that is the connection Spring has bound for the data source, the one a Spring-wired template would have used. The answer depends on the thread rather than on the statement, so Storm asks at each execution. Without Spring on the class path, the check costs one test of an empty list.
+Storm asks for a template that takes its connections from the data source itself, as a template without Spring's transaction integration does. A template with a connection provider of its own, such as a Spring-wired template, is given the connection that provider binds, the transaction's included, so there is nothing to ask.
+
+When a statement of such a template runs outside every transaction of the template, Storm asks whether a transaction of another transaction manager is active on the thread and holds a connection of the template's data source. Under Spring, that is the connection Spring has bound for the data source, the one a Spring-wired template would have used. The answer depends on the thread rather than on the statement, so Storm asks at each execution, which costs a test of the thread's transaction state. A Spring-wired template pays nothing, and neither does any template in an application without Spring.
 
 </details>
 

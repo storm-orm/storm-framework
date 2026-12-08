@@ -47,6 +47,7 @@ import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.spi.ExternalTransactionProvider;
+import st.orm.core.spi.JdbcConnectionProviderImpl;
 import st.orm.core.spi.JdbcTransactionTemplateProviderImpl;
 import st.orm.core.spi.TransactionRunner;
 import st.orm.core.template.ORMTemplate;
@@ -277,9 +278,13 @@ public class AdviceLogIntegrationTest {
         assertEquals(List.of(), capture(Level.TRACE, () -> AdviceLogTestSupport.checkDesign(List.of(Chain0.class))));
     }
 
-    /** Counts on a template that manages its own transactions, as one without a framework's integration does. */
+    /**
+     * Counts on a template that takes its connections from the data source itself and manages its own transactions,
+     * as one without a framework's integration does.
+     */
     private long countOwners() {
         return ORMTemplate.builder(dataSource)
+                .connectionProvider(new JdbcConnectionProviderImpl())
                 .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
                 .build()
                 .query("SELECT COUNT(*) FROM owner")
@@ -308,6 +313,17 @@ public class AdviceLogIntegrationTest {
         DataSource other = new DelegatingDataSource(dataSource);
         assertEquals(List.of(), capture(Level.TRACE, () ->
                 TestExternalTransactionProvider.holding(other, this::countOwners)));
+    }
+
+    @Test
+    public void aTemplateWithAConnectionProviderOfItsOwnIsNotReported() {
+        // The connection provider of the test suite binds its connections in its own way, so the template is given
+        // whatever connection that provider binds, and nothing says its statement runs on one of its own.
+        var orm = ORMTemplate.builder(dataSource)
+                .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
+                .build();
+        assertEquals(List.of(), capture(Level.TRACE, () -> TestExternalTransactionProvider.holding(dataSource, () ->
+                orm.query("SELECT COUNT(*) FROM owner").getSingleResult(Long.class))));
     }
 
     @Test
