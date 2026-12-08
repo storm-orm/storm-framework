@@ -15,21 +15,26 @@
  */
 package st.orm.core.template.impl;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import st.orm.TransactionPropagation;
+import st.orm.core.template.impl.CallSiteCapture.Captured;
+import st.orm.core.template.impl.TransactionIdleTime.Gaps;
 import st.orm.spi.QueryContext;
 import st.orm.spi.SqlOperation;
 
 /**
- * What a transaction did on its connection, from the moment it took it to the moment it returned it: the time its
- * statements spent on it, against which the slow statement log measures the time the connection was held while the
- * application did other work, and from its first write the time its row locks were held with it; and what its
- * statements repeated, on which the advice log advises when the transaction completes.
+ * What a transaction did on its connection, from the moment it took it to the moment it returned it: how many
+ * statements it ran, the time they spent on the connection, and from its first write the time its row locks were
+ * held.
+ *
+ * <p>The record keeps what happened and leaves what it means to its two readers, each present only while its log
+ * asks for it: {@link TransactionIdleTime}, with which the slow statement log measures the time the connection was
+ * held while the application did other work, and {@link TransactionRepeats}, on which the advice log advises when
+ * the transaction completes. Either may name a statement at its line of code, which costs a walk of the stack while
+ * the statement's caller is on it. The record walks the call site of a statement where a reader asks for it, at most
+ * once per statement; whether a statement is worth that walk is the reader's to decide.</p>
  *
  * <p>A transaction context takes one when its transaction starts using a connection, credits it with each statement
  * as the statement closes, and releases it when the connection goes back to the pool. Nothing is taken while the
@@ -47,13 +52,6 @@ public final class TransactionRecord {
     private static final AtomicLong IDS = new AtomicLong();
 
     /**
-     * The repeats transactions advised on, by transaction identity and repeat key, so a performance log summary
-     * leaves those executions to the transaction. Holds the transactions that advised on something, which are few;
-     * at most {@link AdviceLog#MAX_REPORTED} of them, after which it starts over.
-     */
-    private static final ConcurrentHashMap<Long, Set<Repeats.ShapeAtSite>> ADVISED = new ConcurrentHashMap<>();
-
-    /**
      * The identity, taken from {@link #IDS} on first request: only a performance log scope and the advice log ask for
      * it, so a transaction that neither observes leaves the shared counter alone.
      */
@@ -62,40 +60,27 @@ public final class TransactionRecord {
     private final boolean fromFirstStatement;
     /** The scope that began the transaction, which read its call site where its block was entered, or {@code null}. */
     private final @Nullable TransactionScope began;
-    private final @Nullable Repeats repeats;
+    /** Where the connection was held idle, while the slow statement log watches transactions. */
+    private final @Nullable TransactionIdleTime idleTime;
+    /** What the transaction repeated, while the advice log reports it. */
+    private final @Nullable TransactionRepeats repeats;
     private long busyNanos;
     private int statements;
     /** When the first write started, or zero while the transaction has not written. */
     private long firstWriteNanos;
     /** The time the statements spent on the connection from the first write on. */
     private long busyFromFirstWriteNanos;
-    /** When the first statement was prepared, or zero before it. */
-    private long firstStartNanos;
     /** When the latest of the statements so far closed, or zero before the first. */
     private long lastEndNanos;
-    /** The statement that closed first, which ended the time before the first statement. */
-    private @Nullable QueryContext firstStatement;
-    /** The call site of {@link #firstStatement} where it was walked. */
-    private @Nullable String firstStatementSite;
-    /** The statement that closed last, which precedes the next gap. */
-    private @Nullable QueryContext previous;
-    /** The call site of {@link #previous} where the repeats walked it. */
-    private @Nullable String previousSite;
-    /** The time between the statements, from one closing to the next being prepared. */
-    private long betweenNanos;
-    /** The gaps between the statements of at least {@link #GAP_FLOOR_NANOS}. */
-    private int gaps;
-    private long longestGapNanos;
-    private @Nullable QueryContext longestGapBefore;
-    private @Nullable String longestGapBeforeSite;
-    private @Nullable QueryContext longestGapAfter;
-    private @Nullable String longestGapSite;
+    /** The call site of the statement being credited, once a reader asked for it. */
+    private @Nullable String site;
 
-    private TransactionRecord(boolean fromFirstStatement, boolean recordRepeats) {
+    private TransactionRecord(boolean fromFirstStatement, boolean watchIdleTime, boolean recordRepeats) {
         this.fromFirstStatement = fromFirstStatement;
         // Read from the scope, which walked it where the block was entered; no walk of its own.
         this.began = began(TransactionScope.current());
-        this.repeats = recordRepeats ? new Repeats(false) : null;
+        this.idleTime = watchIdleTime ? new TransactionIdleTime() : null;
+        this.repeats = recordRepeats ? new TransactionRepeats() : null;
     }
 
     /**
@@ -141,9 +126,10 @@ public final class TransactionRecord {
      * @return the record, or {@code null}.
      */
     public static @Nullable TransactionRecord take(boolean fromFirstStatement) {
+        boolean watchIdleTime = SlowStatementLog.watchesTransactions();
         boolean recordRepeats = AdviceLog.recordsRepeats();
-        return SlowStatementLog.watchesTransactions() || recordRepeats
-                ? new TransactionRecord(fromFirstStatement, recordRepeats)
+        return watchIdleTime || recordRepeats
+                ? new TransactionRecord(fromFirstStatement, watchIdleTime, recordRepeats)
                 : null;
     }
 
@@ -162,15 +148,9 @@ public final class TransactionRecord {
 
     /**
      * Credits the record with a statement that has closed: the time from its preparation to its close, which covers
-     * its execution and the reading of its rows, and the statement itself for the repeats, keyed by its shape and
-     * the call site it ran from, walked here while the caller is on the stack. The execution that makes a statement
-     * a repeat is where whether the application accepts the advice is decided, once per repeat, with both the
-     * statement's call path and the method running the transaction on the stack. The first statement to close is
-     * kept as the one that ended the time before the first statement, with its call site where the repeats walked
-     * it or, while the slow statement log watches transactions, walked here where that time reached
-     * {@link #GAP_FLOOR_NANOS}, as the longest gap is; the latest to close is kept as the one the time after the
-     * last statement followed, with its call site where the repeats are recorded, which walks every statement,
-     * since which statement is the last is known only once the transaction completes.
+     * its execution and the reading of its rows, and tells the readers of it. The time on the connection is the union
+     * of the statements' intervals: a statement run while another was open, such as one run while a stream is read,
+     * adds only the part past the latest close so far.
      *
      * @param context the execution.
      * @param startNanos when the statement was prepared.
@@ -187,146 +167,74 @@ public final class TransactionRecord {
                          boolean exactRows) {
         statements++;
         long previousEndNanos = lastEndNanos;
-        boolean first = lastEndNanos == 0;
-        boolean longest = gapClosed(context, startNanos, endNanos);
         // A SELECT reads; anything else, a call to a procedure included, may have written and taken locks.
         if (context.operation() != SqlOperation.SELECT && firstWriteNanos == 0) {
             firstWriteNanos = startNanos;
         }
-        if (firstWriteNanos != 0 && endNanos > previousEndNanos) {
-            busyFromFirstWriteNanos += endNanos - Math.max(Math.max(startNanos, firstWriteNanos), previousEndNanos);
-        }
-        // The call site, walked for every statement while the repeats are recorded, as in development: the repeats
-        // key on it, the gaps around the statement reuse it, and the last statement, which the idle advice names
-        // once the transaction completes, is known only then. The same walk reads what the call site accepts.
-        String site = null;
-        if (repeats != null) {
-            repeats.observed(id(), startNanos, executedNanos);
-            var captured = CallSiteCapture.callSite(context, AdviceAcceptance::accepted);
-            site = captured.site();
-            if (UnitOfWorkRepeats.candidate(context)) {
-                var repeat = repeats.record(context, startNanos, executedNanos, rows, exactRows, true, id(), site);
-                if (repeat != null && (!AdviceLog.reports(repeat.advice) || AdviceAcceptance.accepts(
-                        captured.flags() | AdviceAcceptance.accepted(repeat.type), repeat.advice))) {
-                    repeat.accepted = true;
-                }
+        if (endNanos > previousEndNanos) {
+            busyNanos += endNanos - Math.max(startNanos, previousEndNanos);
+            if (firstWriteNanos != 0) {
+                busyFromFirstWriteNanos += endNanos
+                        - Math.max(Math.max(startNanos, firstWriteNanos), previousEndNanos);
             }
-        }
-        if (longest) {
-            longestGapSite = site != null || !SlowStatementLog.watchesTransactions()
-                    ? site
-                    : CallSiteCapture.callSite(context);
-        }
-        if (first) {
-            firstStatement = context;
-            firstStatementSite = site != null || !SlowStatementLog.watchesTransactions()
-                    || startNanos - takenNanos < GAP_FLOOR_NANOS
-                    ? site
-                    : CallSiteCapture.callSite(context);
-        }
-        if (previous == context) {
-            previousSite = site;
-        }
-    }
-
-    /**
-     * Credits the gap that ended where the statement was prepared, the time since the latest statement before it
-     * closed, which a statement prepared while another was open, such as one run while a stream is read, does not
-     * leave, and returns whether it is the longest so far. The longest gap keeps the statements around it, the call
-     * site of the one before it where the repeats walked it, and the call site of the one that ended it, walked
-     * while its caller is on the stack: only for a gap of at least {@link #GAP_FLOOR_NANOS} that is longer than
-     * every one before it, while the slow statement log watches transactions, so a walk costs a fraction of the time
-     * the application already spent. The site of the statement before a gap is never walked for the gap, which
-     * would cost a walk per statement; it is the one the repeats walked, which they do in development.
-     */
-    private boolean gapClosed(QueryContext context, long startNanos, long endNanos) {
-        boolean longest = false;
-        if (lastEndNanos == 0) {
-            firstStartNanos = startNanos;
-        } else if (startNanos > lastEndNanos) {
-            long gap = startNanos - lastEndNanos;
-            betweenNanos += gap;
-            if (gap >= GAP_FLOOR_NANOS) {
-                gaps++;
-                if (gap > longestGapNanos) {
-                    longestGapNanos = gap;
-                    longestGapBefore = previous;
-                    longestGapBeforeSite = previousSite;
-                    longestGapAfter = context;
-                    longest = true;
-                }
-            }
-        }
-        // The time on the connection is the union of the statements' intervals: a statement run while another was
-        // open, such as one run while a stream is read, adds only the part past the latest close so far.
-        if (endNanos > lastEndNanos) {
-            busyNanos += endNanos - Math.max(startNanos, lastEndNanos);
             lastEndNanos = endNanos;
-            previous = context;
-            previousSite = null;
         }
-        return longest;
+        site = null;
+        // The repeats walk every statement, so they are told first: the idle time then names the statement at the
+        // call site the record already holds.
+        if (repeats != null) {
+            repeats.statementClosed(this, context, startNanos, executedNanos, rows, exactRows);
+        }
+        if (idleTime != null) {
+            idleTime.statementClosed(this, context, startNanos, endNanos, previousEndNanos);
+        }
     }
 
-    /** The shortest gap between statements counted as the application's work rather than reading the results. */
-    static final long GAP_FLOOR_NANOS = 1_000_000L;
-
     /**
-     * Where a transaction held its connection while the application did other work: before its first statement,
-     * between its statements, and after its last until the connection was returned; the statements at the edges,
-     * the first and the last; and of the gaps between the statements, how many took at least
-     * {@link #GAP_FLOOR_NANOS}, and the longest, with the statements around it and the call site of the one that
-     * ended it.
+     * Returns the call site of the statement being credited, walked now, while its caller is on the stack, unless a
+     * reader asked for it before.
      *
-     * @param statements the statements the transaction ran.
-     * @param beforeNanos the time before the first statement.
-     * @param betweenNanos the time between the statements.
-     * @param afterNanos the time after the last statement.
-     * @param gaps the gaps between the statements of at least {@link #GAP_FLOOR_NANOS}.
-     * @param longestNanos the longest gap between the statements.
-     * @param longestBefore the statement before the longest gap, or {@code null} without one.
-     * @param longestBeforeSite the call site of the statement before the longest gap, or {@code null} where not
-     *                          walked.
-     * @param longestAfter the statement after the longest gap, or {@code null} without one.
-     * @param longestSite the call site of the statement after the longest gap, or {@code null} where not walked.
-     * @param first the first statement, which ended the time before it, or {@code null} without one.
-     * @param firstSite the call site of the first statement, or {@code null} where not walked.
-     * @param last the last statement, which the time after it followed, or {@code null} without one.
-     * @param lastSite the call site of the last statement, or {@code null} where not walked.
+     * @param context the execution being credited.
+     * @return the call site, or {@code null} when none is found.
      */
-    record Gaps(int statements,
-                long beforeNanos,
-                long betweenNanos,
-                long afterNanos,
-                int gaps,
-                long longestNanos,
-                @Nullable QueryContext longestBefore,
-                @Nullable String longestBeforeSite,
-                @Nullable QueryContext longestAfter,
-                @Nullable String longestSite,
-                @Nullable QueryContext first,
-                @Nullable String firstSite,
-                @Nullable QueryContext last,
-                @Nullable String lastSite) {
-
-        /** No gaps: the idle time of a transaction known only by its total. */
-        static final Gaps NONE = new Gaps(0, 0, 0, 0, 0, 0, null, null, null, null, null, null, null, null);
+    @Nullable String site(QueryContext context) {
+        if (site == null) {
+            site = CallSiteCapture.callSite(context);
+        }
+        return site;
     }
 
     /**
-     * Returns where the transaction held its connection idle, up to the given moment.
+     * Returns the call site of the statement being credited as {@link #site(QueryContext)} does, with what the
+     * frames the walk read flag, such as the advice they accept.
+     *
+     * @param context the execution being credited.
+     * @return the call site, and the flags of the frames read.
+     */
+    Captured captured(QueryContext context) {
+        var captured = CallSiteCapture.callSite(context, AdviceAcceptance::accepted);
+        site = captured.site();
+        return captured;
+    }
+
+    /**
+     * Returns the call site of the statement being credited where a reader asked for it, without a walk.
+     *
+     * @return the call site, or {@code null} where the statement was not walked.
+     */
+    @Nullable String knownSite() {
+        return site;
+    }
+
+    /**
+     * Returns where the transaction held its connection idle, up to the given moment; the idle time known only by
+     * its total for a transaction taken while the slow statement log did not watch transactions.
      *
      * @param now the moment the connection is returned.
      * @return the gaps.
      */
     Gaps gaps(long now) {
-        if (lastEndNanos == 0) {
-            return new Gaps(statements, Math.max(0, now - takenNanos), 0, 0, 0, 0, null, null, null, null, null, null,
-                    null, null);
-        }
-        return new Gaps(statements, Math.max(0, firstStartNanos - takenNanos), betweenNanos, Math.max(0, now - lastEndNanos),
-                gaps, longestGapNanos, longestGapBefore, longestGapBeforeSite, longestGapAfter, longestGapSite,
-                firstStatement, firstStatementSite, previous, previousSite);
+        return idleTime == null ? Gaps.NONE : idleTime.gaps(this, now);
     }
 
     /**
@@ -344,6 +252,11 @@ public final class TransactionRecord {
 
     long busyNanos() {
         return busyNanos;
+    }
+
+    /** Returns when the latest of the statements so far closed, or zero before the first. */
+    long lastEndNanos() {
+        return lastEndNanos;
     }
 
     int statements() {
@@ -403,56 +316,11 @@ public final class TransactionRecord {
     }
 
     /**
-     * Returns the advice on what the transaction repeated, heaviest first, and remembers the repeats advised on,
-     * so a performance log summary that covers the transaction leaves their executions to it.
+     * Returns the advice on what the transaction repeated, heaviest first.
      *
      * @return the advisories; empty while repeats are not recorded.
      */
     List<Repeats.Advisory> advisories() {
-        if (repeats == null) {
-            return List.of();
-        }
-        var advisories = repeats.advisories(true);
-        if (!advisories.isEmpty()) {
-            if (ADVISED.size() >= AdviceLog.MAX_REPORTED) {
-                ADVISED.clear();
-            }
-            Set<Repeats.ShapeAtSite> keys = new HashSet<>();
-            for (var advisory : advisories) {
-                keys.add(advisory.key());
-            }
-            ADVISED.put(id(), keys);
-        }
-        return advisories;
-    }
-
-    /**
-     * Returns whether the transaction advised on the repeat, which makes the repeat's executions in it the
-     * transaction's rather than a unit of work's. A summary that records no call sites asks by shape alone, which
-     * the transaction's advice at any call site answers.
-     *
-     * @param transactionId the identity of the transaction.
-     * @param key the key of the repeat.
-     * @return {@code true} if the transaction advised on it when it completed.
-     */
-    static boolean advised(long transactionId, Repeats.ShapeAtSite key) {
-        var keys = ADVISED.get(transactionId);
-        if (keys == null) {
-            return false;
-        }
-        if (key.callSite() != null) {
-            return keys.contains(key);
-        }
-        for (var advised : keys) {
-            if (key.matches(advised)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Forgets which transactions advised on what. */
-    static void reset() {
-        ADVISED.clear();
+        return repeats == null ? List.of() : repeats.advisories(this);
     }
 }

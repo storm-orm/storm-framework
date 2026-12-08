@@ -105,14 +105,14 @@ class AdviceRecordBoundsTest {
     void theRepeatsTransactionsAdvisedOnStartOverWhenTheRecordIsFull() {
         var first = advisingTransaction();
         var key = first.advisories().getFirst().key();
-        assertTrue(TransactionRecord.advised(first.id(), key));
+        assertTrue(TransactionRepeats.advised(first.id(), key));
         for (int i = 1; i < AdviceLog.MAX_REPORTED; i++) {
             advisingTransaction();
         }
-        assertTrue(TransactionRecord.advised(first.id(), key));
+        assertTrue(TransactionRepeats.advised(first.id(), key));
         // One transaction more fills the record, which starts over: a summary then counts the first transaction's
         // executions as its own, which repeats advice but never drops it.
         advisingTransaction();
-        assertFalse(TransactionRecord.advised(first.id(), key));
+        assertFalse(TransactionRepeats.advised(first.id(), key));
     }
 }

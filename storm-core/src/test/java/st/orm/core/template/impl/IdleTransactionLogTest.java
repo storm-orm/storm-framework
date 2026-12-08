@@ -299,10 +299,27 @@ class IdleTransactionLogTest {
         assertEquals(1, lines.size(), lines.toString());
         var line = lines.getFirst();
         assertTrue(Pattern.compile(" ms of it idle between statements, with its row locks held for [0-9.]+ ms of that\\."
-                + "\\R\t\tlongest idle: [0-9.]+ ms, after the INSERT, before the INSERT at [A-Za-z0-9_$.]+:\\d+; 3 gaps "
-                + "of 1\\.0 ms or more in all\\R\t\tfix: if the writes need not see this transaction's reads, do the "
-                + "reads and the work between them first, then write in a short transaction of its own\\.").matcher(line).find(),
+                + "\\R\t\tlongest idle: [0-9.]+ ms, after the INSERT at [A-Za-z0-9_$.]+:\\d+, before the next run of "
+                + "the same statement; 3 gaps of 1\\.0 ms or more in all\\R\t\tfix: if the writes need not see this "
+                + "transaction's reads, do the reads and the work between them first, then write in a short "
+                + "transaction of its own\\.").matcher(line).find(),
                 line);
+    }
+
+    @Test
+    void theLastStatementIsNamedAtItsLineWhereItEndedTheLongestGap() {
+        var lines = capture(() -> transaction(REQUIRED_OPTIONS, () -> {
+            read();
+            sleep(30);
+            read();
+            otherWork();
+        }));
+        assertEquals(1, lines.size(), lines.toString());
+        var line = lines.getFirst();
+        // The second read was walked for the gap it ended, so the time after it is named at that line too.
+        assertTrue(Pattern.compile("\\R\t\tlast statement: the SELECT at [A-Za-z0-9_$.]+:\\d+\\R"
+                + "\t\tfix: the work after [A-Za-z0-9_$.]+:\\d+ can run after the commit; an onCommit callback runs it "
+                + "there\\.").matcher(line).find(), line);
     }
 
     private static void sleep(long millis) {
@@ -375,7 +392,7 @@ class IdleTransactionLogTest {
     @Test
     void theLineNamesEveryPartItCanCarry() {
         var line = SlowStatementLog.renderTransaction(2_300_000_000L, 120_000_000L, 2_180_000_000L,
-                2_000_000_000L, 1, true, true, TransactionRecord.Gaps.NONE, null, 3);
+                2_000_000_000L, 1, true, true, TransactionIdleTime.Gaps.NONE, null, 3);
         assertEquals("SQL slow (transaction): held its connection for 2300 ms from its first statement, 120 ms in its "
                 + "statement, with writes" + System.lineSeparator()
                 + "	+3 suppressed" + System.lineSeparator()
@@ -388,9 +405,9 @@ class IdleTransactionLogTest {
     @Test
     void everyPartOfTheIdleTimeIsNamedWithItsFigure() {
         // A part under a tenth of the idle time would be left out.
-        var gaps = new TransactionRecord.Gaps(3, 300_000_000L, 800_000_000L, 165_000_000L, 412, 420_000_000L,
+        var gaps = new TransactionIdleTime.Gaps(3, 300_000_000L, 800_000_000L, 165_000_000L, 412, 420_000_000L,
                 null, null, null, null, null, null, null, null);
-        var advisory = SlowStatementLog.idleAdvisory(1_400_000_000L, 1_265_000_000L, 0, false, gaps);
+        var advisory = TransactionIdleTime.advisory(1_400_000_000L, 1_265_000_000L, 0, false, gaps);
         assertEquals("the transaction held its connection for 1400 ms, 1265 ms of it idle.\n"
                 + "idle: 300 ms before its first statement; 800 ms between statements; 165 ms after its last statement\n"
                 + "fix: read what the work needs inside the transaction and do the work after it returns; if the "
@@ -401,11 +418,11 @@ class IdleTransactionLogTest {
     @Test
     void idleTimeIsWorthActingOnFromAQuarterOfTheHoldOrASecondOfIdleRowLocks() {
         // The production planner: 1.26 s idle of 9.0 s, 0.19 s of it with row locks.
-        assertFalse(SlowStatementLog.worthActingOn(9_000_000_000L, 1_260_000_000L, 190_000_000L));
+        assertFalse(TransactionIdleTime.worthActingOn(9_000_000_000L, 1_260_000_000L, 190_000_000L));
         // The cold start: 37.3 s idle of 96 s.
-        assertTrue(SlowStatementLog.worthActingOn(96_000_000_000L, 37_300_000_000L, 700_000_000L));
+        assertTrue(TransactionIdleTime.worthActingOn(96_000_000_000L, 37_300_000_000L, 700_000_000L));
         // A long write transaction whose idle share is small, but whose row locks were held idle for a second.
-        assertTrue(SlowStatementLog.worthActingOn(20_000_000_000L, 1_200_000_000L, 1_000_000_000L));
+        assertTrue(TransactionIdleTime.worthActingOn(20_000_000_000L, 1_200_000_000L, 1_000_000_000L));
     }
 
     @Test
@@ -427,9 +444,9 @@ class IdleTransactionLogTest {
     @Test
     void statementsCloseTogetherAreNotAdvisedAConnectionBorrowedForEach() {
         // 300 statements a millisecond apart: a borrow per statement would cost about what the held connection did.
-        var gaps = new TransactionRecord.Gaps(301, 0, 300_000_000L, 0, 0, 0, null, null, null, null, null, null, null,
+        var gaps = new TransactionIdleTime.Gaps(301, 0, 300_000_000L, 0, 0, 0, null, null, null, null, null, null, null,
                 null);
-        var advisory = SlowStatementLog.idleAdvisory(400_000_000L, 300_000_000L, 0, false, gaps);
+        var advisory = TransactionIdleTime.advisory(400_000_000L, 300_000_000L, 0, false, gaps);
         assertTrue(advisory.endsWith("idle between statements.\nidle gaps: all under 1.0 ms\nfix: read what the work "
                 + "needs inside the transaction and do the work after it returns.\n"
                 + "see: https://orm.st/docs/advice#idle-transaction"),

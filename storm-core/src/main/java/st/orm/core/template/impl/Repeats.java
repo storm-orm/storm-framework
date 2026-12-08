@@ -338,7 +338,7 @@ final class Repeats {
         for (var entry : repeat.parts.entrySet()) {
             long partId = entry.getKey();
             var part = entry.getValue();
-            if (!withinTransaction && partId > 0 && TransactionRecord.advised(partId, key)) {
+            if (!withinTransaction && partId > 0 && TransactionRepeats.advised(partId, key)) {
                 leftOut = true;
                 continue;
             }
