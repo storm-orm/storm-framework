@@ -34,6 +34,10 @@ updates:
       # within the line are still proposed.
       - dependency-name: "io.kotest:*"
         update-types: ["version-update:semver-major"]
+      # kotlin-compile-testing, which the KSP processor's tests compile with, is built for one Kotlin compiler and
+      # KSP release per version: a newer one carries metadata the 2.0 compiler cannot read, and its KSP support
+      # fails on the KSP release of the 2.0 line. It moves by hand, with the Kotlin floor.
+      - dependency-name: "dev.zacsweers.kctfork:*"
       # storm-ktor compiles against the oldest Ktor line it supports. A newer line brings its own kotlinx-coroutines
       # requirement to every application, so the Ktor floor moves as a decision of its own.
       - dependency-name: "io.ktor:*"
