@@ -44,6 +44,7 @@ final class KotlinVariants {
         KSP_BY_KOTLIN.put("2.2", "2.3.10");
         KSP_BY_KOTLIN.put("2.3", "2.3.10");
         KSP_BY_KOTLIN.put("2.4", "2.3.10");
+        KSP_BY_KOTLIN.put("2.5", "2.3.10");
     }
 
     private KotlinVariants() {
@@ -119,7 +120,11 @@ final class KotlinVariants {
         return secondDot > 0 ? kotlinVersion.substring(0, secondDot) : kotlinVersion;
     }
 
-    private static String newestVariant() {
+    /**
+     * Returns the newest compiler-plugin variant, the one closest to a Kotlin version without a variant of
+     * its own.
+     */
+    static String newestVariant() {
         String newest = null;
         for (String variant : KSP_BY_KOTLIN.keySet()) {
             newest = variant;

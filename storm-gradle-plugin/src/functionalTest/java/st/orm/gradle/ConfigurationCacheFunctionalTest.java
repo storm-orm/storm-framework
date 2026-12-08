@@ -74,7 +74,7 @@ public class ConfigurationCacheFunctionalTest {
     public void kotlinPathStoresAndReusesTheConfigurationCache() throws Exception {
         FunctionalTestSupport.writeProject(projectDir, FunctionalTestSupport.SETTINGS_MAVEN_LOCAL, """
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     id("st.orm") version "%s"
                 }

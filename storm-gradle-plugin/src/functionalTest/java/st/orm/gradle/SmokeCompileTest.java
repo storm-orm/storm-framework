@@ -63,7 +63,7 @@ public class SmokeCompileTest {
         // No KSP line: this build proves the automatically applied KSP carries a real compile.
         Files.writeString(projectDir.resolve("build.gradle.kts"), """
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     %s
                 }
                 repositories {
@@ -186,7 +186,7 @@ public class SmokeCompileTest {
         Files.writeString(projectDir.resolve("settings.gradle.kts"), FunctionalTestSupport.SETTINGS_MAVEN_LOCAL);
         Files.writeString(projectDir.resolve("build.gradle.kts"), """
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     %s
                 }
@@ -231,7 +231,7 @@ public class SmokeCompileTest {
         Files.writeString(projectDir.resolve("settings.gradle.kts"), FunctionalTestSupport.SETTINGS_MAVEN_LOCAL);
         Files.writeString(projectDir.resolve("build.gradle.kts"), """
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     %s
                 }
@@ -365,7 +365,7 @@ public class SmokeCompileTest {
         Files.writeString(projectDir.resolve("settings.gradle.kts"), FunctionalTestSupport.SETTINGS_MAVEN_LOCAL);
         Files.writeString(projectDir.resolve("build.gradle.kts"), """
                 plugins {
-                    id("org.jetbrains.kotlin.jvm") version "2.4.0"
+                    id("org.jetbrains.kotlin.jvm") version "2.5.0"
                     id("com.google.devtools.ksp") version "2.3.10"
                     %s
                 }

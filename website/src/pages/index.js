@@ -652,7 +652,7 @@ function buildBody(version) {
 
   return `
 <nav><div class="wrap nav">
-  <div class="brand"><img class="logo" src="/img/storm-light.png" alt="Storm" /><span>ST<b>/ORM</b></span><span class="tech-tag">Kotlin 2.0–2.4</span></div>
+  <div class="brand"><img class="logo" src="/img/storm-light.png" alt="Storm" /><span>ST<b>/ORM</b></span><span class="tech-tag">Kotlin 2.0–2.5</span></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
@@ -793,7 +793,7 @@ function buildBody(version) {
     <div class="fact">
       <div class="flabel">Runtime</div>
       <div class="fval">JDK 21+</div>
-      <div class="fnote">Kotlin 2.0 through 2.4. Runs on any JVM 21 or later.</div>
+      <div class="fnote">Kotlin 2.0 through 2.5. Runs on any JVM 21 or later.</div>
     </div>
   </div>
 

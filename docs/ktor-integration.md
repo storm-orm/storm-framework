@@ -13,7 +13,7 @@ Apply the Storm Gradle plugin, then add the Ktor module alongside it. The plugin
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.0"
+    kotlin("jvm") version "2.5.0"
     id("st.orm") version "@@STORM_VERSION@@"
 }
 

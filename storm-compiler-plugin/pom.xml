@@ -180,12 +180,13 @@
         <!--
           CodeQL's Kotlin extractor (CodeQL 2.25.x) only supports Kotlin versions below
           2.3.30 and aborts the build with "Kotlin version 2.4.0 is too recent" when its
-          autobuild compiles the kotlin-2.4 module. CodeQL exports CODEQL_DIST into the
-          build environment, so this profile (active whenever CODEQL_DIST is absent) drops
-          the kotlin-2.4 module from the reactor only under CodeQL. The module's sources are
-          the shared compiler-plugin sources, already extracted via the kotlin-2.0..2.3
-          modules, so no analysis coverage is lost. It builds normally everywhere else
-          (local, CI, and release).
+          autobuild compiles a module built with a newer compiler. CodeQL exports CODEQL_DIST
+          into the build environment, so this profile (active whenever CODEQL_DIST is absent)
+          drops the kotlin-2.4 and kotlin-2.5 modules from the reactor only under CodeQL. The
+          sources they share with the older variants are already extracted via the
+          kotlin-2.0..2.3 modules; the kotlin-registrar-2.5 sources, which only the kotlin-2.5
+          module compiles, are the ones left out of the analysis. Both build normally
+          everywhere else (local, CI, and release).
         -->
         <profile>
             <id>kotlin-2.4</id>
@@ -196,6 +197,7 @@
             </activation>
             <modules>
                 <module>kotlin-2.4</module>
+                <module>kotlin-2.5</module>
             </modules>
         </profile>
     </profiles>

@@ -54,7 +54,8 @@ export const KOTLIN_VARIANTS = [
   {label: 'Kotlin 2.1', kotlin: '2.1.21', ksp: '2.1.21-2.0.2', plugin: '2.1', kspRequired: true},
   {label: 'Kotlin 2.2', kotlin: '2.2.21', ksp: '2.3.10', plugin: '2.2'},
   {label: 'Kotlin 2.3', kotlin: '2.3.21', ksp: '2.3.10', plugin: '2.3'},
-  {label: 'Kotlin 2.4', kotlin: '2.4.0', ksp: '2.3.10', plugin: '2.4', selected: true},
+  {label: 'Kotlin 2.4', kotlin: '2.4.21', ksp: '2.3.10', plugin: '2.4'},
+  {label: 'Kotlin 2.5', kotlin: '2.5.0', ksp: '2.3.10', plugin: '2.5', selected: true},
 ];
 
 // Database dialects for CREATE TABLE snippets, shared by every page that
@@ -301,7 +302,7 @@ export function TutorialPage({title, description, slug, body}) {
 
 export const navHtml = (active) => `
 <nav><div class="wrap nav">
-  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-light.png" alt="Storm" /><span>ST<b>/ORM</b></span></a><span class="tech-tag">Kotlin 2.0–2.4</span></div>
+  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-light.png" alt="Storm" /><span>ST<b>/ORM</b></span></a><span class="tech-tag">Kotlin 2.0–2.5</span></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
