@@ -61,11 +61,10 @@ class StormTemplatePluginTest {
         """,
     )
 
-    private fun compile(vararg sources: SourceFile, languageVersion: String = "2.0"): JvmCompilationResult = KotlinCompilation().apply {
+    private fun compile(vararg sources: SourceFile): JvmCompilationResult = KotlinCompilation().apply {
         this.sources = listOf(templateContextStub) + sources.toList()
         compilerPluginRegistrars = listOf(StormTemplatePluginRegistrar())
         inheritClassPath = true
-        this.languageVersion = languageVersion
         verbose = false
         // The messages are the fixtures' own diagnostics, which the tests read from the result.
         messageOutputStream = java.io.OutputStream.nullOutputStream()
@@ -984,7 +983,7 @@ class StormTemplatePluginTest {
             }
             """,
         )
-        val result = compile(source, languageVersion = "2.2")
+        val result = compile(source)
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val output = result.runMain()
         val lines = output.lines()
@@ -1009,7 +1008,7 @@ class StormTemplatePluginTest {
             }
             """,
         )
-        val result = compile(source, languageVersion = "2.2")
+        val result = compile(source)
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val output = result.runMain()
         val lines = output.lines()
@@ -1035,7 +1034,7 @@ class StormTemplatePluginTest {
             }
             """,
         )
-        val result = compile(source, languageVersion = "2.2")
+        val result = compile(source)
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val output = result.runMain()
         val lines = output.lines()
@@ -1060,7 +1059,7 @@ class StormTemplatePluginTest {
             }
             """,
         )
-        val result = compile(source, languageVersion = "2.2")
+        val result = compile(source)
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val output = result.runMain()
         val lines = output.lines()
@@ -1084,7 +1083,7 @@ class StormTemplatePluginTest {
             }
             """,
         )
-        val result = compile(source, languageVersion = "2.2")
+        val result = compile(source)
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val output = result.runMain()
         val lines = output.lines()
@@ -1114,7 +1113,7 @@ class StormTemplatePluginTest {
     }
 
     /** Compiles a TemplateBuilder body and asserts the resulting fragments and values, newlines and tabs escaped. */
-    private fun assertTemplate(body: String, expectedFragments: String, expectedValues: String, languageVersion: String = "2.0", prelude: String = "") {
+    private fun assertTemplate(body: String, expectedFragments: String, expectedValues: String, prelude: String = "") {
         val source = SourceFile.kotlin(
             "Test.kt",
             """
@@ -1130,7 +1129,7 @@ class StormTemplatePluginTest {
             }
             """,
         )
-        val result = compile(source, languageVersion = languageVersion)
+        val result = compile(source)
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val lines = result.runMainEscaped()
         assertEquals(expectedFragments, lines[0])
@@ -1264,7 +1263,6 @@ class StormTemplatePluginTest {
             """ ${'$'}${'$'}"a\nb${'$'}${'$'}{"c"}d" """.trim(),
             """a\nb|d""",
             "c",
-            languageVersion = "2.2",
         )
     }
 
@@ -1275,7 +1273,6 @@ class StormTemplatePluginTest {
             """ ${'$'}${'$'}"WHERE ${'$'}{x} = ${'$'}${'$'}{"c"}" """.trim(),
             "WHERE ${'$'}{x} = |",
             "c",
-            languageVersion = "2.2",
         )
     }
 
@@ -1286,7 +1283,6 @@ class StormTemplatePluginTest {
             """ ${'$'}${'$'}"a${'$'}${'$'}${'$'}{"c"}b" """.trim(),
             "a${'$'}|b",
             "c",
-            languageVersion = "2.2",
         )
     }
 

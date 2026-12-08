@@ -28,7 +28,7 @@ The Storm Gradle plugin collapses the whole setup into one plugin application. I
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.0"
+    kotlin("jvm") version "2.5.0"
     id("st.orm") version "@@STORM_VERSION@@"
 }
 ```
@@ -89,7 +89,7 @@ The `storm { }` extension covers the cases where the defaults do not fit:
 storm {
     metamodel.set(true)               // metamodel generation (default true)
     compilerPlugin.set(true)          // Kotlin: Storm compiler plugin (default true)
-    compilerPluginVariant.set("2.4")  // pin the variant, e.g. for a newer Kotlin than the plugin knows
+    compilerPluginVariant.set("2.5")  // pin the variant, e.g. for a newer Kotlin than the plugin knows
     javaPreview.set(true)             // Java: --enable-preview flags (default true)
 }
 ```
@@ -170,7 +170,7 @@ dependencies {
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.0"
+    kotlin("jvm") version "2.5.0"
     id("com.google.devtools.ksp") version "2.3.10"
 }
 
@@ -180,11 +180,11 @@ dependencies {
     implementation("st.orm:storm-kotlin")
     runtimeOnly("st.orm:storm-core")
     ksp("st.orm:storm-metamodel-ksp")
-    kotlinCompilerPluginClasspath("st.orm:storm-compiler-plugin-2.4")
+    kotlinCompilerPluginClasspath("st.orm:storm-compiler-plugin-2.5")
 }
 ```
 
-The `storm-metamodel-ksp` dependency generates type-safe metamodel classes (e.g., `User_`, `City_`) at compile time. See [Metamodel](metamodel.md) for details. The `storm-compiler-plugin` automatically wraps string interpolations inside SQL template lambdas, making queries injection-safe by default. The suffix matches the Kotlin major.minor version used in your project: `storm-compiler-plugin-2.4` for Kotlin 2.4.x, `storm-compiler-plugin-2.1` for Kotlin 2.1.x, and so on. See [String Templates](string-templates.md) for details.
+The `storm-metamodel-ksp` dependency generates type-safe metamodel classes (e.g., `User_`, `City_`) at compile time. See [Metamodel](metamodel.md) for details. The `storm-compiler-plugin` automatically wraps string interpolations inside SQL template lambdas, making queries injection-safe by default. The suffix matches the Kotlin major.minor version used in your project: `storm-compiler-plugin-2.5` for Kotlin 2.5.x, `storm-compiler-plugin-2.1` for Kotlin 2.1.x, and so on. See [String Templates](string-templates.md) for details.
 
 **Maven:**
 
@@ -215,7 +215,7 @@ Configure the Kotlin compiler with the Storm compiler plugin on its classpath; t
     <dependencies>
         <dependency>
             <groupId>st.orm</groupId>
-            <artifactId>storm-compiler-plugin-2.4</artifactId>
+            <artifactId>storm-compiler-plugin-2.5</artifactId>
             <version>@@STORM_VERSION@@</version>
         </dependency>
     </dependencies>

@@ -35,6 +35,6 @@ class StormTemplatePluginRegistrar : CompilerPluginRegistrar() {
         // so the key it has stays in use; later compilers deprecate it in favor of the one 2.0 lacks.
         @Suppress("DEPRECATION")
         val messageCollector = configuration.get(CLIConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
-        IrGenerationExtension.registerExtension(StormTemplateIrGenerationExtension(messageCollector))
+        IrGenerationExtension.registerExtension(StormTemplateIrGenerationExtension { messageCollector })
     }
 }

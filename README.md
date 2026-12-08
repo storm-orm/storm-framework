@@ -81,7 +81,7 @@ The Storm Gradle plugin is the whole setup in one block: it imports the BOM, add
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.0"
+    kotlin("jvm") version "2.5.0"
     id("st.orm") version "1.16.0"
 }
 ```
