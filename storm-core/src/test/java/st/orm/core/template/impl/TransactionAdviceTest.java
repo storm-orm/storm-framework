@@ -324,6 +324,23 @@ class TransactionAdviceTest {
     }
 
     @Test
+    void aTransactionWatchedOnlyOnceItRunsIsAdvisedOnItsIdleTimeByItsTotal() {
+        var block = capture(Level.INFO, () -> transaction(REQUIRED_OPTIONS, () -> {
+            readOneByOne(1);
+            SlowStatementLog.transactionThreshold(Duration.ofMillis(50));
+            otherWork();
+        }));
+        assertEquals(1, block.size(), lines(block).toString());
+        var line = block.getFirst().getFormattedMessage();
+        assertTrue(line.contains("\tadvice: the transaction held its connection for "), line);
+        assertTrue(line.contains("#idle-transaction"), line);
+        // The transaction took its record for the repeats alone, so where the idle time went was not measured: no
+        // part of it is named, and the fix is the one that fits either edge.
+        assertFalse(line.contains("last statement: "), line);
+        assertTrue(line.contains("\t\tfix: move that work before the transaction or after it commits."), line);
+    }
+
+    @Test
     void aTransactionThatHeldItsConnectionIdleIsAdvisedInTheBlockWithOrWithoutARepeat() {
         SlowStatementLog.transactionThreshold(Duration.ofMillis(50));
         // Alone: a transaction whose only advice is the idle time still gets its block.

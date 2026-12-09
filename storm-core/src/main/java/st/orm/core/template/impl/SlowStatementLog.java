@@ -36,10 +36,10 @@ import st.orm.StormConfig;
 import st.orm.core.spi.TransactionTemplateProvider;
 import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.impl.StatementListener.Handle;
+import st.orm.core.template.impl.TransactionIdleTime.Gaps;
 import st.orm.spi.QueryContext;
 import st.orm.spi.QueryContext.ExecutionKind;
 import st.orm.spi.SqlCommenter;
-import st.orm.spi.SqlOperation;
 import st.orm.spi.StatementOrigin;
 
 /**
@@ -709,9 +709,9 @@ public final class SlowStatementLog {
         // Idle time is worth acting on where it is a fair part of the hold, or where the row locks were held through
         // enough of it to keep other transactions waiting; below that, the statements are the cost, and the
         // transaction is reported at TRACE for a reader looking for it.
-        boolean worth = idle && worthActingOn(heldNanos, idleNanos, lockedIdleNanos);
-        var gaps = idle ? record.gaps(now) : TransactionRecord.Gaps.NONE;
-        String idleAdvisory = worth ? idleAdvisory(heldNanos, idleNanos, lockedIdleNanos,
+        boolean worth = idle && TransactionIdleTime.worthActingOn(heldNanos, idleNanos, lockedIdleNanos);
+        var gaps = idle ? record.gaps(now) : Gaps.NONE;
+        String idleAdvisory = worth ? TransactionIdleTime.advisory(heldNanos, idleNanos, lockedIdleNanos,
                 record.wrote(), gaps) : null;
         // The advice log's block carries the idle advice beside what the transaction repeated, or alone.
         var advisories = record.advisories();
@@ -740,171 +740,6 @@ public final class SlowStatementLog {
     }
 
     /**
-     * Returns whether a transaction's idle time is worth acting on: at least {@link #IDLE_SHARE_PERCENT} percent of
-     * the time it held its connection, or row locks held for at least {@link #LOCKED_IDLE_NANOS} of it, which other
-     * transactions pay for however small the share.
-     */
-    static boolean worthActingOn(long heldNanos, long idleNanos, long lockedIdleNanos) {
-        return idleNanos * 100 >= heldNanos * IDLE_SHARE_PERCENT || lockedIdleNanos >= LOCKED_IDLE_NANOS;
-    }
-
-    /** The share of the hold, in percent, from which idle time is worth acting on. */
-    static final long IDLE_SHARE_PERCENT = 25;
-
-    /** The time row locks are held while idle from which idle time is worth acting on, whatever its share. */
-    static final long LOCKED_IDLE_NANOS = 1_000_000_000L;
-
-    /**
-     * Renders the idle advice of a transaction, one fact per line: how long it held its connection and how much of
-     * that was idle, where, with the row locks held through it; the statement that ended the time before the first
-     * or began the time after the last, the longest gap between the statements and how many there were; and the
-     * remedy that fits where the time went. Each statement named is named at its call site where it was walked, so
-     * the reader has a line of code whatever the header names. Time at the edges, before the first statement or
-     * after the last, is work that can move out of the transaction; time between the statements is work the reads
-     * feed and the writes may depend on, which moves out only by splitting the transaction. A transaction that only
-     * reads is split by reading inside it and computing after it returns; reading without it is offered only where
-     * the statements are far enough apart, {@link #BORROW_WORTH_NANOS} on average, for a connection borrowed per
-     * statement to cost less than the one held between them.
-     */
-    static String idleAdvisory(long heldNanos,
-                               long idleNanos,
-                               long lockedIdleNanos,
-                               boolean wrote,
-                               TransactionRecord.Gaps gaps) {
-        String remedy;
-        if (gaps.betweenNanos() <= gaps.beforeNanos() + gaps.afterNanos()) {
-            remedy = edgeRemedy(gaps);
-        } else if (wrote) {
-            remedy = "if the writes need not see this transaction's reads, do the reads and the work between them "
-                    + "first, then write in a short transaction of its own";
-        } else if (gaps.betweenNanos() / Math.max(1, gaps.statements() - 1) >= BORROW_WORTH_NANOS) {
-            remedy = "read what the work needs inside the transaction and do the work after it returns; if the "
-                    + "reads need not see one consistent state of the database, read without a transaction, which "
-                    + "holds a connection only while each statement runs";
-        } else {
-            remedy = "read what the work needs inside the transaction and do the work after it returns";
-        }
-        long floor = Math.max(TransactionRecord.GAP_FLOOR_NANOS,
-                (gaps.beforeNanos() + gaps.betweenNanos() + gaps.afterNanos()) / PART_SHARE);
-        boolean before = gaps.beforeNanos() >= floor;
-        boolean between = gaps.betweenNanos() >= floor;
-        boolean after = gaps.afterNanos() >= floor;
-        int parts = (before ? 1 : 0) + (between ? 1 : 0) + (after ? 1 : 0);
-        String where = "";
-        var lines = new StringBuilder();
-        if (parts == 1) {
-            where = before ? " before its first statement" : after ? " after its last statement" : " between statements";
-        } else if (parts > 1) {
-            var named = new ArrayList<String>(3);
-            if (before) {
-                named.add(millis(gaps.beforeNanos()) + " before its first statement");
-            }
-            if (between) {
-                named.add(millis(gaps.betweenNanos()) + " between statements");
-            }
-            if (after) {
-                named.add(millis(gaps.afterNanos()) + " after its last statement");
-            }
-            lines.append("\nidle: ").append(String.join("; ", named));
-        }
-        if (before && gaps.first() != null) {
-            lines.append("\nfirst statement: ").append(end(gaps.first(), gaps.firstSite()));
-        }
-        if (between) {
-            String longest = longestGap(gaps);
-            if (!longest.isEmpty()) {
-                lines.append("\n").append(longest);
-            }
-        }
-        if (after && gaps.last() != null) {
-            lines.append("\nlast statement: ").append(end(gaps.last(), gaps.lastSite()));
-        }
-        return Advice.IDLE_TRANSACTION.format(millis(heldNanos), millis(idleNanos), where,
-                wrote ? ", with its row locks held for " + millis(lockedIdleNanos) + " of that" : "", lines, remedy);
-    }
-
-    /**
-     * The remedy for time at the edges, which names the line the work sits beyond: the work after the last
-     * statement can follow the commit, the work before the first can precede the transaction, whichever edge holds
-     * more of the time. Without the statement at that edge, as for a transaction that ran none, the move is named
-     * alone.
-     */
-    private static String edgeRemedy(TransactionRecord.Gaps gaps) {
-        if (gaps.afterNanos() >= gaps.beforeNanos() && gaps.last() != null) {
-            return "the work after " + where(gaps.last(), gaps.lastSite())
-                    + " can run after the commit; an onCommit callback runs it there";
-        }
-        if (gaps.beforeNanos() > gaps.afterNanos() && gaps.first() != null) {
-            return "the work before " + where(gaps.first(), gaps.firstSite()) + " can run before the transaction";
-        }
-        return "move that work before the transaction or after it commits";
-    }
-
-    /** Names the line a statement ran from where its call site was walked, otherwise the statement. */
-    private static String where(QueryContext context, @Nullable String site) {
-        if (site == null) {
-            return statement(context);
-        }
-        int arrow = site.indexOf(" -> ");
-        return arrow < 0 ? site : site.substring(0, arrow);
-    }
-
-    /**
-     * The mean time between a read-only transaction's statements from which reading without the transaction is
-     * advised: a connection borrowed from the pool per statement can cost a validation query and a reset of its
-     * settings, each a round trip, which a gap this long outweighs many times.
-     */
-    static final long BORROW_WORTH_NANOS = 10_000_000L;
-
-    /** The part of a transaction's idle time, one in this many, below which a part is not named. */
-    private static final long PART_SHARE = 10;
-
-    /**
-     * Describes the longest gap between the statements and how many reached the floor: one gap is one step to look
-     * at, many are a loop whose work adds up, and none, time spread over gaps too short to count, which is the work
-     * of reading the results. The gap is named from the statement before it, where the work began, to the one that
-     * ended it, so the reader has the range of code the work ran in.
-     */
-    private static String longestGap(TransactionRecord.Gaps gaps) {
-        String floor = millis(TransactionRecord.GAP_FLOOR_NANOS);
-        if (gaps.gaps() == 0) {
-            return "idle gaps: all under " + floor;
-        }
-        if (gaps.longestBefore() == null || gaps.longestAfter() == null) {
-            return "";
-        }
-        String before = end(gaps.longestBefore(), gaps.longestBeforeSite());
-        String after = end(gaps.longestAfter(), gaps.longestSite());
-        String range = "after " + before + ", before "
-                + (after.equals(before) ? "the next run of the same statement" : after);
-        if (gaps.gaps() == 1) {
-            return "longest idle: " + millis(gaps.longestNanos()) + ", " + range + ", the only gap of " + floor
-                    + " or more";
-        }
-        return "longest idle: " + millis(gaps.longestNanos()) + ", " + range + "; " + gaps.gaps() + " gaps of "
-                + floor + " or more in all";
-    }
-
-    /**
-     * Names one end of a gap, or a statement at the edge of the transaction: its call site where it names the
-     * repository method, which names the entity too; otherwise the statement, at its call site where it was walked.
-     */
-    private static String end(QueryContext context, @Nullable String site) {
-        if (site != null && site.contains(" -> ")) {
-            return site;
-        }
-        return statement(context) + (site != null ? " at " + site : "");
-    }
-
-    /** Names a statement around a gap: the SELECT of Slot, or the SELECT where it reads no entity. */
-    private static String statement(QueryContext context) {
-        String operation = context.operation() == SqlOperation.UNDEFINED ? "statement" : context.operation().name();
-        return context.dataType()
-                .map(type -> "the %s of %s".formatted(operation, type.getSimpleName()))
-                .orElseGet(() -> "the " + operation);
-    }
-
-    /**
      * Renders a slow transaction line: the headline states how long the transaction held its connection, how much
      * of it its statements spent, how many there were and whether they wrote, and the call site; the advice follows
      * on a line of its own, as it does under a slow statement, and claims the row locks of the writes for the idle
@@ -917,7 +752,7 @@ public final class SlowStatementLog {
                                     int statements,
                                     boolean wrote,
                                     boolean fromFirstStatement,
-                                    TransactionRecord.Gaps gaps,
+                                    Gaps gaps,
                                     @Nullable String callSite,
                                     int suppressed) {
         var rendered = new StringBuilder("SQL slow (transaction): held its connection for ")
@@ -934,7 +769,7 @@ public final class SlowStatementLog {
         if (suppressed > 0) {
             rendered.append(System.lineSeparator()).append("\t+").append(suppressed).append(" suppressed");
         }
-        rendered.append(Advice.lines(idleAdvisory(heldNanos, idleNanos, lockedIdleNanos, wrote, gaps)));
+        rendered.append(Advice.lines(TransactionIdleTime.advisory(heldNanos, idleNanos, lockedIdleNanos, wrote, gaps)));
         return rendered.toString();
     }
 

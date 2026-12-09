@@ -617,6 +617,6 @@ public final class AdviceLog {
         REPORTED.clear();
         REPORTED_TRANSACTIONS.clear();
         InListShapes.reset();
-        TransactionRecord.reset();
+        TransactionRepeats.reset();
     }
 }

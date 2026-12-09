@@ -51,9 +51,9 @@ public class SlowStatementLogTest {
 
     @Test
     public void theStatementsAtTheEdgesOfTheIdleTimeAreNamedAtTheirSites() {
-        var gaps = new TransactionRecord.Gaps(2, 300_000_000L, 0, 165_000_000L, 0, 0, null, null, null, null,
+        var gaps = new TransactionIdleTime.Gaps(2, 300_000_000L, 0, 165_000_000L, 0, 0, null, null, null, null,
                 select(1), "OrderService.kt:40", select(2), "OrderService.kt:52 -> OrderRepository.findById");
-        var advisory = SlowStatementLog.idleAdvisory(600_000_000L, 465_000_000L, 0, false, gaps);
+        var advisory = TransactionIdleTime.advisory(600_000_000L, 465_000_000L, 0, false, gaps);
         assertEquals("the transaction held its connection for 600 ms, 465 ms of it idle.\n"
                 + "idle: 300 ms before its first statement; 165 ms after its last statement\n"
                 + "first statement: the SELECT of City at OrderService.kt:40\n"
@@ -64,9 +64,9 @@ public class SlowStatementLogTest {
 
     @Test
     public void theFixNamesTheLineTheWorkAfterTheLastStatementSitsBeyond() {
-        var gaps = new TransactionRecord.Gaps(2, 0, 0, 465_000_000L, 0, 0, null, null, null, null,
+        var gaps = new TransactionIdleTime.Gaps(2, 0, 0, 465_000_000L, 0, 0, null, null, null, null,
                 select(1), null, select(2), "OrderService.kt:52 -> OrderRepository.findById");
-        var advisory = SlowStatementLog.idleAdvisory(600_000_000L, 465_000_000L, 0, false, gaps);
+        var advisory = TransactionIdleTime.advisory(600_000_000L, 465_000_000L, 0, false, gaps);
         assertEquals("the transaction held its connection for 600 ms, 465 ms of it idle after its last statement.\n"
                 + "last statement: OrderService.kt:52 -> OrderRepository.findById\n"
                 + "fix: the work after OrderService.kt:52 can run after the commit; an onCommit callback runs it "
