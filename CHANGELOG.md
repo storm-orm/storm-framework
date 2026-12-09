@@ -19,7 +19,7 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 ### Changed
 
-- The `idle-transaction` advice names more statements at their line of code (#948): a statement whose call site was captured for the gap it ended is named there too when it is the last statement of the transaction, or the statement before a longer gap. No stack is walked for it that was not walked already.
+- The `idle-transaction` advice names more statements at their line of code (#948): a statement whose call site was captured, as the first statement or for the gap it ended, is named there too when it is the last statement of the transaction or the statement before the longest gap. No stack is walked for it that was not walked already.
 
 ### Fixed
 

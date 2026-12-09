@@ -757,7 +757,7 @@ The row-lock figure helps you weigh the fix. Here the locks were held for only 7
 - **Spring-managed transactions** are measured from Storm's first statement in them, since Spring opened the connection before Storm saw the transaction. The line then says `from its first statement`.
 - **A joined block** is part of the transaction it joined, which is reported once. A `REQUIRES_NEW` block is measured on its own.
 - **Call sites.** A blocking transaction is named by the method running it, captured as it completes. A suspending block is captured as it is entered, since it completes on another thread. A block entered from a helper in a package named in `call-site-skip`, with no application code beyond it, names the helper's innermost frame. A transaction that Ktor's `transactional { }` begins is named by its route, such as `GET /owners/{id}`.
-- **Statements at the edges** are named at their line of code where Storm captured it: for the first statement, when the time before it reached a millisecond; for the last, when it ended the longest gap so far, or when the advice log records repeats, as in development. Otherwise they are named by what they did, such as `the UPDATE of Order`.
+- **Statement lines.** A statement the advice names, at an edge or beside the longest gap, is named at its line of code where Storm captured it. Storm captures the line of the first statement when a millisecond or more passed before it, and of a statement that ends a gap longer than every gap before it. Where the advice log records repeats, as in development, it captures the line of every statement. A statement without a captured line is named by what it did, such as `the UPDATE of Order`.
 
 </details>
 

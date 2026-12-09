@@ -45,6 +45,9 @@ import st.orm.core.spi.JdbcTransactionTemplateProviderImpl;
 import st.orm.core.spi.TransactionRunner;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.TemplateString;
+import st.orm.spi.QueryContext.ExecutionKind;
+import st.orm.spi.SqlOperation;
+import st.orm.spi.StatementOrigin;
 
 /**
  * A transaction that holds its connection idle for longer than the threshold, the time it held the connection less
@@ -320,6 +323,30 @@ class IdleTransactionLogTest {
         assertTrue(Pattern.compile("\\R\t\tlast statement: the SELECT at [A-Za-z0-9_$.]+:\\d+\\R"
                 + "\t\tfix: the work after [A-Za-z0-9_$.]+:\\d+ can run after the commit; an onCommit callback runs it "
                 + "there\\.").matcher(line).find(), line);
+    }
+
+    @Test
+    void theOnlyStatementIsNamedAtTheSameLineAtBothEdges() {
+        var context = new QueryImpl.QueryContextImpl(SqlOperation.SELECT, false, null, ExecutionKind.QUERY,
+                "SELECT COUNT(*) FROM idle_transaction", StatementOrigin.DIRECT, 7, true, null, true, null, false,
+                null, null, null);
+        // Prepared two milliseconds after the connection was taken, the statement is walked as the first; it is the
+        // last statement too, and carries the same line there.
+        var walked = TransactionRecord.take(false);
+        assertNotNull(walked);
+        long start = walked.takenNanos() + 2 * TransactionIdleTime.WALK_BUDGET_NANOS;
+        walked.statementClosed(context, start, start + 1_000, start + 1_000, 1, true);
+        var gaps = walked.gaps(start + 1_000);
+        assertNotNull(gaps.firstSite());
+        assertEquals(gaps.firstSite(), gaps.lastSite());
+        // Prepared just short of the time that pays for a walk, it is named at neither edge by a line.
+        var unwalked = TransactionRecord.take(false);
+        assertNotNull(unwalked);
+        start = unwalked.takenNanos() + TransactionIdleTime.WALK_BUDGET_NANOS - 1;
+        unwalked.statementClosed(context, start, start + 1_000, start + 1_000, 1, true);
+        gaps = unwalked.gaps(start + 1_000);
+        assertNull(gaps.firstSite());
+        assertNull(gaps.lastSite());
     }
 
     private static void sleep(long millis) {
