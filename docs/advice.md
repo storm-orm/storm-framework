@@ -548,9 +548,21 @@ A read of computed values, such as a count per pet, is not a lookup of rows. The
 
 **Look at the statement first when each execution is slow.** If each execution takes 10 ms or more, far more than a round trip, the advice adds a `cost:` line: the statement itself is the cost, and combining twelve executions of 170 ms each saves little. If the schema is loaded, the index such a statement lacks follows as [missing-index](#missing-index) advice.
 
+**Across transactions, the fix stays inside each transaction.** A job that opens a transaction per vet and looks rows up one by one inside it repeats the read in every transaction. The line says how many ran in each, and the fix is one query per transaction:
+
+```text
+existsById of VetSpecialty ran 3200 times, 1184 ms, 0.37 ms each, one row each, in 200 transactions, 16 in each.
+at: VetService.kt:57 -> VetSpecialtyRepository.existsById
+fix: findAllById over the keys of each transaction reads the ones that exist in one round trip per transaction.
+```
+
+A read that runs once per transaction, in a transaction that also writes, gets no fix. One query for all of them could only run before the loop, outside the transactions that act on what it read. A transaction that inserts a row when its read finds none would then decide on a read made outside it, and two runs that overlap would both insert. Storm reports such a read only when each execution takes 10 ms or more, with the `cost:` line and no fix for the loop.
+
+Transactions that only read keep the fix of one query for all of them. A service method that opens a transaction to read, called in a loop, is the loop this advice is for. Where each transaction held the read and nothing else, the line says `in 24 transactions of their own`.
+
 **When to leave it.** Accept the advice on the method that runs the loop, or on the entity, with `@AcceptAdvice("repeated-select")`.
 
-**When Storm reports it.** Category: performance. Within one transaction, the advice log reports it when the transaction completes. When the repeats span several transactions, such as a loop that opens a transaction per item, the [performance log](sql-logging.md#the-performance-log) summary reports it and says how many transactions they ran in. A repeat that took less than 50 ms in total carries no advice: most repeats in a larger application cost a few milliseconds and are fine. `storm.advice.repeat_floor` (Spring Boot `storm.advice.repeat-floor`, Ktor `adviceRepeatFloor`) sets that floor, and `0` advises on every repeat.
+**When Storm reports it.** Category: performance. Within one transaction, the advice log reports it when the transaction completes. When the repeats span several transactions, such as a loop that opens a transaction per item, the [performance log](sql-logging.md#the-performance-log) summary reports it, says how many transactions they ran in and fits the fix to what each transaction ran. A repeat that took less than 50 ms in total carries no advice: most repeats in a larger application cost a few milliseconds and are fine. `storm.advice.repeat_floor` (Spring Boot `storm.advice.repeat-floor`, Ktor `adviceRepeatFloor`) sets that floor, and `0` advises on every repeat.
 
 <details>
 <summary>How Storm counts a repeat</summary>
@@ -560,6 +572,8 @@ A read of computed values, such as a count per pet, is not a lookup of rows. The
 - **Concurrent executions.** Executions that ran at the same time cost the caller the time they covered on the clock, not their sum. Where the sum is at least twice that, the line states both, `727 ms over 140 ms elapsed`, and the advice is ordered by the time on the clock.
 - **One run is a rough judge near the floor.** The first run after startup reads on cold caches, so a loop advised at 188 ms then may cost 25 ms on every later run. Each repeat is reported once per call site, however many runs cross the floor.
 - **Within or across transactions.** Within one transaction every execution sees the same data, so the advice is the transaction's, reported as one block under the line of code that began it. A joined block counts toward the transaction it joined; a `REQUIRES_NEW` block is a transaction of its own. The performance log summary leaves the executions a transaction already advised on to that transaction, so one repeat never reads as two problems.
+- **What each transaction ran.** Across transactions, Storm divides the executions by the transactions they ran in. Two or more per transaction on average is a loop inside the transactions: a query per transaction at least halves the round trips. The line states how many ran in each, `16 in each`, or the fewest and the most where the transactions differ, `2 to 16 in each`. Fewer than two per transaction, in transactions that also wrote, is a loop over units of work, which carries no fix. Anything but a SELECT counts as a write. One transaction that wrote settles it: a read whose transaction writes on some runs, such as one that inserts the row it did not find, belongs to that transaction on every run.
+- **Only where Storm saw every transaction.** A fix for a loop inside one transaction is wrong for a loop over transactions that act on the read, so across transactions Storm names a fix only where it identified each transaction and counted every statement in it. It names none where the transactions are not identified, which takes the slow statement log watching transactions, as it does by default, or the advice log reporting performance advice; where one repeat ran in more than 1024 transactions; or where the unit of work ran more than 4096 transactions. Such a repeat is reported only when each execution takes 10 ms or more, with the `cost:` line.
 - **The call site that heads the block.** It is captured where the transaction's block is entered, so a suspending transaction, which completes on another thread, is named all the same. A transaction another manager opened, such as a Spring `@Transactional` method, is named by the method still on the stack when it completes.
 - A line whose executions read nothing says `no rows`.
 
@@ -613,6 +627,13 @@ The fix depends on the write:
   fix: collect the rows and write them after the loop through the overloads that take a list, which sends them as one batch and commits them together, rather than a transaction around the loop.
   ```
 
+- **A loop inside each of several transactions.** Writes that ran several times in each transaction are batched per transaction, which keeps every row in the transaction it belongs to:
+
+  ```text
+  insert of VetSpecialty ran 3200 times, 1184 ms, 0.37 ms each, one row each, in 200 transactions, 16 in each.
+  fix: the overloads that take a list send the rows of each transaction as one batch.
+  ```
+
 - **An upsert that mostly rewrites what is already there.** A sync that upserts the same rows on every run writes back what the rows already hold. Read them first and write only what is new or changed; in the steady state that leaves one select and no writes. On some databases an upsert also draws a generated key even when it updates, and the advice says so too:
 
   ```text
@@ -631,7 +652,7 @@ The fix depends on the write:
 <summary>How Storm decides</summary>
 
 - **How it is named.** A write that a repository method made for an entity you passed (`insert`, `update`, `upsert` or `remove`) is named by the method. A write of your own is named "the same INSERT", "the same UPDATE" and so on. A database's own upsert form, including a `MERGE` that both updates and inserts, is named an upsert.
-- **A write once per unit of work.** A write that ran once in each of several transactions that also did other work, such as a delete run once per rebuild inside that rebuild's transaction, is a loop over units of work. No batch can merge those writes without taking them out of the transactions they belong to, so the repeat carries no advice, unless each execution took 10 ms or more. Then the advice says the statement itself is the cost, without a fix for the loop.
+- **A write once per unit of work.** A write that ran once in each of several transactions that also did other work, such as a delete run once per rebuild inside that rebuild's transaction, is a loop over units of work. No batch can merge those writes without taking them out of the transactions they belong to, so the repeat carries no advice, unless each execution took 10 ms or more. Then the advice says the statement itself is the cost, without a fix for the loop. The rule is fewer than two executions per transaction on average, with at least one transaction that ran another statement, a read included: the write commits or rolls back with whatever else its transaction did. As for [a read](#repeated-select), a fix across transactions is named only where Storm saw every transaction.
 - **Spread writes.** Storm keeps when each execution began and returned, and when every other statement ran. The writes are spread when the time between the first and the last that no statement spent in the database is at least ten times what they spent inside it. A loop that runs other queries between the writes is not spread by them. A read is never said to be spread.
 - **The generated key.** The dialect states through `SqlDialect.upsertTakesGeneratedKeyOnUpdate()` whether its upsert draws a key value before it finds the row to update.
 

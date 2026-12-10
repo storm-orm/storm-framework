@@ -114,9 +114,14 @@ public final class SqlLogRenderer {
         Set<Class<?>> writtenOutside = new LinkedHashSet<>();
         Set<String> relatedWrites = new LinkedHashSet<>();
         var derived = summary.repeatAdvice() == null ? new Repeats(true) : null;
+        if (derived != null && summary.recorded() > summary.statements().size()) {
+            // The statements past the recording limit are not here to say what their transactions held.
+            derived.truncated();
+        }
         for (var statement : summary.statements()) {
             if (derived != null) {
-                derived.observed(statement.transactionId(), statement.startNanos(), statement.executedNanos());
+                derived.observed(statement.transactionId(), statement.operation(), statement.startNanos(),
+                        statement.executedNanos());
             }
             var dataType = statement.dataType();
             if (dataType == null) {

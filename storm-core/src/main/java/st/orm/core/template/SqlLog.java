@@ -809,7 +809,7 @@ public final class SqlLog {
             public void close(long rows, boolean exact) {
                 statement = new Statement(operation, upsert, dataType, origin, text, start, executed, System.nanoTime(),
                         shapeId, callSite, rows, exact, transactional, transactionId);
-                recorder.repeats.observed(transactionId, start, executed);
+                recorder.repeats.observed(transactionId, operation, start, executed);
                 recorder.repeats.record(context, start, executed, rows, exact, transactional, transactionId, callSite);
             }
         }
@@ -837,7 +837,7 @@ public final class SqlLog {
 
             @Override
             public void close(long rows, boolean exact) {
-                recorder.repeats.observed(context.transactionId(), start, executed);
+                recorder.repeats.observed(context.transactionId(), context.operation(), start, executed);
             }
         }
 
@@ -869,7 +869,7 @@ public final class SqlLog {
 
             @Override
             public void close(long rows, boolean exact) {
-                recorder.repeats.observed(transactionId, start, executed);
+                recorder.repeats.observed(transactionId, context.operation(), start, executed);
                 recorder.repeats.record(context, start, executed, rows, exact, context.transactional(), transactionId,
                         callSite);
             }

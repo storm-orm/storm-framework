@@ -554,6 +554,8 @@ class TransactionAdviceTest {
     void aRepeatThatStartsPastTheTablesLimitIsAdvisedOn() {
         AdviceLog.reset();
         AdviceLog.repeatFloor(null);
+        // The slow statement log watches transactions, as it does by default, which identifies them to the scope.
+        SlowStatementLog.transactionThreshold(SlowStatementLog.DEFAULT_TRANSACTION_THRESHOLD);
         var summary = record(5, () -> {
             orm.entity(Customer.class).findAll();
             orm.entity(Customer.class).findAll();
@@ -774,9 +776,56 @@ class TransactionAdviceTest {
     }
 
     @Test
+    void theSummaryLeavesAReadRunOnceInEachTransactionThatWritesToItsTransaction() {
+        var events = capture(Level.TRACE, () -> {
+            var summary = record(() -> {
+                // A transaction per customer that reads one and writes another: no transaction repeats anything,
+                // and one query or one batch for all of them would take each statement out of its transaction.
+                for (int i = 1; i <= 10; i++) {
+                    int id = i;
+                    transaction(REQUIRED_OPTIONS, () -> {
+                        orm.entity(Customer.class).getById(id);
+                        orm.entity(Customer.class).insert(new Customer(100 + id, "new" + id));
+                    });
+                }
+            });
+            assertEquals(20, summary.statementCount());
+            assertEquals(List.of(), SqlLogRenderer.advisories(summary));
+        });
+        assertEquals(List.of(), lines(events));
+    }
+
+    @Test
+    void theSummaryAdvisesOnALoopInsideEachTransactionPerTransaction() {
+        var events = capture(Level.TRACE, () -> {
+            var summary = record(() -> {
+                // Four reads and a write in each of five transactions: under the threshold in every one of them.
+                for (int i = 1; i <= 5; i++) {
+                    int id = i;
+                    transaction(REQUIRED_OPTIONS, () -> {
+                        readOneByOne(4);
+                        orm.entity(Customer.class).insert(new Customer(100 + id, "new" + id));
+                    });
+                }
+            });
+            var advisories = SqlLogRenderer.advisories(summary);
+            assertEquals(1, advisories.size(), advisories.toString());
+            assertTrue(advisories.getFirst().startsWith("getById of Customer ran 20 times, "), advisories.getFirst());
+            assertTrue(advisories.getFirst().contains("one row each, in 5 transactions, 4 in each.\n"),
+                    advisories.getFirst());
+            assertTrue(advisories.getFirst().contains("\nfix: findAllById over the keys of each transaction reads "
+                    + "the rows in one round trip per transaction.\n"), advisories.getFirst());
+        });
+        // No transaction repeated the read often enough to advise on it, so the summary is the only report.
+        assertEquals(List.of(), lines(events));
+    }
+
+    @Test
     void theRepeatsPastTheTablesLimitNameTheirCallSiteWhereTheScopeRecordsThem() {
         AdviceLog.reset();
         AdviceLog.repeatFloor(null);
+        // The slow statement log watches transactions, as it does by default, which identifies them to the scope.
+        SlowStatementLog.transactionThreshold(SlowStatementLog.DEFAULT_TRANSACTION_THRESHOLD);
         SqlLog.Summary summary;
         try (var scope = SqlLog.open("task", 3, true)) {
             for (int i = 1; i <= 15; i++) {
@@ -833,13 +882,26 @@ class TransactionAdviceTest {
     }
 
     @Test
-    void theSummaryCountsEveryExecutionWhileTransactionsAreNotRecorded() {
+    void theSummaryCountsEveryExecutionWhileTransactionsDoNotRecordTheirRepeats() {
         AdviceLog.reset();
         // The advice is decided when the scope closes, under the floor in effect then.
         AdviceLog.repeatFloor(null);
+        // The slow statement log watches transactions, as it does by default, which identifies them to the scope.
+        SlowStatementLog.transactionThreshold(SlowStatementLog.DEFAULT_TRANSACTION_THRESHOLD);
         var summary = record(() -> transaction(REQUIRED_OPTIONS, () -> readOneByOne(10)));
         var advisories = SqlLogRenderer.advisories(summary);
         assertEquals(1, advisories.size(), advisories.toString());
         assertTrue(advisories.getFirst().startsWith("getById of Customer ran 10 times, "), advisories.getFirst());
+    }
+
+    @Test
+    void theSummaryNamesNoFixForARepeatInTransactionsNothingIdentifies() {
+        AdviceLog.reset();
+        AdviceLog.repeatFloor(null);
+        // Neither log keeps a record of the transaction, so the scope cannot tell the reads of one transaction
+        // from reads in ten, and names no fix that would fit only one of the two.
+        var summary = record(() -> transaction(REQUIRED_OPTIONS, () -> readOneByOne(10)));
+        assertEquals(10, summary.statementCount());
+        assertEquals(List.of(), SqlLogRenderer.advisories(summary));
     }
 }

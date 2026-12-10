@@ -137,7 +137,10 @@ enum Advice {
      * read is named by the built-in repository call it served where it served one, or as the same SELECT. The
      * time the executions spent and the mean per execution follow the count, the transactions they ran in and the
      * call site follow the rows, each where known, and the remedy fits the read: the list form of the call, a
-     * lookup of the rows by key for a read of records, the keys that exist for a read of computed values.
+     * lookup of the rows by key for a read of records, the keys that exist for a read of computed values. Across
+     * transactions the remedy fits what each transaction ran: one query per transaction for a loop inside each,
+     * and none for a read run about once in each of transactions that also wrote, nor where the transactions are
+     * not all identified, which is advised on only where the statement itself is the cost.
      */
     REPEATED_SELECT("repeated-select", Category.PERFORMANCE, false,
             "%1$s of %2$s ran %3$d times%4$s, %5$s%6$s.%7$s."),
@@ -148,7 +151,9 @@ enum Advice {
      * for given entities, one statement whose condition covers all of them for a write by condition. The write is
      * named by the built-in repository call it served where it served one, or as the same statement. Where every
      * write ran in a transaction that held nothing else, the advice says that the combined write commits them
-     * together, which is what changes.
+     * together, which is what changes. A loop inside each of several transactions is batched per transaction, and
+     * a write run about once in each of transactions that held another statement carries no remedy for the loop,
+     * as one in transactions that are not all identified.
      */
     REPEATED_WRITE("repeated-write", Category.PERFORMANCE, false,
             "%1$s of %2$s ran %3$d times%4$s, %5$s%6$s.%7$s."),
