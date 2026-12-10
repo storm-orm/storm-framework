@@ -19,9 +19,11 @@ import static java.util.Comparator.comparingLong;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
@@ -83,8 +85,8 @@ final class Repeats {
 
     /**
      * The executions of a repeat past the first {@link #MAX_PARTS} transactions, counted together; such a part is
-     * never left out for a transaction that advised, and counts its transactions by their identities, which are
-     * taken in order.
+     * never left out for a transaction that advised, and keeps no transaction apart, so a repeat with one is not
+     * said to have run in any number of transactions.
      */
     private static final long OVERFLOW = -3;
 
@@ -137,10 +139,6 @@ final class Repeats {
         private final Map<Long, Part> parts = new LinkedHashMap<>();
         /** The intervals of every execution, where executions may overlap; bounded. */
         private final @Nullable Intervals intervals;
-        /** The transactions the overflow part ran in, counted as their identities grow. */
-        private int overflowTransactions;
-        /** The greatest transaction identity seen. */
-        private long maxTransactionId;
 
         private Repeat(Advice advice, QueryContext context, Class<? extends Data> type, boolean intervals) {
             this.intervals = intervals ? new Intervals() : null;
@@ -182,9 +180,22 @@ final class Repeats {
         return context instanceof QueryImpl.QueryContextImpl impl && impl.upsertTakesGeneratedKey();
     }
 
-    /** What the advice on a repeat states, over the parts that count. */
+    /**
+     * What the advice on a repeat states, over the parts that count. The {@code transactions} are one within a
+     * transaction, and {@code -1} where a part keeps none apart. The transactions are {@code identified} where each
+     * is counted apart with every statement it ran, which is what any statement about them rests on: that the
+     * executions ran in transactions of their {@code own}, each holding nothing else, that they are {@code bound}
+     * to a transaction that acted on them, and the fewest and the most executions one transaction ran.
+     */
     private record Counted(int executions, long nanos, long elapsedNanos, long spanNanos, long outsideNanos,
-                           boolean singleRows, boolean noRows, int transactions, boolean own) {}
+                           boolean singleRows, boolean noRows, int transactions, boolean identified, boolean own,
+                           boolean bound, int smallest, int largest) {
+
+        /** The executions one transaction ran: the count where every transaction ran as many, else the range. */
+        String inEach() {
+            return smallest == largest ? String.valueOf(largest) : smallest + " to " + largest;
+        }
+    }
 
     private final Map<ShapeAtSite, Repeat> repeats = new LinkedHashMap<>();
     private final boolean intervals;
@@ -192,6 +203,10 @@ final class Repeats {
     private final Intervals statements = new Intervals();
     /** The statements each transaction held, by identity, for the first {@link #MAX_COUNTED_TRANSACTIONS}. */
     private final Map<Long, Integer> statementsByTransaction = new LinkedHashMap<>();
+    /** The transactions among them that ran a statement that may have written. */
+    private final Set<Long> writers = new HashSet<>();
+    /** Whether the scope ran statements that were not observed, so what its transactions held is not known. */
+    private boolean truncated;
 
     /**
      * Creates the repeats of a transaction, whose executions never overlap, or of a unit of work, whose executions
@@ -206,13 +221,16 @@ final class Repeats {
     /**
      * Records when a statement of the scope ran and in which transaction, whether or not it can repeat: the time
      * between a repeat's executions that held other statements is database work, not work outside it, and a
-     * transaction that held other statements did not hold the repeat's execution on its own.
+     * transaction that held other statements did not hold the repeat's execution on its own. A SELECT reads;
+     * anything else, a call to a procedure included, may have written, and a transaction that wrote may have
+     * decided the write on what it read.
      *
      * @param transactionId the identity of the transaction the statement ran in, or {@code 0} for none or unknown.
+     * @param operation what the statement did.
      * @param startNanos when the execution was prepared.
      * @param executedNanos when it returned from the database.
      */
-    void observed(long transactionId, long startNanos, long executedNanos) {
+    void observed(long transactionId, SqlOperation operation, long startNanos, long executedNanos) {
         statements.add(startNanos, executedNanos);
         if (transactionId == 0) {
             return;
@@ -222,6 +240,17 @@ final class Repeats {
             return;
         }
         statementsByTransaction.put(transactionId, count == null ? 1 : count + 1);
+        if (operation != SqlOperation.SELECT) {
+            writers.add(transactionId);
+        }
+    }
+
+    /**
+     * States that the scope ran statements that are not observed here, as a summary that kept only its first
+     * statements did: what its transactions held beside a repeat is then not known.
+     */
+    void truncated() {
+        truncated = true;
     }
 
     /**
@@ -290,15 +319,7 @@ final class Repeats {
         repeat.callSite = callSite;
         long partId = !transactional ? OWN : transactionId == 0 ? UNKNOWN : transactionId;
         if (partId > 0 && !repeat.parts.containsKey(partId) && repeat.parts.size() >= MAX_PARTS) {
-            // Past the transactions counted apart: a transaction is new to the overflow part when its identity is
-            // the greatest yet, as identities are taken in order.
-            if (partId > repeat.maxTransactionId) {
-                repeat.overflowTransactions++;
-            }
             partId = OVERFLOW;
-        }
-        if (transactionId > repeat.maxTransactionId) {
-            repeat.maxTransactionId = transactionId;
         }
         var part = repeat.parts.computeIfAbsent(partId, ignore -> new Part());
         part.executions++;
@@ -320,9 +341,16 @@ final class Repeats {
      * decides when it completes, so the parts are kept apart until the summary asks. The time the executions covered
      * on the clock is the union of their intervals; where a part is left out, whose intervals are not kept apart, it
      * is the sum of the rest, as for executions that ran one after another. The time outside the database between
-     * the first and the last execution leaves out every statement of the scope that ran in between. The executions
-     * ran in transactions of their own where each transaction counted held nothing else; a transaction whose
-     * statements were not counted, past the bound or of unknown identity, is not said to.
+     * the first and the last execution leaves out every statement of the scope that ran in between.
+     *
+     * <p>The transactions are identified where every execution ran in one that is counted apart, or outside any,
+     * and the scope counted every statement of each; a transaction past the ones a repeat counts apart, one of
+     * unknown identity and one whose statements were not counted leave them unidentified, and nothing is then
+     * stated about what the transactions ran. The executions ran in transactions of their own where each held
+     * nothing else. They are bound to their transactions where one acted on them: beside a write it held another
+     * statement, which the write commits or rolls back with, and beside a read it wrote, which it may have decided
+     * on what it read. A read beside other reads is bound to nothing. One such transaction settles it: a line of
+     * code whose transaction acts on the statement on some runs belongs to that transaction on every run.</p>
      */
     private Counted count(ShapeAtSite key, Repeat repeat, boolean withinTransaction) {
         int executions = 0;
@@ -333,6 +361,11 @@ final class Repeats {
         boolean unknown = false;
         boolean leftOut = false;
         boolean own = true;
+        boolean bound = false;
+        boolean identified = !truncated;
+        int smallest = Integer.MAX_VALUE;
+        int largest = 0;
+        boolean write = repeat.advice == Advice.REPEATED_WRITE;
         long firstStart = Long.MAX_VALUE;
         long lastEnd = Long.MIN_VALUE;
         for (var entry : repeat.parts.entrySet()) {
@@ -350,16 +383,22 @@ final class Repeats {
             lastEnd = Math.max(lastEnd, part.lastEndNanos);
             if (partId == OWN) {
                 transactions += part.executions;
-            } else if (partId == UNKNOWN) {
+                smallest = 1;
+                largest = Math.max(largest, 1);
+            } else if (partId == UNKNOWN || partId == OVERFLOW) {
                 unknown = true;
-                own = false;
-            } else if (partId == OVERFLOW) {
-                transactions += repeat.overflowTransactions;
-                own = false;
+                identified = false;
             } else {
                 transactions++;
+                smallest = Math.min(smallest, part.executions);
+                largest = Math.max(largest, part.executions);
                 var held = statementsByTransaction.get(partId);
-                own &= held != null && held == part.executions;
+                if (held == null) {
+                    identified = false;
+                } else {
+                    own &= held == part.executions;
+                    bound |= write ? held > part.executions : writers.contains(partId);
+                }
             }
         }
         long elapsed = repeat.intervals == null || leftOut ? nanos
@@ -367,15 +406,17 @@ final class Repeats {
         long span = executions == 0 ? 0 : lastEnd - firstStart;
         long outside = executions == 0 ? 0 : Math.max(0, span - statements.coveredWithin(firstStart, lastEnd));
         return new Counted(executions, nanos, elapsed, span, outside, singleRows, !anyRows,
-                withinTransaction ? 1 : unknown ? -1 : transactions, own);
+                withinTransaction ? 1 : unknown ? -1 : transactions, identified, identified && own, bound,
+                smallest, largest);
     }
 
     /**
      * Returns the advice on the repeats, heaviest first by the time they took on the clock. A repeat that took less
      * than the advice log's floor carries none. Within a transaction every repeat past the threshold is advised on.
      * Across a unit of work, the executions of a transaction that advised on the repeat are that transaction's, so
-     * what remains is the part no single transaction saw; the advice states the transactions it spanned, and a write
-     * that ran in a transaction of its own every time says that a batch commits the rows together.
+     * what remains is the part no single transaction saw; the advice states the transactions it spanned and fits
+     * its remedy to what each of them ran, and a write that ran in a transaction of its own every time says that a
+     * batch commits the rows together.
      *
      * @param withinTransaction whether the repeats are one transaction's.
      * @return the advisories, ordered by the time their executions covered.
@@ -445,9 +486,21 @@ final class Repeats {
      * that take a list or one statement whose condition covers all of them for a write. A write spread between
      * work outside the database is to be collected and written after the loop, never wrapped in a transaction that
      * would hold the connection across that work. An upsert repeated on rows that mostly exist is to be replaced
-     * by a read and a write of what is new or changed, before any batch. A write whose transactions each held it
-     * alone is told that the combined write commits the rows together; one whose transactions held more is the loop
-     * over units of work, which no batch merges.
+     * by a read and a write of what is new or changed, before any batch.
+     *
+     * <p>Across transactions the remedy follows what each transaction ran, and is given only where that is known:
+     * a remedy that fits a loop inside one transaction is wrong for a loop over transactions that act on the
+     * statement, so where the transactions are not identified the advice names no remedy for the loop, and the
+     * repeat is advised on only where the statement itself is the cost. A read or write run at least twice per
+     * transaction on average is a loop inside the transactions: the advice states how many ran in each, the count
+     * where each ran as many and the range otherwise, and its remedy combines the executions of one transaction,
+     * which at least halves the round trips and leaves every statement in the transaction it belongs to. Below
+     * that, bound to a transaction that acts on it, it is the loop over units of work: one statement or one batch
+     * over all of them would take the executions out of those transactions, so it carries no remedy for the loop
+     * either. A read in transactions that only read is bound to none of them and keeps the remedy of one query for
+     * all of them, as a loop over calls that each open a transaction to read is the loop the advice is for. A write
+     * whose transactions each held it alone is told that the combined write commits the rows together. A fetch is
+     * fetched with the select in whatever transaction it runs, so its advice is the same across transactions.</p>
      */
     private static @Nullable String text(Repeat repeat, Counted counted) {
         long mean = counted.nanos() / Math.max(1, counted.executions());
@@ -463,21 +516,35 @@ final class Repeats {
         boolean write = repeat.advice == Advice.REPEATED_WRITE;
         boolean spread = write && spread(counted);
         int transactions = counted.transactions();
-        // A write run once in each of several transactions that held more is the loop over units of work: one
-        // statement or one batch over all of them would take the writes out of the transactions they belong to, so
-        // only the statement itself is left to look at, and a write that costs no more than its round trip is no
-        // repeat to advise on.
-        boolean unitsOfWork = write && transactions > 1 && transactions == counted.executions() && !counted.own();
-        if (unitsOfWork && !costly(counted)) {
+        int executions = counted.executions();
+        boolean statement = repeat.advice != Advice.REPEATED_FETCH;
+        // Across transactions that are not all identified, what each of them ran is not known: whether the loop is
+        // inside them or over them, and whether they act on the statement.
+        boolean unidentified = statement && transactions != 1 && !counted.identified();
+        boolean across = statement && transactions > 1 && !unidentified;
+        // At least two per transaction on average: a loop inside the transactions, which one statement or one batch
+        // per transaction takes out.
+        boolean perTransaction = across && executions >= 2L * transactions;
+        // Fewer in transactions that act on it is the loop over units of work: one statement or one batch over all
+        // of them would take the executions out of the transactions they belong to.
+        boolean unitsOfWork = across && !perTransaction && counted.bound();
+        // Without a remedy for the loop only the statement itself is left to look at, and one that costs no more
+        // than its round trip is no repeat to advise on.
+        boolean remedy = statement && !unidentified && !unitsOfWork;
+        if (statement && !remedy && !costly(counted)) {
             return null;
         }
-        if (transactions == counted.executions() && counted.own()) {
+        // Nothing is stated about transactions that are not identified.
+        if (!unidentified && transactions == executions && counted.own()) {
             facts.append(", in ").append(transactions).append(" transactions of their own");
             commits = spread
                     ? " and commits them together, rather than a transaction around the loop"
                     : ", which commits them together";
-        } else if (transactions > 1) {
+        } else if (!unidentified && transactions > 1) {
             facts.append(", in ").append(transactions).append(" transactions");
+            if (perTransaction) {
+                facts.append(", ").append(counted.inEach()).append(" in each");
+            }
         }
         if (spread) {
             facts.append(", spread over ").append(SlowStatementLog.millis(counted.spanNanos()))
@@ -491,54 +558,68 @@ final class Repeats {
         }
         if (costly(counted)) {
             lines.append("\ncost: at ").append(SlowStatementLog.millis(mean))
-                    .append(unitsOfWork
-                            ? " each the statement itself is the cost, not the round trip, and it runs once per "
-                                    + "transaction, so look at the statement"
-                            : " each the statement itself is the cost, not the round trip, so look at it first");
+                    .append(" each the statement itself is the cost, not the round trip, ");
+            if (unitsOfWork) {
+                lines.append("and it runs ")
+                        .append(counted.largest() == 1 ? "once" : counted.inEach() + " times")
+                        .append(" per transaction, so look at the statement");
+            } else {
+                lines.append(unidentified ? "so look at the statement" : "so look at it first");
+            }
+        }
+        if (remedy) {
+            lines.append("\nfix: ").append(write
+                    ? writeRemedy(repeat, spread, commits, perTransaction)
+                    : readRemedy(repeat, perTransaction));
         }
         String type = repeat.type.getSimpleName();
         return switch (repeat.advice) {
-            case REPEATED_FETCH -> Advice.REPEATED_FETCH.format(counted.executions(), type, time + facts, lines);
-            case REPEATED_SELECT -> Advice.REPEATED_SELECT.format(repeat.name(), type, counted.executions(), time,
-                    rows, facts, lines.append("\nfix: ").append(readRemedy(repeat)));
-            default -> Advice.REPEATED_WRITE.format(repeat.name(), type, counted.executions(), time, rows, facts,
-                    unitsOfWork ? lines : lines.append("\nfix: ").append(writeRemedy(repeat, spread, commits)));
+            case REPEATED_FETCH -> Advice.REPEATED_FETCH.format(executions, type, time + facts, lines);
+            case REPEATED_SELECT -> Advice.REPEATED_SELECT.format(repeat.name(), type, executions, time, rows, facts,
+                    lines);
+            default -> Advice.REPEATED_WRITE.format(repeat.name(), type, executions, time, rows, facts, lines);
         };
     }
 
     /**
      * Returns the remedy for a repeated read: the list form of the built-in call it served, over the keys of every
      * execution; else one query for all of them, which reads the rows by key for a read of records, and for a read
-     * of computed values selects the keys that exist, grouped only where the counts themselves are used.
+     * of computed values selects the keys that exist, grouped only where the counts themselves are used. For a loop
+     * inside each of several transactions, the remedy is one such query in each transaction.
      */
-    private static String readRemedy(Repeat repeat) {
+    private static String readRemedy(Repeat repeat, boolean perTransaction) {
+        String trips = " in one round trip" + (perTransaction ? " per transaction" : "");
         if (repeat.call != null && repeat.call.listForm != null) {
-            return repeat.call.listForm + " over the keys reads "
-                    + (repeat.call.exists() ? "the ones that exist" : "the rows") + " in one round trip";
+            return repeat.call.listForm + " over the keys" + (perTransaction ? " of each transaction" : "") + " reads "
+                    + (repeat.call.exists() ? "the ones that exist" : "the rows") + trips;
         }
+        String each = perTransaction ? " in each transaction" : "";
         return repeat.readsRecords
-                ? "one query for all of them, such as findAllById or a where with IN, reads the rows in one round "
-                        + "trip"
-                : "one query with a where with IN over the values the loop varies selects the ones that exist in one "
-                        + "round trip\nor: if the loop uses the counts, group that query by the same column";
+                ? "one query for all of them" + each + ", such as findAllById or a where with IN, reads the rows"
+                        + trips
+                : "one query" + each + " with a where with IN over the values the loop varies selects the ones that "
+                        + "exist" + trips + "\nor: if the loop uses the counts, group that query by the same column";
     }
 
     /**
      * Returns the remedy for a repeated write: for an upsert, a read first and a write of what is new or changed,
      * then the batch; for an insert or a write the repository made for given entities or keys, the overloads that
      * take a list, collected and written after the loop where the executions were spread between work outside the
-     * database; for a write by condition, one statement whose condition covers all of them.
+     * database; for a write by condition, one statement whose condition covers all of them. For a loop inside each
+     * of several transactions, the remedy is one such batch or statement in each transaction.
      */
-    private static String writeRemedy(Repeat repeat, boolean spread, String commits) {
+    private static String writeRemedy(Repeat repeat, boolean spread, String commits, boolean perTransaction) {
         boolean upsert = repeat.upsert;
         if (!upsert && repeat.operation != SqlOperation.INSERT && !repeat.repositoryWrite()) {
-            return "one statement whose condition covers all of them, such as a where with IN over what the loop "
-                    + "varies, writes them in one round trip";
+            return "one statement" + (perTransaction ? " in each transaction" : "") + " whose condition covers all of "
+                    + "them, such as a where with IN over what the loop varies, writes them in one round trip"
+                    + (perTransaction ? " per transaction" : "");
         }
+        String of = perTransaction ? " of each transaction" : "";
         String batch = (spread
-                ? "collect the rows and write them after the loop through the overloads that take a list, which "
-                        + "sends them as one batch"
-                : "the overloads that take a list send the rows as one batch") + commits;
+                ? "collect the rows" + of + " and write them after " + (perTransaction ? "its" : "the")
+                        + " loop through the overloads that take a list, which sends them as one batch"
+                : "the overloads that take a list send the rows" + of + " as one batch") + commits;
         if (!upsert) {
             return batch;
         }

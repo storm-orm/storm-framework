@@ -64,7 +64,7 @@ final class TransactionRepeats {
                          long executedNanos,
                          long rows,
                          boolean exactRows) {
-        repeats.observed(record.id(), startNanos, executedNanos);
+        repeats.observed(record.id(), context.operation(), startNanos, executedNanos);
         var captured = record.captured(context);
         if (UnitOfWorkRepeats.candidate(context)) {
             var repeat = repeats.record(context, startNanos, executedNanos, rows, exactRows, true, record.id(),

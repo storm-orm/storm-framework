@@ -20,6 +20,7 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 ### Changed
 
 - The `idle-transaction` advice names more statements at their line of code (#948): a statement whose call site was captured, as the first statement or for the gap it ended, is named there too when it is the last statement of the transaction or the statement before the longest gap. No stack is walked for it that was not walked already.
+- The `repeated-select` and `repeated-write` advice of a performance log summary fits what each transaction ran (#949). A statement run at least twice per transaction on average says how many ran in each, `in 200 transactions, 16 in each`, and its fix is scoped to one transaction: one query, or one batch, per transaction. A read run fewer than twice per transaction, where one of the transactions also wrote, is the loop over units of work, as a write run exactly once in each already was: it carries no fix for the loop, and is reported only where each execution takes 10 ms or more. A write is the loop over units of work from fewer than two per transaction as well. A read in transactions that only read keeps its advice. Across transactions a fix is named only where every transaction was identified and every statement in it counted. A repeat in transactions that nothing identifies, in more than 1024 transactions, or in a unit of work of more than 4096 transactions, was advised as one loop; it now carries no fix, and no count of its transactions.
 
 ### Fixed
 

@@ -18,6 +18,7 @@ package st.orm.core.template.impl;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import st.orm.spi.QueryContext;
+import st.orm.spi.SqlOperation;
 
 /**
  * What the unit of work a performance log scope covers repeated, counted from every execution as it closes, past
@@ -71,11 +72,13 @@ public final class UnitOfWorkRepeats {
      * Records when a statement of the unit of work ran and in which transaction, whether or not it can repeat.
      *
      * @param transactionId the identity of the transaction the statement ran in, or {@code 0} for none or unknown.
+     * @param operation what the statement did.
      * @param startNanos when the execution was prepared.
      * @param executedNanos when it returned from the database.
      */
-    public synchronized void observed(long transactionId, long startNanos, long executedNanos) {
-        repeats.observed(transactionId, startNanos, executedNanos);
+    public synchronized void observed(long transactionId, SqlOperation operation, long startNanos,
+                                      long executedNanos) {
+        repeats.observed(transactionId, operation, startNanos, executedNanos);
     }
 
     /**

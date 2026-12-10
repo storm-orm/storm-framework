@@ -239,14 +239,17 @@ public class SqlLogRendererTest {
     /** An execution in a transaction the record does not identify, for {@link #repeated}. */
     private static final long UNKNOWN = 0;
 
+    /** An execution in the one transaction a unit of work ran, for {@link #repeated}. */
+    private static final long ONE = 1;
+
     /**
-     * A unit of work that ran the statement the given number of times, each producing the given rows, in
-     * transactions it does not identify.
+     * A unit of work that ran the statement the given number of times, each producing the given rows, in one
+     * transaction.
      */
     private static Summary repeated(SqlOperation operation, Class<? extends Data> type, StatementOrigin origin,
                                     int executions, long rows, boolean exactRows) {
         return new Summary("call", repeated(operation, type, origin, executions, rows, exactRows, 1, null,
-                execution -> UNKNOWN), executions, 0, executions);
+                execution -> ONE), executions, 0, executions);
     }
 
     /**
@@ -346,13 +349,13 @@ public class SqlLogRendererTest {
     @Test
     public void aRepeatNamesTheTimeItsExecutionsSpentAndTheirCallSite() {
         var statements = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 3,
-                "OwnerService.kt:52", execution -> UNKNOWN);
+                "OwnerService.kt:52", execution -> ONE);
         var advisories = SqlLogRenderer.advisories(new Summary("call", statements, 12, 0, 36));
         assertEquals(1, advisories.size(), advisories.toString());
         assertTrue(advisories.getFirst().startsWith("the same SELECT of Owner ran 12 times, 36 ms, 3.0 ms each, one row each.\nat: "
                 + "OwnerService.kt:52\nfix: one query"), advisories.getFirst());
         var fetches = repeated(SqlOperation.SELECT, City.class, StatementOrigin.FETCH, 10, 1, true, 2,
-                "OwnerView.kt:31", execution -> UNKNOWN);
+                "OwnerView.kt:31", execution -> ONE);
         var fetched = SqlLogRenderer.advisories(new Summary("call", fetches, 10, 0, 20));
         assertTrue(fetched.getFirst().startsWith("10 statements each fetched one City through a Ref, 20 ms, 2.0 ms each.\nat: OwnerView.kt:31\n"
                 + "fix: declare the field as City instead of Ref<City>"), fetched.getFirst());
@@ -362,9 +365,9 @@ public class SqlLogRendererTest {
     public void aShapeRepeatedFromTwoCallersIsTwoPiecesOfAdvice() {
         var statements = new ArrayList<Statement>();
         statements.addAll(repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 2,
-                "OwnerService.kt:52", execution -> UNKNOWN));
+                "OwnerService.kt:52", execution -> ONE));
         statements.addAll(repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 10, 1, true, 1,
-                "OwnerService.kt:91", execution -> UNKNOWN));
+                "OwnerService.kt:91", execution -> ONE));
         var advisories = SqlLogRenderer.advisories(new Summary("call", statements, 22, 0, 34));
         assertEquals(2, advisories.size(), advisories.toString());
         assertTrue(advisories.get(0).startsWith("the same SELECT of Owner ran 12 times, 24 ms, 2.0 ms each, one row each.\nat: "
@@ -376,7 +379,7 @@ public class SqlLogRendererTest {
     @Test
     public void aRepeatWhoseExecutionsAreSlowOnTheirOwnSaysTheStatementIsTheCost() {
         var statements = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 170, null,
-                execution -> UNKNOWN);
+                execution -> ONE);
         var advisories = SqlLogRenderer.advisories(new Summary("call", statements, 12, 0, 2040));
         assertEquals(1, advisories.size(), advisories.toString());
         assertTrue(advisories.getFirst().startsWith("the same SELECT of Owner ran 12 times, 2040 ms, 170 ms each, one "
@@ -393,11 +396,11 @@ public class SqlLogRendererTest {
     public void adviceIsOrderedByTheTimeItsExecutionsSpentAfterCorrectness() {
         var statements = new ArrayList<Statement>();
         statements.addAll(repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 10, 1, true, 1, null,
-                execution -> UNKNOWN));
+                execution -> ONE));
         statements.addAll(repeated(SqlOperation.INSERT, City.class, StatementOrigin.DIRECT, 10, 1, true, 5, null,
-                execution -> UNKNOWN));
+                execution -> ONE));
         statements.addAll(repeated(SqlOperation.SELECT, Pet.class, StatementOrigin.FETCH, 10, 1, true, 3, null,
-                execution -> UNKNOWN));
+                execution -> ONE));
         statements.addAll(writes(false, Owner.class, Pet.class).statements());
         var advisories = SqlLogRenderer.advisories(new Summary("call", statements, statements.size(), 0, 100));
         assertEquals(4, advisories.size(), advisories.toString());
@@ -473,14 +476,102 @@ public class SqlLogRendererTest {
         var statements = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
                 execution -> execution % 3 + 1L);
         var advisories = SqlLogRenderer.advisories(new Summary("call", statements, 12, 0, 12));
-        assertTrue(advisories.getFirst().startsWith("the same SELECT of Owner ran 12 times, 12 ms, 1.0 ms each, one row each, in 3 "
-                + "transactions.\nfix: one query"), advisories.getFirst());
-        // A transaction the record does not identify is not counted, so the summary states nothing about them.
+        // Four in each of three transactions is a loop inside each, which one query per transaction replaces.
+        assertEquals("the same SELECT of Owner ran 12 times, 12 ms, 1.0 ms each, one row each, in 3 transactions, "
+                + "4 in each.\nfix: one query for all of them in each transaction, such as findAllById or a where "
+                + "with IN, reads the rows in one round trip per transaction.\nsee: "
+                + "https://orm.st/docs/advice#repeated-select", advisories.getFirst());
+    }
+
+    @Test
+    public void aRepeatInTransactionsTheRecordDoesNotIdentifyNamesNoFix() {
+        // One loop inside a transaction or a loop over transactions that act on the read: the record cannot say,
+        // and a fix that fits the one is wrong for the other.
+        var unidentified = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> UNKNOWN);
+        assertEquals(List.of(), SqlLogRenderer.advisories(new Summary("call", unidentified, 12, 0, 12)));
         var mixed = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
                 execution -> execution % 2 == 0 ? UNKNOWN : 7L);
-        var unstated = SqlLogRenderer.advisories(new Summary("call", mixed, 12, 0, 12));
-        assertTrue(unstated.getFirst().startsWith("the same SELECT of Owner ran 12 times, 12 ms, 1.0 ms each, one row each.\nfix: one "
-                + "query"), unstated.getFirst());
+        assertEquals(List.of(), SqlLogRenderer.advisories(new Summary("call", mixed, 12, 0, 12)));
+        // A statement that is the cost itself is named as that, with nothing on the transactions.
+        var costly = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 25, null,
+                execution -> UNKNOWN);
+        assertEquals(List.of("the same SELECT of Owner ran 12 times, 300 ms, 25 ms each, one row each.\ncost: at 25 "
+                + "ms each the statement itself is the cost, not the round trip, so look at the statement.\nsee: "
+                + "https://orm.st/docs/advice#repeated-select"),
+                SqlLogRenderer.advisories(new Summary("call", costly, 12, 0, 300)));
+        // Outside any transaction every execution is its own, which the record does state.
+        var outside = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> OUTSIDE);
+        assertTrue(SqlLogRenderer.advisories(new Summary("call", outside, 12, 0, 12)).getFirst().contains(
+                "in 12 transactions of their own.\nfix: one query for all of them"));
+    }
+
+    @Test
+    public void aSummaryThatKeptOnlyItsFirstStatementsNamesNoFixAcrossItsTransactions() {
+        // Twelve reads, one in each transaction, of a unit of work that ran forty statements: what the transactions
+        // held beside the read is not in the record.
+        var statements = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> execution + 1L);
+        assertEquals(List.of(), SqlLogRenderer.advisories(new Summary("task", statements, 40, 0, 40)));
+        // Within one transaction the loop is the transaction's, whatever else it ran.
+        var within = repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> ONE);
+        assertEquals(1, SqlLogRenderer.advisories(new Summary("task", within, 40, 0, 40)).size());
+    }
+
+    @Test
+    public void aStatementRunOnceInEachOfTransactionsThatHeldMoreIsLeftToItsTransaction() {
+        // A transaction per pet that reads the owner and writes a city: each statement once per unit of work.
+        var statements = new ArrayList<Statement>();
+        statements.addAll(repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> execution + 1L));
+        statements.addAll(repeated(SqlOperation.INSERT, City.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> execution + 1L));
+        assertEquals(List.of(), SqlLogRenderer.advisories(new Summary("task", statements, 24, 0, 24)));
+        // From 10 ms each the statement is the cost, which the advice says without a fix for the loop.
+        var costly = new ArrayList<Statement>();
+        costly.addAll(repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 25, null,
+                execution -> execution + 1L));
+        costly.addAll(repeated(SqlOperation.INSERT, City.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> execution + 1L));
+        assertEquals(List.of("the same SELECT of Owner ran 12 times, 300 ms, 25 ms each, one row each, in 12 "
+                + "transactions.\ncost: at 25 ms each the statement itself is the cost, not the round trip, and it "
+                + "runs once per transaction, so look at the statement.\nsee: "
+                + "https://orm.st/docs/advice#repeated-select"),
+                SqlLogRenderer.advisories(new Summary("task", costly, 24, 0, 312)));
+    }
+
+    @Test
+    public void aReadRunOnceInEachOfTransactionsThatOnlyReadIsOneQueryForAllOfThem() {
+        // A call that opens a transaction to read an owner and a city, run in a loop: the loop the advice is for.
+        var statements = new ArrayList<Statement>();
+        statements.addAll(repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> execution + 1L));
+        statements.addAll(repeated(SqlOperation.SELECT, City.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> execution + 1L));
+        var advisories = SqlLogRenderer.advisories(new Summary("task", statements, 24, 0, 24));
+        assertEquals(2, advisories.size(), advisories.toString());
+        for (var advisory : advisories) {
+            assertTrue(advisory.contains(" ran 12 times, 12 ms, 1.0 ms each, one row each, in 12 transactions.\nfix: "
+                    + "one query for all of them, such as findAllById or a where with IN, reads the rows in one "
+                    + "round trip.\n"), advisory);
+        }
+    }
+
+    @Test
+    public void aLoopInsideEachTransactionIsAdvisedOnPerTransaction() {
+        // A transaction per pet that reads four owners one by one and writes a city.
+        var statements = new ArrayList<Statement>();
+        statements.addAll(repeated(SqlOperation.SELECT, Owner.class, StatementOrigin.DIRECT, 48, 1, true, 1,
+                "PetService.kt:57", execution -> execution / 4 + 1L));
+        statements.addAll(repeated(SqlOperation.INSERT, City.class, StatementOrigin.DIRECT, 12, 1, true, 1, null,
+                execution -> execution + 1L));
+        assertEquals(List.of("the same SELECT of Owner ran 48 times, 48 ms, 1.0 ms each, one row each, in 12 "
+                + "transactions, 4 in each.\nat: PetService.kt:57\nfix: one query for all of them in each "
+                + "transaction, such as findAllById or a where with IN, reads the rows in one round trip per "
+                + "transaction.\nsee: https://orm.st/docs/advice#repeated-select"),
+                SqlLogRenderer.advisories(new Summary("task", statements, 60, 0, 60)));
     }
 
     /**
@@ -521,7 +612,7 @@ public class SqlLogRendererTest {
         statements.addAll(concurrent(SqlOperation.SELECT, Owner.class, 29, 25));
         // 10 sequential inserts: 100 ms either way.
         statements.addAll(repeated(SqlOperation.INSERT, City.class, StatementOrigin.DIRECT, 10, 1, true, 10, null,
-                execution -> UNKNOWN));
+                execution -> ONE));
         var advisories = SqlLogRenderer.advisories(new Summary("task", statements, 39, 0, 100));
         assertEquals(2, advisories.size(), advisories.toString());
         assertTrue(advisories.get(0).startsWith("the same INSERT of City ran 10 times, 100 ms"), advisories.get(0));
