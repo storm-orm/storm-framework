@@ -85,6 +85,69 @@ public final class RowIdentity {
         return false;
     }
 
+    /** Decided once per class: the entity type whose rows the instances of this class are. */
+    private static final ClassValue<Class<?>> ENTITY_TYPE = new ClassValue<>() {
+        @Override
+        protected Class<?> computeValue(Class<?> type) {
+            if (!type.isInterface()) {
+                for (Class<?> parent : type.getInterfaces()) {
+                    if (parent.isSealed() && Entity.class.isAssignableFrom(parent)) {
+                        return parent;
+                    }
+                }
+            }
+            return type;
+        }
+    };
+
+    /**
+     * Returns the entity type whose rows the instances of the given type are: the sealed type for a permitted
+     * subtype of a sealed entity, and the type itself otherwise.
+     *
+     * <p>The subtypes of a sealed entity are rows of one hierarchy and share its primary keys, so a primary key
+     * identifies a row within the sealed type rather than within a subtype. State kept per row, such as the entity
+     * cache of a transaction, is kept under this type, which lets a read of a subtype and a write through the
+     * sealed type meet.</p>
+     *
+     * @param type the entity type, or a permitted subtype of a sealed entity.
+     * @return the entity type a primary key of the given type identifies a row of.
+     * @since 1.16
+     */
+    @SuppressWarnings("unchecked")
+    public static Class<? extends Entity<?>> entityType(Class<? extends Entity<?>> type) {
+        return (Class<? extends Entity<?>>) ENTITY_TYPE.get(type);
+    }
+
+    /**
+     * Returns whether the given type is a permitted subtype of a sealed entity, whose rows are kept under the sealed
+     * type {@link #entityType(Class)} returns rather than under the type itself.
+     *
+     * @param type the type to inspect.
+     * @return {@code true} if the type is a permitted subtype of a sealed entity.
+     * @since 1.16
+     */
+    public static boolean isSealedSubtype(Class<?> type) {
+        return ENTITY_TYPE.get(type) != type;
+    }
+
+    /**
+     * Refuses a permitted subtype of a sealed entity as the type state is kept under.
+     *
+     * <p>State kept per row is kept under the type {@link #entityType(Class)} returns. A holder of such state, such
+     * as a transaction context with its entity caches, passes the type it is asked for through this method, so a
+     * caller that asks for a subtype fails here rather than reading and writing state no other caller sees.</p>
+     *
+     * @param type the type state is asked for.
+     * @throws IllegalArgumentException if the type is a permitted subtype of a sealed entity.
+     * @since 1.16
+     */
+    public static void requireEntityType(Class<?> type) {
+        if (isSealedSubtype(type)) {
+            throw new IllegalArgumentException("The rows of %s are kept under its sealed type %s; resolve the type with RowIdentity.entityType first."
+                    .formatted(type.getName(), ENTITY_TYPE.get(type).getName()));
+        }
+    }
+
     /**
      * Returns whether values of the given class require normalization to obtain their row identity.
      *

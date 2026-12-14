@@ -26,6 +26,9 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 - Fixed a suspending `transaction { }` ignoring `@AcceptAdvice("idle-transaction")` on the method that runs it (#930). A rerun after a transient failure is accepted, and named, where the first attempt began.
 - Fixed `@AcceptAdvice` depending on which caller ran first and, in suspending code, on what suspended before (#931). Advice is accepted on the entity, or at the call site its log line names: the method at that line or its class, and the repository method or interface after `->`. A method that accepts no longer hides the advice of another method that issues the same statement.
+- Fixed a sealed entity being cached under its subtype and looked up under its sealed type (#951). A transaction at `REPEATABLE_READ` or higher read a Single-Table or Joined Table entity as it was before an `update(entity)`, a batch update, or a statement that names the hierarchy; it now reads what was written. The subtypes of a sealed entity share one cache, kept for the sealed type, and the repository of a subtype reads and invalidates it too.
+- Fixed a Single-Table entity never being dirty-checked (#951): its update always wrote the full row. An unchanged entity is no longer written, and `@DynamicUpdate(FIELD)` writes the changed columns. An entity written as another subtype than it was read as writes its full row. Joined Table keeps writing both tables on every update.
+- Upgrade note: `@DynamicUpdate` for a sealed entity goes on the sealed interface and is refused on a subtype. It was read from the first permitted subtype.
 - Upgrade note: `@AcceptAdvice` on a method further up the call path than the one the log line names no longer accepts; move it to that method, its class or the entity. `writes-without-transaction` is accepted on the entity only.
 
 ## [1.16.0] - 2026-12-01

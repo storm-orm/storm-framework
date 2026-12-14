@@ -44,6 +44,7 @@ import st.orm.DbColumns;
 import st.orm.DbTable;
 import st.orm.Discriminator;
 import st.orm.Discriminator.DiscriminatorType;
+import st.orm.DynamicUpdate;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.GenerationStrategy;
@@ -1599,6 +1600,16 @@ final class RecordReflection {
                 return "@Discriminator on permitted subclass %s of sealed type %s specifies a column attribute. "
                         .formatted(sub.getSimpleName(), sealedType.getSimpleName())
                         + "The discriminator column is specified on the sealed interface, not on subtypes.";
+            }
+        }
+        // Check for @DynamicUpdate on the subtypes of a sealed entity, which are written through one model.
+        if (pattern != SealedPattern.POLYMORPHIC_FK) {
+            for (Class<?> sub : permitted) {
+                if (sub.isAnnotationPresent(DynamicUpdate.class)) {
+                    return "Permitted subclass %s of sealed entity %s must not have @DynamicUpdate. "
+                            .formatted(sub.getSimpleName(), sealedType.getSimpleName())
+                            + "The update mode is specified on the sealed interface, not on subtypes.";
+                }
             }
         }
         // Check for @DbTable on single-table subtypes.

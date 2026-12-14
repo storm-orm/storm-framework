@@ -103,6 +103,7 @@ The following rules are enforced. Some apply universally, while others are speci
 | The sealed interface must be annotated with `@Discriminator` | Single-Table |
 | `@Discriminator` on the sealed interface must not specify a `value` attribute | Single-Table, Joined Table (when `@Discriminator` is present) |
 | Subtypes must not have `@DbTable` | Single-Table |
+| Subtypes must not have `@DynamicUpdate`; it goes on the sealed interface | Single-Table, Joined Table |
 | Must have at least one common field across all subtypes | Joined Table |
 | All subtypes must independently implement `Entity` | Polymorphic FK |
 | The sealed interface must not have `@Discriminator` | Polymorphic FK |

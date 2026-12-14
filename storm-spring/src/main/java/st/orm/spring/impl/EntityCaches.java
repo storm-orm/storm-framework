@@ -16,13 +16,16 @@
 package st.orm.spring.impl;
 
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import st.orm.core.spi.CacheRetention;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.EntityCacheImpl;
+import st.orm.core.spi.RowIdentity;
 
 /**
  * The entity-cache bookkeeping shared by the Spring transaction contexts: each context owns one cache map
- * per physical transaction, keyed by entity type.
+ * per physical transaction, keyed by entity type. The subtypes of a sealed entity share the cache of their sealed
+ * type, so a subtype is refused as a key.
  *
  * @since 1.14
  */
@@ -38,6 +41,7 @@ public final class EntityCaches {
     public static <K extends Class<?>, C extends EntityCache<?, ?>> C entityCache(Map<K, C> caches,
                                                                                   K entityType,
                                                                                   CacheRetention retention) {
+        RowIdentity.requireEntityType(entityType);
         return caches.computeIfAbsent(entityType, ignore -> (C) new EntityCacheImpl<>(retention));
     }
 
@@ -46,11 +50,20 @@ public final class EntityCaches {
      */
     public static <K extends Class<?>, C extends EntityCache<?, ?>> C getEntityCache(Map<K, C> caches,
                                                                                      K entityType) {
-        var cache = caches.get(entityType);
+        var cache = findEntityCache(caches, entityType);
         if (cache == null) {
             throw new IllegalStateException("No entity cache exists for " + entityType.getName() + ".");
         }
         return cache;
+    }
+
+    /**
+     * Returns the cache for the entity type, or {@code null} when none exists.
+     */
+    public static <K extends Class<?>, C extends EntityCache<?, ?>> @Nullable C findEntityCache(Map<K, C> caches,
+                                                                                               K entityType) {
+        RowIdentity.requireEntityType(entityType);
+        return caches.get(entityType);
     }
 
     /**

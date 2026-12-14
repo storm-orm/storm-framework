@@ -103,10 +103,11 @@ public final class RefFactoryImpl implements RefFactory {
                 var context = transactionContext();
                 if (context != null) {
                     var cache = (EntityCache<?, ID>) context
-                        .findEntityCache((Class<? extends Entity<?>>) type);
+                        .findEntityCache(RowIdentity.entityType((Class<? extends Entity<?>>) type));
                     if (cache != null) {
                         var cached = cache.get(pk);
-                        if (cached.isPresent()) {
+                        // The cache of a sealed entity holds every subtype; a row of another subtype is not a hit.
+                        if (cached.isPresent() && type.isInstance(cached.get())) {
                             SqlInterceptorManager.notifyCacheHits(type, 1);
                             return (T) cached.get();
                         }

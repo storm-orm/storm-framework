@@ -25,6 +25,7 @@ import static st.orm.core.spi.StormConfigHelper.*;
 
 import java.util.BitSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,8 +41,12 @@ import st.orm.Metamodel;
 import st.orm.StormConfig;
 import st.orm.UpdateMode;
 import st.orm.core.spi.EntityCache;
+import st.orm.core.spi.ORMReflection;
+import st.orm.core.spi.Providers;
+import st.orm.core.spi.RowIdentity;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
+import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
 
 /**
@@ -82,6 +87,10 @@ import st.orm.mapping.RecordType;
  *
  * <p>The dirty checking strategy can also be configured per entity using {@link DynamicUpdate#dirtyCheck()}.</p>
  *
+ * <p>A sealed entity is configured on its sealed type, and its subtypes share the observed state of the hierarchy.
+ * Two records of the same subtype are compared through the fields that subtype declares; a record of another subtype
+ * than the one that was read is a change of every column.</p>
+ *
  * <p>When performing dynamic updates, the version field is always included if present.</p>
  *
  * @param <E> the entity type
@@ -92,6 +101,7 @@ import st.orm.mapping.RecordType;
 public final class DirtySupport<E extends Entity<ID>, ID> {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DirtySupport.class);
+    private static final ORMReflection REFLECTION = Providers.getORMReflection();
     private static final DirtyCheckMetrics dirtyCheckMetrics = DirtyCheckMetrics.getInstance();
 
     // Implementation note: dirty field checks can be performed efficiently due to the immutable record types.
@@ -114,6 +124,19 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
     private final DirtyCheck dirtyCheck;
     private final Column versionColumn;
     private final ConcurrentMap<BitSet, Set<Metamodel<?, ?>>> dirtyFieldsCache = new ConcurrentHashMap<>();
+
+    /**
+     * Whether the model is of a sealed entity, whose columns are rooted at the subtype that first declares their
+     * field rather than at the record being compared.
+     */
+    private final boolean sealed;
+
+    /**
+     * The metamodels a record of a subtype of a sealed entity reads the declared columns through, aligned to
+     * {@link Model#declaredColumns()}: {@code null} for the discriminator, which maps no field, and for a column
+     * whose field the subtype does not declare.
+     */
+    private final ConcurrentMap<Class<?>, Metamodel<Data, ?>[]> subtypeMetamodels = new ConcurrentHashMap<>();
     private final UpdateMode defaultUpdateMode;
     private final DirtyCheck defaultDirtyCheck;
     private final int maxShapes;
@@ -124,11 +147,51 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
         this.defaultDirtyCheck = getEnum(config, UPDATE_DIRTY_CHECK, DirtyCheck.class, DirtyCheck.INSTANCE);
         this.maxShapes = Math.max(1, getInt(config, UPDATE_MAX_SHAPES, 5));
         RecordType recordType = model.recordType();
+        this.sealed = model.type().isSealed();
         this.updateMode = getUpdateMode(recordType);
         this.dirtyCheck = getDirtyCheck(recordType);
         this.versionColumn = model.declaredColumns().stream().filter(Column::version).findAny().orElse(null);
         dirtyCheckMetrics.registerEntity(model.type().getName(), updateMode.name(), dirtyCheck.name(), maxShapes);
         LOGGER.debug("{}: updateMode={}, dirtyCheck={}, maxShapes={}", model.type().getSimpleName(), updateMode, dirtyCheck, maxShapes);
+    }
+
+    /**
+     * Returns the {@link DynamicUpdate} annotation that applies to the given record type, or {@code null} if there
+     * is none. The subtypes of a sealed entity are written through the model of the sealed type, so the annotation
+     * of the sealed type applies to each of them.
+     */
+    @SuppressWarnings("unchecked")
+    private static @Nullable DynamicUpdate dynamicUpdate(RecordType recordType) {
+        Class<?> type = recordType.type();
+        if (RowIdentity.isSealedSubtype(type)) {
+            return RowIdentity.entityType((Class<? extends Entity<?>>) type).getAnnotation(DynamicUpdate.class);
+        }
+        return recordType.getAnnotation(DynamicUpdate.class);
+    }
+
+    /**
+     * Returns the metamodels a record of the given subtype of a sealed entity reads the declared columns through.
+     */
+    @SuppressWarnings("unchecked")
+    private Metamodel<Data, ?>[] subtypeMetamodels(Class<?> subtype) {
+        Set<String> fieldNames = new HashSet<>();
+        for (RecordField field : REFLECTION.getRecordType(subtype).fields()) {
+            fieldNames.add(field.name());
+        }
+        List<Column> columns = model.declaredColumns();
+        var metamodels = new Metamodel[columns.size()];
+        for (int i = 0; i < metamodels.length; i++) {
+            Metamodel<Data, ?> metamodel = columns.get(i).metamodel();
+            String fieldPath = metamodel.fieldPath();
+            int dot = fieldPath.indexOf('.');
+            if (!fieldNames.contains(dot < 0 ? fieldPath : fieldPath.substring(0, dot))) {
+                continue;
+            }
+            metamodels[i] = metamodel.root() == subtype
+                    ? metamodel
+                    : Metamodel.of((Class<? extends Data>) subtype, fieldPath);
+        }
+        return metamodels;
     }
 
     /**
@@ -142,7 +205,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
      * @return the effective update mode for the given record type.
      */
     public static UpdateMode getUpdateMode(RecordType recordType, StormConfig config) {
-        DynamicUpdate dynamicUpdate = recordType.getAnnotation(DynamicUpdate.class);
+        DynamicUpdate dynamicUpdate = dynamicUpdate(recordType);
         if (dynamicUpdate != null) {
             return dynamicUpdate.value();
         }
@@ -162,7 +225,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
      * @return the effective update mode for the given record type.
      */
     public UpdateMode getUpdateMode(RecordType recordType) {
-        DynamicUpdate dynamicUpdate = recordType.getAnnotation(DynamicUpdate.class);
+        DynamicUpdate dynamicUpdate = dynamicUpdate(recordType);
         return dynamicUpdate == null ? defaultUpdateMode : dynamicUpdate.value();
     }
 
@@ -182,7 +245,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
      * @return the effective dirty check strategy for the given record type.
      */
     public DirtyCheck getDirtyCheck(RecordType recordType) {
-        DynamicUpdate dynamicUpdate = recordType.getAnnotation(DynamicUpdate.class);
+        DynamicUpdate dynamicUpdate = dynamicUpdate(recordType);
         if (dynamicUpdate == null) {
             return defaultDirtyCheck;
         }
@@ -268,14 +331,28 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
             dirtyCheckMetrics.recordCleanIdentityMatch();
             return CLEAN;
         }
+        if (cached.getClass() != entity.getClass()) {
+            // A sealed entity written as another subtype than it was read as: every column is written.
+            dirtyCheckMetrics.recordDirty();
+            return DIRTY;
+        }
         // Record update mode and dirty check strategy for checks that reach field comparison.
         recordModeAndStrategy();
         BitSet dirtyFields = updateMode == ENTITY ? null : new BitSet();
-        for (Column column : model.declaredColumns()) {
+        List<Column> columns = model.declaredColumns();
+        Metamodel<Data, ?>[] metamodels = sealed
+                ? subtypeMetamodels.computeIfAbsent(entity.getClass(), this::subtypeMetamodels)
+                : null;
+        for (int i = 0; i < columns.size(); i++) {
+            Column column = columns.get(i);
             if (!column.updatable()) {
                 continue;
             }
-            if (fieldsEqual(column.metamodel(), entity, cached)) {
+            Metamodel<Data, ?> metamodel = metamodels == null ? column.metamodel() : metamodels[i];
+            if (metamodel == null) {
+                continue;   // The discriminator, or a column the subtype does not hold.
+            }
+            if (fieldsEqual(metamodel, entity, cached)) {
                 dirtyCheckMetrics.recordFieldClean();
                 continue;
             }

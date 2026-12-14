@@ -293,7 +293,7 @@ public class SpringTransactionTemplateProvider implements TransactionTemplatePro
 
         @Override
         public EntityCache<? extends Entity<?>, ?> findEntityCache(Class<? extends Entity<?>> entityType) {
-            return caches.get(entityType);
+            return EntityCaches.findEntityCache(caches, entityType);
         }
 
         @Override

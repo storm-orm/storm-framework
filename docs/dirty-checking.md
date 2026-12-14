@@ -325,6 +325,8 @@ record Owner(@PK Integer id,
 
 Storm resolves the effective update mode once, when the repository for an entity type is initialized: an entity-level `@DynamicUpdate` annotation takes precedence over the configured default. Individual updates then use the precomputed mode without further lookups.
 
+A [sealed entity](polymorphism.md) takes `@DynamicUpdate` on its sealed interface, and the mode applies to every subtype. The annotation is refused on a subtype.
+
 The field comparisons themselves run through the generated metamodel classes (KSP for Kotlin, annotation processor for Java), which provide type-specific equality checks with no reflection and no boxing for primitive fields. Without a generated metamodel, Storm falls back to reflective accessors.
 
 ### Mixing Modes in an Application
@@ -638,6 +640,8 @@ Ensure your build is configured to run the KSP (Kotlin) or annotation processor 
 ### 5. Joined Table Inheritance Always Writes
 
 Entities in a [Joined Table hierarchy](polymorphism.md#joined-table-inheritance) are not dirty-checked. Their updates write both the base and extension tables and always execute; update suppression and field-level updates do not apply to them.
+
+A Single-Table entity is dirty-checked like any other entity, whether it is written through the repository of its sealed type or of a subtype. An entity written as another subtype than it was read as writes its full row, since the columns of the previous subtype go and those of the new one come.
 
 ---
 

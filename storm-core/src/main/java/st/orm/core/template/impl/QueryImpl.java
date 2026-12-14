@@ -62,6 +62,7 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.core.spi.ExternalTransactionProvider;
 import st.orm.core.spi.RefFactory;
+import st.orm.core.spi.RowIdentity;
 import st.orm.core.spi.TransactionTemplateProvider;
 import st.orm.core.spi.WeakInterner;
 import st.orm.core.template.PreparedQuery;
@@ -1121,7 +1122,8 @@ class QueryImpl implements Query, KeyedQuery {
     /**
      * Invalidates the entity cache for the type affected by this INSERT, UPDATE, or DELETE operation.
      *
-     * <p>If the affected type is known, only the cache for that type is cleared. If the affected type is unknown
+     * <p>If the affected type is known, only the cache for that type is cleared; a subtype of a sealed entity
+     * clears the cache of its sealed type, which holds the rows of every subtype. If the affected type is unknown
      * (e.g., for raw SQL mutations), all entity caches are cleared to ensure dirty checking does not rely on stale
      * observed state.</p>
      */
@@ -1138,7 +1140,7 @@ class QueryImpl implements Query, KeyedQuery {
             // Unknown affected type: clear all caches to avoid stale observed state.
             context.clearAllEntityCaches();
         } else if (Entity.class.isAssignableFrom(affectedType)) {
-            var cache = context.findEntityCache((Class<? extends Entity<?>>) affectedType);
+            var cache = context.findEntityCache(RowIdentity.entityType((Class<? extends Entity<?>>) affectedType));
             if (cache != null) {
                 cache.clear();
             }

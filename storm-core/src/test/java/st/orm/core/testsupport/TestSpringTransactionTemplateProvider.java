@@ -30,6 +30,7 @@ import st.orm.core.spi.CacheRetention;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.EntityCacheImpl;
 import st.orm.core.spi.Orderable.BeforeAny;
+import st.orm.core.spi.RowIdentity;
 import st.orm.core.spi.TransactionContext;
 import st.orm.core.spi.TransactionTemplate;
 import st.orm.core.spi.TransactionTemplateProvider;
@@ -124,11 +125,13 @@ public class TestSpringTransactionTemplateProvider implements TransactionTemplat
         @Override
         public EntityCache<? extends Entity<?>, ?> entityCache(Class<? extends Entity<?>> entityType,
                                                                CacheRetention retention) {
+            RowIdentity.requireEntityType(entityType);
             return caches.computeIfAbsent(entityType, ignore -> new EntityCacheImpl<>(retention));
         }
 
         @Override
         public EntityCache<? extends Entity<?>, ?> getEntityCache(Class<? extends Entity<?>> entityType) {
+            RowIdentity.requireEntityType(entityType);
             var cache = caches.get(entityType);
             if (cache == null) {
                 throw new IllegalStateException("No entity cache exists for " + entityType.getName() + ".");
@@ -138,6 +141,7 @@ public class TestSpringTransactionTemplateProvider implements TransactionTemplat
 
         @Override
         public EntityCache<? extends Entity<?>, ?> findEntityCache(Class<? extends Entity<?>> entityType) {
+            RowIdentity.requireEntityType(entityType);
             return caches.get(entityType);
         }
 
