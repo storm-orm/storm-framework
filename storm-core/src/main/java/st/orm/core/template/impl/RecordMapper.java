@@ -60,7 +60,6 @@ import st.orm.StormConfig;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.RefFactory;
 import st.orm.core.spi.RowIdentity;
-import st.orm.core.spi.StormConfigHelper;
 import st.orm.core.spi.TransactionContext;
 import st.orm.core.spi.WeakInterner;
 import st.orm.mapping.RecordField;
@@ -144,7 +143,7 @@ final class RecordMapper {
         // The compiled plan already holds the flat column count (its parameterTypes length), cached per type and
         // fetch plan. Reuse it instead of re-walking the record structure on every query, as getParameterCount would.
         if (compiledFor(type, refFactory, fetchPlan).parameterTypes().length == columnCount) {
-            return Optional.of(wrapConstructor(type, refFactory, transactionContext, fetchPlan));
+            return Optional.of(wrapConstructor(type, refFactory, QueryEntityCaches.of(transactionContext), fetchPlan));
         }
         return empty();
     }
@@ -173,11 +172,12 @@ final class RecordMapper {
         // Create per-subtype ObjectMappers with a shared interner so that nested records
         // (e.g., a City referenced by both Car and Truck) are deduplicated across subtypes.
         var interner = new WeakInterner();
+        var caches = QueryEntityCaches.of(transactionContext);
         Map<Object, ObjectMapper<?>> subtypeMappers = new HashMap<>();
         for (var entry : sealedCompiled.subtypeInfo().entrySet()) {
             Object discriminatorValue = entry.getKey();
             SubtypeInfo info = entry.getValue();
-            subtypeMappers.put(discriminatorValue, wrapConstructor(info.recordType(), refFactory, transactionContext, interner));
+            subtypeMappers.put(discriminatorValue, wrapConstructor(info.recordType(), refFactory, caches, interner));
         }
         var discriminatorType = getDiscriminatorType(sealedType);
         return Optional.of(new ObjectMapper<>() {
@@ -473,34 +473,21 @@ final class RecordMapper {
      */
     private static <T> ObjectMapper<T> wrapConstructor(RecordType type,
                                                        RefFactory refFactory,
-                                                       @Nullable TransactionContext transactionContext,
+                                                       @Nullable QueryEntityCaches caches,
                                                        FetchPlan fetchPlan) throws SqlTemplateException {
-        return wrapConstructor(type, refFactory, transactionContext, new WeakInterner(), fetchPlan);
-    }
-
-    /**
-     * Resolves the transaction-scoped entity cache for the top-level entity type. Only called when the type is an
-     * entity within a transaction and caching is required. A subtype of a sealed entity resolves to the cache of
-     * its sealed type, which is the cache the repository of the sealed type writes through.
-     */
-    @SuppressWarnings("unchecked")
-    private static EntityCache<Entity<?>, ?> resolveEntityCache(TransactionContext transactionContext,
-                                                                RecordType type) {
-        return (EntityCache<Entity<?>, ?>) transactionContext.entityCache(
-                RowIdentity.entityType((Class<? extends Entity<?>>) type.type()),
-                StormConfigHelper.cacheRetention(StormConfig.defaults()));
+        return wrapConstructor(type, refFactory, caches, new WeakInterner(), fetchPlan);
     }
 
     private static <T> ObjectMapper<T> wrapConstructor(RecordType type,
                                                        RefFactory refFactory,
-                                                       @Nullable TransactionContext transactionContext,
+                                                       @Nullable QueryEntityCaches caches,
                                                        WeakInterner interner) throws SqlTemplateException {
-        return wrapConstructor(type, refFactory, transactionContext, interner, FetchPlan.NONE);
+        return wrapConstructor(type, refFactory, caches, interner, FetchPlan.NONE);
     }
 
     private static <T> ObjectMapper<T> wrapConstructor(RecordType type,
                                                        RefFactory refFactory,
-                                                       @Nullable TransactionContext transactionContext,
+                                                       @Nullable QueryEntityCaches caches,
                                                        WeakInterner interner,
                                                        FetchPlan fetchPlan) throws SqlTemplateException {
         Compiled compiled = compiledFor(type, refFactory, fetchPlan);
@@ -510,15 +497,17 @@ final class RecordMapper {
         // Cache write: store for dirty tracking OR for identity preservation.
         // Only entities in a transaction can be cached; the leading conditions short-circuit the dirty-tracking
         // lookup so it is never computed on a non-transactional read.
-        boolean cacheReadEnabled = transactionContext != null && transactionContext.isRepeatableRead();
+        boolean cacheReadEnabled = caches != null && caches.readEnabled();
+        // The cache of a sealed entity holds every subtype, so a hit is checked to be of the subtype being read.
+        boolean sealedSubtype = RowIdentity.isSealedSubtype(type.type());
         EntityCache<Entity<?>, ?> entityCache =
-                transactionContext != null && isEntity
+                caches != null && isEntity
                         && (cacheReadEnabled || getUpdateMode(type, StormConfig.defaults()) != OFF)
-                        ? resolveEntityCache(transactionContext, type)
+                        ? caches.get(type.type())
                         : null;
         PkInfo pkInfo = compiled.pkInfo();
         @Nullable ColumnSkipper columnSkipper = createColumnSkipper(type, compiled, cacheReadEnabled, entityCache,
-                interner, transactionContext);
+                interner, caches);
         // Resolved once for the query rather than for every row.
         @SuppressWarnings("unchecked")
         var construction = ObjectMapperFactory.construction((Constructor<T>) type.constructor());
@@ -544,16 +533,15 @@ final class RecordMapper {
                     if (pk != null) {
                         //noinspection unchecked,rawtypes
                         Optional<Entity<?>> cached = ((EntityCache) entityCache).get(pk);
-                        // The cache of a sealed entity holds every subtype; a row cached as another subtype is
-                        // read from its columns.
-                        if (cached.isPresent() && type.type().isInstance(cached.get())) {
+                        // A row cached as another subtype of a sealed entity is read from its columns.
+                        if (cached.isPresent() && (!sealedSubtype || type.type().isInstance(cached.get()))) {
                             // Cache hit - skip construction entirely.
                             return (T) cached.get();
                         }
                     }
                 }
                 Object[] adaptedArgs = compiled.plan()
-                        .adapt(args, 0, false, refFactory, interner, transactionContext)
+                        .adapt(args, 0, false, refFactory, interner, caches)
                         .constructorArgs();
                 // Don't intern top level records.
                 T record;
@@ -629,7 +617,7 @@ final class RecordMapper {
      * @param cacheReadEnabled whether transaction-scoped cache reads are enabled.
      * @param entityCache the entity cache for the top-level record, or null if not applicable.
      * @param interner the query-scoped interner, shared with the mapper.
-     * @param transactionContext the transaction context, or null if not in a transaction.
+     * @param caches the entity caches of the transaction, or null if not in a transaction.
      * @return the column skipper, or {@code null} if no region is eligible.
      */
     private static @Nullable ColumnSkipper createColumnSkipper(RecordType type,
@@ -637,7 +625,7 @@ final class RecordMapper {
                                                      boolean cacheReadEnabled,
                                                      @Nullable EntityCache<Entity<?>, ?> entityCache,
                                                      WeakInterner interner,
-                                                     @Nullable TransactionContext transactionContext) {
+                                                     @Nullable QueryEntityCaches caches) {
         PkInfo pkInfo = compiled.pkInfo();
         boolean topLevel = entityCache != null && cacheReadEnabled && pkInfo.offset() >= 0
                 && (pkInfo.columnCount() == 1 || pkInfo.constructor() != null);
@@ -650,12 +638,13 @@ final class RecordMapper {
             regions = new ArrayList<>(skipRegions.size() + 1);
             //noinspection unchecked
             regions.add(new ColumnSkipper.SkipRegion(0, compiled.parameterTypes().length, pkInfo.offset(),
-                    pkInfo.columnCount(), pkInfo.constructor(), (Class<? extends Entity<?>>) type.type(), true));
+                    pkInfo.columnCount(), pkInfo.constructor(), (Class<? extends Entity<?>>) type.type(),
+                    RowIdentity.isSealedSubtype(type.type()), true));
             regions.addAll(skipRegions);
         } else {
             regions = skipRegions;
         }
-        return new ColumnSkipper(regions, interner, transactionContext, entityCache, cacheReadEnabled);
+        return new ColumnSkipper(regions, interner, caches, entityCache, cacheReadEnabled);
     }
 
     /**
@@ -728,7 +717,7 @@ final class RecordMapper {
          * @param parentNullable whether the parent context allows null values.
          * @param refFactory factory for creating {@link Ref} instances.
          * @param interner interner for deduplicating records and entities.
-         * @param tx the transaction context, or null if not in a transaction.
+         * @param caches the entity caches of the transaction, or null if not in a transaction.
          * @return the result containing constructor args and updated offset.
          * @throws SqlTemplateException if adaptation fails due to null constraint violations.
          */
@@ -737,7 +726,7 @@ final class RecordMapper {
                      boolean parentNullable,
                      RefFactory refFactory,
                      WeakInterner interner,
-                     @Nullable TransactionContext tx) throws SqlTemplateException;
+                     @Nullable QueryEntityCaches caches) throws SqlTemplateException;
 
         /**
          * The result of adapting flat args.
@@ -771,7 +760,7 @@ final class RecordMapper {
          * @param parentNullable whether the parent context allows null values.
          * @param refFactory factory for creating {@link Ref} instances.
          * @param interner interner for deduplicating records and entities.
-         * @param tx the transaction context, or null if not in a transaction.
+         * @param caches the entity caches of the transaction, or null if not in a transaction.
          * @return the processed value for this constructor parameter.
          * @throws SqlTemplateException if processing fails.
          */
@@ -780,7 +769,7 @@ final class RecordMapper {
                      boolean parentNullable,
                      RefFactory refFactory,
                      WeakInterner interner,
-                     @Nullable TransactionContext tx) throws SqlTemplateException;
+                     @Nullable QueryEntityCaches caches) throws SqlTemplateException;
 
         /**
          * Mutable offset holder to track position in flatArgs across steps.
@@ -829,7 +818,7 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext tx) throws SqlTemplateException {
+                            @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             if (trivial && offset == 0 && flatArgs.length == steps.length) {
                 // Every step is a one-column pass-through and the flat args already line up one-to-one with the
                 // constructor parameters, so validate non-null components in place and reuse the array directly
@@ -848,7 +837,7 @@ final class RecordMapper {
             Object[] constructorArgs = new Object[steps.length];
             Step.Offset stepOffset = new Step.Offset(offset);
             for (int p = 0; p < steps.length; p++) {
-                Object v = steps[p].apply(flatArgs, stepOffset, parentNullable, refFactory, interner, tx);
+                Object v = steps[p].apply(flatArgs, stepOffset, parentNullable, refFactory, interner, caches);
                 RecordField field = type.fields().get(p);
                 boolean nullable = parentNullable || field.nullable();
                 if (!nullable && isArgNull(v)) {
@@ -875,7 +864,7 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext context) {
+                            @Nullable QueryEntityCaches caches) {
             return flatArgs[offset.i++];
         }
     }
@@ -901,7 +890,7 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext tx) throws SqlTemplateException {
+                            @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             Object[] slice = new Object[paramCount];
             arraycopy(flatArgs, offset.i, slice, 0, paramCount);
             offset.i += paramCount;
@@ -948,7 +937,7 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext context) throws SqlTemplateException {
+                            @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             Object raw = flatArgs[offset.i++];
             Object v = switch (mapping) {
                 case NAME -> raw;
@@ -991,7 +980,7 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext context) {
+                            @Nullable QueryEntityCaches caches) {
             Object pk = flatArgs[offset.i++];
             if (pk == null) {
                 return null;
@@ -1022,7 +1011,7 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext context) throws SqlTemplateException {
+                            @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             Object discriminatorRaw = flatArgs[offset.i++];
             Object pk = flatArgs[offset.i++];
             if (discriminatorRaw == null || pk == null) {
@@ -1062,8 +1051,8 @@ final class RecordMapper {
         private final ArgumentPlan subPlan;
         private final boolean subIsEntity;
         private final boolean subNeedsCache;
-        /** The type the nested entity is cached under; {@code null} for a record that is not an entity. */
-        private final @Nullable Class<? extends Entity<?>> subCacheType;
+        /** Whether the nested entity is a subtype of a sealed entity, whose cache holds every subtype. */
+        private final boolean subIsSealedSubtype;
 
         // Fields for early PK cache lookup optimization.
 
@@ -1090,10 +1079,7 @@ final class RecordMapper {
             this.subPlan = subPlan;
             this.subIsEntity = Entity.class.isAssignableFrom(subType.type());
             this.subNeedsCache = getUpdateMode(subType, StormConfig.defaults()) != OFF;
-            //noinspection unchecked
-            this.subCacheType = subIsEntity
-                    ? RowIdentity.entityType((Class<? extends Entity<?>>) subType.type())
-                    : null;
+            this.subIsSealedSubtype = RowIdentity.isSealedSubtype(subType.type());
             this.pkFlatOffset = pkFlatOffset;
             this.pkColumnCount = pkColumnCount;
             this.totalColumnCount = totalColumnCount;
@@ -1107,19 +1093,17 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext context) throws SqlTemplateException {
+                            @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             boolean nullableHere = parentNullable || field.nullable();
             int start = offset.i;
             // Determine cache read/write policy for nested entities.
             // Cache read: return cached instances (identity preservation) - only at REPEATABLE_READ+
             // Cache write: store for dirty tracking OR for identity preservation
-            boolean cacheReadEnabled = context != null && context.isRepeatableRead();
+            boolean cacheReadEnabled = caches != null && caches.readEnabled();
             boolean cacheWriteEnabled = cacheReadEnabled || subNeedsCache;
             EntityCache<Entity<?>, ?> entityCache = null;
-            if (context != null && subIsEntity && cacheWriteEnabled) {
-                //noinspection unchecked
-                entityCache = (EntityCache<Entity<?>, ?>) context.entityCache(
-                        subCacheType, StormConfigHelper.cacheRetention(StormConfig.defaults()));
+            if (caches != null && subIsEntity && cacheWriteEnabled) {
+                entityCache = caches.get(subType.type());
             }
             if (subIsEntity && pkFlatOffset >= 0) {
                 Object pk = extractPk(flatArgs, start + pkFlatOffset);
@@ -1128,9 +1112,9 @@ final class RecordMapper {
                         // Cache read enabled: use EntityCache for transaction-scoped identity.
                         //noinspection unchecked,rawtypes
                         Optional<Entity<?>> cached = ((EntityCache) entityCache).get(pk);
-                        // The cache of a sealed entity holds every subtype; a row cached as another subtype is
-                        // read from its columns.
-                        if (cached.isPresent() && subType.type().isInstance(cached.get())) {
+                        // A row cached as another subtype of a sealed entity is read from its columns.
+                        if (cached.isPresent()
+                                && (!subIsSealedSubtype || subType.type().isInstance(cached.get()))) {
                             // Cache hit - skip construction entirely.
                             offset.i = start + totalColumnCount;
                             return cached.get();
@@ -1147,7 +1131,7 @@ final class RecordMapper {
                     }
                 }
             }
-            ArgumentPlan.Result r = subPlan.adapt(flatArgs, offset.i, nullableHere, refFactory, interner, context);
+            ArgumentPlan.Result r = subPlan.adapt(flatArgs, offset.i, nullableHere, refFactory, interner, caches);
             offset.i = r.offset();
             if (field.nullable()) {
                 boolean allNull = true;
@@ -1403,9 +1387,9 @@ final class RecordMapper {
                             boolean parentNullable,
                             RefFactory refFactory,
                             WeakInterner interner,
-                            @Nullable TransactionContext context) throws SqlTemplateException {
+                            @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             int start = offset.i;
-            Object record = recordStep.apply(flatArgs, offset, parentNullable, refFactory, interner, context);
+            Object record = recordStep.apply(flatArgs, offset, parentNullable, refFactory, interner, caches);
             if (record == null) {
                 return null;
             }
@@ -1503,7 +1487,8 @@ final class RecordMapper {
                         //noinspection unchecked
                         out.add(new ColumnSkipper.SkipRegion(cursor, cursor + totalColumnCount,
                                 cursor + pkInfo.offset(), pkInfo.columnCount(), pkInfo.constructor(),
-                                (Class<? extends Entity<?>>) sub.type(), false));
+                                (Class<? extends Entity<?>>) sub.type(),
+                                RowIdentity.isSealedSubtype(sub.type()), false));
                     }
                 }
                 collectSkipRegions(sub, cursor, out, subPlan);

@@ -2,6 +2,7 @@ package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,6 +11,7 @@ import static org.springframework.transaction.annotation.Isolation.REPEATABLE_RE
 import static org.springframework.transaction.annotation.Propagation.REQUIRED;
 import static st.orm.Operator.EQUALS;
 import static st.orm.UpdateMode.FIELD;
+import static st.orm.UpdateMode.OFF;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 
@@ -135,6 +137,15 @@ public class SealedEntityCacheIntegrationTest {
     public record CatAdoption(@PK Integer id, @FK Cat animal) implements Entity<Integer> {
     }
 
+    @DynamicUpdate(OFF)
+    @DbTable("animal")
+    public record UncheckedAnimal(@PK Integer id, String name) implements Entity<Integer> {
+    }
+
+    @DbTable("adoption")
+    public record UncheckedAdoption(@PK Integer id, @FK UncheckedAnimal animal) implements Entity<Integer> {
+    }
+
     /** Exposes the entity cache the repository of a subtype works with. */
     private static final class CatRepository extends EntityRepositoryImpl<Cat, Integer> {
 
@@ -165,6 +176,13 @@ public class SealedEntityCacheIntegrationTest {
     void entityTypeOfSealedTypeAndOfPlainEntityIsItself() {
         assertSame(Animal.class, RowIdentity.entityType(Animal.class));
         assertSame(City.class, RowIdentity.entityType(City.class));
+    }
+
+    @Test
+    void onlyASubtypeOfASealedEntityIsASealedSubtype() {
+        assertTrue(RowIdentity.isSealedSubtype(Cat.class));
+        assertFalse(RowIdentity.isSealedSubtype(Animal.class));
+        assertFalse(RowIdentity.isSealedSubtype(City.class));
     }
 
     @Test
@@ -365,6 +383,27 @@ public class SealedEntityCacheIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cat = orm.entity(Animal.class).getById(1);
         assertSame(cat, orm.entity(CatAdoption.class).getById(1).animal());
+    }
+
+    @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
+    @Test
+    void entityOutsideAHierarchyIsTheInstanceTheTransactionHolds() {
+        var cities = ORMTemplate.of(dataSource).entity(City.class);
+        var first = cities.select().getResultList();
+        var second = cities.select().getResultList();
+        assertEquals(first.size(), second.size());
+        for (int i = 0; i < first.size(); i++) {
+            assertSame(first.get(i), second.get(i));
+        }
+    }
+
+    @Test
+    void nestedEntityThatIsNotDirtyCheckedIsNotCachedBelowRepeatableRead() {
+        var orm = ORMTemplate.of(dataSource);
+        var adoption = orm.entity(UncheckedAdoption.class).getById(1);
+        assertEquals(new UncheckedAnimal(1, "Whiskers"), adoption.animal());
+        var ref = orm.ref(UncheckedAnimal.class, 1);
+        assertEquals(1, statements(ref::fetch).size());
     }
 
     // References, which resolve from the cache at any isolation level.

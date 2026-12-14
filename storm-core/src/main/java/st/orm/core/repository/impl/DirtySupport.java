@@ -147,7 +147,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
         this.defaultDirtyCheck = getEnum(config, UPDATE_DIRTY_CHECK, DirtyCheck.class, DirtyCheck.INSTANCE);
         this.maxShapes = Math.max(1, getInt(config, UPDATE_MAX_SHAPES, 5));
         RecordType recordType = model.recordType();
-        this.sealed = model.type() != recordType.type();
+        this.sealed = model.type().isSealed();
         this.updateMode = getUpdateMode(recordType);
         this.dirtyCheck = getDirtyCheck(recordType);
         this.versionColumn = model.declaredColumns().stream().filter(Column::version).findAny().orElse(null);
@@ -163,11 +163,8 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
     @SuppressWarnings("unchecked")
     private static @Nullable DynamicUpdate dynamicUpdate(RecordType recordType) {
         Class<?> type = recordType.type();
-        if (Entity.class.isAssignableFrom(type)) {
-            Class<?> entityType = RowIdentity.entityType((Class<? extends Entity<?>>) type);
-            if (entityType != type) {
-                return entityType.getAnnotation(DynamicUpdate.class);
-            }
+        if (RowIdentity.isSealedSubtype(type)) {
+            return RowIdentity.entityType((Class<? extends Entity<?>>) type).getAnnotation(DynamicUpdate.class);
         }
         return recordType.getAnnotation(DynamicUpdate.class);
     }

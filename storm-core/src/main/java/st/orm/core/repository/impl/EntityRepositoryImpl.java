@@ -111,6 +111,9 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      * sealed entity, whose rows share the cache of the hierarchy, and the entity type itself otherwise.
      */
     private final Class<? extends Entity<?>> cacheType;
+
+    /** Whether this is the repository of a subtype of a sealed entity, which sees its own rows of that cache. */
+    private final boolean sealedSubtype;
     private final CallbackSupport<E, ID> entityCallbacks;
 
     /**
@@ -150,6 +153,7 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         this.dirtySupport = new DirtySupport<>(model, ormTemplate.config());
         this.cacheRetention = StormConfigHelper.cacheRetention(ormTemplate.config());
         this.cacheType = RowIdentity.entityType(model.type());
+        this.sealedSubtype = RowIdentity.isSealedSubtype(model.type());
         this.entityCallbacks = new CallbackSupport<>(ormTemplate, model.type());
         EntityCacheMetrics.getInstance().registerEntity(model.type().getName(), cacheRetention.name());
         LOGGER.debug("{}: cacheRetention={}", model.type().getSimpleName(), cacheRetention);
@@ -682,7 +686,7 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         return currentTransactionContext().map(context -> {
             //noinspection unchecked
             var cache = (EntityCache<E, ID>) context.entityCache(cacheType, cacheRetention);
-            return cacheType == model().type() ? cache : new SubtypeEntityCache<>(cache, model().type());
+            return sealedSubtype ? new SubtypeEntityCache<>(cache, model().type()) : cache;
         });
     }
 

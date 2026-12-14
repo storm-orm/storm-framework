@@ -119,6 +119,18 @@ public final class RowIdentity {
     }
 
     /**
+     * Returns whether the given type is a permitted subtype of a sealed entity, whose rows are kept under the sealed
+     * type {@link #entityType(Class)} returns rather than under the type itself.
+     *
+     * @param type the type to inspect.
+     * @return {@code true} if the type is a permitted subtype of a sealed entity.
+     * @since 1.16
+     */
+    public static boolean isSealedSubtype(Class<?> type) {
+        return ENTITY_TYPE.get(type) != type;
+    }
+
+    /**
      * Refuses a permitted subtype of a sealed entity as the type state is kept under.
      *
      * <p>State kept per row is kept under the type {@link #entityType(Class)} returns. A holder of such state, such
@@ -130,10 +142,9 @@ public final class RowIdentity {
      * @since 1.16
      */
     public static void requireEntityType(Class<?> type) {
-        Class<?> entityType = ENTITY_TYPE.get(type);
-        if (entityType != type) {
+        if (isSealedSubtype(type)) {
             throw new IllegalArgumentException("The rows of %s are kept under its sealed type %s; resolve the type with RowIdentity.entityType first."
-                    .formatted(type.getName(), entityType.getName()));
+                    .formatted(type.getName(), ENTITY_TYPE.get(type).getName()));
         }
     }
 

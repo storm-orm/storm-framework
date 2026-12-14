@@ -23,11 +23,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.SqlTemplateException;
-import st.orm.StormConfig;
 import st.orm.core.spi.EntityCache;
-import st.orm.core.spi.RowIdentity;
-import st.orm.core.spi.StormConfigHelper;
-import st.orm.core.spi.TransactionContext;
 import st.orm.core.spi.WeakInterner;
 
 /**
@@ -63,6 +59,7 @@ final class ColumnSkipper {
      * @param pkColumnCount the number of columns the primary key spans.
      * @param pkConstructor the constructor for composite primary keys (null for single-column keys).
      * @param entityType the entity type occupying the region.
+     * @param sealedSubtype whether the entity type is a subtype of a sealed entity, whose cache holds every subtype.
      * @param topLevel whether the region covers the top-level record rather than a nested entity.
      */
     record SkipRegion(int start,
@@ -71,6 +68,7 @@ final class ColumnSkipper {
                       int pkColumnCount,
                       @Nullable Constructor<?> pkConstructor,
                       Class<? extends Entity<?>> entityType,
+                      boolean sealedSubtype,
                       boolean topLevel) {}
 
     /**
@@ -93,7 +91,7 @@ final class ColumnSkipper {
     private final List<SkipRegion> regions;
     private final WeakInterner interner;
     @Nullable
-    private final TransactionContext context;
+    private final QueryEntityCaches caches;
     @Nullable
     private final EntityCache<Entity<?>, ?> topLevelCache;
     private final boolean topLevelCacheReadEnabled;
@@ -107,18 +105,18 @@ final class ColumnSkipper {
      * @param regions the entity regions eligible for skipping, ordered by start offset; outer regions precede the
      *                regions they contain.
      * @param interner the query-scoped interner, shared with the mapper.
-     * @param context the transaction context, or null if not in a transaction.
+     * @param caches the entity caches of the transaction, or null if not in a transaction.
      * @param topLevelCache the entity cache for the top-level record, or null if not applicable.
      * @param topLevelCacheReadEnabled whether cache reads are enabled for the top-level record.
      */
     ColumnSkipper(List<SkipRegion> regions,
                   WeakInterner interner,
-                  @Nullable TransactionContext context,
+                  @Nullable QueryEntityCaches caches,
                   @Nullable EntityCache<Entity<?>, ?> topLevelCache,
                   boolean topLevelCacheReadEnabled) {
         this.regions = regions;
         this.interner = interner;
-        this.context = context;
+        this.caches = caches;
         this.topLevelCache = topLevelCache;
         this.topLevelCacheReadEnabled = topLevelCacheReadEnabled;
     }
@@ -135,7 +133,7 @@ final class ColumnSkipper {
      */
     void readRow(Object[] args, ColumnReader reader) throws SQLException, SqlTemplateException {
         pinned.clear();
-        boolean cacheReadEnabled = context != null && context.isRepeatableRead();
+        boolean cacheReadEnabled = caches != null && caches.readEnabled();
         int i = 0;
         for (SkipRegion region : regions) {
             if (region.start() < i) {
@@ -204,10 +202,7 @@ final class ColumnSkipper {
             return isCached(topLevelCache, region, pk);
         }
         if (cacheReadEnabled) {
-            //noinspection unchecked
-            var entityCache = (EntityCache<Entity<?>, ?>) context.entityCache(
-                    RowIdentity.entityType(region.entityType()), StormConfigHelper.cacheRetention(StormConfig.defaults()));
-            return isCached(entityCache, region, pk);
+            return isCached(caches.get(region.entityType()), region, pk);
         }
         Entity<?> cached = interner.get(region.entityType(), pk);
         if (cached != null) {
@@ -218,12 +213,12 @@ final class ColumnSkipper {
     }
 
     /**
-     * Returns whether the cache holds the region's entity for the primary key. The cache of a sealed entity holds
-     * every subtype, and a row cached as another subtype than the region's is decoded.
+     * Returns whether the cache holds the region's entity for the primary key. A row cached as another subtype of a
+     * sealed entity than the region's is decoded.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static boolean isCached(EntityCache<Entity<?>, ?> cache, SkipRegion region, Object pk) {
         Optional<Entity<?>> cached = ((EntityCache) cache).get(pk);
-        return cached.isPresent() && region.entityType().isInstance(cached.get());
+        return cached.isPresent() && (!region.sealedSubtype() || region.entityType().isInstance(cached.get()));
     }
 }
