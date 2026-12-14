@@ -69,7 +69,7 @@ public final class EntityCacheImpl<E extends Entity<ID>, ID> implements EntityCa
 
     private static final EntityCacheMetrics metrics = EntityCacheMetrics.getInstance();
 
-    private final CacheRetention retention;
+    private CacheRetention retention;
 
     /**
      * Creates a new entity cache with the specified retention behavior.
@@ -78,6 +78,49 @@ public final class EntityCacheImpl<E extends Entity<ID>, ID> implements EntityCa
      */
     public EntityCacheImpl(CacheRetention retention) {
         this.retention = retention;
+    }
+
+    /**
+     * Returns the cache kept under the given key in a transaction's entity caches, creating it on first use, and
+     * keeps its entities at least as long as the given retention asks.
+     *
+     * <p>A transaction keeps one cache per entity type, shared by every template that runs in it, and each template
+     * asks for the cache with the retention it is configured with. The cache retains its entities as long as the
+     * longest retention asked for, whichever template asked first; see {@link #retain(CacheRetention)}.</p>
+     *
+     * @param caches the entity caches of the transaction, holding only caches this method created.
+     * @param key the entity type the cache is kept under.
+     * @param retention the retention the caller is configured with.
+     * @return the entity cache.
+     * @since 1.16
+     */
+    @SuppressWarnings("unchecked")
+    public static <K, C extends EntityCache<?, ?>> C entityCache(Map<K, C> caches, K key, CacheRetention retention) {
+        C cache = caches.computeIfAbsent(key, ignore -> (C) new EntityCacheImpl<>(retention));
+        ((EntityCacheImpl<?, ?>) cache).retain(retention);
+        return cache;
+    }
+
+    /**
+     * Keeps the cached entities at least as long as the given retention asks.
+     *
+     * <p>{@link CacheRetention#DEFAULT} retains observed state for the transaction and {@link CacheRetention#LIGHT}
+     * only while the application references the entity. Asked for {@code DEFAULT}, a cache created {@code LIGHT}
+     * retains the entities it holds and every entity interned later for the transaction. Asked for {@code LIGHT}, a
+     * cache keeps the retention it has, so no caller shortens what another asked for.</p>
+     *
+     * @param retention the retention a caller of the cache asks for.
+     * @since 1.16
+     */
+    public void retain(CacheRetention retention) {
+        if (retention == CacheRetention.DEFAULT && this.retention == CacheRetention.LIGHT) {
+            this.retention = CacheRetention.DEFAULT;
+            map.replaceAll((key, reference) -> {
+                E entity = reference.get();
+                // An entity already collected stays a cleared reference, which drainQueue removes.
+                return entity == null ? reference : createReference(key, entity);
+            });
+        }
     }
 
     /** Queue for tracking garbage-collected entities to enable lazy cleanup of {@link #map}. */

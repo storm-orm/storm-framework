@@ -20,8 +20,6 @@ import static java.util.Collections.addAll;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
 import static st.orm.EnumType.NAME;
-import static st.orm.UpdateMode.OFF;
-import static st.orm.core.repository.impl.DirtySupport.getUpdateMode;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.ObjectMapperFactory.nullableHint;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
@@ -56,11 +54,9 @@ import st.orm.Entity;
 import st.orm.EnumType;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
-import st.orm.StormConfig;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.RefFactory;
 import st.orm.core.spi.RowIdentity;
-import st.orm.core.spi.TransactionContext;
 import st.orm.core.spi.WeakInterner;
 import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
@@ -129,6 +125,7 @@ final class RecordMapper {
      * @param columnCount the number of columns to use as constructor arguments.
      * @param type the record type of the instance to create.
      * @param refFactory the factory for creating ref instances for entities and projections.
+     * @param caches the entity caches of the transaction the rows are read in, or null if not in a transaction.
      * @param fetchPlan the references the statement resolved as part of its select list, whose targets the mapper
      *                  consumes in place of their foreign key column.
      * @return a factory for creating instances of the specified type.
@@ -138,12 +135,12 @@ final class RecordMapper {
     static <T> Optional<ObjectMapper<T>> getFactory(int columnCount,
                                                     RecordType type,
                                                     RefFactory refFactory,
-                                                    @Nullable TransactionContext transactionContext,
+                                                    @Nullable QueryEntityCaches caches,
                                                     FetchPlan fetchPlan) throws SqlTemplateException {
         // The compiled plan already holds the flat column count (its parameterTypes length), cached per type and
         // fetch plan. Reuse it instead of re-walking the record structure on every query, as getParameterCount would.
         if (compiledFor(type, refFactory, fetchPlan).parameterTypes().length == columnCount) {
-            return Optional.of(wrapConstructor(type, refFactory, QueryEntityCaches.of(transactionContext), fetchPlan));
+            return Optional.of(wrapConstructor(type, refFactory, caches, fetchPlan));
         }
         return empty();
     }
@@ -155,7 +152,7 @@ final class RecordMapper {
      * @param columnCount the number of columns (including discriminator).
      * @param sealedType the sealed entity interface class.
      * @param refFactory the factory for creating ref instances.
-     * @param transactionContext the current transaction context.
+     * @param caches the entity caches of the transaction the rows are read in, or null if not in a transaction.
      * @return a factory for creating instances of the concrete subtypes.
      * @param <T> the sealed entity interface type.
      * @throws SqlTemplateException if compilation fails.
@@ -164,7 +161,7 @@ final class RecordMapper {
     static <T> Optional<ObjectMapper<T>> getSealedFactory(int columnCount,
                                                           Class<T> sealedType,
                                                           RefFactory refFactory,
-                                                          @Nullable TransactionContext transactionContext) throws SqlTemplateException {
+                                                          @Nullable QueryEntityCaches caches) throws SqlTemplateException {
         SealedCompiled sealedCompiled = sealedCompiledFor(sealedType, refFactory);
         if (sealedCompiled.totalColumnCount() != columnCount) {
             return empty();
@@ -172,7 +169,6 @@ final class RecordMapper {
         // Create per-subtype ObjectMappers with a shared interner so that nested records
         // (e.g., a City referenced by both Car and Truck) are deduplicated across subtypes.
         var interner = new WeakInterner();
-        var caches = QueryEntityCaches.of(transactionContext);
         Map<Object, ObjectMapper<?>> subtypeMappers = new HashMap<>();
         for (var entry : sealedCompiled.subtypeInfo().entrySet()) {
             Object discriminatorValue = entry.getKey();
@@ -492,19 +488,13 @@ final class RecordMapper {
                                                        FetchPlan fetchPlan) throws SqlTemplateException {
         Compiled compiled = compiledFor(type, refFactory, fetchPlan);
         boolean isEntity = Entity.class.isAssignableFrom(type.type());
-        // Determine cache read/write policy.
-        // Cache read: return cached instances (identity preservation) - only at REPEATABLE_READ+
-        // Cache write: store for dirty tracking OR for identity preservation.
-        // Only entities in a transaction can be cached; the leading conditions short-circuit the dirty-tracking
-        // lookup so it is never computed on a non-transactional read.
+        // Cache read: return cached instances (identity preservation), only at REPEATABLE_READ or higher.
+        // Cache write: store for dirty tracking or for identity preservation. Only entities in a transaction are
+        // cached, and the caches decide whether the query keeps the rows of this type.
         boolean cacheReadEnabled = caches != null && caches.readEnabled();
         // The cache of a sealed entity holds every subtype, so a hit is checked to be of the subtype being read.
         boolean sealedSubtype = RowIdentity.isSealedSubtype(type.type());
-        EntityCache<Entity<?>, ?> entityCache =
-                caches != null && isEntity
-                        && (cacheReadEnabled || getUpdateMode(type, StormConfig.defaults()) != OFF)
-                        ? caches.get(type.type())
-                        : null;
+        EntityCache<Entity<?>, ?> entityCache = caches != null && isEntity ? caches.get(type.type()) : null;
         PkInfo pkInfo = compiled.pkInfo();
         @Nullable ColumnSkipper columnSkipper = createColumnSkipper(type, compiled, cacheReadEnabled, entityCache,
                 interner, caches);
@@ -1050,7 +1040,6 @@ final class RecordMapper {
         private final RecordType subType;
         private final ArgumentPlan subPlan;
         private final boolean subIsEntity;
-        private final boolean subNeedsCache;
         /** Whether the nested entity is a subtype of a sealed entity, whose cache holds every subtype. */
         private final boolean subIsSealedSubtype;
 
@@ -1078,7 +1067,6 @@ final class RecordMapper {
             this.subType = subType;
             this.subPlan = subPlan;
             this.subIsEntity = Entity.class.isAssignableFrom(subType.type());
-            this.subNeedsCache = getUpdateMode(subType, StormConfig.defaults()) != OFF;
             this.subIsSealedSubtype = RowIdentity.isSealedSubtype(subType.type());
             this.pkFlatOffset = pkFlatOffset;
             this.pkColumnCount = pkColumnCount;
@@ -1096,15 +1084,10 @@ final class RecordMapper {
                             @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             boolean nullableHere = parentNullable || field.nullable();
             int start = offset.i;
-            // Determine cache read/write policy for nested entities.
-            // Cache read: return cached instances (identity preservation) - only at REPEATABLE_READ+
-            // Cache write: store for dirty tracking OR for identity preservation
+            // Cache read: return cached instances (identity preservation), only at REPEATABLE_READ or higher.
+            // Cache write: store for dirty tracking or for identity preservation, as the caches decide for the type.
             boolean cacheReadEnabled = caches != null && caches.readEnabled();
-            boolean cacheWriteEnabled = cacheReadEnabled || subNeedsCache;
-            EntityCache<Entity<?>, ?> entityCache = null;
-            if (caches != null && subIsEntity && cacheWriteEnabled) {
-                entityCache = caches.get(subType.type());
-            }
+            EntityCache<Entity<?>, ?> entityCache = caches != null && subIsEntity ? caches.get(subType.type()) : null;
             if (subIsEntity && pkFlatOffset >= 0) {
                 Object pk = extractPk(flatArgs, start + pkFlatOffset);
                 if (pk != null) {

@@ -405,8 +405,8 @@ public final class JdbcTransactionContext implements TransactionContext, Recordi
     public EntityCache<? extends Entity<?>, ?> entityCache(Class<? extends Entity<?>> entityType,
                                                            CacheRetention retention) {
         RowIdentity.requireEntityType(entityType);
-        return (EntityCache<? extends Entity<?>, ?>) currentState().entityCacheMap
-                .computeIfAbsent(entityType, ignore -> new EntityCacheImpl<>(retention));
+        return (EntityCache<? extends Entity<?>, ?>) EntityCacheImpl.entityCache(
+                currentState().entityCacheMap, entityType, retention);
     }
 
     @SuppressWarnings("unchecked")

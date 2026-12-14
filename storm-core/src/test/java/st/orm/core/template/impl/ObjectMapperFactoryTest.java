@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import st.orm.Data;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
+import st.orm.StormConfig;
 import st.orm.core.spi.RefFactory;
 
 /**
@@ -59,20 +60,20 @@ public class ObjectMapperFactoryTest {
 
     @Test
     public void testGetObjectMapperForPrimitive() throws SqlTemplateException {
-        var mapper = ObjectMapperFactory.getObjectMapper(1, int.class, NULL_REF_FACTORY);
+        var mapper = ObjectMapperFactory.getObjectMapper(1, int.class, NULL_REF_FACTORY, StormConfig.defaults());
         assertTrue(mapper.isPresent());
     }
 
     @Test
     public void testGetObjectMapperForPrimitiveParameterTypes() throws SqlTemplateException {
-        var mapper = ObjectMapperFactory.getObjectMapper(1, int.class, NULL_REF_FACTORY);
+        var mapper = ObjectMapperFactory.getObjectMapper(1, int.class, NULL_REF_FACTORY, StormConfig.defaults());
         assertTrue(mapper.isPresent());
         assertNotNull(mapper.get().getParameterTypes());
     }
 
     @Test
     public void testGetObjectMapperForSimpleClass() throws SqlTemplateException {
-        var mapper = ObjectMapperFactory.getObjectMapper(1, SimpleType.class, NULL_REF_FACTORY);
+        var mapper = ObjectMapperFactory.getObjectMapper(1, SimpleType.class, NULL_REF_FACTORY, StormConfig.defaults());
         assertTrue(mapper.isPresent());
         SimpleType instance = mapper.get().newInstance(new Object[]{"hello"});
         assertEquals("hello", instance.value());
@@ -80,19 +81,19 @@ public class ObjectMapperFactoryTest {
 
     @Test
     public void testGetObjectMapperForTwoArgClass() throws SqlTemplateException {
-        var mapper = ObjectMapperFactory.getObjectMapper(2, TwoArgType.class, NULL_REF_FACTORY);
+        var mapper = ObjectMapperFactory.getObjectMapper(2, TwoArgType.class, NULL_REF_FACTORY, StormConfig.defaults());
         assertTrue(mapper.isPresent());
     }
 
     @Test
     public void testGetObjectMapperNoMatchingConstructor() throws SqlTemplateException {
-        var mapper = ObjectMapperFactory.getObjectMapper(5, SimpleType.class, NULL_REF_FACTORY);
+        var mapper = ObjectMapperFactory.getObjectMapper(5, SimpleType.class, NULL_REF_FACTORY, StormConfig.defaults());
         assertFalse(mapper.isPresent());
     }
 
     @Test
     public void testGetObjectMapperForStringBuilderType() throws SqlTemplateException {
-        var mapper = ObjectMapperFactory.getObjectMapper(1, StringBuilderType.class, NULL_REF_FACTORY);
+        var mapper = ObjectMapperFactory.getObjectMapper(1, StringBuilderType.class, NULL_REF_FACTORY, StormConfig.defaults());
         assertTrue(mapper.isPresent());
         // The StringBuilder parameter type should be replaced with String in parameterTypes.
         assertArrayEquals(new Class<?>[]{String.class}, mapper.get().getParameterTypes());
@@ -103,7 +104,7 @@ public class ObjectMapperFactoryTest {
 
     @Test
     public void testGetObjectMapperForEnum() throws SqlTemplateException {
-        var mapper = ObjectMapperFactory.getObjectMapper(1, TestEnum.class, NULL_REF_FACTORY);
+        var mapper = ObjectMapperFactory.getObjectMapper(1, TestEnum.class, NULL_REF_FACTORY, StormConfig.defaults());
         assertTrue(mapper.isPresent());
     }
 

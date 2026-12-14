@@ -126,7 +126,7 @@ public class TestSpringTransactionTemplateProvider implements TransactionTemplat
         public EntityCache<? extends Entity<?>, ?> entityCache(Class<? extends Entity<?>> entityType,
                                                                CacheRetention retention) {
             RowIdentity.requireEntityType(entityType);
-            return caches.computeIfAbsent(entityType, ignore -> new EntityCacheImpl<>(retention));
+            return EntityCacheImpl.entityCache(caches, entityType, retention);
         }
 
         @Override

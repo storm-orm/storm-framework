@@ -826,7 +826,8 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
                 impl != null ? impl.indexUsage() : null,
                 dataSource,
                 externalTransactionProviders,
-                dialect);
+                dialect,
+                config);
         return new QueryImpl(environment, unsafe -> {
             try {
                 return templateProcessor.process(sql, unsafe);

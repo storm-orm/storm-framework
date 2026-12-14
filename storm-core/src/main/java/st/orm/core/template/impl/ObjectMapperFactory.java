@@ -28,13 +28,13 @@ import java.lang.reflect.Parameter;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.BitSet;
-import java.util.Collection;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.PK;
 import st.orm.SqlTemplateException;
+import st.orm.StormConfig;
 import st.orm.core.spi.Instantiators;
 import st.orm.core.spi.Nullability;
 import st.orm.core.spi.RefFactory;
@@ -54,40 +54,17 @@ public final class ObjectMapperFactory {
      * @param columnCount the number of columns to use as constructor arguments.
      * @param type the type of the instance to create.
      * @param refFactory the factory for creating ref instances for entities and projections.
+     * @param config the configuration of the template the rows are read for, which decides how a transaction keeps
+     *               the entities read.
      * @return a factory for creating instances of the specified type.
      * @param <T> the type of the instance to create.
      * @throws SqlTemplateException if the factory could not be created.
-     */
-    public static <T> Optional<ObjectMapper<T>> getObjectMapper(int columnCount,
-                                                                Class<T> type,
-                                                                RefFactory refFactory) throws SqlTemplateException {
-        return getObjectMapper(columnCount, type, refFactory, FetchPlan.NONE);
-    }
-
-    /**
-     * Returns a factory for creating instances of the specified type, consuming the columns of the references the
-     * statement resolved.
-     *
-     * <p>A reference is selected as its foreign key column by default; a path named here was selected as the
-     * referenced table's columns instead, so the mapper consumes that wider shape. Pass the paths the statement
-     * reports through {@link st.orm.core.template.Sql#fetchPaths()}, and only when the rows are read back as the
-     * statement's own data type: read as anything else, a primary key for a ref stream in particular, the columns
-     * are consumed by that type's own shape.</p>
-     *
-     * @param columnCount the number of columns to use as constructor arguments.
-     * @param type the type of the instance to create.
-     * @param refFactory the factory for creating ref instances for entities and projections.
-     * @param fetchPaths the field paths of the references the statement resolved, relative to the selected type.
-     * @return a factory for creating instances of the specified type.
-     * @param <T> the type of the instance to create.
-     * @throws SqlTemplateException if the factory could not be created.
-     * @since 1.13
      */
     public static <T> Optional<ObjectMapper<T>> getObjectMapper(int columnCount,
                                                                 Class<T> type,
                                                                 RefFactory refFactory,
-                                                                Collection<String> fetchPaths) throws SqlTemplateException {
-        return getObjectMapper(columnCount, type, refFactory, FetchPlan.of(fetchPaths));
+                                                                StormConfig config) throws SqlTemplateException {
+        return getObjectMapper(columnCount, type, refFactory, FetchPlan.NONE, config);
     }
 
     /**
@@ -98,6 +75,8 @@ public final class ObjectMapperFactory {
      * @param type the type of the instance to create.
      * @param refFactory the factory for creating ref instances for entities and projections.
      * @param fetchPlan the references the statement resolved as part of its select list.
+     * @param config the configuration of the template the rows are read for, which decides how a transaction keeps
+     *               the entities read.
      * @return a factory for creating instances of the specified type.
      * @param <T> the type of the instance to create.
      * @throws SqlTemplateException if the factory could not be created.
@@ -106,7 +85,8 @@ public final class ObjectMapperFactory {
     static <T> Optional<ObjectMapper<T>> getObjectMapper(int columnCount,
                                                          Class<T> type,
                                                          RefFactory refFactory,
-                                                         FetchPlan fetchPlan) throws SqlTemplateException {
+                                                         FetchPlan fetchPlan,
+                                                         StormConfig config) throws SqlTemplateException {
         if (type.isPrimitive()) {
             return PrimitiveMapper.getFactory(columnCount, type);
         }
@@ -116,11 +96,11 @@ public final class ObjectMapperFactory {
         }
         if (isSealedEntity(type)) {
             return RecordMapper.getSealedFactory(columnCount, type, refFactory,
-                    refFactory.transactionContext());
+                    QueryEntityCaches.of(refFactory.transactionContext(), config));
         }
         if (isRecord(type)) {
             return RecordMapper.getFactory(columnCount, getRecordType(type), refFactory,
-                    refFactory.transactionContext(), fetchPlan);
+                    QueryEntityCaches.of(refFactory.transactionContext(), config), fetchPlan);
         }
         if (type.isEnum()) {
             return EnumMapper.getFactory(columnCount, type);
