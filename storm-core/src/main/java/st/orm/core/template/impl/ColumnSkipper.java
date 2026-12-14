@@ -15,6 +15,8 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.Objects.requireNonNull;
+
 import java.lang.reflect.Constructor;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -202,7 +204,8 @@ final class ColumnSkipper {
             return isCached(topLevelCache, region, pk);
         }
         if (cacheReadEnabled) {
-            return isCached(caches.get(region.entityType()), region, pk);
+            // A query that reads the instances the transaction holds keeps every entity type it reads.
+            return isCached(requireNonNull(caches.get(region.entityType())), region, pk);
         }
         Entity<?> cached = interner.get(region.entityType(), pk);
         if (cached != null) {

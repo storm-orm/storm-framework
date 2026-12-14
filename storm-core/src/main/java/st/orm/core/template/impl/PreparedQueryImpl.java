@@ -112,7 +112,8 @@ final class PreparedQueryImpl extends QueryImpl implements PreparedQuery {
             boolean close = true;
             try {
                 int columnCount = resultSet.getMetaData().getColumnCount();
-                var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type))
+                var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type),
+                        environment.config())
                         .orElseThrow(() -> new PersistenceException("No suitable constructor found for %s.".formatted(type.getName())));
                 close = false;
                 var keys = StreamSupport.stream(rowSpliterator(resultSet, columnCount, mapper), false)

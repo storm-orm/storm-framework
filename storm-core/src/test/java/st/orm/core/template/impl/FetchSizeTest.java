@@ -18,6 +18,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.PersistenceException;
 import st.orm.Ref;
+import st.orm.StormConfig;
 import st.orm.core.IntegrationConfig;
 import st.orm.core.model.City;
 import st.orm.core.spi.RefFactory;
@@ -93,7 +94,8 @@ public class FetchSizeTest {
                 null,
                 null,
                 List.of(),
-                new st.orm.core.spi.DefaultSqlDialect());
+                new st.orm.core.spi.DefaultSqlDialect(),
+                StormConfig.defaults());
         return new QueryImpl(
                 environment,
                 unsafe -> {

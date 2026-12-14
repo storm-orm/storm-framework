@@ -60,6 +60,7 @@ import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
+import st.orm.StormConfig;
 import st.orm.core.spi.ExternalTransactionProvider;
 import st.orm.core.spi.RefFactory;
 import st.orm.core.spi.RowIdentity;
@@ -102,7 +103,8 @@ class QueryImpl implements Query, KeyedQuery {
                        @Nullable IndexUsage indexUsage,
                        @Nullable DataSource dataSource,
                        List<ExternalTransactionProvider> externalTransactionProviders,
-                       SqlDialect dialect) {
+                       SqlDialect dialect,
+                       StormConfig config) {
 
         /**
          * Returns the references to resolve while mapping rows into the given type.
@@ -688,7 +690,8 @@ class QueryImpl implements Query, KeyedQuery {
                     listened.executed();
                 }
                 int columnCount = resultSet.getMetaData().getColumnCount();
-                var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type))
+                var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type),
+                        environment.config())
                         .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
                 close = false;
                 handedOff = true;
@@ -816,7 +819,8 @@ class QueryImpl implements Query, KeyedQuery {
                 closeStatementHere = false;  // close(resultSet, statement, ...) below owns the statement from here.
                 try {
                     int columnCount = resultSet.getMetaData().getColumnCount();
-                    var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type))
+                    var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type),
+                            environment.config())
                             .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
                     var spliterator = rowSpliterator(resultSet, columnCount, mapper);
                     var holder = new Object[1];
@@ -892,8 +896,9 @@ class QueryImpl implements Query, KeyedQuery {
                 closeStatementHere = false;  // close(resultSet, statement, ...) below owns the statement from here.
                 try {
                     var cursor = CursorReader.of(environment.cursorColumns(), cursorTypes,
-                            resultSet.getMetaData().getColumnCount(), refFactory);
-                    var mapper = getObjectMapper(cursor.columnCount(), type, refFactory, environment.fetchPlanFor(type))
+                            resultSet.getMetaData().getColumnCount(), refFactory, environment.config());
+                    var mapper = getObjectMapper(cursor.columnCount(), type, refFactory, environment.fetchPlanFor(type),
+                            environment.config())
                             .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
                     var calendarSupplier = lazy(() -> Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC)));
                     var spliterator = rowSpliterator(resultSet, cursor.columnCount(), mapper);
@@ -1290,8 +1295,8 @@ class QueryImpl implements Query, KeyedQuery {
          * column after the leading columns, and the leading columns are what remains once the appended columns are
          * taken from the row's total.
          */
-        static CursorReader of(List<List<Integer>> cursorColumns, Class<?>[] types, int totalColumns, RefFactory refFactory)
-                throws SqlTemplateException {
+        static CursorReader of(List<List<Integer>> cursorColumns, Class<?>[] types, int totalColumns, RefFactory refFactory,
+                               StormConfig config) throws SqlTemplateException {
             if (cursorColumns.size() != types.length) {
                 throw new SqlTemplateException("The statement reports %d cursor fields, but %d are read."
                         .formatted(cursorColumns.size(), types.length));
@@ -1311,7 +1316,7 @@ class QueryImpl implements Query, KeyedQuery {
             for (int i = 0; i < types.length; i++) {
                 var field = cursorColumns.get(i);
                 var type = types[i];
-                var mapper = getObjectMapper(field.size(), type, refFactory)
+                var mapper = getObjectMapper(field.size(), type, refFactory, config)
                         .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
                 Class<?>[] columnTypes = mapper.getParameterTypes();
                 positions[i] = new int[field.size()];
