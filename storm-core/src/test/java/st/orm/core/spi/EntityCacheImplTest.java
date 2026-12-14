@@ -3,7 +3,11 @@ package st.orm.core.spi;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.lang.ref.WeakReference;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -284,5 +288,36 @@ public class EntityCacheImplTest {
         // One removal plus one get-miss after removal.
         assertEquals(1, metrics.getRemovals());
         assertEquals(1, metrics.getGetMisses());
+    }
+
+    @Test
+    public void testRetentionIsTheLongestAskedFor() {
+        Map<String, EntityCacheImpl<TestEntity, Integer>> caches = new HashMap<>();
+        var light = EntityCacheImpl.entityCache(caches, "light", CacheRetention.LIGHT);
+        var upgraded = EntityCacheImpl.entityCache(caches, "upgraded", CacheRetention.LIGHT);
+        var kept = EntityCacheImpl.entityCache(caches, "kept", CacheRetention.DEFAULT);
+        WeakReference<TestEntity> collected = internUnreferenced(light, 1);
+        internUnreferenced(upgraded, 2);
+        internUnreferenced(kept, 3);
+        // A caller asking for a longer retention than the cache was created with retains what it already holds.
+        assertSame(upgraded, EntityCacheImpl.entityCache(caches, "upgraded", CacheRetention.DEFAULT));
+        // A caller asking for a shorter retention does not shorten it.
+        assertSame(kept, EntityCacheImpl.entityCache(caches, "kept", CacheRetention.LIGHT));
+        for (int i = 0; i < 20 && collected.get() != null; i++) {
+            System.gc();
+        }
+        assumeTrue(collected.get() == null, "The JVM collected nothing on request.");
+        assertTrue(light.get(1).isEmpty());
+        assertTrue(upgraded.get(2).isPresent());
+        assertTrue(kept.get(3).isPresent());
+    }
+
+    /**
+     * Interns an entity the caller holds no reference to, and returns a reference that clears once it is collected.
+     */
+    private static WeakReference<TestEntity> internUnreferenced(EntityCacheImpl<TestEntity, Integer> cache, int id) {
+        var entity = new TestEntity(id, "Entity " + id);
+        cache.intern(entity);
+        return new WeakReference<>(entity);
     }
 }

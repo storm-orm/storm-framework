@@ -11,6 +11,7 @@ import static st.orm.UpdateMode.ENTITY;
 import static st.orm.UpdateMode.OFF;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,11 +60,14 @@ public class QueryEntityCachesTest {
     }
 
     /**
-     * A transaction context that records the caches asked for and the retention each was asked with.
+     * A transaction context that holds its caches and records the caches asked for and the retention each was asked
+     * with.
      */
+    @SuppressWarnings("unchecked")
     private static final class RecordingContext implements TransactionContext {
 
         private final boolean repeatableRead;
+        private final Map<Class<?>, EntityCache<?, ?>> caches = new HashMap<>();
         private final List<Class<?>> types = new ArrayList<>();
         private final List<CacheRetention> retentions = new ArrayList<>();
 
@@ -80,7 +85,7 @@ public class QueryEntityCachesTest {
                                                                CacheRetention retention) {
             types.add(entityType);
             retentions.add(retention);
-            return new EntityCacheImpl<>(retention);
+            return (EntityCache<? extends Entity<?>, ?>) EntityCacheImpl.entityCache(caches, entityType, retention);
         }
 
         @Override
@@ -90,7 +95,7 @@ public class QueryEntityCachesTest {
 
         @Override
         public @Nullable EntityCache<? extends Entity<?>, ?> findEntityCache(Class<? extends Entity<?>> entityType) {
-            throw new UnsupportedOperationException();
+            return (EntityCache<? extends Entity<?>, ?>) caches.get(entityType);
         }
 
         @Override
@@ -134,6 +139,24 @@ public class QueryEntityCachesTest {
         assertNull(caches.get(City.class));
         assertNull(caches.get(City.class));
         assertEquals(List.of(), context.types);
+    }
+
+    @Test
+    void rowsAreKeptInACacheAnotherTemplateCreated() {
+        var context = new RecordingContext(false);
+        var held = context.entityCache(City.class, CacheRetention.DEFAULT);
+        assertSame(held, caches(context, Map.of(UPDATE_DEFAULT_MODE, "OFF")).get(City.class));
+        assertEquals(List.of(City.class), context.types);
+    }
+
+    @Test
+    void cacheAnotherTemplateCreatesWhileTheRowsAreReadIsKeptFromThen() {
+        var context = new RecordingContext(false);
+        var caches = caches(context, Map.of(UPDATE_DEFAULT_MODE, "OFF"));
+        assertNull(caches.get(City.class));
+        var held = context.entityCache(City.class, CacheRetention.DEFAULT);
+        assertSame(held, caches.get(City.class));
+        assertSame(held, caches.get(City.class));
     }
 
     @Test
@@ -185,5 +208,21 @@ public class QueryEntityCachesTest {
     void queryFollowsTheUpdateModeOfItsTemplate() {
         var orm = ORMTemplate.of(dataSource, StormConfig.of(Map.of(UPDATE_DEFAULT_MODE, "OFF")));
         assertNull(cityCacheAfterRead(orm));
+    }
+
+    @Transactional
+    @Test
+    void readThroughATemplateWithoutDirtyCheckingKeepsTheCacheOfAnotherCurrent() {
+        var checked = ORMTemplate.of(dataSource).entity(City.class);
+        var unchecked = ORMTemplate.of(dataSource, StormConfig.of(Map.of(UPDATE_DEFAULT_MODE, "OFF")))
+                .entity(City.class);
+        var jdbc = new JdbcTemplate(dataSource);
+        var city = checked.getById(1);
+        // A change Storm does not see, as another transaction's commit is at READ_COMMITTED.
+        jdbc.update("UPDATE city SET name = 'Elsewhere' WHERE id = 1");
+        assertEquals("Elsewhere", unchecked.getById(1).name());
+        // Written back as first read, the row differs from what was last read, so the update is not skipped.
+        checked.update(city);
+        assertEquals(city.name(), jdbc.queryForObject("SELECT name FROM city WHERE id = 1", String.class));
     }
 }

@@ -35,14 +35,14 @@ public final class EntityCaches {
     }
 
     /**
-     * Returns the cache for the entity type, creating it with the given retention on first use.
+     * Returns the cache for the entity type, creating it with the given retention on first use. The cache retains its
+     * entities as long as the longest retention asked for, as {@link EntityCacheImpl#entityCache} states.
      */
-    @SuppressWarnings("unchecked")
     public static <K extends Class<?>, C extends EntityCache<?, ?>> C entityCache(Map<K, C> caches,
                                                                                   K entityType,
                                                                                   CacheRetention retention) {
         RowIdentity.requireEntityType(entityType);
-        return caches.computeIfAbsent(entityType, ignore -> (C) new EntityCacheImpl<>(retention));
+        return EntityCacheImpl.entityCache(caches, entityType, retention);
     }
 
     /**
