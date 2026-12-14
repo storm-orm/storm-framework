@@ -19,11 +19,13 @@ import java.lang.reflect.Constructor;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.core.spi.EntityCache;
+import st.orm.core.spi.RowIdentity;
 import st.orm.core.spi.StormConfigHelper;
 import st.orm.core.spi.TransactionContext;
 import st.orm.core.spi.WeakInterner;
@@ -199,15 +201,13 @@ final class ColumnSkipper {
             if (topLevelCache == null || !topLevelCacheReadEnabled) {
                 return false;
             }
-            //noinspection unchecked,rawtypes
-            return ((EntityCache) topLevelCache).get(pk).isPresent();
+            return isCached(topLevelCache, region, pk);
         }
         if (cacheReadEnabled) {
             //noinspection unchecked
             var entityCache = (EntityCache<Entity<?>, ?>) context.entityCache(
-                    region.entityType(), StormConfigHelper.cacheRetention(StormConfig.defaults()));
-            //noinspection unchecked,rawtypes
-            return ((EntityCache) entityCache).get(pk).isPresent();
+                    RowIdentity.entityType(region.entityType()), StormConfigHelper.cacheRetention(StormConfig.defaults()));
+            return isCached(entityCache, region, pk);
         }
         Entity<?> cached = interner.get(region.entityType(), pk);
         if (cached != null) {
@@ -215,5 +215,15 @@ final class ColumnSkipper {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Returns whether the cache holds the region's entity for the primary key. The cache of a sealed entity holds
+     * every subtype, and a row cached as another subtype than the region's is decoded.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static boolean isCached(EntityCache<Entity<?>, ?> cache, SkipRegion region, Object pk) {
+        Optional<Entity<?>> cached = ((EntityCache) cache).get(pk);
+        return cached.isPresent() && region.entityType().isInstance(cached.get());
     }
 }

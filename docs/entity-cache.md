@@ -143,6 +143,8 @@ transaction(isolation = REPEATABLE_READ) {
 
 This identity guarantee simplifies application logic: you can use reference equality (`===`) to check if two variables refer to the same database row.
 
+The subtypes of a [sealed entity](polymorphism.md) share one cache, kept for the sealed type: a row read through the repository of the sealed type and through the repository of a subtype is the same instance, and a write through either invalidates it for both.
+
 ---
 
 ## Cache Invalidation

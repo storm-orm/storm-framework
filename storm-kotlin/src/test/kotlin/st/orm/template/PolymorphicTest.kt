@@ -6,6 +6,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
@@ -17,6 +18,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension
 import st.orm.Metamodel
 import st.orm.Operator.*
 import st.orm.Ref
+import st.orm.TransactionIsolation.REPEATABLE_READ
 import st.orm.template.model.*
 
 @ExtendWith(SpringExtension::class)
@@ -1066,5 +1068,37 @@ internal open class PolymorphicTest(
         val dog = result[result.size - 1]
         animals.remove(listOf(cat, dog))
         animals.count() shouldBe before - 2
+    }
+
+    // Reading a sealed entity back after a write, inside a transaction that returns the instances it holds
+
+    @Test
+    fun `update single table animal is read back in a repeatable read transaction`() {
+        transactionBlocking(isolation = REPEATABLE_READ) {
+            val animals = orm.entity(Animal::class)
+            // The transaction returns the instance it holds.
+            animals.getById(1) shouldBeSameInstanceAs animals.getById(1)
+            animals.getById(1) shouldBe Cat(id = 1, name = "Whiskers", indoor = true)
+            animals.update(Cat(id = 1, name = "Shadow", indoor = false))
+            animals.getById(1) shouldBe Cat(id = 1, name = "Shadow", indoor = false)
+            animals.getById(3) shouldBe Dog(id = 3, name = "Rex", weight = 30)
+            animals.update(Cat(id = 3, name = "Rex", indoor = true))
+            animals.getById(3) shouldBe Cat(id = 3, name = "Rex", indoor = true)
+        }
+    }
+
+    @Test
+    fun `update joined animal is read back in a repeatable read transaction`() {
+        transactionBlocking(isolation = REPEATABLE_READ) {
+            val animals = orm.entity(JoinedAnimal::class)
+            // The transaction returns the instance it holds.
+            animals.getById(1) shouldBeSameInstanceAs animals.getById(1)
+            animals.getById(1) shouldBe JoinedCat(id = 1, name = "Whiskers", indoor = true)
+            animals.update(JoinedCat(id = 1, name = "Shadow", indoor = false))
+            animals.getById(1) shouldBe JoinedCat(id = 1, name = "Shadow", indoor = false)
+            animals.getById(3) shouldBe JoinedDog(id = 3, name = "Rex", weight = 30)
+            animals.update(listOf(JoinedDog(id = 3, name = "Bruno", weight = 12)))
+            animals.getById(3) shouldBe JoinedDog(id = 3, name = "Bruno", weight = 12)
+        }
     }
 }

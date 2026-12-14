@@ -59,6 +59,7 @@ import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.RefFactory;
+import st.orm.core.spi.RowIdentity;
 import st.orm.core.spi.StormConfigHelper;
 import st.orm.core.spi.TransactionContext;
 import st.orm.core.spi.WeakInterner;
@@ -479,13 +480,15 @@ final class RecordMapper {
 
     /**
      * Resolves the transaction-scoped entity cache for the top-level entity type. Only called when the type is an
-     * entity within a transaction and caching is required.
+     * entity within a transaction and caching is required. A subtype of a sealed entity resolves to the cache of
+     * its sealed type, which is the cache the repository of the sealed type writes through.
      */
     @SuppressWarnings("unchecked")
     private static EntityCache<Entity<?>, ?> resolveEntityCache(TransactionContext transactionContext,
                                                                 RecordType type) {
         return (EntityCache<Entity<?>, ?>) transactionContext.entityCache(
-                (Class<? extends Entity<?>>) type.type(), StormConfigHelper.cacheRetention(StormConfig.defaults()));
+                RowIdentity.entityType((Class<? extends Entity<?>>) type.type()),
+                StormConfigHelper.cacheRetention(StormConfig.defaults()));
     }
 
     private static <T> ObjectMapper<T> wrapConstructor(RecordType type,
@@ -541,7 +544,9 @@ final class RecordMapper {
                     if (pk != null) {
                         //noinspection unchecked,rawtypes
                         Optional<Entity<?>> cached = ((EntityCache) entityCache).get(pk);
-                        if (cached.isPresent()) {
+                        // The cache of a sealed entity holds every subtype; a row cached as another subtype is
+                        // read from its columns.
+                        if (cached.isPresent() && type.type().isInstance(cached.get())) {
                             // Cache hit - skip construction entirely.
                             return (T) cached.get();
                         }
@@ -1057,6 +1062,8 @@ final class RecordMapper {
         private final ArgumentPlan subPlan;
         private final boolean subIsEntity;
         private final boolean subNeedsCache;
+        /** The type the nested entity is cached under; {@code null} for a record that is not an entity. */
+        private final @Nullable Class<? extends Entity<?>> subCacheType;
 
         // Fields for early PK cache lookup optimization.
 
@@ -1083,6 +1090,10 @@ final class RecordMapper {
             this.subPlan = subPlan;
             this.subIsEntity = Entity.class.isAssignableFrom(subType.type());
             this.subNeedsCache = getUpdateMode(subType, StormConfig.defaults()) != OFF;
+            //noinspection unchecked
+            this.subCacheType = subIsEntity
+                    ? RowIdentity.entityType((Class<? extends Entity<?>>) subType.type())
+                    : null;
             this.pkFlatOffset = pkFlatOffset;
             this.pkColumnCount = pkColumnCount;
             this.totalColumnCount = totalColumnCount;
@@ -1108,7 +1119,7 @@ final class RecordMapper {
             if (context != null && subIsEntity && cacheWriteEnabled) {
                 //noinspection unchecked
                 entityCache = (EntityCache<Entity<?>, ?>) context.entityCache(
-                        (Class<? extends Entity<?>>) subType.type(), StormConfigHelper.cacheRetention(StormConfig.defaults()));
+                        subCacheType, StormConfigHelper.cacheRetention(StormConfig.defaults()));
             }
             if (subIsEntity && pkFlatOffset >= 0) {
                 Object pk = extractPk(flatArgs, start + pkFlatOffset);
@@ -1117,7 +1128,9 @@ final class RecordMapper {
                         // Cache read enabled: use EntityCache for transaction-scoped identity.
                         //noinspection unchecked,rawtypes
                         Optional<Entity<?>> cached = ((EntityCache) entityCache).get(pk);
-                        if (cached.isPresent()) {
+                        // The cache of a sealed entity holds every subtype; a row cached as another subtype is
+                        // read from its columns.
+                        if (cached.isPresent() && subType.type().isInstance(cached.get())) {
                             // Cache hit - skip construction entirely.
                             offset.i = start + totalColumnCount;
                             return cached.get();

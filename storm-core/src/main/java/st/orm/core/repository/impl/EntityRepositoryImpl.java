@@ -65,6 +65,7 @@ import st.orm.core.repository.EntityRepository;
 import st.orm.core.spi.CacheRetention;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.EntityCacheMetrics;
+import st.orm.core.spi.RowIdentity;
 import st.orm.core.spi.StormConfigHelper;
 import st.orm.core.spi.TransactionContext;
 import st.orm.core.template.Column;
@@ -104,6 +105,12 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     protected final GenerationStrategy generationStrategy;
     private final DirtySupport<E, ID> dirtySupport;
     private final CacheRetention cacheRetention;
+
+    /**
+     * The type the rows of this repository are cached under: the sealed type for the repository of a subtype of a
+     * sealed entity, whose rows share the cache of the hierarchy, and the entity type itself otherwise.
+     */
+    private final Class<? extends Entity<?>> cacheType;
     private final CallbackSupport<E, ID> entityCallbacks;
 
     /**
@@ -142,6 +149,7 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         }
         this.dirtySupport = new DirtySupport<>(model, ormTemplate.config());
         this.cacheRetention = StormConfigHelper.cacheRetention(ormTemplate.config());
+        this.cacheType = RowIdentity.entityType(model.type());
         this.entityCallbacks = new CallbackSupport<>(ormTemplate, model.type());
         EntityCacheMetrics.getInstance().registerEntity(model.type().getName(), cacheRetention.name());
         LOGGER.debug("{}: cacheRetention={}", model.type().getSimpleName(), cacheRetention);
@@ -671,9 +679,42 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      * @since 1.7
      */
     protected Optional<EntityCache<E, ID>> entityCache() {
-        //noinspection unchecked
-        return currentTransactionContext()
-                .map(ctx -> (EntityCache<E, ID>) ctx.entityCache(model().type(), cacheRetention));
+        return currentTransactionContext().map(context -> {
+            //noinspection unchecked
+            var cache = (EntityCache<E, ID>) context.entityCache(cacheType, cacheRetention);
+            return cacheType == model().type() ? cache : new SubtypeEntityCache<>(cache, model().type());
+        });
+    }
+
+    /**
+     * The entity cache of a sealed entity as the repository of one of its subtypes sees it. The cache holds the rows
+     * of every subtype, and a row of another subtype is not a row of this repository.
+     *
+     * @param cache the entity cache of the sealed type.
+     * @param type the subtype.
+     */
+    private record SubtypeEntityCache<E extends Entity<ID>, ID>(EntityCache<E, ID> cache, Class<E> type)
+            implements EntityCache<E, ID> {
+
+        @Override
+        public Optional<E> get(ID pk) {
+            return cache.get(pk).filter(type::isInstance);
+        }
+
+        @Override
+        public E intern(E entity) {
+            return cache.intern(entity);
+        }
+
+        @Override
+        public void remove(ID pk) {
+            cache.remove(pk);
+        }
+
+        @Override
+        public void clear() {
+            cache.clear();
+        }
     }
 
     /**

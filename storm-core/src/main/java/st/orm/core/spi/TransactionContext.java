@@ -110,6 +110,10 @@ public interface TransactionContext {
      *       entity returns the cached instance. When {@code false}, fresh data is fetched.</li>
      * </ul>
      *
+     * <p>The subtypes of a sealed entity share the cache of their sealed type: callers resolve the type with
+     * {@link RowIdentity#entityType(Class)}, and an implementation may refuse a subtype with
+     * {@link RowIdentity#requireEntityType(Class)}. This holds for every method that takes an entity type.</p>
+     *
      * @param entityType the entity type for which to retrieve or create the cache.
      * @param retention the cache retention strategy to use when creating a new cache.
      * @return the entity cache; never {@code null}.

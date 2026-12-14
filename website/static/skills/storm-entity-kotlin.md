@@ -203,6 +203,7 @@ Generation rules:
    - The default mode (`ENTITY`) skips the UPDATE entirely when nothing changed, and writes the full row when anything did.
    - `@DynamicUpdate(FIELD)` writes only the changed columns, at the cost of one SQL shape per distinct change pattern, which splits batches.
    - `@DynamicUpdate(OFF)` always writes all columns without comparison.
+   - A sealed entity takes the annotation on its sealed interface, never on a subtype.
    - `dirtyCheck = VALUE` switches change detection from reference identity to `equals()`.
    - Semantics, trade-offs, and the foreign-key comparison rule: /storm-repository-kotlin (Dirty Checking and Update Suppression).
 

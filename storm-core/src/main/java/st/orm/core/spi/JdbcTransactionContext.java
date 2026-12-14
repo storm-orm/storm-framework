@@ -404,6 +404,7 @@ public final class JdbcTransactionContext implements TransactionContext, Recordi
     @Override
     public EntityCache<? extends Entity<?>, ?> entityCache(Class<? extends Entity<?>> entityType,
                                                            CacheRetention retention) {
+        RowIdentity.requireEntityType(entityType);
         return (EntityCache<? extends Entity<?>, ?>) currentState().entityCacheMap
                 .computeIfAbsent(entityType, ignore -> new EntityCacheImpl<>(retention));
     }
@@ -411,6 +412,7 @@ public final class JdbcTransactionContext implements TransactionContext, Recordi
     @SuppressWarnings("unchecked")
     @Override
     public EntityCache<? extends Entity<?>, ?> getEntityCache(Class<? extends Entity<?>> entityType) {
+        RowIdentity.requireEntityType(entityType);
         var cache = (EntityCache<? extends Entity<?>, ?>) currentState().entityCacheMap.get(entityType);
         if (cache == null) {
             throw new IllegalStateException("No entity cache exists for " + entityType.getName() + ".");
@@ -422,6 +424,7 @@ public final class JdbcTransactionContext implements TransactionContext, Recordi
     @Nullable
     @Override
     public EntityCache<? extends Entity<?>, ?> findEntityCache(Class<? extends Entity<?>> entityType) {
+        RowIdentity.requireEntityType(entityType);
         return (EntityCache<? extends Entity<?>, ?>) currentState().entityCacheMap.get(entityType);
     }
 

@@ -481,7 +481,8 @@ public final class SpringTransactionContext implements TransactionContext, Recor
     @Nullable
     @Override
     public EntityCache<? extends Entity<?>, ?> findEntityCache(Class<? extends Entity<?>> entityType) {
-        return (EntityCache<? extends Entity<?>, ?>) currentState().entityCacheMap.get(entityType);
+        return (EntityCache<? extends Entity<?>, ?>) EntityCaches.findEntityCache(
+                currentState().entityCacheMap, entityType);
     }
 
     /**

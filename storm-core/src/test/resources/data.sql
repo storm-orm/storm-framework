@@ -184,6 +184,13 @@ alter table adoption add constraint adoption_animal_fk foreign key (animal_id) r
 INSERT INTO adoption (animal_id) VALUES (1);
 INSERT INTO adoption (animal_id) VALUES (3);
 
+-- Pattern A with a version column
+drop table if exists versioned_animal CASCADE;
+create table versioned_animal (id integer auto_increment, dtype varchar(50) not null, name varchar(255), indoor boolean, weight integer, version integer default 0 not null, primary key (id));
+
+INSERT INTO versioned_animal (dtype, name, indoor) VALUES ('Cat', 'Whiskers', true);
+INSERT INTO versioned_animal (dtype, name, weight) VALUES ('Dog', 'Rex', 30);
+
 -- Pattern B: Polymorphic FK
 drop table if exists comment CASCADE;
 drop table if exists post CASCADE;

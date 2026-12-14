@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.UpdateMode.FIELD;
 
 import java.util.List;
 import java.util.Optional;
@@ -15,6 +16,7 @@ import st.orm.DbColumn;
 import st.orm.DbTable;
 import st.orm.Discriminator;
 import st.orm.Discriminator.DiscriminatorType;
+import st.orm.DynamicUpdate;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.GenerationStrategy;
@@ -925,6 +927,19 @@ class RecordReflectionTest {
         String result = RecordReflection.validateSealedHierarchy(SingleTableWithDbTableSub.class);
         assertFalse(result.isEmpty());
         assertTrue(result.contains("must not have @DbTable"));
+    }
+
+    // validateSealedHierarchy: @DynamicUpdate on a subtype of a sealed entity
+
+    @Discriminator
+    @DbTable("dynamic_update_parent")
+    sealed interface SealedWithDynamicUpdateSub extends Entity<Integer> permits DynamicUpdateSub {}
+    @DynamicUpdate(FIELD) record DynamicUpdateSub(@PK Integer id) implements SealedWithDynamicUpdateSub {}
+
+    @Test
+    void testValidateSealedHierarchySubWithDynamicUpdate() {
+        String result = RecordReflection.validateSealedHierarchy(SealedWithDynamicUpdateSub.class);
+        assertEquals("Permitted subclass DynamicUpdateSub of sealed entity SealedWithDynamicUpdateSub must not have @DynamicUpdate. The update mode is specified on the sealed interface, not on subtypes.", result);
     }
 
     // validateSealedHierarchy: field type mismatch across subtypes (L1093-1099)
