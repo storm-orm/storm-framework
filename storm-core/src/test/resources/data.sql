@@ -170,6 +170,7 @@ INSERT INTO pet_pair (first_id, second_id) VALUES (5, 6);
 
 -- Pattern A: Single-Table Inheritance
 drop table if exists adoption CASCADE;
+drop table if exists animal_visit CASCADE;
 drop table if exists animal CASCADE;
 create table animal (id integer auto_increment, dtype varchar(50) not null, name varchar(255), indoor boolean, weight integer, primary key (id));
 
@@ -183,6 +184,13 @@ alter table adoption add constraint adoption_animal_fk foreign key (animal_id) r
 
 INSERT INTO adoption (animal_id) VALUES (1);
 INSERT INTO adoption (animal_id) VALUES (3);
+
+create table animal_visit (id integer auto_increment, animal_id integer, primary key (id));
+alter table animal_visit add constraint animal_visit_animal_fk foreign key (animal_id) references animal (id);
+
+INSERT INTO animal_visit (animal_id) VALUES (1);
+INSERT INTO animal_visit (animal_id) VALUES (NULL);
+INSERT INTO animal_visit (animal_id) VALUES (3);
 
 -- Pattern A with a version column
 drop table if exists versioned_animal CASCADE;

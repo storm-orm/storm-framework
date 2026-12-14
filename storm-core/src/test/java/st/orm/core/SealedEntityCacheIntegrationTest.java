@@ -369,12 +369,10 @@ public class SealedEntityCacheIntegrationTest {
     @Test
     void nestedRowCachedAsAnotherSubtypeIsReadFromItsColumns() {
         var orm = ORMTemplate.of(dataSource);
-        var adoptions = orm.entity(CatAdoption.class);
-        // The adoption with id 2 is of a Dog, which does not read as the Cat the field declares.
-        var cold = assertThrows(PersistenceException.class, () -> adoptions.getById(2));
         assertEquals(new Dog(3, "Rex", 30), orm.entity(Animal.class).getById(3));
-        var warm = assertThrows(PersistenceException.class, () -> adoptions.getById(2));
-        assertEquals(cold.getMessage(), warm.getMessage());
+        // A write Storm does not see leaves the Dog in the cache; the adoption with id 2 now refers to a Cat.
+        new JdbcTemplate(dataSource).update("UPDATE animal SET dtype = 'Cat', indoor = true, weight = NULL WHERE id = 3");
+        assertEquals(new Cat(3, "Rex", true), orm.entity(CatAdoption.class).getById(2).animal());
     }
 
     @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)

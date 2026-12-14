@@ -268,6 +268,14 @@ final class RecordValidation {
                 } else {
                     return "Foreign key must either be a Data type or a Ref: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                 }
+                var joinedParent = RecordReflection.findJoinedSealedParent(fkType);
+                if (joinedParent.isPresent() && !Ref.class.isAssignableFrom(field.type())) {
+                    // A subtype of a joined hierarchy is read only through its sealed type, which joins the base table
+                    // its common columns live in; a join to the subtype alone reaches its extension table only.
+                    return "Foreign key %1$s.%2$s refers to %3$s, a subtype of the joined inheritance hierarchy %4$s, whose rows span the hierarchy's tables and are read only through %4$s. Refer to %4$s with @FK Ref<%4$s> and dispatch on %3$s."
+                            .formatted(dataType.getSimpleName(), field.name(), fkType.getSimpleName(),
+                                    joinedParent.get().getSimpleName());
+                }
                 // Sealed types (polymorphic FK, single-table, joined) are validated separately.
                 if (fkType.isSealed() && RecordReflection.detectSealedPattern(fkType).isPresent()) {
                     String fkMessage = doValidateDataType(fkType, RecordReflection.isSealedEntity(fkType));
@@ -791,6 +799,13 @@ final class RecordValidation {
                     // table to join in the first place.
                     throw new PersistenceException("Cannot resolve '%s' on %s: it references the sealed type %s, whose concrete record is chosen per row rather than by a fixed column layout. Fetch it on demand instead."
                             .formatted(path, rootType.getSimpleName(), target.getSimpleName()));
+                }
+                var joinedParent = RecordReflection.findJoinedSealedParent(target);
+                if (joinedParent.isPresent()) {
+                    // A subtype of a joined hierarchy is read only through its sealed type; see validate.
+                    throw new PersistenceException("Cannot resolve '%1$s' on %2$s: it references %3$s, a subtype of the joined inheritance hierarchy %4$s, whose rows span the hierarchy's tables and are read only through %4$s. Refer to %4$s and fetch it on demand."
+                            .formatted(path, rootType.getSimpleName(), target.getSimpleName(),
+                                    joinedParent.get().getSimpleName()));
                 }
                 crossedReference = true;
                 current = target;
