@@ -64,6 +64,7 @@ import st.orm.Version;
 import st.orm.core.spi.Name;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
+import st.orm.core.template.impl.ModelImpl.SubtypeRelation;
 import st.orm.core.template.impl.RecordReflection.SealedField;
 import st.orm.core.template.impl.RecordReflection.SealedPattern;
 import st.orm.mapping.RecordField;
@@ -136,8 +137,9 @@ final class ModelFactory {
         List<Column> columns = new ArrayList<>();
         List<RecordField> fields = new ArrayList<>();
         List<Column> queryColumns = new ArrayList<>();
+        List<SubtypeRelation> subtypeRelations = new ArrayList<>();
         try {
-            BuildContext ctx = new BuildContext(builder, columns, fields, queryColumns, Metamodel.root(type), new AtomicInteger(1), fetchPlan);
+            BuildContext ctx = new BuildContext(builder, columns, fields, queryColumns, subtypeRelations, Metamodel.root(type), new AtomicInteger(1), fetchPlan);
             for (var field : recordType.fields()) {
                 createColumns(ctx, ctx.rootMetamodel(), field, false, null, KeyScope.none(), PkContext.none(), null, false);
             }
@@ -153,7 +155,7 @@ final class ModelFactory {
             }
             // The first model of an entity is the moment it is first used, where no startup check saw it.
             DesignCheck.check(type);
-            return new ModelImpl<>(recordType, tableName, fields, finalColumns, queryColumns);
+            return new ModelImpl<>(recordType, tableName, fields, finalColumns, queryColumns, subtypeRelations);
         } catch (UncheckedSqlTemplateException e) {
             throw e.getCause();
         }
@@ -238,6 +240,7 @@ final class ModelFactory {
         List<Column> columns = new ArrayList<>();
         List<RecordField> fields = new ArrayList<>();
         List<Column> queryColumns = new ArrayList<>();
+        List<SubtypeRelation> subtypeRelations = new ArrayList<>();
         AtomicInteger index = new AtomicInteger(1);
         RecordField pkFieldOfFirst = findPkField(permitted[0]).orElseThrow(
                 () -> new SqlTemplateException("No PK field in %s.".formatted(permitted[0].getSimpleName())));
@@ -268,7 +271,7 @@ final class ModelFactory {
         try {
             for (SealedField sealedField : getSealedFields(sealedType)) {
                 RecordField field = sealedField.field();
-                var ctx = new BuildContext(builder, columns, fields, queryColumns, Metamodel.root(sealedField.owner()), index, FetchPlan.NONE);
+                var ctx = new BuildContext(builder, columns, fields, queryColumns, subtypeRelations, Metamodel.root(sealedField.owner()), index, FetchPlan.NONE);
                 int start = columns.size();
                 createColumns(ctx, ctx.rootMetamodel(), field, sealedField.nullable(), null, KeyScope.none(), PkContext.none(), null, false);
                 // The columns of a joined extension field are written to the extension table through the subtype's
@@ -291,7 +294,7 @@ final class ModelFactory {
             var queryColumnNames = new HashSet<String>();
             for (Class<?> subtype : permitted) {
                 var subtypeQueryColumns = new ArrayList<Column>();
-                var ctx = new BuildContext(builder, columns, fields, subtypeQueryColumns, Metamodel.root((Class<? extends Data>) subtype), index, FetchPlan.NONE);
+                var ctx = new BuildContext(builder, columns, fields, subtypeQueryColumns, subtypeRelations, Metamodel.root((Class<? extends Data>) subtype), index, FetchPlan.NONE);
                 createQueryColumns(ctx, ctx.rootMetamodel(), (Class<? extends Data>) subtype, false);
                 for (var queryColumn : subtypeQueryColumns) {
                     if (queryColumnNames.add(queryColumn.name().toLowerCase(ROOT))) {
@@ -305,15 +308,15 @@ final class ModelFactory {
         var tableName = getTableName(sealedType, builder.tableNameResolver(), builder.schemaResolver());
         // Override the type to the sealed interface so that Model.type() returns the sealed interface
         // (e.g., Vehicle.class) rather than the first permitted subclass (e.g., Car.class).
-        return new ModelImpl<>(firstRecordType, sealedType, tableName, fields, columns, queryColumns);
+        return new ModelImpl<>(firstRecordType, sealedType, tableName, fields, columns, queryColumns, subtypeRelations);
     }
 
     /**
      * The state of a model under construction. {@code columns} and {@code fields} are aligned, one record field per
      * column; {@code queryColumns} holds the columns the query side knows and the record does not carry, which have
-     * no field.
+     * no field; {@code subtypeRelations} holds the expanded relations whose discriminator the select list carries.
      */
-    record BuildContext(ModelBuilder builder, List<Column> columns, List<RecordField> fields, List<Column> queryColumns, Metamodel<?, ?> rootMetamodel, AtomicInteger index, FetchPlan fetchPlan) {
+    record BuildContext(ModelBuilder builder, List<Column> columns, List<RecordField> fields, List<Column> queryColumns, List<SubtypeRelation> subtypeRelations, Metamodel<?, ?> rootMetamodel, AtomicInteger index, FetchPlan fetchPlan) {
     }
 
     record ColumnSpec(boolean primaryKey,
@@ -472,6 +475,11 @@ final class ModelFactory {
             createColumns(ctx, foreignMetamodel, child, nullableDueToJoin, null, KeyScope.none(), PkContext.none(), null, true);
         }
         createQueryColumns(ctx, foreignMetamodel, targetType, nullableDueToJoin);
+        if (SubtypeDiscriminator.isSingleTableSubtype(targetType)) {
+            // The join matches the row on its primary key, whichever subtype it is; the discriminator that follows
+            // the relation's columns tells which.
+            ctx.subtypeRelations().add(new SubtypeRelation(ctx.columns().size(), targetType, foreignMetamodel));
+        }
     }
 
     /**

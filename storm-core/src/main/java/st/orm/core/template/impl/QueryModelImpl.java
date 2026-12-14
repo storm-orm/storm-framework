@@ -62,6 +62,7 @@ import st.orm.core.template.impl.Elements.RankingExpression;
 import st.orm.core.template.impl.Elements.SearchExpression;
 import st.orm.core.template.impl.Elements.Subquery;
 import st.orm.core.template.impl.Elements.TemplateExpression;
+import st.orm.core.template.impl.ModelImpl.SubtypeRelation;
 import st.orm.mapping.RecordField;
 
 /**
@@ -181,11 +182,50 @@ final class QueryModelImpl implements QueryModel {
             return switch (mode) {
                 case PK -> m.declaredColumns().stream().filter(Column::primaryKey).map(this::toColumnExpression).toList();
                 case DECLARED -> m.declaredColumns().stream().map(this::toColumnExpression).toList();
-                case NESTED -> m.columns().stream().map(this::toColumnExpression).toList();
+                case NESTED -> withSubtypeDiscriminators((ModelImpl<?, ?>) m,
+                        m.columns().stream().map(this::toColumnExpression).toList());
             };
         } catch (SqlTemplateException e) {
             throw new UncheckedSqlTemplateException(e);
         }
+    }
+
+    /**
+     * Returns the columns with the discriminator of each relation to a subtype of a single-table entity after the
+     * relation's columns, where the row mapper reads it.
+     *
+     * <p>The relation joins the hierarchy's table on the primary key, which identifies a row of any subtype. The
+     * discriminator tells the row mapper which subtype the row is, so it refuses a row of another subtype rather
+     * than read its columns as the subtype the relation declares.</p>
+     */
+    private List<ColumnExpression> withSubtypeDiscriminators(ModelImpl<?, ?> model, List<ColumnExpression> columns)
+            throws SqlTemplateException {
+        var relations = model.subtypeRelations();
+        if (relations.isEmpty()) {
+            return columns;
+        }
+        var result = new ArrayList<ColumnExpression>(columns.size() + relations.size());
+        int next = 0;
+        for (var relation : relations) {
+            result.addAll(columns.subList(next, relation.position()));
+            next = relation.position();
+            result.add(discriminatorExpression(relation));
+        }
+        result.addAll(columns.subList(next, columns.size()));
+        return result;
+    }
+
+    /**
+     * Returns the discriminator column of the table a relation to a subtype of a single-table entity joins, at the
+     * alias the relation's own columns are read from.
+     */
+    private ColumnExpression discriminatorExpression(SubtypeRelation relation) throws SqlTemplateException {
+        var discriminator = SubtypeDiscriminator.of(relation.subtype()).orElseThrow();
+        String columnName = discriminator.columnName(template.dialect());
+        // A column of the subtype's own table, joined at the relation's path.
+        String path = relation.metamodel().fieldPath();
+        String alias = resolveAlias(relation.metamodel().root(), relation.subtype(), path, path, null, columnName);
+        return new ColumnExpression(discriminator.value().getClass(), columnName, alias, 0);
     }
 
     /**
@@ -970,54 +1010,8 @@ final class QueryModelImpl implements QueryModel {
     private ColumnExpression toColumnExpression(Column column, @Nullable Metamodel<?, ?> navigated) {
         try {
             var metamodel = column.metamodel();
-            String alias = null;
-            if (navigated != null) {
-                if (!isRootedAt(model.type(), navigated.root())) {
-                    alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path()).orElse(null);
-                    if (alias == null) {
-                        alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path(), OUTER).orElse(null);
-                    }
-                    if (alias == null) {
-                        throw new SqlTemplateException("Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
-                                column.qualifiedName(template.dialect()), navigated, metamodel.tableType().getSimpleName(), model.type().getSimpleName()));
-                    }
-                } else if (!navigated.path().isEmpty()) {
-                    alias = aliasMapper.findAlias(navigated.tableType(), navigated.path(), INNER).orElse(null);
-                }
-            }
-            boolean isRootTable = metamodel.root() == model.type();
-            if (!isRootTable && isRootedAt(model.type(), metamodel.root())) {
-                // A column of a sealed entity is rooted at the subtype declaring its field. In a single-table
-                // hierarchy it is a column of the root table. In a joined hierarchy a field only some subtypes
-                // declare lives in the declaring subtype's extension table, so its own columns resolve to that
-                // table's alias; a column reached through such a field resolves by its path, as any joined column.
-                // The discriminator, which maps no field, is a column of the root table.
-                if (isJoinedEntity(model.type()) && metamodel.path().isEmpty() && !metamodel.fieldPath().isEmpty()
-                        && !isCommonField(model.type(), metamodel.fieldPath())) {
-                    alias = aliasMapper.findAlias(metamodel.root(), null, INNER).orElse(null);
-                } else {
-                    isRootTable = true;
-                }
-            }
-            if (alias != null) {
-                // Resolved at the reference-crossing path above.
-            } else if (isRootTable && metamodel.path().isEmpty()) {
-                alias = table.alias();
-            } else if (!isRootTable && metamodel.root() != model.type()) {
-                // The column's metamodel is rooted at a different table than the query model root: the SELECT
-                // target differs from the FROM table, or the root is joined explicitly. The alias mapper places the
-                // path from the query model root, or from the join.
-                alias = aliasMapper.findAlias(metamodel.root(), metamodel.tableType(), metamodel.path()).orElse(null);
-            } else {
-                alias = aliasMapper.findAlias(metamodel.tableType(), metamodel.path(), INNER).orElse(null);
-            }
-            if (alias == null) {
-                alias = aliasMapper.findAlias(metamodel.tableType(), null, INNER).orElse(null);
-            }
-            if (alias == null) {
-                throw new SqlTemplateException("Cannot find alias for column %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
-                        column.qualifiedName(template.dialect()), metamodel.tableType().getSimpleName(), model.type().getSimpleName()));
-            }
+            String alias = resolveAlias(metamodel.root(), metamodel.tableType(), metamodel.path(), metamodel.fieldPath(),
+                    navigated, column.qualifiedName(template.dialect()));
             // For JOINED sealed entities without a discriminator, the discriminator column (index 1)
             // is replaced by a CASE expression that resolves the concrete type from extension table PKs.
             if (column.index() == 1 && !column.insertable() && model.type().isSealed()
@@ -1029,6 +1023,73 @@ final class QueryModelImpl implements QueryModel {
         } catch (SqlTemplateException e) {
             throw new UncheckedSqlTemplateException(e);
         }
+    }
+
+    /**
+     * Resolves the alias of the table a column is read from, as
+     * {@link #toColumnExpression(Column, Metamodel)} states.
+     *
+     * @param root the type the column's path starts at.
+     * @param tableType the table the column belongs to.
+     * @param path the path from {@code root} to {@code tableType}.
+     * @param fieldPath the path from {@code root} to the column's field.
+     * @param navigated the metamodel the column was navigated by, or {@code null}.
+     * @param columnName the column's name, for the message of a column the query does not hold.
+     * @return the alias.
+     * @throws SqlTemplateException if the query holds no table for the column.
+     */
+    private String resolveAlias(Class<? extends Data> root, Class<? extends Data> tableType, String path,
+                                String fieldPath, @Nullable Metamodel<?, ?> navigated, String columnName)
+            throws SqlTemplateException {
+        String alias = null;
+        if (navigated != null) {
+            if (!isRootedAt(model.type(), navigated.root())) {
+                alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path()).orElse(null);
+                if (alias == null) {
+                    alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path(), OUTER).orElse(null);
+                }
+                if (alias == null) {
+                    throw new SqlTemplateException("Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                            columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
+                }
+            } else if (!navigated.path().isEmpty()) {
+                alias = aliasMapper.findAlias(navigated.tableType(), navigated.path(), INNER).orElse(null);
+            }
+        }
+        boolean isRootTable = root == model.type();
+        if (!isRootTable && isRootedAt(model.type(), root)) {
+            // A column of a sealed entity is rooted at the subtype declaring its field. In a single-table
+            // hierarchy it is a column of the root table. In a joined hierarchy a field only some subtypes
+            // declare lives in the declaring subtype's extension table, so its own columns resolve to that
+            // table's alias; a column reached through such a field resolves by its path, as any joined column.
+            // The discriminator, which maps no field, is a column of the root table.
+            if (isJoinedEntity(model.type()) && path.isEmpty() && !fieldPath.isEmpty()
+                    && !isCommonField(model.type(), fieldPath)) {
+                alias = aliasMapper.findAlias(root, null, INNER).orElse(null);
+            } else {
+                isRootTable = true;
+            }
+        }
+        if (alias != null) {
+            // Resolved at the reference-crossing path above.
+        } else if (isRootTable && path.isEmpty()) {
+            alias = table.alias();
+        } else if (!isRootTable && root != model.type()) {
+            // The column's metamodel is rooted at a different table than the query model root: the SELECT
+            // target differs from the FROM table, or the root is joined explicitly. The alias mapper places the
+            // path from the query model root, or from the join.
+            alias = aliasMapper.findAlias(root, tableType, path).orElse(null);
+        } else {
+            alias = aliasMapper.findAlias(tableType, path, INNER).orElse(null);
+        }
+        if (alias == null) {
+            alias = aliasMapper.findAlias(tableType, null, INNER).orElse(null);
+        }
+        if (alias == null) {
+            throw new SqlTemplateException("Cannot find alias for column %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                    columnName, tableType.getSimpleName(), model.type().getSimpleName()));
+        }
+        return alias;
     }
 
     /**

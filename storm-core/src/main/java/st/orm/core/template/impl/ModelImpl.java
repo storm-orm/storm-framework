@@ -168,12 +168,33 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
                                  ORMConverter[] converters,
                                  Metamodel<Data, ?>[] converterParents) {}
 
+    /**
+     * A relation the model expands whose target is a subtype of a single-table entity.
+     *
+     * <p>A foreign key joins the hierarchy's table on the primary key, which identifies a row of any subtype, so a
+     * query that selects the relation's columns selects the discriminator after them, and the row mapper refuses a
+     * row of another subtype than the one the relation declares. The discriminator maps no field and takes no
+     * position among the model's columns; it is a column of the select list only.</p>
+     *
+     * @param position the number of columns of the model that precede the discriminator in the select list: those up
+     *                 to and including the relation's last column.
+     * @param subtype the subtype the relation declares.
+     * @param metamodel the metamodel of the relation's field, rooted where the model's columns are.
+     */
+    record SubtypeRelation(int position, Class<? extends Data> subtype, Metamodel<Data, ?> metamodel) {}
+
+    /**
+     * The expanded relations to a subtype of a single-table entity, in the order their discriminators are selected.
+     */
+    private final List<SubtypeRelation> subtypeRelations;
+
     public ModelImpl(RecordType recordType,
                      TableName tableName,
                      List<RecordField> fields,
                      List<Column> columns,
-                     List<Column> queryColumns) throws SqlTemplateException {
-        this(recordType, null, tableName, fields, columns, queryColumns);
+                     List<Column> queryColumns,
+                     List<SubtypeRelation> subtypeRelations) throws SqlTemplateException {
+        this(recordType, null, tableName, fields, columns, queryColumns, subtypeRelations);
     }
 
     /**
@@ -191,13 +212,16 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
      * @param queryColumns the columns a query names but the record does not carry, those of the type and those
      *                     reached through its expanded relations; they are resolved by metamodel and take no position
      *                     among {@code columns}.
+     * @param subtypeRelations the expanded relations to a subtype of a single-table entity, in the order their
+     *                         discriminators are selected.
      */
     public ModelImpl(RecordType recordType,
                      @Nullable Class<E> typeOverride,
                      TableName tableName,
                      List<RecordField> fields,
                      List<Column> columns,
-                     List<Column> queryColumns) throws SqlTemplateException {
+                     List<Column> queryColumns,
+                     List<SubtypeRelation> subtypeRelations) throws SqlTemplateException {
         assert fields.size() == columns.size() : "Columns and fields must have the same size";
         this.recordType = requireNonNull(recordType, "recordType");
         this.typeOverride = typeOverride;
@@ -205,6 +229,7 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         this.fields = copyOf(fields);
         this.columns = copyOf(columns);
         this.queryColumns = initDeclaredColumns(queryColumns);
+        this.subtypeRelations = copyOf(subtypeRelations);
         this.discriminatorColumnIndex = initDiscriminatorColumnIndex(typeOverride);
         this.columnMap = initColumnMap(this.columns, queryColumns, typeOverride, this.discriminatorColumnIndex);
         this.polymorphicFkDiscriminatorColumns = initPolymorphicFkDiscriminatorColumns(this.fields, this.columns);
@@ -218,6 +243,14 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         this.declaredColumns = initDeclaredColumns(this.columns);
         this.primaryKeyMetamodel = initPrimaryKeyMetamodel(this.declaredColumns);
         this.mappedMetamodels = initMappedMetamodels(this.fields, this.columns);
+    }
+
+    /**
+     * Returns the expanded relations to a subtype of a single-table entity, in the order their discriminators are
+     * selected.
+     */
+    List<SubtypeRelation> subtypeRelations() {
+        return subtypeRelations;
     }
 
     /**

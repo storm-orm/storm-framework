@@ -613,6 +613,8 @@ record Visit(@PK Integer id,
                                    └────┴───────┴──────────┴────────┴────────┘
 ```
 
+A foreign key can also name one subtype, such as `@FK val cat: Cat`, or `@FK Ref<Cat>` that a query resolves with `fetch`. The database cannot keep the column pointing at rows of that subtype, so the join matches the referenced row whatever its subtype is. Storm selects the discriminator with the joined columns and refuses a row of another subtype: reading a visit whose `pet_id` is 3 through `@FK val cat: Cat` fails with an error naming the field, the primary key and the subtype found, rather than reading Rex as a Cat.
+
 ### Hydration
 
 When Storm reads a result set for a sealed entity type, it uses the discriminator value to determine which concrete subtype to construct. The result set contains the union of all subtype columns, but each row only has meaningful values for the columns that belong to its subtype. Storm reads the discriminator first, resolves it to the corresponding record class, and then extracts only the fields that class declares. Fields belonging to other subtypes are ignored.
@@ -964,6 +966,8 @@ A subtype of a Joined Table hierarchy is not an entity of its own: its rows span
 ### Foreign Keys to Joined Table Entities
 
 Foreign keys reference the base table, just like Single-Table. From the referencing entity's perspective, there is no difference between pointing to a Single-Table or Joined Table entity. When Storm joins to a Joined Table entity (e.g., loading a `Visit` with its `Pet`), it automatically chains the extension table LEFT JOINs.
+
+A foreign key names the sealed type. A subtype of a Joined Table hierarchy is read only through its sealed type, which joins the base table its common columns live in, so Storm refuses an inline foreign key to a subtype, such as `@FK val cat: Cat`, and resolving a `Ref<Cat>` with `fetch`. Hold the key as `@FK Ref<Pet>` and dispatch on the subtype.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

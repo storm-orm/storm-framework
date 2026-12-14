@@ -23,8 +23,10 @@ import static st.orm.EnumType.NAME;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.ObjectMapperFactory.nullableHint;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
+import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumnJavaType;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorType;
+import static st.orm.core.template.impl.RecordReflection.getDiscriminatorValue;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.getRefPkType;
@@ -52,6 +54,7 @@ import st.orm.DbEnum;
 import st.orm.Discriminator;
 import st.orm.Entity;
 import st.orm.EnumType;
+import st.orm.FK;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.core.spi.EntityCache;
@@ -444,10 +447,12 @@ final class RecordMapper {
             } else {
                 if (isRecord(field.type())) {
                     // Recursion for nested records.
-                    count += getParameterCount(getRecordType(field.type()), fetchPlan.descend(field.name()));
+                    count += getParameterCount(getRecordType(field.type()), fetchPlan.descend(field.name()))
+                            + discriminatorColumnCount(field, field.type());
                 } else if (Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name())) {
                     // A resolved reference consumes the referenced record's columns, exactly as an entity foreign key.
-                    count += getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()));
+                    count += getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()))
+                            + discriminatorColumnCount(field, getRefDataType(field));
                 } else if (Ref.class.isAssignableFrom(field.type()) && isPolymorphicData(getRefDataType(field))) {
                     // Polymorphic FK: discriminator + PK columns.
                     count += 2;
@@ -661,10 +666,12 @@ final class RecordMapper {
                 // Recursively expand record components.
                 addAll(expandedTypes, expandParameterTypes(getRecordType(parameterTypes[i]), refFactory,
                         fetchPlan.descend(field.name())));
+                addDiscriminatorType(expandedTypes, field, parameterTypes[i]);
             } else if (Ref.class.isAssignableFrom(parameterTypes[i]) && fetchPlan.fetches(field.name())) {
                 // A resolved reference occupies the referenced record's columns rather than a single key column.
                 addAll(expandedTypes, expandParameterTypes(getRecordType(getRefDataType(field)), refFactory,
                         fetchPlan.descend(field.name())));
+                addDiscriminatorType(expandedTypes, field, getRefDataType(field));
             } else if (Ref.class.isAssignableFrom(parameterTypes[i])) {
                 Class<? extends Data> refDataType = getRefDataType(fields.get(i));
                 if (isPolymorphicData(refDataType)) {
@@ -1042,6 +1049,8 @@ final class RecordMapper {
         private final boolean subIsEntity;
         /** Whether the nested entity is a subtype of a sealed entity, whose cache holds every subtype. */
         private final boolean subIsSealedSubtype;
+        /** The check of the discriminator that follows the record's columns, or {@code null} if none follows. */
+        private final @Nullable SubtypeCheck subtypeCheck;
 
         // Fields for early PK cache lookup optimization.
 
@@ -1062,7 +1071,8 @@ final class RecordMapper {
                            int pkFlatOffset,
                            int pkColumnCount,
                            int totalColumnCount,
-                           @Nullable Constructor<?> pkConstructor) {
+                           @Nullable Constructor<?> pkConstructor,
+                           @Nullable SubtypeCheck subtypeCheck) {
             this.field = field;
             this.subType = subType;
             this.subPlan = subPlan;
@@ -1072,6 +1082,7 @@ final class RecordMapper {
             this.pkColumnCount = pkColumnCount;
             this.totalColumnCount = totalColumnCount;
             this.pkConstructor = pkConstructor;
+            this.subtypeCheck = subtypeCheck;
             this.construction = ObjectMapperFactory.construction(subType.constructor());
         }
 
@@ -1088,6 +1099,11 @@ final class RecordMapper {
             // Cache write: store for dirty tracking or for identity preservation, as the caches decide for the type.
             boolean cacheReadEnabled = caches != null && caches.readEnabled();
             EntityCache<Entity<?>, ?> entityCache = caches != null && subIsEntity ? caches.get(subType.type()) : null;
+            if (subtypeCheck != null) {
+                // The discriminator is the region's last column. A region the column skipper left undecoded holds a
+                // cached instance of the subtype, and reads NULL here. The subtype is an entity, so its key is located.
+                subtypeCheck.check(flatArgs[start + totalColumnCount - 1], extractPk(flatArgs, start + pkFlatOffset));
+            }
             if (subIsEntity && pkFlatOffset >= 0) {
                 Object pk = extractPk(flatArgs, start + pkFlatOffset);
                 if (pk != null) {
@@ -1115,7 +1131,8 @@ final class RecordMapper {
                 }
             }
             ArgumentPlan.Result r = subPlan.adapt(flatArgs, offset.i, nullableHere, refFactory, interner, caches);
-            offset.i = r.offset();
+            // The discriminator after the record's columns was checked above.
+            offset.i = r.offset() + (subtypeCheck == null ? 0 : 1);
             if (field.nullable()) {
                 boolean allNull = true;
                 for (int i = start; i < offset.i; i++) {
@@ -1263,9 +1280,86 @@ final class RecordMapper {
         ArgumentPlan subPlan = compilePlan(sub, fetchPlan);
         // Calculate PK information for early cache lookup optimization.
         PkInfo pkInfo = calculatePkInfo(sub, fetchPlan);
-        int totalColumnCount = getParameterCount(sub, fetchPlan);
+        SubtypeCheck subtypeCheck = discriminatorColumnCount(field, sub.type()) == 0
+                ? null
+                : SubtypeCheck.of(field, sub.type());
+        int totalColumnCount = getParameterCount(sub, fetchPlan) + (subtypeCheck == null ? 0 : 1);
         return new RecordStep(field, sub, subPlan, pkInfo.offset, pkInfo.columnCount, totalColumnCount,
-                pkInfo.constructor);
+                pkInfo.constructor, subtypeCheck);
+    }
+
+    /**
+     * Returns the number of columns a relation the row carries reads after the columns of its target: one for the
+     * discriminator of a subtype of a single-table entity, and none otherwise.
+     *
+     * <p>A foreign key joins the hierarchy's table on the primary key, which identifies a row of any subtype, so the
+     * select list carries the discriminator after the relation's columns; see {@link ModelImpl.SubtypeRelation}.</p>
+     *
+     * @param field the field holding the relation, an inline foreign key or a reference the statement resolves.
+     * @param target the type the relation targets.
+     * @return the number of columns after the target's own.
+     */
+    private static int discriminatorColumnCount(RecordField field, Class<?> target) {
+        return field.isAnnotationPresent(FK.class) && SubtypeDiscriminator.isSingleTableSubtype(target) ? 1 : 0;
+    }
+
+    /**
+     * Adds the type of the discriminator column a relation reads after the columns of its target, if it reads one.
+     */
+    private static void addDiscriminatorType(List<Class<?>> types, RecordField field, Class<?> target) {
+        if (discriminatorColumnCount(field, target) == 1) {
+            types.add(getDiscriminatorColumnJavaType(findSingleTableSealedParent(target).orElseThrow()));
+        }
+    }
+
+    /**
+     * Refuses a row of another subtype than the one a relation to a subtype of a single-table entity declares.
+     *
+     * <p>The database cannot keep a foreign key to the hierarchy's table pointing at rows of one subtype, so the row
+     * the relation joins may be of another. Read as the declared subtype, its columns would make a record of the
+     * wrong type, or fail on a column the declared subtype does not leave NULL.</p>
+     *
+     * @param field the field holding the relation.
+     * @param subtype the subtype the relation declares.
+     * @param sealedType the single-table entity the subtype belongs to.
+     * @param value the subtype's discriminator value.
+     */
+    private record SubtypeCheck(RecordField field, Class<?> subtype, Class<?> sealedType, Object value) {
+
+        static SubtypeCheck of(RecordField field, Class<?> subtype) {
+            Class<?> sealedType = findSingleTableSealedParent(subtype).orElseThrow();
+            return new SubtypeCheck(field, subtype, sealedType, getDiscriminatorValue(subtype, sealedType));
+        }
+
+        /**
+         * Checks the discriminator of the joined row. A NULL discriminator is the row an outer join did not find, which
+         * the nested record step reads as no record.
+         *
+         * @param discriminator the discriminator the row carries, or {@code null}.
+         * @param primaryKey the primary key of the row, or {@code null} when it cannot be read from the row.
+         * @throws SqlTemplateException if the row is of another subtype.
+         */
+        void check(@Nullable Object discriminator, @Nullable Object primaryKey) throws SqlTemplateException {
+            if (discriminator == null) {
+                return;
+            }
+            Object found = normalizeDiscriminatorValue(discriminator, getDiscriminatorType(sealedType));
+            if (found.equals(value)) {
+                return;
+            }
+            String foundType = null;
+            for (Class<?> permitted : sealedType.getPermittedSubclasses()) {
+                if (found.equals(getDiscriminatorValue(permitted, sealedType))) {
+                    foundType = "a " + permitted.getSimpleName();
+                    break;
+                }
+            }
+            throw new SqlTemplateException("%s.%s refers to the %s row%s, which is %s rather than the %s the field declares."
+                    .formatted(field.declaringType().getSimpleName(), field.name(), sealedType.getSimpleName(),
+                            primaryKey == null ? "" : " with primary key " + primaryKey,
+                            foundType != null ? foundType : "of discriminator '%s'".formatted(found),
+                            subtype.getSimpleName()));
+        }
     }
 
     /**
@@ -1463,7 +1557,7 @@ final class RecordMapper {
             if (isRecord(field.type()) || fetchedRef) {
                 RecordType sub = getRecordType(fetchedRef ? getRefDataType(field) : field.type());
                 FetchPlan subPlan = fetchPlan.descend(field.name());
-                int totalColumnCount = getParameterCount(sub, subPlan);
+                int totalColumnCount = getParameterCount(sub, subPlan) + discriminatorColumnCount(field, sub.type());
                 if (Entity.class.isAssignableFrom(sub.type())) {
                     PkInfo pkInfo = calculatePkInfo(sub, subPlan);
                     if (pkInfo.offset() >= 0 && (pkInfo.columnCount() == 1 || pkInfo.constructor() != null)) {
@@ -1505,10 +1599,12 @@ final class RecordMapper {
             return converter.get().getParameterCount();
         }
         if (isRecord(field.type())) {
-            return getParameterCount(getRecordType(field.type()), fetchPlan.descend(field.name()));
+            return getParameterCount(getRecordType(field.type()), fetchPlan.descend(field.name()))
+                    + discriminatorColumnCount(field, field.type());
         }
         if (Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name())) {
-            return getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()));
+            return getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()))
+                    + discriminatorColumnCount(field, getRefDataType(field));
         }
         if (Ref.class.isAssignableFrom(field.type()) && isPolymorphicData(getRefDataType(field))) {
             // Polymorphic FK: discriminator + PK columns.
