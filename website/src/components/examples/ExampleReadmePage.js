@@ -24,36 +24,32 @@ const README_CSS = `
   .storm-tut .readme h2{font-size:24px;letter-spacing:-.02em;font-weight:700;margin:56px 0 0}
   .storm-tut .readme h2::before{content:"// ";font-family:var(--mono);font-size:15px;font-weight:500;color:var(--accent)}
   .storm-tut .readme h3{font-size:18px;letter-spacing:-.01em;font-weight:650;margin:36px 0 0;color:var(--text)}
-  .storm-tut .readme a{color:var(--accent)}
-  .storm-tut .readme a:hover{text-decoration:underline}
-  .storm-tut .readme a code{color:var(--accent)}
-  .storm-tut .readme pre{background:var(--panel);border:1px solid var(--border);border-radius:12px;
-    padding:16px 20px;margin:18px 0 0;overflow-x:auto;
-    box-shadow:0 30px 70px -50px rgba(0,0,0,.8)}
+  .storm-tut .readme a{color:var(--text);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+  .storm-tut .readme a:hover{color:var(--accent)}
+  .storm-tut .readme a code{color:inherit}
+  .storm-tut .readme pre{background:var(--panel);border:1px solid var(--border);
+    padding:16px 20px;margin:18px 0 0;overflow-x:auto}
   .storm-tut .readme pre code{font-family:var(--mono);font-size:13px;line-height:1.7;color:var(--plain);
     background:none;border:0;padding:0;white-space:pre}
   .storm-tut .readme table{border-collapse:collapse;margin:18px 0 0;font-size:14.5px;line-height:1.6}
   .storm-tut .readme th,.storm-tut .readme td{border:1px solid var(--border);padding:9px 14px;text-align:left;color:var(--body)}
   .storm-tut .readme th{color:var(--text);font-weight:600;background:var(--panel)}
   .storm-tut .readme blockquote{margin:18px 0 0;padding:2px 20px;border-left:3px solid var(--accent);
-    background:var(--panel);border-radius:0 10px 10px 0}
+    background:var(--panel);}
 
   .storm-tut .exhero{max-width:860px;margin:0 auto;padding:54px 24px 10px}
-  .storm-tut .exhero .crumbs{font-family:var(--mono);font-size:12px;color:var(--faint);letter-spacing:.04em}
+  .storm-tut .exhero .crumbs{font-size:13.5px;color:var(--muted)}
   .storm-tut .exhero .crumbs a:hover{color:var(--muted)}
-  .storm-tut .exhero .crumbs .sep{margin:0 9px;color:#2c2c36}
-  .storm-tut .exhero h1{font-size:clamp(30px,4.5vw,44px);line-height:1.08;letter-spacing:-.03em;font-weight:800;margin:18px 0 0}
+  .storm-tut .exhero .crumbs .sep{margin:0 9px;color:var(--faint)}
   .storm-tut .exhero .dek{color:var(--muted);font-size:16.5px;line-height:1.66;margin:18px 0 0;max-width:700px}
-  .storm-tut .exhero .meta{display:flex;gap:8px;margin-top:22px;flex-wrap:wrap}
-  .storm-tut .exhero .meta span{font-family:var(--mono);font-size:11.5px;color:var(--faint);border:1px solid var(--border-soft);border-radius:999px;padding:5px 13px}
   .storm-tut .getit{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap;align-items:stretch}
   .storm-tut .clonebar{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;color:var(--plain);
-    background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:0 18px;min-height:44px;overflow-x:auto;white-space:nowrap}
-  .storm-tut .clonebar .dollar{color:var(--green);user-select:none}
+    background:var(--panel);border:1px solid var(--border);padding:0 18px;min-height:44px;overflow-x:auto;white-space:nowrap}
+  .storm-tut .clonebar .dollar{color:var(--accent);user-select:none}
   .storm-tut .hosted{display:flex;align-items:center;gap:10px;margin-top:18px;color:var(--muted);font-size:13.5px;line-height:1.5}
   .storm-tut .hosted img{width:22px;height:22px;flex:none}
-  .storm-tut .hosted a{color:var(--accent)}
-  .storm-tut .hosted a:hover{text-decoration:underline}
+  .storm-tut .hosted a{color:var(--text);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+  .storm-tut .hosted a:hover{color:var(--accent)}
 `;
 
 export default function ExampleReadmePage({example}) {
@@ -104,7 +100,7 @@ ${FOOT_HTML}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>

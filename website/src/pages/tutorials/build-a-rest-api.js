@@ -205,7 +205,7 @@ ${navHtml('tutorials')}
 
 <div class="art">
   <div class="crumbs"><a href="/">Home</a><span class="sep">/</span><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Build a REST API</div>
-  <h1>Build a REST API<br><span class="grad">from scratch.</span></h1>
+  <h1>Build a REST API<br><span class="grad ol">from scratch.</span></h1>
   <p class="dek">Start with an empty project and finish with a running, tested REST API: two entities, their relationship loaded in one query, CRUD routes on Ktor, and a test that asserts on the SQL. It takes about twenty minutes.</p>
   <div class="meta"><span>Kotlin</span><span>Ktor 3</span><span>~20 min</span></div>
 

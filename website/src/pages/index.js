@@ -1,6 +1,9 @@
 import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
+import {ROOT_CSS} from '../components/tutorial/tutorialTheme';
+import {stormFieldHtml, useStormField} from '../components/storm/stormField';
+import {WORKLOADS} from '../components/benchmarks/workloads';
 
 // The Storm landing page. The markup/CSS/JS are kept close to the hand-built
 // design (landing-drafts/2-live.html) and mounted here so it serves at `/`, in
@@ -8,17 +11,19 @@ import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 // inside the component so it only applies while this page is mounted and never
 // leaks into the docs theme.
 //
-// Motion budget: the page carries exactly one automatic animation above the
-// fold, the editor typing its first snippet once on mount. The headline is
-// static, the benchmark comparison changes only when the visitor picks a
-// framework, and nothing loops. Under `prefers-reduced-motion: reduce` every
-// element renders in its finished state instead of a slower animation.
+// Motion budget: the page carries two automatic animations. The editor types
+// its first snippet once on mount, and the storm field behind the page moves
+// slowly and faintly (see src/components/storm/stormField.js for its own
+// budget). The headline is static, the benchmark comparison changes only when
+// the visitor picks a framework, and nothing else loops. Under
+// `prefers-reduced-motion: reduce` every element renders in its finished state
+// instead of a slower animation.
 
 const GH = 'https://github.com/storm-orm/storm-framework';
 
 // The community server. A permanent invite (no expiry, no use limit): Discord's
-// default invites lapse after seven days, and a dead invite in the footer of
-// every page would go unnoticed for a long time. Kept out of the production
+// default invites lapse after seven days, and a dead invite on the site would
+// go unnoticed for a long time. Kept out of the production
 // evaluation section by design — that block answers "can I adopt this?" with
 // facts a reader can check, and a chat link is a different kind of claim.
 const DISCORD = 'https://discord.gg/SgQpcweUJD';
@@ -34,18 +39,7 @@ const CLI_INIT = 'npx @storm-orm/cli init';
 const CLI_INSTALL = 'npm install -g @storm-orm/cli';
 
 const CSS = `
-  :root{
-    --bg:#070709; --panel:#0f0f14; --panel-2:#0b0b0f; --statusbg:#08080b;
-    --border:#20202a; --border-soft:#17171f;
-    --text:#eaeaf0; --muted:#8a8a96; --faint:#565662;
-    --accent:#818cf8; --accent-2:#a78bfa; --green:#5eead4;
-    --kw:#c4b5fd; --type:#7dd3fc; --str:#86efac; --com:#767e8f; --fn:#f0abfc; --num:#fcd34d; --anno:#fbbf24; --plain:#cfd0d8;
-    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-    --sans:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-  }
-  html{background:var(--bg)}
-  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased;
-    background-image:radial-gradient(1100px 540px at 18% -10%,rgba(129,140,248,.14),transparent 62%);}
+  ${ROOT_CSS}
   .storm-home a{color:inherit;text-decoration:none}
   .storm-home *{box-sizing:border-box}
   .storm-home .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
@@ -53,157 +47,205 @@ const CSS = `
      the scene tabs and the benchmark chips. Keyboard-only (:focus-visible), so
      it never fires on a mouse click. */
   .storm-home a:focus-visible,.storm-home button:focus-visible,.storm-home [tabindex]:focus-visible,
-  .storm-home .nav-toggle-cb:focus-visible + .nav-toggle{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+  .storm-home .nav-toggle-cb:focus-visible + .nav-toggle{outline:2px solid var(--accent);outline-offset:3px}
 
-  .storm-home nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);background:rgba(7,7,9,.7);border-bottom:1px solid var(--border-soft)}
-  .storm-home .nav{display:flex;align-items:center;justify-content:space-between;height:62px}
-  .storm-home .brand{display:flex;align-items:center;gap:9px;font-weight:600;letter-spacing:-.01em}
-  .storm-home .logo{height:26px;width:auto;display:block;position:relative;top:-2px;filter:drop-shadow(0 0 10px rgba(129,140,248,.35))}
-  .storm-home .brand b{font-family:var(--mono);font-weight:700}
-  .storm-home .tech-tag{font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.02em;border-left:1px solid var(--border);padding-left:12px}
-  .storm-home .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;color:var(--muted)}
+  .storm-home nav{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border)}
+  .storm-home .nav{display:flex;align-items:center;justify-content:space-between;height:58px}
+  .storm-home .brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-size:22px;font-weight:900;letter-spacing:.02em}
+  .storm-home .logo{height:26px;width:auto;display:block;position:relative;top:-1px}
+  .storm-home .tech-tag{font-family:var(--mono);font-size:11px;font-weight:400;color:var(--faint);letter-spacing:.02em;border-left:1px solid var(--border);padding-left:12px}
+  .storm-home .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:500;color:var(--muted)}
   .storm-home .nav-links a{white-space:nowrap}
   .storm-home .nav-links a:hover{color:var(--text)}
   .storm-home .nav-toggle{display:none}
   /* Off entirely above the breakpoint, where the links are always visible and a
      toggle would only add a dead tab stop. */
   .storm-home .nav-toggle-cb{display:none}
-  .storm-home .btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border-radius:9px;font-size:14.5px;
-    font-weight:550;border:1px solid var(--border);background:var(--panel);transition:.16s;cursor:pointer}
-  .storm-home .btn:hover{border-color:#34343d;transform:translateY(-1px)}
-  .storm-home .btn.primary{background:var(--accent);color:#0a0a0f;border-color:var(--accent);font-weight:600}
-  .storm-home .btn.primary:hover{background:#9aa3ff}
-  /* The hero conversion button is filled with the brand gradient (the same one
-     .grad clips into the hero text), so it pops by brightness while staying
-     perfectly on-palette. Border off: it can't take a gradient and the fill
-     supplies the edge. */
-  .storm-home .btn.primary.go{background:linear-gradient(100deg,#a78bfa,#818cf8 50%,#7dd3fc);border-color:transparent}
-  .storm-home .btn.primary.go:hover{filter:brightness(1.12)}
+  .storm-home .btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;font-size:14.5px;
+    font-weight:600;color:var(--text);border:1px solid var(--border);background:var(--bg);transition:background .12s,color .12s,border-color .12s;cursor:pointer}
+  .storm-home .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .storm-home .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .storm-home .btn.primary:hover{background:var(--text);border-color:var(--text);color:var(--accent-ink)}
+  .storm-home .btn.go{height:46px;padding:0 24px;font-size:15.5px}
 
-  /* hero: left aligned */
-  .storm-home header{padding:46px 0 34px;position:relative;overflow:hidden}
-  /* Hero artwork: a schema render behind the hero copy, held inside the same
-     1120px lane as the rest of the page rather than bleeding to the viewport
-     edge. The render is a glow on near-black over a near-black page, so
-     screen blending drops its black into the background and leaves only the
-     schema light: no rectangle edge, just the glow sitting in the page. The
-     mask trims how far it reaches toward the copy and fades it out before the
-     editor below, which keeps the demo on a clean backdrop. The horizontal ramp
-     reaches full brightness later than on the other pages: this hero's copy runs
-     to roughly 77% of the frame, against about 55% elsewhere, so the veil has to
-     hold longer to clear it. Decorative only, hence aria-hidden. */
-  .storm-home .heroart{display:block;position:absolute;top:-60px;right:calc(50% - 600px);width:min(60%,790px);height:560px;
-    pointer-events:none;user-select:none;z-index:0;opacity:.9;mix-blend-mode:screen;
-    -webkit-mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.5) 58%,#000 80%),linear-gradient(to bottom,#000 48%,rgba(0,0,0,.74) 72%,transparent 94%);
-    mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.5) 58%,#000 80%),linear-gradient(to bottom,#000 48%,rgba(0,0,0,.74) 72%,transparent 94%);
-    -webkit-mask-composite:source-in;mask-composite:intersect}
-  .storm-home .heroart img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
-  /* Below the lane width the art would collide with the copy, so pull it back
-     to the viewport edge and let the mask carry the blend. */
-  @media(max-width:1180px){
-    .storm-home .heroart{right:0;width:min(50%,520px)}
-  }
-  /* No room beside the copy below this width, and the art carries nothing the
-     copy does not say, so it goes rather than crowding the text or pushing the
-     call to action down the page. */
-  @media(max-width:1100px){
-    .storm-home .heroart{display:none}
-  }
+  .storm-home header{padding:54px 0 34px;position:relative}
   .storm-home header .wrap{position:relative;z-index:1}
-  @media(prefers-reduced-motion:no-preference){
-    .storm-home .heroart{animation:storm-hero-fade .9s ease both}
-  }
-  @keyframes storm-hero-fade{from{opacity:0}to{opacity:1}}
-  /* Static two-line headline. The whole proposition is on screen at once rather
-     than swapping, so nothing above the fold moves on a timer and the line the
-     visitor started reading is still there when they finish. Two lines rather
-     than three keeps the original hero scale: at 78px the proposition and the
-     product name each sit comfortably inside the 1072px lane. */
-  .storm-home h1{font-size:clamp(42px,7vw,78px);line-height:.97;letter-spacing:-.04em;font-weight:800;margin:0}
+  /* Static two-line headline at poster scale, in capitals of the display face.
+     The whole proposition is on screen at once rather than swapping, so nothing
+     above the fold moves on a timer and the line the visitor started reading
+     is still there when they finish. The first line is the claim, the second
+     the product, in the accent. The face is condensed: at 104px the longer
+     line still leaves the right third of the lane to the low of the storm
+     field (stormField.js), which is anchored to this header. */
+  /* The lines are led wide enough for the slash of the name, which is taller
+     than the capitals, to clear the line above it. The negative margin takes
+     back the leading above the first line and below the last. */
+  .storm-home h1{font-family:var(--display);font-size:clamp(46px,8.6vw,104px);line-height:1.05;letter-spacing:.005em;font-weight:900;text-transform:uppercase;margin:-.085em 0}
   .storm-home h1 .hline{display:block}
-  .storm-home .grad{background:linear-gradient(100deg,#a78bfa,#818cf8 50%,#7dd3fc);-webkit-background-clip:text;background-clip:text;color:transparent}
-  /* Inter's solidus descends below the baseline; raise it so it sits centered
-     on the caps in "ST/ORM." */
-  .storm-home h1 .slash{vertical-align:.06em}
-  .storm-home .vs-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:18px}
-  /* --muted, not --faint: at this size these are normal-size text, and --faint
-     measures 2.7:1 on the page background, under the 4.5:1 minimum. --muted
-     clears it at 5.9:1 while staying quieter than the body copy. The same
-     applies to the scene tabs and the section labels below. */
-  .storm-home .vs-label{font-size:12.5px;color:var(--muted);margin-right:2px}
-  .storm-home .vs-chips button{font-family:var(--mono);font-size:11.5px;color:var(--muted);border:1px solid transparent;border-radius:999px;padding:6px 12px;cursor:pointer;transition:color .15s ease,box-shadow .15s ease;
-    background:linear-gradient(var(--bg),var(--bg)) padding-box,linear-gradient(150deg,#5c5233 0%,#4a4026 22%,#382e15 46%,#2e2610 54%,#443a22 74%,#574d31 92%,#3c3319 100%) border-box}
-  .storm-home .vs-chips button:hover{color:#c9c9d4;box-shadow:0 0 6px rgba(251,191,36,.05)}
-  .storm-home .vs-chips button[aria-pressed="true"]{color:#feeeb0;font-weight:700;box-shadow:0 0 8px rgba(251,191,36,.09);
-    background:linear-gradient(#1c1608,#1c1608) padding-box,linear-gradient(150deg,#ad9b63 0%,#8a6e30 22%,#6a531b 48%,#5f4c18 54%,#8a7030 74%,#ab965c 92%,#715e24 100%) border-box}
-  .storm-home .vs-bench{margin-left:auto;font-size:12.5px;font-weight:600;color:#fbbf24;text-decoration:none;white-space:nowrap}
-  .storm-home .vs-bench:hover{text-decoration:underline;color:#feeeb0}
-  .storm-home .card.bcard{padding:18px 22px}
-  /* Reserved height: the three cards carry captions of different lengths, and
-     the visitor switches between them in place. Without a floor the row would
+  .storm-home .grad{color:var(--accent)}
+  /* Small capitals for the few places a label is needed: the name of a
+     control, the head of a column. Set in the sans, not the mono, which is
+     kept for code, commands and readings. */
+  .storm-home .label{font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+
+  /* The benchmark readout. A row of plain text tabs picks the library to
+     compare against; the pressed one is underlined in the accent, the same
+     mark the navigation uses for the current page. */
+  .storm-home section.bench{padding:64px 0 0}
+  .storm-home .vs-chips{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 22px;margin-bottom:10px}
+  .storm-home .vs-label{margin-right:6px}
+  .storm-home .vs-chips button{font:inherit;font-size:14.5px;font-weight:500;color:var(--muted);background:none;border:0;border-radius:0;
+    padding:6px 0;cursor:pointer;box-shadow:inset 0 -2px 0 transparent;transition:color .12s}
+  .storm-home .vs-chips button:hover{color:var(--text)}
+  .storm-home .vs-chips button[aria-pressed="true"]{color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
+  .storm-home .vs-bench{margin-left:auto;font-size:14.5px;font-weight:600;color:var(--accent);white-space:nowrap}
+  .storm-home .vs-bench:hover{text-decoration:underline;text-underline-offset:4px}
+  /* The three results are rows of one table, not three cards: the figure, what
+     it counts, and the figure drawn to scale. Columns are deliberately
+     unequal; the reading is the first thing the eye should land on.
+     Reserved height: the rows carry captions of different lengths, and the
+     visitor switches between them in place. Without a floor the table would
      resize under the pointer as the copy changes. */
-  .storm-home .bcard.bench{min-height:186px}
-  .storm-home .bcard{position:relative;overflow:hidden}
-  .storm-home .bcard .bback p{font-size:12.5px;line-height:1.5}
-  .storm-home .bcard .bback h3{font-size:15.5px;margin-bottom:7px}
-  .storm-home .bback{position:relative;inset:auto;padding:0;opacity:1;transform:none;pointer-events:auto}
-  .storm-home .bnum{font-size:42px;font-weight:800;line-height:1;margin-bottom:8px;letter-spacing:-.02em;background:linear-gradient(100deg,#feeeb0,#fbbf24 55%,#f59e0b);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .storm-home .bback a{color:var(--accent);text-decoration:none;font-weight:600;white-space:nowrap}
-  .storm-home .bback a:hover{text-decoration:underline}
+  .storm-home .readout{border-top:1px solid var(--border)}
+  .storm-home .bback{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr) minmax(0,3fr);gap:12px 48px;align-items:center;
+    min-height:124px;padding:20px 0;border-bottom:1px solid var(--border)}
+  .storm-home .bnum{font-family:var(--display);font-size:clamp(52px,6.4vw,76px);font-weight:900;line-height:.86;text-transform:uppercase;color:var(--accent);white-space:nowrap}
+  /* A figure is set in two ways at once: the number filled, the words around
+     it in outline (see .ol in the shared styles), here in the figure's own
+     colour. */
+  .storm-home .bnum .ol{-webkit-text-stroke-color:var(--accent)}
+  /* The first result leads: its figure at poster scale with its caption under
+     it, and beside them the twelve workloads plotted. */
+  .storm-home .bback.lead{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:20px 56px;align-items:start;padding:34px 0 30px}
+  .storm-home .bback.lead .bnum{font-size:clamp(76px,13.4vw,158px)}
+  /* Words ahead of the number ("Within 12%") stand over it as a smaller line,
+     so the number keeps its place and its size in every comparison. */
+  .storm-home .bback.lead .bnum .pre{display:block;font-size:.38em;line-height:1;margin-bottom:.1em}
+  .storm-home .bback.lead .bmeter{grid-column:2;grid-row:1 / span 2}
+  /* The plot. One row per workload, ordered by Storm's own cost, and across
+     it the time an operation takes as a multiple of hand-written JDBC. Two
+     traces run down the rows: Storm's in the accent, the other library's in
+     grey, and the ground between them is hatched wherever Storm is the
+     faster. The key stands over the names, in the corner the scale leaves
+     free. Positions are percentages of the plot, so it keeps its shape at
+     any width while the type stays its size. */
+  .storm-home .trace{--trow:25px;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 18px;font-size:12.5px;line-height:1;color:var(--muted)}
+  .storm-home .tkeys{display:flex;gap:16px;height:24px;color:var(--text);font-weight:500;white-space:nowrap}
+  .storm-home .tkey{display:inline-flex;align-items:center;gap:7px;height:12.5px}
+  .storm-home .tkey .tdot{position:static;margin:0;flex:none}
+  .storm-home .tkey[hidden]{display:none}
+  .storm-home .taxis{position:relative;height:24px}
+  .storm-home .taxis span{position:absolute;top:0;transform:translateX(-50%);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .storm-home .taxis span:first-child{color:var(--text);font-weight:600}
+  .storm-home .taxis span:last-child{transform:translateX(-100%)}
+  .storm-home .tnames{display:flex;flex-direction:column}
+  .storm-home .tnames span{height:var(--trow);line-height:var(--trow);white-space:nowrap}
+  .storm-home .tplot{position:relative;height:calc(var(--trow) * 12);
+    background:linear-gradient(to bottom,transparent calc(50% - .5px),var(--border-soft) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) 0 0/100% var(--trow)}
+  .storm-home .tgrid{position:absolute;top:-6px;bottom:0;width:1px;background:var(--border-soft)}
+  .storm-home .tgrid.base{background:var(--faint)}
+  .storm-home .tlayer,.storm-home .tlead,.storm-home .tplot svg{position:absolute;inset:0;width:100%;height:100%}
+  .storm-home .tlayer[hidden]{display:none}
+  .storm-home .tlead{background:repeating-linear-gradient(117deg,transparent 0 5px,var(--faint) 5px 6px)}
+  .storm-home .tplot svg{overflow:visible}
+  .storm-home .tplot polyline{fill:none;stroke:var(--muted);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+  .storm-home .tplot .tus polyline{stroke:var(--accent);stroke-width:2.5}
+  .storm-home .tdot{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--bg);border:1.5px solid var(--muted)}
+  .storm-home .tdot.us{background:var(--accent);border-color:var(--accent)}
+  .storm-home .tfoot{grid-column:1 / -1;margin-top:14px;line-height:1.4}
+  .storm-home .bcopy h3{margin:0 0 5px;font-size:17px;font-weight:600;letter-spacing:-.005em}
+  .storm-home .bcopy p{margin:0;color:var(--body);font-size:14.5px;line-height:1.55;text-wrap:pretty}
+  /* A saving drawn ("78% fewer lines"): two bars to one scale, the other
+     library's at full length and Storm's at what is left. A figure that is
+     not a saving is not drawn. */
+  .storm-home .meter.bars{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;align-items:center}
+  .storm-home .meter.bars b{font-size:11px;font-weight:500;color:var(--muted)}
+  .storm-home .meter.bars i{display:block;height:7px;background:var(--faint)}
+  .storm-home .meter.bars i.us{background:var(--accent)}
+  @media(max-width:820px){
+    .storm-home .bback,.storm-home .bback.lead{grid-template-columns:1fr;grid-template-rows:auto;min-height:0;gap:12px}
+    .storm-home .bmeter{max-width:320px}
+    .storm-home .bback.lead .bmeter{grid-column:1;grid-row:auto;max-width:none;margin-top:14px}
+    .storm-home .trace{--trow:22px;gap:0 12px;font-size:11.5px}
+    .storm-home .vs-bench{margin-left:0;flex-basis:100%}
+  }
   @media(max-width:600px){
     /* Tighten the fold: campaign traffic is ~100% mobile and the hero CTA must
        be tappable without scrolling, so shrink the header spacing and sub copy
        and stack the buttons full-width. */
-    .storm-home h1{font-size:clamp(26px,6.8vw,36px);line-height:1.06}
+    .storm-home h1{font-size:clamp(34px,10.2vw,52px)}
     .storm-home header{padding:30px 0 26px}
     .storm-home .sub{font-size:15.5px;margin-top:18px}
     .storm-home .sub-lead{font-size:16.5px;margin-top:16px}
     .storm-home .hero-cta{margin-top:20px}
     .storm-home .hero-cta .btn{flex:1 1 100%;justify-content:center;height:44px}
-    .storm-home .stage{margin-top:34px}
+    .storm-home .stage{margin-top:36px}
   }
-  .storm-home .sub{max-width:600px;margin:24px 0 0;color:var(--muted);font-size:18px;line-height:1.62}
+  .storm-home .sub{max-width:600px;margin:24px 0 0;color:var(--body);font-size:17.5px;line-height:1.62;text-wrap:pretty}
   /* Three tiers under the headline: what it is called (h1), what category it is
      in (.sub-lead), then what makes it different (.sub). The lead sits a shade
      brighter than the detail so the break reads as hierarchy rather than as a
      paragraph that happens to be short. */
-  .storm-home .sub-lead{color:#c9c9d4;font-size:19.5px;margin-top:22px}
+  .storm-home .sub-lead{color:var(--text);font-size:19px;margin-top:24px}
   .storm-home .sub-lead + .sub{margin-top:10px}
-  .storm-home .sub a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
-  .storm-home .sub a:hover{color:#9aa3ff}
-  .storm-home .cta{display:flex;gap:14px;margin-top:32px;flex-wrap:wrap}
+  .storm-home .sub a{color:var(--text);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+  .storm-home .sub a:hover{color:var(--accent)}
+  .storm-home .cta{display:flex;gap:12px;margin-top:32px;flex-wrap:wrap}
   /* Hero CTA: the primary conversion action, kept high so it sits above the
      fold on phones. */
-  .storm-home .hero-cta{margin-top:26px}
+  .storm-home .hero-cta{margin-top:28px}
   /* The copyable command chip, used in the agentic coding section.
      The check mark replaces the copy icon for a moment after a copy. */
-  .storm-home .clichip{display:inline-flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-radius:9px;cursor:pointer;
-    font-family:var(--mono);font-size:13px;color:var(--text);border:1px solid rgba(129,140,248,.3);background:var(--panel-2);transition:border-color .16s,background .16s}
-  .storm-home .clichip:hover{border-color:rgba(129,140,248,.6);background:rgba(129,140,248,.08)}
+  .storm-home .clichip{display:inline-flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:0;cursor:pointer;
+    font-family:var(--mono);font-size:13px;color:var(--text);border:1px solid var(--border);background:var(--statusbg);transition:border-color .12s}
+  .storm-home .clichip:hover{border-color:var(--accent)}
   .storm-home .clichip code{font-family:inherit;font-size:inherit;background:none;border:0;padding:0;color:inherit;white-space:nowrap}
   .storm-home .clichip .dollar{color:var(--accent)}
   .storm-home .clichip .ico{width:14px;height:14px;flex:none;color:var(--muted);margin-left:auto}
   .storm-home .clichip .ico-check{display:none;color:var(--green)}
-  .storm-home .clichip.on{border-color:rgba(94,234,212,.5)}
+  .storm-home .clichip.on{border-color:var(--green)}
   .storm-home .clichip.on .ico-copy{display:none}
   .storm-home .clichip.on .ico-check{display:inline-block}
 
-  /* editor */
-  .storm-home .stage{margin:54px 0 0;max-width:880px}
-  .storm-home .editor{border:1px solid var(--border);border-radius:16px;overflow:hidden;background:var(--panel);
-    box-shadow:0 50px 110px -45px rgba(0,0,0,.85),0 0 0 1px rgba(129,140,248,.06),0 0 80px -30px rgba(129,140,248,.22)}
-  .storm-home .ebar{display:flex;align-items:center;gap:8px;height:46px;padding:0 16px;border-bottom:1px solid var(--border-soft);background:rgba(255,255,255,.014)}
-  .storm-home .dot{width:11px;height:11px;border-radius:50%}.storm-home .dot.r{background:#ff5f57}.storm-home .dot.y{background:#febc2e}.storm-home .dot.g{background:#28c840}
-  .storm-home .fname{margin-left:10px;font-family:var(--mono);font-size:12.5px;color:var(--faint)}
-  .storm-home .langtag{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.05em}
-  .storm-home .sqlbtn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11.5px;
-    color:var(--accent);background:transparent;border:1px solid rgba(129,140,248,.3);border-radius:7px;padding:4px 10px;cursor:pointer;transition:.16s;user-select:none}
-  .storm-home .sqlbtn:hover{background:rgba(129,140,248,.12);border-color:rgba(129,140,248,.5)}
-  .storm-home .sqlbtn[aria-expanded="true"]{background:rgba(129,140,248,.16);color:#aab2ff}
+  /* The demo. On the left an index of the seven examples, set like the
+     contents of a manual: a number and a name each, in the display face. On
+     the right the selected example, its top edge on the line of the index's
+     top rule. The yellow square marks the selected entry in the index and the
+     file in the title bar: the same mark at both ends of the connection. The
+     index has a heading that says what the whole block is, set at the height
+     of the example's title bar so the two read as one header line. */
+  .storm-home .stage{display:grid;grid-template-columns:212px minmax(0,1fr);gap:0 44px;align-items:start;margin:58px 0 0}
+  .storm-home .glance{display:flex;align-items:center;height:45px;margin:0;border-top:1px solid var(--border);
+    font-family:var(--sans);font-size:11.5px;font-weight:600;line-height:1;letter-spacing:.09em;text-transform:uppercase;color:var(--text)}
+  .storm-home .scenes{display:flex;flex-direction:column;border-top:1px solid var(--border)}
+  .storm-home .scenes .s{display:flex;align-items:baseline;gap:14px;appearance:none;background:none;border:0;border-bottom:1px solid var(--border);border-radius:0;
+    padding:10px 0 9px;text-align:left;cursor:pointer;color:var(--muted);
+    font-family:var(--display);font-size:24px;font-weight:800;line-height:1.05;letter-spacing:.012em;text-transform:uppercase;transition:color .12s}
+  .storm-home .scenes .sn{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:0;color:var(--faint);font-variant-numeric:tabular-nums;position:relative;top:-3px}
+  .storm-home .scenes .s::after{content:"";width:8px;height:8px;margin-left:auto;align-self:center;background:transparent}
+  .storm-home .scenes .s:hover{color:var(--text)}
+  .storm-home .scenes .s[aria-selected="true"]{color:var(--text)}
+  .storm-home .scenes .s[aria-selected="true"] .sn{color:var(--accent)}
+  .storm-home .scenes .s[aria-selected="true"]::after{background:var(--accent)}
+  .storm-home .editor{border:1px solid var(--border);overflow:hidden;background:var(--panel)}
+  .storm-home .ebar{display:flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 18px;border-bottom:1px solid var(--border-soft);background:var(--panel-2)}
+  .storm-home .fname{display:inline-flex;align-items:center;font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+  .storm-home .fname::before{content:"";width:8px;height:8px;background:var(--accent);margin-right:10px;flex:none}
+  /* Copy control for the terminal scene. */
+  .storm-home .sqlbtn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;
+    color:var(--muted);background:transparent;border:1px solid var(--border);border-radius:0;padding:4px 10px;cursor:pointer;transition:color .12s,border-color .12s;user-select:none}
+  .storm-home .sqlbtn:hover{color:var(--accent);border-color:var(--accent)}
   .storm-home .sqlbtn .ico{width:13px;height:13px;opacity:.9}
-  /* Copy control for the terminal scene; it takes the Show SQL slot, which
-     that scene has no use for. */
-  .storm-home .clicopy.on{color:var(--green);border-color:rgba(94,234,212,.5)}
+  .storm-home .clicopy.on{color:var(--green);border-color:var(--green)}
+  /* The SQL bar: the foot of the code block on every example that runs a
+     query. It opens the statements the code above produces, in place. A full
+     row rather than a button in a corner, because showing what runs is the
+     point of the product. */
+  .storm-home .sqlbar{display:flex;align-items:center;gap:10px;width:100%;height:42px;padding:0 18px;border:0;border-top:1px solid var(--border-soft);border-radius:0;
+    background:var(--statusbg);font:inherit;font-size:13.5px;font-weight:500;color:var(--body);text-align:left;cursor:pointer;transition:color .12s}
+  .storm-home .sqlbar:hover{color:var(--accent)}
+  .storm-home .sqlbar .ar{font-family:var(--mono);color:var(--accent)}
+  .storm-home .sqlbar:focus-visible{outline-offset:-2px}
   .storm-home .sqlconsole{display:none;border-top:1px solid var(--border-soft);background:var(--statusbg)}
   .storm-home .editor.show-sql .sqlconsole{display:block}
   /* Solid background required on the horizontal scroller: on iOS Safari an
@@ -211,158 +253,189 @@ const CSS = `
      one paints the scrolled-in region black instead of showing the ancestor
      background. Match .sqlconsole so it's visually identical. */
   .storm-home #sqlpanel{margin:0;padding:14px 18px 18px;font-family:var(--mono);font-size:12.5px;line-height:1.75;white-space:pre;overflow-x:auto;color:var(--plain);background:var(--statusbg)}
-  .storm-home .statusbar .sqllabel{display:none;align-items:center;gap:9px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
-  .storm-home .statusbar .sqllabel .ar{color:var(--accent)}
-  .storm-home .editor.show-sql .statusbar #status,
-  .storm-home .editor.show-sql .statusbar .right{display:none}
-  .storm-home .editor.show-sql .statusbar .sqllabel{display:inline-flex}
   .storm-home .sqlk{color:var(--accent)}
-  .storm-home .sqlq{color:var(--num)}
+  .storm-home .sqlq{color:var(--str)}
   .storm-home .sqlc{color:var(--com)}
 
-  /* The floor matches the tallest snippet (scene 1, 13 lines), so the editor is
-     the same height from first paint through every scene the visitor opens: the
-     typewriter never grows the box and the tab row below it never moves. */
-  .storm-home .codearea{display:flex;min-height:372px;background:linear-gradient(180deg,var(--panel),var(--panel-2))}
-  .storm-home .gutter{padding:22px 0;width:48px;text-align:right;color:#3b3b46;font-family:var(--mono);font-size:13px;
-    line-height:26px;user-select:none;border-right:1px solid var(--border-soft);flex:none}
-  .storm-home .gutter div{padding-right:15px}
+  /* The floor matches the tallest snippet (16 lines), so the block is the same
+     height from first paint through every example the visitor opens: the
+     typewriter never grows the box and nothing below it moves. */
+  .storm-home .codearea{display:flex;min-height:450px;background:var(--panel)}
   /* Opaque background (see #sqlpanel note): the horizontal scroller must paint
-     its own background or iOS renders the off-screen columns black. --panel is
-     the codearea gradient's top stop, so the seam is imperceptible. */
-  .storm-home #code{margin:0;padding:20px 24px 14px;font-family:var(--mono);font-size:14px;line-height:26px;white-space:pre;overflow-x:auto;flex:1;background:var(--panel)}
+     its own background or iOS renders the off-screen columns black. */
+  .storm-home #code{margin:0;padding:20px 22px 14px;font-family:var(--mono);font-size:13.5px;line-height:26px;white-space:pre;overflow-x:auto;flex:1;background:var(--panel)}
   /* Docusaurus styles bare <pre> with a light code-block background (and rounded box) in
      light color mode; neutralize it so the landing editor keeps its dark chrome regardless
      of the active Docusaurus theme. */
   .storm-home pre{background:transparent;border:0;border-radius:0;box-shadow:none}
+  /* The principles example is not code: twelve terms with a line each, set as
+     a plain three-column list under hairlines. */
   .storm-home #benefits{display:none}
-  .storm-home .codearea.show-benefits #code,.storm-home .codearea.show-benefits .gutter{display:none}
+  .storm-home .codearea.show-benefits #code{display:none}
   .storm-home .codearea.show-benefits #benefits{display:grid;flex:1}
-  .storm-home .bgrid{grid-template-columns:repeat(3,1fr);gap:12px;padding:22px 24px;align-content:start}
-  .storm-home .bcell{border:1px solid var(--border-soft);border-radius:11px;padding:15px 16px;background:var(--panel-2);opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .3s ease}
-  .storm-home .bcell.in{opacity:1;transform:none}
-  .storm-home .bcell .bt{display:block;font-size:13.5px;font-weight:600;letter-spacing:-.01em;color:var(--text);margin-bottom:5px}
-  .storm-home .bcell .bd{display:block;font-size:12px;line-height:1.5;color:var(--muted)}
+  .storm-home .bgrid{grid-template-columns:repeat(3,1fr);gap:0 28px;padding:10px 22px 16px;align-content:start}
+  .storm-home .bcell{padding:12px 0 13px;border-bottom:1px solid var(--border-soft);opacity:0;transition:opacity .3s ease}
+  .storm-home .bcell.in{opacity:1}
+  .storm-home .bcell .bt{display:block;font-size:14.5px;font-weight:600;color:var(--text);margin-bottom:3px}
+  .storm-home .bcell .bd{display:block;font-size:13px;line-height:1.5;color:var(--body)}
   .storm-home .cursor{display:inline-block;width:8px;height:1.05em;background:var(--accent);vertical-align:text-bottom;
-    margin-bottom:1px;animation:storm-blink 1s steps(2,start) infinite;border-radius:1px}
+    margin-bottom:1px;animation:storm-blink 1s steps(2,start) infinite}
   @keyframes storm-blink{50%{opacity:0}}
-
-  .storm-home .statusbar{display:flex;align-items:center;justify-content:space-between;height:38px;padding:0 18px;
-    border-top:1px solid var(--border-soft);background:var(--statusbg);font-family:var(--mono);font-size:12px;color:var(--muted)}
-  .storm-home #status{display:inline-flex;align-items:center;gap:9px;opacity:0;transform:translateY(2px);transition:opacity .4s ease,transform .4s ease}
-  .storm-home #status.show{opacity:1;transform:none}
-  .storm-home #status .ck{width:14px;height:14px;color:var(--green)}
-  .storm-home .statusbar .right{color:var(--faint);letter-spacing:.05em}
-
-  .storm-home .scenes{display:flex;gap:8px;margin-top:22px;flex-wrap:wrap}
-  .storm-home .scenes .s{font-family:var(--mono);font-size:11.5px;color:var(--muted);border:1px solid transparent;appearance:none;
-    border-radius:999px;padding:5px 13px;transition:color .2s ease,box-shadow .2s ease;cursor:pointer;
-    background:linear-gradient(var(--bg),var(--bg)) padding-box,linear-gradient(150deg,#4a4e74 0%,#3c3e62 22%,#2d2e47 46%,#27273d 54%,#383a62 74%,#454877 92%,#313352 100%) border-box}
-  .storm-home .scenes .s:hover{color:#c9c9d4;box-shadow:0 0 8px rgba(129,140,248,.10)}
-  .storm-home .scenes .s[aria-selected="true"]{color:#f2ecff;box-shadow:0 0 10px rgba(129,140,248,.14);
-    background:linear-gradient(#131028,#131028) padding-box,linear-gradient(150deg,#7a80be 0%,#6167a2 22%,#4a4f80 46%,#434877 54%,#6167a2 74%,#7c82c0 92%,#545a90 100%) border-box}
+  /* Without room for two columns the index lies across the top as a wrapping
+     row, the selected entry underlined. */
+  @media(max-width:920px){
+    .storm-home .stage{grid-template-columns:1fr}
+    .storm-home .glance{height:auto;border-top:0;margin-bottom:10px}
+    .storm-home .scenes{flex-direction:row;flex-wrap:wrap;gap:2px 22px;border-top:0;margin-bottom:22px}
+    .storm-home .scenes .s{border-bottom:0;padding:5px 0;gap:8px;font-size:21px;box-shadow:inset 0 -2px 0 transparent}
+    .storm-home .scenes .s::after{content:none}
+    .storm-home .scenes .s[aria-selected="true"]{box-shadow:inset 0 -2px 0 var(--accent)}
+  }
 
   .storm-home .code-k{color:var(--kw)}.storm-home .code-t{color:var(--type)}.storm-home .code-s{color:var(--str)}.storm-home .code-c{color:var(--com)}
   .storm-home .code-f{color:var(--fn)}.storm-home .code-n{color:var(--num)}.storm-home .code-a{color:var(--anno)}.storm-home .code-pl{color:var(--plain)}.storm-home .code-m{color:var(--muted)}
 
-  .storm-home section{padding:92px 0}
-  .storm-home .dbstrip{padding:30px 0}
-  .storm-home .db-label{text-align:center;font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:18px}
-  .storm-home .dbs{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
-  .storm-home .dbs span{font-family:var(--mono);font-size:13px;color:var(--muted);border:1px solid transparent;border-radius:8px;padding:7px 14px;
-    background:linear-gradient(var(--panel-2),var(--panel-2)) padding-box,linear-gradient(150deg,#5c6069 0%,#474b53 24%,#33363d 48%,#2c2f36 54%,#42464e 74%,#565a62 92%,#383b43 100%) border-box;
-    transition:box-shadow .18s ease,color .18s ease}
-  .storm-home .dbs span:hover{color:var(--text);box-shadow:0 0 7px rgba(214,219,229,.05)}
-  .storm-home .strips{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:34px 64px}
-  .storm-home .strip-col{display:flex;flex-direction:column;align-items:center}
-  .storm-home .three{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
-  .storm-home .card{border:1px solid var(--border-soft);border-radius:14px;padding:26px;background:var(--panel-2)}
-  .storm-home .card h3{margin:0 0 9px;font-size:17px;font-weight:600;letter-spacing:-.01em}
-  .storm-home .card p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.65}
-  .storm-home .card .ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--accent);
-    background:rgba(129,140,248,.1);border:1px solid rgba(129,140,248,.2);margin-bottom:16px}
+  /* Sections do not share one rhythm. The space before a section says how
+     far it stands from the one above: the readout follows the demo closely,
+     the two arguments of the page (agentic coding, production) each open
+     after a long pause. */
+  .storm-home h2{font-family:var(--display);font-size:clamp(38px,5.2vw,60px);line-height:.94;letter-spacing:.005em;font-weight:900;text-transform:uppercase;margin:0;text-wrap:balance}
+  .storm-home h2 .hline{display:block}
+  .storm-home .lede{color:var(--body);font-size:17px;line-height:1.62;margin:22px 0 0;max-width:62ch;text-wrap:pretty}
 
-  /* Agentic coding: why the model suits a coding agent (three cards), then the
-     one command that sets the agent up. */
-  .storm-home section.agents{padding:64px 0 40px}
-  .storm-home .agents .alabel{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
-  .storm-home .agents h2{font-size:clamp(28px,4vw,40px);letter-spacing:-.03em;font-weight:800;margin:10px 0 0}
-  .storm-home .agents .lede{color:var(--muted);font-size:17px;line-height:1.62;margin:16px 0 34px;max-width:820px}
-  .storm-home .agentkit{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;align-items:center;margin-top:20px;
-    border:1px solid rgba(129,140,248,.22);border-radius:14px;padding:26px 28px;background:linear-gradient(135deg,rgba(129,140,248,.07),var(--panel-2) 60%)}
-  .storm-home .agentkit h3{margin:0 0 10px;font-size:19px;font-weight:650;letter-spacing:-.01em}
-  .storm-home .agentkit p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.65}
+  /* Agentic coding. Two unequal columns on one grid: the claim and its
+     argument on the left, the three reasons as a plain ruled list on the
+     right. No cards, no icons: three sentences do not need a container each.
+     The agent setup below continues on the same two columns. */
+  .storm-home section.agents{padding:132px 0 104px}
+  .storm-home .split,.storm-home .agentkit{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,9fr);gap:40px 72px;align-items:start}
+  .storm-home .points{border-top:1px solid var(--border)}
+  .storm-home .point{padding:20px 0 22px;border-bottom:1px solid var(--border)}
+  .storm-home .point h3{margin:0 0 6px;font-size:18px;font-weight:600;letter-spacing:-.005em}
+  .storm-home .point p{margin:0;color:var(--body);font-size:15px;line-height:1.62;text-wrap:pretty}
+  /* On the split the first rule of the list aligns with the cap height of the
+     headline beside it, not with the top of its line box. */
+  @media(min-width:921px){.storm-home .points{margin-top:7px}}
+  /* The plate between the argument and the setup: the statement one call
+     runs, drawn. Its lines stand down the left edge in the order they are
+     written, and under each clause that names a table the rule the line
+     stands on sweeps out to that table and on to the head of the plate. It
+     is a drawing for a wide page; below the two-column layout it is left out
+     and the three points above carry the argument alone. */
+  .storm-home .plate{margin-top:76px}
+  .storm-home .plate svg{display:block;width:100%;height:auto;overflow:visible}
+  .storm-home .plate text{font-family:var(--mono);font-size:12.5px;fill:var(--body)}
+  .storm-home .plate .pk{fill:var(--accent)}
+  .storm-home .plate .pq{fill:var(--str)}
+  .storm-home .plate .pcall{font-size:13.5px;fill:var(--text)}
+  .storm-home .plate .pname{font-family:var(--display);font-size:25px;font-weight:800;letter-spacing:.012em;fill:var(--text)}
+  .storm-home .plate .pline{font-family:var(--display);font-size:46px;font-weight:900;letter-spacing:.005em;fill:var(--text);text-anchor:end}
+  .storm-home .plate .pline.ol{fill:none;stroke:var(--text);stroke-width:1.5px}
+  .storm-home .plate path{fill:none;stroke:var(--border);stroke-width:1.25}
+  .storm-home .plate path.reach{stroke:var(--muted);stroke-width:1.5}
+  .storm-home .plate .prule{stroke:var(--border);stroke-width:1}
+  .storm-home .plate .pmark{fill:var(--accent)}
+  @media(max-width:920px){.storm-home .plate{display:none}}
+  .storm-home .agentkit{margin-top:76px}
+  .storm-home .agentkit h3{margin:0 0 10px;font-size:22px;font-weight:600;letter-spacing:-.01em}
+  .storm-home .agentkit p{margin:0;color:var(--body);font-size:15px;line-height:1.65;max-width:58ch;text-wrap:pretty}
   .storm-home .agentkit p code{font-family:var(--mono);font-size:13px;color:var(--text)}
-  .storm-home .agentkit .akcopy a{display:inline-block;margin-top:14px;margin-right:18px;color:var(--accent);font-size:14px;font-weight:600}
-  /* The MCP server's guarantees as checkable facts, each one a chip. */
-  .storm-home .aksafe{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-  .storm-home .aksafe span{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11.5px;color:var(--text);
-    border:1px solid rgba(94,234,212,.3);background:rgba(94,234,212,.06);border-radius:999px;padding:5px 11px}
+  .storm-home .agentkit .akcopy a{display:inline-block;margin-top:18px;margin-right:22px;color:var(--accent);font-size:14.5px;font-weight:600}
+  .storm-home .agentkit .akcopy a:hover{text-decoration:underline;text-underline-offset:4px}
+  /* The MCP server's guarantees as a plain checked list. */
+  .storm-home .aksafe{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:16px}
+  .storm-home .aksafe span{display:inline-flex;align-items:baseline;gap:8px;font-size:14px;font-weight:500;color:var(--text)}
   .storm-home .aksafe span::before{content:"✓";color:var(--green)}
-  .storm-home .agentkit .akcopy a:hover{text-decoration:underline}
   .storm-home .akcmds{display:flex;flex-direction:column;gap:16px}
   .storm-home .akcmd .clichip{width:100%}
-  .storm-home .aknote{display:block;margin-top:7px;color:var(--muted);font-size:13px;line-height:1.5}
+  .storm-home .aknote{display:block;margin-top:7px;color:var(--muted);font-size:13.5px;line-height:1.5}
   .storm-home .aknote code,.storm-home .akreq code{font-family:var(--mono);font-size:12px;color:var(--text);background:none;border:0;padding:0;white-space:nowrap}
-  .storm-home .agentkit .akreq{margin:0;color:var(--faint);font-size:12.5px}
+  .storm-home .agentkit .akreq{margin:0;color:var(--muted);font-size:13px}
   @media(max-width:920px){
-    .storm-home .agentkit{grid-template-columns:1fr}
+    .storm-home .split,.storm-home .agentkit{grid-template-columns:1fr}
+    .storm-home section.agents{padding:88px 0 72px}
+    .storm-home .agentkit{margin-top:56px}
   }
+
+  /* Supported databases and integrations: the one full-bleed block of the
+     accent on the page, with the names set large in the page color and divided
+     by slashes. A statement of scope at poster scale, not a wall of badges.
+     It is painted like a floor marking: a strip of the hatch along each edge,
+     and the paint worn through, most at the edges and barely under the text. */
+  .storm-home .dbband{position:relative;isolation:isolate;color:var(--accent-ink)}
+  .storm-home .dbband::before{content:"";position:absolute;inset:0;z-index:-1;
+    background:
+      linear-gradient(var(--accent-ink),var(--accent-ink)) 0 12px/100% 1px no-repeat,
+      linear-gradient(var(--accent-ink),var(--accent-ink)) 0 calc(100% - 12px)/100% 1px no-repeat,
+      repeating-linear-gradient(117deg,transparent 0 6px,var(--accent-ink) 6px 8px) top/100% 12px no-repeat,
+      repeating-linear-gradient(117deg,transparent 0 6px,var(--accent-ink) 6px 8px) bottom/100% 12px no-repeat,
+      var(--accent);
+    -webkit-mask:var(--wear) 0 0/1400px 420px,linear-gradient(transparent 0,rgba(0,0,0,.9) 26%,rgba(0,0,0,.9) 74%,transparent 100%);
+    mask:var(--wear) 0 0/1400px 420px,linear-gradient(transparent 0,rgba(0,0,0,.9) 26%,rgba(0,0,0,.9) 74%,transparent 100%)}
+  .storm-home .strips{display:grid;grid-template-columns:auto 1fr;gap:14px 32px;align-items:center;padding:46px 0 48px}
+  .storm-home .strip-col{display:contents}
+  .storm-home .db-label{font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
+  .storm-home .dbs{display:flex;flex-wrap:wrap;gap:2px 0}
+  .storm-home .dbs span{font-family:var(--display);font-size:clamp(26px,3.6vw,42px);font-weight:900;line-height:1;text-transform:uppercase}
+  .storm-home .dbs span:not(:last-child)::after{content:"/";opacity:.38;margin:0 .32em}
   @media(max-width:600px){
-    .storm-home .agentkit{padding:22px}
+    .storm-home .strips{grid-template-columns:1fr;gap:8px}
+    .storm-home .strip-col + .strip-col .db-label{margin-top:14px}
   }
 
   /* Production evaluation: the closing section answers "can I adopt this?"
-     rather than restating the pitch. Facts first (release, license, runtime),
-     then scope, then the places to verify each claim. */
-  .storm-home .adopt h2{font-size:clamp(28px,4vw,40px);letter-spacing:-.03em;font-weight:800;margin:0}
-  /* Full lane width, matching the card grid below it, so the deck does not sit
-     as a narrow ragged block above three full-width cards. */
-  .storm-home .adopt .lede{color:var(--muted);font-size:17px;line-height:1.62;margin:16px 0 0}
-  .storm-home .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:34px}
-  .storm-home .fact{border:1px solid var(--border-soft);border-radius:14px;padding:22px 24px;background:var(--panel-2)}
-  .storm-home .fact .flabel{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-  .storm-home .fact .fval{font-size:27px;font-weight:750;letter-spacing:-.02em;margin-top:10px;color:var(--text)}
-  /* Same affordance as the scope cards below, so a card that carries a source
-     always shows it the same way. */
-  .storm-home .fact .flink{display:inline-block;margin-top:12px;color:var(--accent);font-size:14px;font-weight:600}
-  .storm-home .fact .flink:hover{text-decoration:underline}
-  .storm-home .fact .fnote{color:var(--muted);font-size:13.5px;line-height:1.6;margin-top:9px}
-  .storm-home .scope{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:20px}
-  .storm-home .scope h3{margin:0 0 9px;font-size:16px;font-weight:650;letter-spacing:-.01em}
-  .storm-home .scope p{margin:0;color:var(--muted);font-size:14px;line-height:1.65}
-  /* A card naming two integrations links to both. Wrapping rather than one row:
-     the two labels together are within a few pixels of the card's inner width,
-     so they stack instead of clipping when the measure tightens. */
-  .storm-home .scope a{display:inline-block;margin-top:12px;margin-right:18px;color:var(--accent);font-size:14px;font-weight:600}
-  .storm-home .scope a:last-child{margin-right:0}
-  .storm-home .scope a:hover{text-decoration:underline}
+     rather than restating the pitch. It is set as the specification table of a
+     technical manual: one row per fact, the name of the fact in the first
+     column, its source in the last. The first three rows carry a value in the
+     display face; the three after them are prose. */
+  .storm-home section.adopt{padding:112px 0 96px}
+  .storm-home .facts{margin-top:44px;border-top:1px solid var(--border)}
+  .storm-home .fact,.storm-home .srow{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) minmax(0,210px);gap:6px 40px;align-items:center;
+    padding:19px 0 20px;border-bottom:1px solid var(--border)}
+  .storm-home .fact{grid-template-columns:minmax(0,190px) minmax(0,170px) minmax(0,1fr) minmax(0,210px)}
+  .storm-home .fact .flabel,.storm-home .srow h3{margin:0;font-size:15px;font-weight:600;letter-spacing:0;color:var(--text)}
+  .storm-home .fact .fval{font-family:var(--display);font-size:38px;font-weight:900;line-height:.9;text-transform:uppercase;color:var(--text);white-space:nowrap}
+  .storm-home .fact .fnote,.storm-home .srow p{margin:0;color:var(--body);font-size:14.5px;line-height:1.6;text-wrap:pretty}
+  .storm-home .fact .fnote code{font-family:var(--mono);font-size:12.5px;color:var(--text);background:none;border:0;padding:0}
+  /* A row naming two integrations links to both; the links stack in the last
+     column while the prose beside them spans both lines. A single link spans
+     both as well, so it centres on the row like the rest. */
+  .storm-home .srow h3,.storm-home .srow p,.storm-home .srow a:only-of-type{grid-row:1 / span 2}
+  .storm-home .fact .flink,.storm-home .srow a{grid-column:-2 / -1;color:var(--accent);font-size:14.5px;font-weight:600}
+  .storm-home .fact .flink:hover,.storm-home .srow a:hover{text-decoration:underline;text-underline-offset:4px}
+  @media(max-width:820px){
+    .storm-home .fact,.storm-home .srow{grid-template-columns:1fr;gap:6px}
+    .storm-home .srow h3,.storm-home .srow p,.storm-home .srow a:only-of-type{grid-row:auto}
+    .storm-home .fact .flink,.storm-home .srow a{grid-column:1}
+    .storm-home .fact .fval{margin:4px 0 2px}
+  }
   /* Direct contact with the engineers behind Storm: questions from teams
-     evaluating it, and word from teams already using it. The card above
-     carries the community channels. */
-  .storm-home .contact{margin-top:20px;border:1px solid var(--border-soft);border-radius:14px;padding:26px 28px;background:var(--panel-2)}
-  .storm-home .contact .clabel{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-  .storm-home .contact h3{margin:8px 0 10px;font-size:19px;font-weight:650;letter-spacing:-.01em}
-  .storm-home .contact p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.65;max-width:780px}
-  .storm-home .contact p + p{margin-top:10px}
-  .storm-home .contact .btn{margin-top:18px}
+     evaluating it, and word from teams already using it. Unframed: the
+     headline and the address are enough to set it apart. */
+  .storm-home .contact{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 48px;align-items:end;margin-top:88px}
+  .storm-home .contact h3{font-family:var(--display);font-size:clamp(30px,3.8vw,42px);font-weight:900;line-height:.96;text-transform:uppercase;margin:0 0 14px;text-wrap:balance}
+  .storm-home .contact p{margin:0;color:var(--body);font-size:15.5px;line-height:1.62;max-width:62ch}
+  .storm-home .contact p + p{margin-top:8px}
+  .storm-home .contact .btn{grid-column:2;grid-row:1 / span 3;height:46px;padding:0 22px}
   .storm-home .contact .btn .ico{width:15px;height:15px}
-  @media(max-width:600px){
-    .storm-home .contact{padding:22px}
+  @media(max-width:760px){
+    .storm-home .contact{grid-template-columns:1fr;margin-top:64px}
+    .storm-home .contact .btn{grid-column:1;grid-row:auto;justify-self:start;margin-top:22px}
   }
-  .storm-home .verify{margin-top:34px;border-top:1px solid var(--border-soft);padding-top:22px}
-  .storm-home .verify .vlabel{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-  .storm-home .verify .vlinks{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-  .storm-home .verify .vlinks a{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--border-soft);border-radius:999px;padding:6px 14px;transition:.16s}
-  .storm-home .verify .vlinks a:hover{color:var(--accent);border-color:rgba(129,140,248,.4)}
+  /* Where to verify each claim: a line of plain links divided by slashes. */
+  .storm-home .verify{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 28px;margin-top:64px;padding-top:20px;border-top:1px solid var(--border)}
+  .storm-home .verify .vlinks{display:flex;flex-wrap:wrap;gap:4px 0}
+  .storm-home .verify .vlinks a{font-size:14.5px;color:var(--body);transition:color .12s}
+  .storm-home .verify .vlinks a:not(:last-child)::after{content:"/";display:inline-block;color:var(--faint);margin:0 12px}
+  .storm-home .verify .vlinks a:hover{color:var(--accent)}
 
-  .storm-home footer{border-top:1px solid var(--border-soft);padding:36px 0;color:var(--faint);font-size:13.5px}
-  .storm-home .foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px}
-  .storm-home .foot .links{display:flex;gap:22px;font-family:var(--mono);flex-wrap:wrap}.storm-home .foot a{color:var(--muted)}.storm-home .foot a:hover{color:var(--text)}
+  /* The footer is the hatch band, the page's closing rule, and the wordmark.
+     It repeats no navigation: the bar at the top stays in view. */
+  .storm-home footer{border-top:1px solid var(--border)}
+  .storm-home footer::before{content:"";display:block;height:12px;background:var(--hatch);border-bottom:1px solid var(--border);
+    -webkit-mask:var(--wear) 300px 120px/700px 210px;mask:var(--wear) 300px 120px/700px 210px}
+  .storm-home footer .bigmark{margin-top:52px}
   @media(max-width:1100px){.storm-home .tech-tag{display:none}}
-  @media(max-width:920px){
-    .storm-home .facts,.storm-home .scope{grid-template-columns:1fr}
-  }
   /* Narrow screens: the row of links gives way to the hamburger menu where it
      stops fitting beside the brand, which is well above the phone breakpoint. */
   @media(max-width:1000px){
@@ -371,18 +444,17 @@ const CSS = `
        which would take it out of the tab order and leave the mobile menu
        keyboard-unreachable. Clicks land on the label, which forwards them. */
     .storm-home .nav-toggle-cb{display:block;position:absolute;width:1px;height:1px;margin:0;padding:0;opacity:0;pointer-events:none}
-    .storm-home .nav-toggle{display:flex;flex-direction:column;justify-content:center;gap:5px;width:40px;height:38px;padding:9px 8px;cursor:pointer;border:1px solid var(--border);border-radius:9px;background:var(--panel)}
-    .storm-home .nav-toggle span{display:block;height:2px;width:100%;background:var(--text);border-radius:2px;transition:transform .2s,opacity .2s}
+    .storm-home .nav-toggle{display:flex;flex-direction:column;justify-content:center;gap:5px;width:40px;height:38px;padding:9px 8px;cursor:pointer;border:1px solid var(--border);background:transparent}
+    .storm-home .nav-toggle span{display:block;height:2px;width:100%;background:var(--text);transition:transform .2s,opacity .2s}
     .storm-home .nav-toggle-cb:checked ~ .nav-toggle span:nth-child(1){transform:translateY(7px) rotate(45deg)}
     .storm-home .nav-toggle-cb:checked ~ .nav-toggle span:nth-child(2){opacity:0}
     .storm-home .nav-toggle-cb:checked ~ .nav-toggle span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
-    .storm-home .nav-links{position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;background:rgba(7,7,9,.98);backdrop-filter:blur(12px);border-bottom:1px solid var(--border-soft);padding:8px 0;display:none}
+    .storm-home .nav-links{position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;background:var(--bg);border-bottom:1px solid var(--border);padding:8px 0;display:none}
     .storm-home .nav-toggle-cb:checked ~ .nav-links{display:flex}
-    .storm-home .nav-links a{padding:13px 24px;font-size:15px}
+    .storm-home .nav-links a{padding:13px 24px;font-size:14px}
     .storm-home .nav-links a.btn{margin:10px 24px 6px;justify-content:center}
   }
   @media(max-width:760px){
-    .storm-home .three{grid-template-columns:1fr}
     .storm-home .bgrid{grid-template-columns:repeat(2,1fr)}
     /* Wrapped code is taller than the desktop floor and every scene wraps to a
        different height, so the reserved height is released here. */
@@ -391,18 +463,16 @@ const CSS = `
        Safari desyncs the painted content of a composited overflow-x scroller
        whose DOM is mutated per frame by the typewriter (stale tiles render at
        an old scroll offset; #188 and #189 attacked paint and scroll position
-       and neither cured it). No scroller, no bug. The gutter goes too: line
-       numbers cannot align once a logical line spans several visual rows. */
-    .storm-home .gutter{display:none}
+       and neither cured it). No scroller, no bug. */
     .storm-home #code{white-space:pre-wrap;overflow-wrap:break-word;overflow-x:visible;font-size:12.5px;line-height:22px;padding:18px 16px}
     .storm-home #sqlpanel{white-space:pre-wrap;overflow-wrap:break-word;overflow-x:visible}
   }
-  /* Reduced motion: the page must arrive finished, not slowed down. The hero
-     art fade is already opt-in above; this retires the caret blink, the tile
-     reveal and the status fade so every element renders in its end state. */
+  /* Reduced motion: the page must arrive finished, not slowed down. This
+     retires the caret blink, the tile reveal and the status fade so every
+     element renders in its end state. */
   @media(prefers-reduced-motion:reduce){
     .storm-home .cursor{animation:none}
-    .storm-home .bcell,.storm-home #status,.storm-home .btn{transition:none}
+    .storm-home .bcell,.storm-home .btn{transition:none}
   }
 `;
 
@@ -437,7 +507,7 @@ const SCENES = [
   // a CLAUDE.md: the CLI adds its marked block and leaves the rest as it was.
   // `typed` marks the end of the command: it types, the output then appears
   // line by line, as a terminal prints it.
-  { name:'1 · agent setup', file:'Terminal', copy:CLI_INIT, typed:CLI_INIT.length + 2,
+  { name:'Agent setup', file:'Terminal', copy:CLI_INIT, typed:CLI_INIT.length + 2,
     caption:"up and running with your agent in one minute",
     code:[
       A("$ "),P(CLI_INIT+"\n"),
@@ -451,13 +521,15 @@ const SCENES = [
       A("  Updated:\n"),
       P("    ~ CLAUDE.md"),C("  Storm block added, your own content kept\n\n"),
       S("  You're all set!") ] },
-  { name:'2 · entities', file:'Entities.kt',
+  { name:'Entities', file:'Entities.kt',
     caption:"the most concise way to define your entities",
-    code:[ K("data class "),T("City"),P("(\n"),
+    code:[ C("// Entities are immutable, and the only place you describe your schema.\n"),
+      K("data class "),T("Country"),P("("),A("@PK"),P(" "),K("val "),P("id: "),T("Int"),P(" = "),N("0"),P(", "),K("val "),P("name: "),T("String"),P(") : "),T("Entity"),P("<"),T("Int"),P(">\n\n"),
+      K("data class "),T("City"),P("(\n"),
       P("    "),A("@PK"),P(" "),K("val "),P("id: "),T("Int"),P(" = "),N("0"),P(",\n"),
       P("    "),K("val "),P("name: "),T("String"),P(",\n"),
       P("    "),K("val "),P("population: "),T("Int"),P(",\n"),
-      P("    "),K("val "),P("country: "),T("String"),P("\n"),
+      P("    "),A("@FK"),P(" "),K("val "),P("country: "),T("Country"),P("\n"),
       P(") : "),T("Entity"),P("<"),T("Int"),P(">\n\n"),
       K("data class "),T("Owner"),P("(\n"),
       P("    "),A("@PK"),P(" "),K("val "),P("id: "),T("Int"),P(" = "),N("0"),P(",\n"),
@@ -466,55 +538,57 @@ const SCENES = [
       P("    "),A("@FK"),P(" "),K("val "),P("city: "),T("City"),P("   "),C("// foreign entities are available in queries and results\n"),
       P(") : "),T("Entity"),P("<"),T("Int"),P(">") ] },
 
-  { name:'3 · query', file:'OwnerService.kt',
+  { name:'Query', file:'OwnerService.kt',
     caption:"one-line queries to get all the data you need · no N+1",
-    code:[ C("// An owner's city is loaded in the same query.\n"),
+    code:[ C("// Queries are type-safe, and load an entity with its relations in one statement.\n"),
       K("val "),P("owner = owners."),F("getById"),P("("),N("1"),P(")\n"),
       K("val "),P("cityName = owner.city.name"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
-      C("// Filter across the graph, fully type-safe using the static metamodel.\n"),
+      C("// Filter across the graph with the generated metamodel.\n"),
       K("val "),P("sunnyvale = owners."),F("findAll"),P("(Owner_.city.name "),K("eq "),S('"Sunnyvale"'),P(")") ] },
 
-  { name:'4 · repository', file:'OwnerRepository.kt',
+  { name:'Repository', file:'OwnerRepository.kt',
     caption:"your own type-safe queries · CRUD inherited",
-    code:[ C("// Custom return types are just records. Define them in-place.\n"),
-      K("data class "),T("CityCount"),P("("),K("val "),P("city: "),T("City"),P(", "),K("val "),P("count: "),T("Long"),P(")\n\n"),
-      C("// Extend EntityRepository: all CRUD comes for free.\n"),
-      K("interface "),T("OwnerRepository"),P(" : "),T("EntityRepository"),P("<"),T("Owner"),P(", "),T("Int"),P("> {\n"),
-      P("    "),K("fun "),F("findByCity"),P("(city: "),T("City"),P(") = "),F("findAll"),P("(Owner_.city "),K("eq "),P("city)\n\n"),
-      P("    "),K("fun "),F("ownersPerCity"),P("(country: "),T("String"),P(") =\n"),
-      P("        "),F("select"),P("<"),T("CityCount"),P(", _, _> { "),S('"${City::class}, COUNT(*)"'),P(" }"),P("   "),C("// SQL template\n"),
+    code:[ C("// Repositories are interfaces with CRUD built in, and your own queries are plain methods.\n"),
+      K("interface "),T("OwnerRepository"),P(" : "),T("EntityRepository"),P("<"),T("Owner"),P(", "),T("Int"),P("> {\n\n"),
+      P("    "),C("// Returns List<Owner>, each with its City loaded in the same query.\n"),
+      P("    "),K("fun "),F("findByLastName"),P("(lastName: "),T("String"),P(") = "),F("findAll"),P("(Owner_.lastName "),K("eq "),P("lastName)\n\n"),
+      P("    "),C("// Returns List<Owner> of one country, ordered and limited. Pass the entity itself.\n"),
+      P("    "),K("fun "),F("findByCountry"),P("(country: "),T("Country"),P(", limit: "),T("Int"),P(") =\n"),
+      P("        "),F("select"),P("()\n"),
       P("            ."),F("where"),P("(Owner_.city.country "),K("eq "),P("country)\n"),
-      P("            ."),F("groupBy"),P("(Owner_.city)\n"),
+      P("            ."),F("orderBy"),P("(Owner_.lastName, Owner_.firstName)\n"),
+      P("            ."),F("limit"),P("(limit)\n"),
       P("            .resultList\n"),
       P("}") ] },
 
-  { name:'5 · transactions', file:'Transactions.kt',
+  { name:'Transactions', file:'Transactions.kt',
     caption:"full control with programmatic tx · Spring's declarative tx also supported",
-    code:[ C("// Writes are explicit. One transaction.\n"),
+    code:[ C("// Transactions are ordinary blocks of code, and every read and write inside one is explicit.\n"),
       F("transaction"),P(" {\n"),
-      P("    "),K("val "),P("city = orm "),K("insert "),T("City"),P("(name = "),S('"Sunnyvale"'),P(", population = "),N("161_884"),P(", country = "),S('"US"'),P(")\n"),
+      P("    "),K("val "),P("usa = orm."),F("get"),P("(Country_.name "),K("eq "),S('"United States"'),P(")\n"),
+      P("    "),K("val "),P("city = orm "),K("insert "),T("City"),P("(name = "),S('"Sunnyvale"'),P(", population = "),N("161_884"),P(", country = usa)\n"),
       P("    orm "),K("insert "),T("Owner"),P("(firstName = "),S('"Bob"'),P(", lastName = "),S('"Lee"'),P(", city = city)\n"),
       P("}\n"),
       P("\n"),
       C("// Full control when you need it: propagation, isolation, timeout, plus post-tx hooks.\n"),
       F("transaction"),P("(propagation = "),T("REQUIRES_NEW"),P(", isolation = "),T("REPEATABLE_READ"),P(", timeoutSeconds = "),N("5"),P(") {\n"),
-      P("    "),K("val "),P("city = orm "),K("insert "),T("City"),P("(name = "),S('"San Jose"'),P(", population = "),N("1_013_240"),P(", country = "),S('"US"'),P(")\n"),
+      P("    "),K("val "),P("city = orm."),F("get"),P("(City_.name "),K("eq "),S('"Sunnyvale"'),P(")\n"),
       P("    "),K("val "),P("owner = orm "),K("insert "),T("Owner"),P("(firstName = "),S('"Alice"'),P(", lastName = "),S('"Chen"'),P(", city = city)\n"),
       P("\n"),
       P("    "),F("onCommit"),P(" { events."),F("publish"),P("("),T("OwnerCreated"),P("(owner)) }"),P("   "),C("// runs only after successful commit\n"),
       P("}") ] },
 
-  { name:'6 · sql', file:'CityService.kt',
+  { name:'SQL', file:'CityService.kt',
     caption:"full SQL when you want it, never locked in",
-    code:[ C("// Full control of SQL, with typed columns and tables; rows map to any data class.\n"),
+    code:[ C("// SQL templates are full SQL, and stay type-safe: tables and columns come from your model.\n"),
       K("data class "),T("RankedCity"),P("("),K("val "),P("name: "),T("String"),P(", "),K("val "),P("rank: "),T("Long"),P(")\n\n"),
       K("val "),P("ranked = orm."),F("query"),P(" { "),S('"""'),P("\n"),
       P("    "),K("SELECT "),T("${City_.name}"),P(", RANK() "),K("OVER"),P(" ("),K("ORDER BY "),T("${City_.population}"),P(" "),K("DESC"),P(")\n"),
       P("    "),K("FROM "),T("${City::class}"),P("\n"),
-      P("    "),K("WHERE "),T("${City_.country}"),P(" = "),T("$country"),P("   "),C("-- typed columns · bound value\n"),
+      P("    "),K("WHERE "),T("${City_.population}"),P(" > "),T("$minimum"),P("   "),C("-- typed columns · bound value\n"),
       S('"""'),P(" }."),F("resultList"),P("<"),T("RankedCity"),P(">()") ] },
 
-  { name:'7 · principles', file:'Core Principles',
+  { name:'Principles', file:'Core Principles',
     caption:"the core principles",
     grid:[
       { t:"Enjoyable", d:"Write code that's a pleasure to read and maintain." },
@@ -532,47 +606,53 @@ const SCENES = [
     ] },
 ];
 
-// Generated SQL per scene (index-aligned with SCENES). Shown via the "Show SQL" toggle.
-const SQL = [
-  null, // cli: no query, so the Show SQL button is hidden for this scene
-  null, // entities: no query, so the Show SQL button is hidden for this scene
-
-  '<span class="sqlc">-- getById(1): joins the city graph, no N+1</span>\n'+
-  '<span class="sqlk">SELECT</span> o.id, o.first_name, o.last_name, c.id, c.name, c.population, c.country\n'+
+// The statement every query for an Owner starts with: the owner and the graph
+// behind its foreign keys, city and country, in one SELECT. A foreign key
+// appears as its own column (o.city_id) followed by the columns of the row it
+// points to, which is how Storm lists them.
+const OWNER_GRAPH =
+  '<span class="sqlk">SELECT</span> o.id, o.first_name, o.last_name, o.city_id, c.name, c.population, c.country_id, co.name\n'+
   '<span class="sqlk">FROM</span> owner o\n'+
   '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> o.city_id = c.id\n'+
+  '<span class="sqlk">INNER JOIN</span> country co <span class="sqlk">ON</span> c.country_id = co.id\n';
+
+// Generated SQL per scene (index-aligned with SCENES). Shown by the bar under the code.
+const SQL = [
+  null, // cli: no query, so the SQL bar is hidden for this scene
+  null, // entities: no query, so the SQL bar is hidden for this scene
+
+  '<span class="sqlc">-- getById(1): one statement loads the owner, its city and the city\'s country</span>\n'+
+  OWNER_GRAPH+
   '<span class="sqlk">WHERE</span> o.id = <span class="sqlq">?</span>\n\n'+
   '<span class="sqlc">-- findAll(Owner_.city.name eq "Sunnyvale")</span>\n'+
-  '<span class="sqlk">SELECT</span> o.id, o.first_name, o.last_name, c.id, c.name, c.population, c.country\n'+
-  '<span class="sqlk">FROM</span> owner o\n'+
-  '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> o.city_id = c.id\n'+
+  OWNER_GRAPH+
   '<span class="sqlk">WHERE</span> c.name = <span class="sqlq">?</span>',
 
-  '<span class="sqlc">-- findByCity(city)</span>\n'+
-  '<span class="sqlk">SELECT</span> o.id, o.first_name, o.last_name, c.id, c.name, c.population, c.country\n'+
-  '<span class="sqlk">FROM</span> owner o\n'+
-  '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> o.city_id = c.id\n'+
-  '<span class="sqlk">WHERE</span> o.city_id = <span class="sqlq">?</span>\n\n'+
-  '<span class="sqlc">-- ownersPerCity(country)</span>\n'+
-  '<span class="sqlk">SELECT</span> c.id, c.name, c.population, c.country, <span class="sqlk">COUNT</span>(*)\n'+
-  '<span class="sqlk">FROM</span> owner o\n'+
-  '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> o.city_id = c.id\n'+
-  '<span class="sqlk">WHERE</span> c.country = <span class="sqlq">?</span>\n'+
-  '<span class="sqlk">GROUP BY</span> o.city_id',
+  '<span class="sqlc">-- findByLastName(lastName)</span>\n'+
+  OWNER_GRAPH+
+  '<span class="sqlk">WHERE</span> o.last_name = <span class="sqlq">?</span>\n\n'+
+  '<span class="sqlc">-- findByCountry(country, 10): the entity is compared by its key</span>\n'+
+  OWNER_GRAPH+
+  '<span class="sqlk">WHERE</span> c.country_id = <span class="sqlq">?</span>\n'+
+  '<span class="sqlk">ORDER BY</span> o.last_name, o.first_name\n'+
+  '<span class="sqlk">LIMIT</span> 10',
 
-  '<span class="sqlc">-- the second block wraps these two inserts in one configured transaction:</span>\n'+
+  '<span class="sqlc">-- the second block reads the city and inserts the owner in one configured transaction:</span>\n'+
   '<span class="sqlc">-- transaction(REQUIRES_NEW, REPEATABLE_READ, timeoutSeconds = 5)</span>\n'+
   '<span class="sqlk">SET TRANSACTION ISOLATION LEVEL REPEATABLE READ</span>\n'+
   '<span class="sqlk">BEGIN</span>\n'+
-  '<span class="sqlk">INSERT INTO</span> city (name, population, country) <span class="sqlk">VALUES</span> (<span class="sqlq">?</span>, <span class="sqlq">?</span>, <span class="sqlq">?</span>)\n'+
+  '<span class="sqlk">SELECT</span> c.id, c.name, c.population, c.country_id, co.name\n'+
+  '<span class="sqlk">FROM</span> city c\n'+
+  '<span class="sqlk">INNER JOIN</span> country co <span class="sqlk">ON</span> c.country_id = co.id\n'+
+  '<span class="sqlk">WHERE</span> c.name = <span class="sqlq">?</span>\n'+
   '<span class="sqlk">INSERT INTO</span> owner (first_name, last_name, city_id) <span class="sqlk">VALUES</span> (<span class="sqlq">?</span>, <span class="sqlq">?</span>, <span class="sqlq">?</span>)\n'+
   '<span class="sqlk">COMMIT</span>\n'+
   '<span class="sqlc">-- onCommit hook runs here, only after COMMIT succeeds</span>',
 
-  '<span class="sqlc">-- typed columns resolve to the city alias · $country becomes ?</span>\n'+
+  '<span class="sqlc">-- typed columns resolve to the city alias · $minimum becomes ?</span>\n'+
   '<span class="sqlk">SELECT</span> c.name, <span class="sqlk">RANK</span>() <span class="sqlk">OVER</span> (<span class="sqlk">ORDER BY</span> c.population <span class="sqlk">DESC</span>)\n'+
   '<span class="sqlk">FROM</span> city c\n'+
-  '<span class="sqlk">WHERE</span> c.country = <span class="sqlq">?</span>',
+  '<span class="sqlk">WHERE</span> c.population > <span class="sqlq">?</span>',
 ];
 
 // Storm-vs-X figures from the published 5-fork benchmark run, median fork, with
@@ -625,8 +705,144 @@ const VS = {
     queries: ['59%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 395 of hand-written JDBC and mapping.'],
   },
 };
+// A saving drawn as a meter (see .meter in the CSS): Storm's bar at the
+// remaining share of the other library's, which is exact.
+function meter(figure, label) {
+  const saving = /^(\d+)%$/.exec(figure);
+  if (saving) {
+    return `<div class="meter bars" aria-hidden="true">` +
+      `<b>${esc(label)}</b><i style="width:100%"></i>` +
+      `<b>Storm</b><i class="us" style="width:${100 - Number(saving[1])}%"></i></div>`;
+  }
+  return `<div class="meter" aria-hidden="true"></div>`;
+}
+
+// The plate in the agent section (see .plate in the CSS): the statement behind
+// owners.findAll(Owner_.city.name eq "Sunnyvale"), the one OWNER_GRAPH and the
+// Query example show, set down the left edge line by line. Each clause that
+// names a table stands on a quarter ellipse centred on the head rule; the
+// ellipse runs out to the table it reaches, drawn strong that far and faint
+// from there up to the rule.
+const PLATE = {width: 1120, height: 366, head: 60};
+const PLATE_REACH = [
+  {across: 468, down: 96, at: 300, table: 'Owner', clause: '<tspan class="pk">FROM</tspan> owner o'},
+  {across: 774, down: 166, at: 560, table: 'City', clause: '<tspan class="pk">INNER JOIN</tspan> city c <tspan class="pk">ON</tspan> o.city_id = c.id'},
+  {across: 1080, down: 236, at: 840, table: 'Country', clause: '<tspan class="pk">INNER JOIN</tspan> country co <tspan class="pk">ON</tspan> c.country_id = co.id'},
+];
+function plateHtml() {
+  const {width, height, head} = PLATE;
+  // Points of a quarter ellipse between two angles, 90 degrees being its foot
+  // on the left edge and 0 its end on the head rule.
+  const arc = ({across, down}, from, to) => {
+    const points = [];
+    for (let step = 0; step <= 48; step++) {
+      const angle = from + (to - from) * (step / 48);
+      points.push(`${(across * Math.cos(angle)).toFixed(1)} ${(head + down * Math.sin(angle)).toFixed(1)}`);
+    }
+    return 'M' + points.join('L');
+  };
+  const reaches = PLATE_REACH.map((reach, index) => {
+    const angle = Math.acos(reach.at / reach.across);
+    const y = head + reach.down * Math.sin(angle);
+    return `<path class="reach" id="plate-reach-${index}" d="${arc(reach, Math.PI / 2, angle)}"/>` +
+      `<path d="${arc(reach, angle, 0)}"/>` +
+      `<text dy="-8"><textPath href="#plate-reach-${index}">${reach.clause}</textPath></text>` +
+      `<circle class="pmark" cx="${reach.at}" cy="${y.toFixed(1)}" r="5.5"/>` +
+      `<text class="pname" x="${reach.at + 13}" y="${(y + 31).toFixed(1)}">${reach.table.toUpperCase()}</text>`;
+  }).join('');
+  const foot = head + PLATE_REACH[PLATE_REACH.length - 1].down;
+  return `<div class="plate"><svg viewBox="0 0 ${width} ${height}" role="img" ` +
+    `aria-label="owners.findAll(Owner_.city.name eq &quot;Sunnyvale&quot;) runs one SELECT statement. Its FROM clause reaches the owner table, its first INNER JOIN the city table and its second INNER JOIN the country table.">` +
+    `<rect class="pmark" x="0" y="8" width="8" height="8"/>` +
+    `<text class="pcall" x="18" y="17">owners.findAll(Owner_.city.name eq <tspan class="pq">"Sunnyvale"</tspan>)</text>` +
+    `<text x="0" y="45"><tspan class="pk">SELECT</tspan> o.id, o.first_name, o.last_name, o.city_id, c.name, c.population, c.country_id, co.name</text>` +
+    `<line class="prule" x1="0" y1="${head}" x2="${width}" y2="${head}"/>` +
+    reaches +
+    `<text x="0" y="${foot + 30}"><tspan class="pk">WHERE</tspan> c.name = <tspan class="pq">?</tspan></text>` +
+    `<text class="pline" x="${width}" y="${height - 50}">ONE CALL.</text>` +
+    `<text class="pline ol" x="${width}" y="${height - 6}">ONE STATEMENT.</text>` +
+    `</svg></div>`;
+}
+
 const VS_ORDER = ['hibernate', 'jooq', 'exposed', 'exposedDao', 'ktorm', 'jimmer', 'jdbc'];
 const VS_DEFAULT = 'hibernate';
+
+// A benchmark figure as markup: its number filled, the words around it in
+// outline ("11" filled and "of 12" in outline, "Within" in outline and "12%"
+// filled). See .bnum .ol in the CSS.
+function figureHtml(figure) {
+  const [, before, number, after] = /^(\D*)(\d+%?)(.*)$/.exec(figure);
+  const outline = (text, place) => (text.trim() ? `<span class="ol${place}">${esc(text)}</span>` : '');
+  return outline(before, ' pre') + esc(number) + outline(after, '');
+}
+
+// The plot beside the first figure (see .trace in the CSS). It reads the same
+// results the benchmarks page tabulates: the median time per operation of each
+// workload, here as a multiple of the hand-written JDBC time for that workload.
+// The workloads run top to bottom from Storm's smallest multiple to its
+// largest, in one order for every comparison, so Storm's trace stays where it
+// is while the other library's changes.
+// The scale is logarithmic, as suits a multiple: twice as slow is the same
+// distance anywhere on it, and the stretch just above JDBC, where most of the
+// results lie, gets the room.
+const TRACE_MIN = 0.75, TRACE_MAX = 3;
+const TRACE_TICKS = [1, 1.5, 2, 3];
+const multiple = (workload, library) => workload.results[library][0] / workload.results.jdbc[0];
+const TRACE_ROWS = [...WORKLOADS].sort((a, b) => multiple(a, 'storm') - multiple(b, 'storm'));
+const traceX = (value) => (Math.log(value / TRACE_MIN) / Math.log(TRACE_MAX / TRACE_MIN)) * 100;
+const tracePoints = (library) =>
+  TRACE_ROWS.map((workload, row) => [traceX(multiple(workload, library)), ((row + 0.5) / TRACE_ROWS.length) * 100]);
+const traceLine = (points) =>
+  `<polyline points="${points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')}"/>`;
+const traceDots = (points, kind) =>
+  points.map(([x, y]) => `<i class="tdot ${kind}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%"></i>`).join('');
+// The ground where the other library is the slower one, as a polygon: down
+// whichever trace lies further right, with the point where the two cross
+// added, and back up Storm's. Where Storm is the slower one both ways run
+// along Storm's trace, so nothing is enclosed there.
+function traceLead(storm, other) {
+  const down = [];
+  for (let row = 0; row < storm.length; row++) {
+    const lead = other[row][0] - storm[row][0];
+    down.push(lead > 0 ? other[row] : storm[row]);
+    if (row + 1 === storm.length) break;
+    const next = other[row + 1][0] - storm[row + 1][0];
+    if ((lead > 0) !== (next > 0)) {
+      const along = lead / (lead - next);
+      down.push([
+        storm[row][0] + (storm[row + 1][0] - storm[row][0]) * along,
+        storm[row][1] + (storm[row + 1][1] - storm[row][1]) * along,
+      ]);
+    }
+  }
+  return [...down, ...[...storm].reverse()].map(([x, y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(',');
+}
+const traceLabel = (key) =>
+  'Median time per operation on each of the twelve workloads, as a multiple of hand-written JDBC: Storm' +
+  (key === 'jdbc' ? '.' : ` against ${VS[key].label}.`);
+function traceHtml(selected) {
+  const storm = tracePoints('storm');
+  const layers = VS_ORDER.filter((key) => key !== 'jdbc').map((key) => {
+    const other = tracePoints(key);
+    return `<div class="tlayer" data-trace="${key}"${key === selected ? '' : ' hidden'}>` +
+      `<div class="tlead" style="clip-path:polygon(${traceLead(storm, other)})"></div>` +
+      `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${traceLine(other)}</svg>` +
+      traceDots(other, 'other') + `</div>`;
+  }).join('');
+  const ticks = TRACE_TICKS.map((tick) =>
+    `<span style="left:${traceX(tick).toFixed(2)}%">${tick === 1 ? 'JDBC' : tick + '×'}</span>`).join('');
+  const grid = TRACE_TICKS.map((tick) =>
+    `<i class="tgrid${tick === 1 ? ' base' : ''}" style="left:${traceX(tick).toFixed(2)}%"></i>`).join('');
+  return `<div class="trace" role="img" aria-label="${escAttr(traceLabel(selected))}">` +
+    `<div class="tkeys" aria-hidden="true"><span class="tkey"><i class="tdot us"></i>Storm</span>` +
+    `<span class="tkey tother"${selected === 'jdbc' ? ' hidden' : ''}><i class="tdot other"></i><span class="tname">${esc(VS[selected === 'jdbc' ? VS_DEFAULT : selected].label)}</span></span></div>` +
+    `<div class="taxis" aria-hidden="true">${ticks}</div>` +
+    `<div class="tnames" aria-hidden="true">${TRACE_ROWS.map((workload) => `<span>${esc(workload.title)}</span>`).join('')}</div>` +
+    `<div class="tplot" aria-hidden="true">${grid}${layers}` +
+    `<svg class="tus" viewBox="0 0 100 100" preserveAspectRatio="none">${traceLine(storm)}</svg>${traceDots(storm, 'us')}</div>` +
+    `<div class="tfoot" aria-hidden="true">Time per operation as a multiple of hand-written JDBC. Further left is faster.</div>` +
+    `</div>`;
+}
 
 function buildBody(version) {
   const chips = VS_ORDER.map(
@@ -634,25 +850,29 @@ function buildBody(version) {
       `<button type="button" data-vs="${key}" aria-pressed="${key === VS_DEFAULT}">${esc(VS[key].label)}</button>`
   ).join('');
 
-  // The tab row is rendered here rather than built by the effect, so the
-  // control exists on first paint and the row below the editor never jumps.
+  // The index is rendered here rather than built by the effect, so the control
+  // exists on first paint. Each entry carries its number: the scenes build on
+  // one another in this order (set the agent up, define entities, query them).
+  // A scene's caption, the one line on what it shows, is the entry's tooltip.
   const tabs = SCENES.map(
     (s, i) =>
       `<button type="button" class="s" role="tab" id="stab-${i}" aria-controls="scene-panel"` +
-      ` aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${esc(s.name)}</button>`
+      ` aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" title="${escAttr(s.caption)}">` +
+      `<span class="sn" aria-hidden="true">0${i + 1}</span>${esc(s.name)}</button>`
   ).join('');
 
   const d = VS[VS_DEFAULT];
   const card = (slot) =>
-    `<div class="card bcard bench"><div class="bface bback" data-slot="${slot}">` +
-    `<div class="bnum">${esc(d[slot][0])}</div>` +
-    `<h3>${esc(d[slot][1])}</h3>` +
-    `<p><span class="btext">${esc(d[slot][2])}</span></p>` +
+    `<div class="bcard"><div class="bback${slot === 'speed' ? ' lead' : ''}" data-slot="${slot}">` +
+    `<div class="bnum">${figureHtml(d[slot][0])}</div>` +
+    `<div class="bcopy"><h3>${esc(d[slot][1])}</h3>` +
+    `<p><span class="btext">${esc(d[slot][2])}</span></p></div>` +
+    `<div class="bmeter">${slot === 'speed' ? traceHtml(VS_DEFAULT) : meter(d[slot][0], d.label)}</div>` +
     `</div></div>`;
 
   return `
 <nav><div class="wrap nav">
-  <div class="brand"><img class="logo" src="/img/storm-light.png" alt="Storm" /><span>ST<b>/ORM</b></span><span class="tech-tag">Kotlin 2.0–2.5</span></div>
+  <div class="brand"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span><span class="tech-tag">Kotlin 2.0–2.5</span></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
@@ -669,52 +889,46 @@ function buildBody(version) {
 </div></nav>
 
 <header>
-<picture class="heroart" aria-hidden="true">
-  <source media="(max-width:1200px)" type="image/avif" srcset="/img/hero/orm-home-tablet.avif" />
-  <source media="(max-width:1200px)" type="image/webp" srcset="/img/hero/orm-home-tablet.webp" />
-  <source type="image/avif" srcset="/img/hero/orm-home-desktop.avif" />
-  <img src="/img/hero/orm-home-desktop.webp" alt="" width="1600" height="900" decoding="async" fetchpriority="high" />
-</picture>
+${stormFieldHtml('home', {low: 190})}
 <div class="wrap">
   <h1>
     <span class="hline">Radically Simple. Fast.</span>
-    <span class="hline grad">ST<span class="slash">/</span>ORM for Kotlin.</span>
+    <span class="hline">ST<span class="mark-slash">/</span>ORM <span class="ol">for Kotlin.</span></span>
   </h1>
   <p class="sub sub-lead">A modern alternative to Hibernate, built for agentic coding and performance.</p>
-  <p class="sub" style="max-width:940px">Your data class is the type-safe model. Your agent gets the exact details it needs to act on, and your queries generally run faster than with any other ORM.</p>
+  <p class="sub" style="max-width:700px">Your data class is the type-safe model. Your agent gets the exact details it needs to act on, and your queries generally run faster than with any other ORM.</p>
   <div class="cta hero-cta">
     <a href="/quickstart" class="btn primary go">Try it in 5 minutes →</a>
     <a href="/comparison" class="btn">Compare with your ORM</a>
   </div>
 
   <div class="stage">
-    <div class="editor">
-      <div class="ebar">
-        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-        <span class="fname" id="fname">Entities.kt</span>
-        <button type="button" class="sqlbtn" id="sqlbtn" aria-expanded="false" aria-controls="sqlpanel" style="display:none"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span id="sqlbtntext">Show SQL</span></button>
-        <button type="button" class="sqlbtn clicopy" id="copybtn" data-copy="${escAttr(CLI_INIT)}" aria-label="Copy command: ${escAttr(CLI_INIT)}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="cptext">Copy command</span></button>
-      </div>
-      <div class="codearea" id="scene-panel" role="tabpanel" aria-labelledby="stab-0" tabindex="0">
-        <div class="gutter" id="gutter"></div>
-        <pre id="code"></pre>
-        <div id="benefits" class="bgrid"></div>
-      </div>
-      <div class="statusbar">
-        <span id="status"><svg class="ck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span id="statustext"></span></span>
-        <span class="sqllabel"><span class="ar">↳</span> generated sql</span>
-      </div>
-      <div class="sqlconsole">
-        <pre id="sqlpanel"></pre>
+    <div class="index">
+      <h2 class="glance" id="glance">Storm at a glance</h2>
+      <div class="scenes" id="scenes" role="tablist" aria-labelledby="glance" aria-orientation="vertical">${tabs}</div>
+    </div>
+    <div class="exhibit">
+      <div class="editor">
+        <div class="ebar">
+          <span class="fname" id="fname">${esc(SCENES[0].file)}</span>
+          <button type="button" class="sqlbtn clicopy" id="copybtn" data-copy="${escAttr(CLI_INIT)}" aria-label="Copy command: ${escAttr(CLI_INIT)}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="cptext">Copy command</span></button>
+        </div>
+        <div class="codearea" id="scene-panel" role="tabpanel" aria-labelledby="stab-0" tabindex="0">
+          <pre id="code"></pre>
+          <div id="benefits" class="bgrid"></div>
+        </div>
+        <button type="button" class="sqlbar" id="sqlbtn" aria-expanded="false" aria-controls="sqlpanel" style="display:none"><span class="ar" aria-hidden="true">↳</span><span id="sqlbtntext">Show the SQL this runs</span></button>
+        <div class="sqlconsole">
+          <pre id="sqlpanel"></pre>
+        </div>
       </div>
     </div>
-    <div class="scenes" id="scenes" role="tablist" aria-label="Code examples">${tabs}</div>
   </div>
 </div></header>
 
-<section style="padding-top:48px;padding-bottom:30px"><div class="wrap">
-  <div class="vs-chips" role="group" aria-labelledby="vs-label"><span class="vs-label" id="vs-label">Benchmark against</span>${chips}<a class="vs-bench" href="/benchmarks">See the benchmarks →</a></div>
-  <div class="three" aria-live="polite">
+<section class="bench"><div class="wrap">
+  <div class="vs-chips" role="group" aria-labelledby="vs-label"><span class="vs-label label" id="vs-label">Benchmark against</span>${chips}<a class="vs-bench" href="/benchmarks">See the benchmarks →</a></div>
+  <div class="readout" aria-live="polite">
     ${card('speed')}
     ${card('entities')}
     ${card('queries')}
@@ -722,23 +936,27 @@ function buildBody(version) {
 </div></section>
 
 <section class="agents" id="agents"><div class="wrap">
-  <div class="alabel">Agentic coding</div>
-  <h2>Good for your agent. Good for you.</h2>
+  <div class="split">
+  <div class="split-head">
+  <h2><span class="hline">Good for your agent.</span> <span class="hline ol">Good for you.</span></h2>
   <p class="lede">A coding agent is only as right as what it can read. In Storm every detail lives in the model: your data classes define the tables, keys and relations, and the queries follow from them. Underneath is a thin layer over JDBC, so nothing sits between the model and the database. The agent reads the model and has everything it needs, and the code it reads is exactly what runs.</p>
-  <div class="three">
-    <div class="card">
+  </div>
+  <div class="points">
+    <div class="point">
       <h3>What you see is what runs</h3>
       <p>No proxies, no lazy loading, no persistence context, no flush. An entity is a value, and every database call is a visible line of code. Nothing happens that the agent cannot see.</p>
     </div>
-    <div class="card">
+    <div class="point">
       <h3>All in one place</h3>
       <p>One data class is the table, its keys and its relations. No second table definition beside it, and no session state deciding at runtime what a field holds. The agent reads one file and has the full picture.</p>
     </div>
-    <div class="card">
+    <div class="point">
       <h3>Queries come from the domain</h3>
       <p>Your entities already give you one-line, type-safe queries across relations, with the whole graph loaded in one statement. Less for the agent to write, and fewer joins and mappings to get wrong.</p>
     </div>
   </div>
+  </div>
+  ${plateHtml()}
   <div class="agentkit">
     <div class="akcopy">
       <h3>Set up your agent in one minute</h3>
@@ -756,7 +974,7 @@ function buildBody(version) {
   </div>
 </div></section>
 
-<div class="wrap dbstrip">
+<div class="dbband"><div class="wrap dbstrip">
   <div class="strips">
     <div class="strip-col">
       <div class="db-label">Optimized for</div>
@@ -771,9 +989,9 @@ function buildBody(version) {
       </div>
     </div>
   </div>
-</div>
+</div></div>
 
-<section class="adopt" style="padding-top:64px"><div class="wrap">
+<section class="adopt"><div class="wrap">
   <h2>Evaluating Storm for production</h2>
   <p class="lede">Storm is developed and maintained as an independent open-source project. Applications built with Storm have been running in commercial production since May 2024, supporting services delivered to some of the world’s largest technology companies.</p>
 
@@ -798,18 +1016,18 @@ function buildBody(version) {
   </div>
 
   <div class="scope">
-    <div class="card">
+    <div class="srow">
       <h3>Databases</h3>
       <p>Dialect modules for PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, SQLite and H2, each with its own upsert, paging and identity handling. Any other JDBC database runs on the generic dialect.</p>
       <a href="/docs/dialects">Dialect support →</a>
     </div>
-    <div class="card">
+    <div class="srow">
       <h3>Integrations</h3>
       <p>Spring Boot 3 and 4 (starter, auto-configuration, repository scanning, test slices), Ktor (plugin, coroutine-native transactions), GraalVM native images, Micrometer metrics, Jackson and kotlinx.serialization.</p>
       <a href="/docs/spring-integration">Spring integration →</a>
       <a href="/docs/ktor-integration">Ktor integration →</a>
     </div>
-    <div class="card">
+    <div class="srow">
       <h3>Questions and feedback</h3>
       <p>Ask in Discord for a quick answer, or open a discussion when it is worth keeping searchable. Feedback on the docs and the quickstart is especially welcome.</p>
       <a href="${DISCORD}" target="_blank" rel="noopener">Join the Discord →</a>
@@ -818,7 +1036,6 @@ function buildBody(version) {
   </div>
 
   <div class="contact" id="contact">
-    <div class="clabel">Get in touch</div>
     <h3>Talk to the engineers behind Storm</h3>
     <p>Evaluating Storm for your team or project, stuck on a mapping, or missing a feature? Write to us directly.</p>
     <p>Already using Storm? Tell us what you built, and we will gladly list your company or project on this site.</p>
@@ -826,7 +1043,7 @@ function buildBody(version) {
   </div>
 
   <div class="verify">
-    <div class="vlabel">Check it yourself</div>
+    <div class="vlabel label">Check it yourself</div>
     <div class="vlinks">
       <a href="${GH}/releases" target="_blank" rel="noopener">Releases</a>
       <a href="${GH}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
@@ -840,10 +1057,8 @@ function buildBody(version) {
   </div>
 </div></section>
 
-<footer><div class="wrap foot">
-  <div class="brand"><img class="logo" src="/img/storm-light.png" alt="Storm" /></div>
-  <div class="links"><a href="/">orm.st</a><a href="/quickstart">Quickstart</a><a href="/docs/ai">Agentic coding</a><a href="/docs/">Documentation</a><a href="/tutorials/">Tutorials</a><a href="/templates/">Templates</a><a href="/examples/">Examples</a><a href="/comparison">Comparison</a><a href="/benchmarks">Benchmarks</a><a href="/blog/">Blog</a><a href="${GH}" target="_blank" rel="noopener">GitHub</a><a href="${DISCORD}" target="_blank" rel="noopener">Discord</a></div>
-</div></footer>
+<footer>
+<div class="bigmark" aria-hidden="true">ST<span class="mark-slash">/</span>ORM</div></footer>
 `;
 }
 
@@ -856,6 +1071,7 @@ const DESC =
 export default function Home() {
   const {siteConfig} = useDocusaurusContext();
   const version = siteConfig.customFields?.stormVersion || '0.0.0';
+  useStormField();
 
   useEffect(() => {
     // ---- benchmark comparison: manual selection only, Hibernate by default ----
@@ -869,7 +1085,16 @@ export default function Home() {
       vsCards.forEach((card) => {
         const back = card.querySelector('.bback');
         const [num, cap, text] = data[back.dataset.slot];
-        back.querySelector('.bnum').textContent = num;
+        back.querySelector('.bnum').innerHTML = figureHtml(num);
+        if (back.dataset.slot === 'speed') {
+          // The plot is drawn once with every comparison in it; show this one.
+          back.querySelectorAll('.tlayer').forEach((layer) => { layer.hidden = layer.dataset.trace !== key; });
+          back.querySelector('.trace').setAttribute('aria-label', traceLabel(key));
+          back.querySelector('.tother').hidden = key === 'jdbc';
+          if (key !== 'jdbc') back.querySelector('.tname').textContent = data.label;
+        } else {
+          back.querySelector('.bmeter').innerHTML = meter(num, data.label);
+        }
         back.querySelector('h3').textContent = cap;
         back.querySelector('.btext').textContent = text;
       });
@@ -915,23 +1140,23 @@ export default function Home() {
       return [chip, onCopy];
     });
 
-    const codeEl=document.getElementById('code'), gutEl=document.getElementById('gutter'),
+    const codeEl=document.getElementById('code'),
           fnameEl=document.getElementById('fname'), scenesEl=document.getElementById('scenes'),
-          statusEl=document.getElementById('status'), statusTextEl=document.getElementById('statustext'),
           benefitsEl=document.getElementById('benefits'), codeareaEl=document.getElementById('scene-panel');
     if(!codeEl) return;
 
-    // ---- "Show SQL": reveals the generated SQL for the current scene ----
+    // ---- the SQL bar: reveals the generated SQL for the current scene ----
     const copyBtn=document.getElementById('copybtn');
     const editorEl=document.querySelector('.storm-home .editor'), sqlBtn=document.getElementById('sqlbtn'),
           sqlBtnText=document.getElementById('sqlbtntext'), sqlPanel=document.getElementById('sqlpanel');
+    const SQL_SHOW='Show the SQL this runs', SQL_HIDE='Hide the SQL';
     let showSql=false, curIdx=0;
     function renderSql(){ sqlPanel.innerHTML=SQL[curIdx]||'<span class="sqlc">-- no query</span>'; sqlPanel.scrollLeft=0; }
     function onSqlClick(){
       showSql=!showSql;
       editorEl.classList.toggle('show-sql',showSql);
       sqlBtn.setAttribute('aria-expanded',showSql?'true':'false');
-      sqlBtnText.textContent=showSql?'Hide SQL':'Show SQL';
+      sqlBtnText.textContent=showSql?SQL_HIDE:SQL_SHOW;
       if(showSql) renderSql();
     }
     sqlBtn.addEventListener('click',onSqlClick);
@@ -951,7 +1176,6 @@ export default function Home() {
       if(cursor)out+='<span class="cursor"></span>';
       return out;
     }
-    function setGutter(text){const lines=text.split('\n').length;let g='';for(let i=1;i<=lines;i++)g+='<div>'+i+'</div>';gutEl.innerHTML=g;}
 
     const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // `gen` invalidates an in-flight animation when the visitor picks another
@@ -987,7 +1211,7 @@ export default function Home() {
         if(sc.copy){ copyBtn.dataset.copy=sc.copy; copyBtn.setAttribute('aria-label','Copy command: '+sc.copy); }
       }
       sqlBtn.setAttribute('aria-expanded',hasSql&&showSql?'true':'false');
-      sqlBtnText.textContent=showSql?'Hide SQL':'Show SQL';
+      sqlBtnText.textContent=showSql?SQL_HIDE:SQL_SHOW;
       editorEl.classList.toggle('show-sql',hasSql&&showSql);
       if(hasSql&&showSql) renderSql();
       tabs.forEach((t,i)=>{
@@ -996,7 +1220,6 @@ export default function Home() {
       });
       codeareaEl.setAttribute('aria-labelledby','stab-'+idx);
       fnameEl.textContent=sc.file;
-      statusEl.classList.remove('show');
 
       // Principles scene: render the grid of tiles instead of typed code.
       if(sc.grid){
@@ -1013,14 +1236,11 @@ export default function Home() {
             await wait(70);
           }
         }
-        if(myGen!==gen) return;
-        statusTextEl.textContent=sc.caption;statusEl.classList.add('show');
         return;
       }
       codeareaEl.classList.remove('show-benefits');
 
       const text=fullText(sc.code);
-      setGutter(text);
       // Rewind the horizontal scroller before writing. Desktop resets it for
       // free (the near-empty first render collapses scrollWidth, clamping
       // scrollLeft to 0), but iOS Safari keeps the stale offset when content
@@ -1033,7 +1253,6 @@ export default function Home() {
       // snippet immediately: complete content, not a slower animation.
       if(reduce||!animate){
         codeEl.innerHTML=render(sc.code,text.length,false);
-        statusTextEl.textContent=sc.caption;statusEl.classList.add('show');
         return;
       }
 
@@ -1066,13 +1285,12 @@ export default function Home() {
       if(myGen!==gen) return;
       codeEl.innerHTML=render(sc.code,text.length,false);
       codeEl.scrollLeft=0; // settle the finished snippet at its line starts
-      await wait(360);
-      if(myGen!==gen) return;
-      statusTextEl.textContent=sc.caption;statusEl.classList.add('show');
     }
 
-    // Roving tabindex: Left/Right (and Home/End) move between tabs and open the
-    // one that lands, which is what the tabs pattern expects.
+    // Roving tabindex: the arrow keys (and Home/End) move between tabs and open
+    // the one that lands, which is what the tabs pattern expects. Both pairs of
+    // arrows work, because the index is a column on wide screens and a row on
+    // narrow ones.
     function selectTab(i,{focus=false}={}){
       play(i,{fast:true});
       if(focus) tabs[i].focus();
@@ -1082,8 +1300,8 @@ export default function Home() {
       const onKey = (e) => {
         const last = tabs.length - 1;
         let next = null;
-        if (e.key === 'ArrowRight') next = i === last ? 0 : i + 1;
-        else if (e.key === 'ArrowLeft') next = i === 0 ? last : i - 1;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = i === last ? 0 : i + 1;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = i === 0 ? last : i - 1;
         else if (e.key === 'Home') next = 0;
         else if (e.key === 'End') next = last;
         if (next === null) return;
@@ -1174,7 +1392,7 @@ export default function Home() {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>

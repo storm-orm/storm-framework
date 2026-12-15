@@ -1,104 +1,14 @@
 import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
+import {stormFieldHtml, useStormField} from '../components/storm/stormField';
+import {LIBS, WORKLOADS} from '../components/benchmarks/workloads';
 import {
-  TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles, editor, clonebar, heroArt,
+  TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles, editor, clonebar,
   K, T, S, C, F, N, A, P, QK, QQ, QC,
 } from '../components/tutorial/tutorialTheme';
 
 const TITLE = 'Benchmarks · ST/ORM vs Hibernate, jOOQ, Exposed, Ktorm and Jimmer';
 const DESC = 'Across this reproducible latency suite Storm takes five of twelve workloads outright, is in the leading group on ten, and is top three on all twelve. No other framework matches that consistency.';
-
-// Results from the reproducible suite: one tuned PostgreSQL 17 container over TCP, JMH,
-// 5 forks, 5x3s measured iterations, single thread. Values are the median fork in us/op, with
-// the fork range [fastest–slowest] in brackets (see the benchmark repository's methodology). Rows are same-session comparisons; the bare SELECT 1 baseline measured ~141 us
-// on this runner.
-const LIBS = {
-  jdbc: {name: 'JDBC', cls: 'jdbc'},
-  storm: {name: 'Storm', cls: 'storm'},
-  hibernate: {name: 'Hibernate', cls: ''},
-  jooq: {name: 'jOOQ', cls: ''},
-  exposed: {name: 'Exposed', cls: ''},
-  exposedDao: {name: 'Exposed DAO', cls: ''},
-  ktorm: {name: 'Ktorm', cls: ''},
-  jimmer: {name: 'Jimmer', cls: ''},
-};
-
-const WORKLOADS = [
-  {
-    id: 'singleRowById',
-    title: 'Primary key lookup',
-    desc: 'Load one visit by primary key. The purest round-trip test: one query, one row.',
-    results: {jdbc: [148.2, 147.7, 149.0], storm: [157.0, 155.3, 157.1], jimmer: [165.8, 163.8, 167.2], jooq: [175.3, 173.7, 178.4], ktorm: [181.9, 181.3, 183.1], hibernate: [182.9, 172.2, 183.9], exposed: [292.4, 289.2, 294.7], exposedDao: [307.6, 299.2, 308.3]},
-    mark: ['exposed', 'exposedDao'],
-    note: '† Transaction overhead.',
-  },
-  {
-    id: 'projection',
-    title: 'Projection',
-    desc: 'Three columns across three tables into a flat DTO, one hundred rows.',
-    results: {jdbc: [940.6, 935.4, 946.6], storm: [984.4, 981.0, 988.7], jimmer: [984.8, 975.9, 996.8], ktorm: [1001.4, 996.2, 1029.0], jooq: [1006.2, 999.6, 1009.0], hibernate: [1022.9, 1016.2, 1040.9], exposed: [1131.0, 1128.6, 1132.8], exposedDao: [1146.3, 1143.8, 1188.6]},
-  },
-  {
-    id: 'multiStatement',
-    title: 'Create then amend',
-    desc: 'Insert a visit, then amend it by its generated key, in one transaction.',
-    results: {jdbc: [529.7, 528.9, 532.0], storm: [564.2, 560.6, 565.4], exposed: [566.6, 562.8, 568.0], ktorm: [583.6, 582.3, 584.9], jimmer: [588.8, 583.5, 597.6], exposedDao: [616.0, 612.6, 621.9], hibernate: [687.7, 643.7, 917.0], jooq: [694.3, 693.5, 763.7]},
-  },
-  {
-    id: 'updateById',
-    title: 'Read, modify, update',
-    desc: 'Read one owner, change one field, persist atomically with one UPDATE.',
-    results: {jdbc: [454.0, 449.6, 470.3], storm: [471.8, 462.0, 497.2], exposed: [475.4, 472.2, 476.0], jimmer: [505.4, 502.9, 511.3], ktorm: [511.4, 504.2, 512.8], hibernate: [539.4, 486.9, 548.4], jooq: [615.1, 612.8, 624.4], exposedDao: [721.7, 535.7, 837.9]},
-  },
-  {
-    id: 'dynamic',
-    title: 'Dynamic query',
-    desc: 'A filtered search assembled at runtime from a cycling set of optional predicates.',
-    results: {jdbc: [778.7, 762.3, 794.9], hibernate: [924.4, 919.6, 927.5], storm: [936.8, 930.8, 940.0], jimmer: [954.4, 953.9, 961.1], ktorm: [965.2, 938.2, 972.5], jooq: [965.3, 962.0, 986.0], exposed: [1077.4, 1075.1, 1081.6], exposedDao: [1087.4, 1083.3, 1088.7]},
-  },
-  {
-    id: 'graphInsert',
-    title: 'Graph insert',
-    desc: 'Write 20 owner-to-pet-to-visit graphs, generated keys threaded level to level.',
-    results: {jdbc: [2239.3, 2227.2, 2292.8], ktorm: [2418.6, 2391.0, 2446.0], storm: [2450.7, 2435.4, 2479.1], jooq: [2601.7, 2558.4, 2647.6], jimmer: [3166.3, 3143.4, 3259.5], hibernate: [3185.3, 3158.8, 3197.6], exposed: [3338.5, 3305.1, 3445.5], exposedDao: [3418.3, 3326.5, 3433.9]},
-  },
-  {
-    id: 'objectGraph',
-    title: 'Object graph',
-    desc: 'Load the owners of a city, each with their list of pets, grouped one-to-many.',
-    results: {jooq: [845.5, 842.1, 852.1], jdbc: [1038.8, 1038.0, 1043.3], storm: [1152.7, 1146.1, 1160.6], exposed: [1325.1, 1319.0, 1330.9], hibernate: [1530.5, 1492.4, 1738.1], jimmer: [1574.4, 1563.8, 1591.4], exposedDao: [1830.7, 1820.6, 1838.4], ktorm: [1960.3, 1947.5, 2022.5]},
-  },
-  {
-    id: 'batchInsert',
-    title: 'Batch insert',
-    desc: 'Insert 100 visits atomically and fetch their database-generated keys.',
-    results: {jdbc: [3204.5, 3152.4, 3266.2], storm: [3276.0, 3248.2, 3280.1], jooq: [3548.1, 3504.8, 3574.5], ktorm: [3857.9, 3464.6, 4038.9], jimmer: [4524.7, 4491.0, 4582.6], hibernate: [4738.6, 4688.9, 4795.1], exposed: [4980.2, 4956.4, 5007.8], exposedDao: [5255.9, 5188.6, 5305.6]},
-  },
-  {
-    id: 'keyset',
-    title: 'Keyset pagination',
-    desc: 'One page of 20 rows by keyset (seek) pagination, object graph materialized.',
-    results: {jdbc: [382.8, 381.7, 387.9], storm: [456.4, 448.4, 465.7], hibernate: [484.4, 478.8, 500.1], jooq: [501.3, 497.7, 531.0], exposed: [583.8, 575.6, 587.8], jimmer: [697.5, 692.0, 710.6], exposedDao: [814.1, 803.4, 817.5], ktorm: [1017.2, 1009.0, 1025.2]},
-  },
-  {
-    id: 'joinWithMapping10',
-    title: 'Three-table join · 10 rows',
-    desc: 'Load pets with owner and city hydrated through a single three-table join.',
-    results: {jdbc: [620.2, 617.0, 636.8], jimmer: [638.8, 635.1, 653.9], storm: [659.5, 652.0, 670.7], hibernate: [687.7, 672.0, 698.4], jooq: [708.1, 706.3, 716.4], exposedDao: [758.8, 754.1, 761.3], ktorm: [791.3, 783.7, 793.7], exposed: [821.3, 813.4, 824.2]},
-  },
-  {
-    id: 'joinWithMapping100',
-    title: 'Three-table join · 100 rows',
-    desc: 'The same join at 100 rows. Hydration cost starts to separate the field.',
-    results: {jdbc: [724.5, 720.0, 732.3], storm: [837.7, 831.4, 838.7], jimmer: [962.9, 948.6, 969.5], jooq: [987.1, 973.8, 1141.0], exposed: [1002.4, 999.7, 1006.6], hibernate: [1011.1, 1008.8, 1014.7], ktorm: [1204.1, 1195.6, 1210.0], exposedDao: [1834.9, 1823.6, 1866.8]},
-  },
-  {
-    id: 'joinWithMapping1000',
-    title: 'Three-table join · 1,000 rows',
-    desc: 'The same join at 1,000 rows. Row mapping now dominates the round trip.',
-    results: {jdbc: [2289.2, 2274.8, 2295.8], storm: [3017.8, 3007.6, 3079.2], exposed: [3670.5, 3626.3, 3691.4], jooq: [4390.5, 4308.6, 4405.9], hibernate: [4691.0, 4661.9, 4715.5], jimmer: [5363.6, 5295.7, 5448.4], exposedDao: [6355.2, 6272.5, 6450.5], ktorm: [6729.6, 6594.7, 6747.5]},
-  },
-];
 
 function fmt(v) {
   return v >= 1000 ? (v / 1000).toFixed(2) + ' ms' : Math.round(v) + ' µs';
@@ -1362,12 +1272,13 @@ const CODE_GINSERT_JIMMER = [
 ].join('\n');
 
 // ---- Relative line chart: every workload as a multiple of the JDBC baseline. Storm carries the
-// gradient; the other frameworks render in shades of gray and light up from the legend. Frameworks
+// accent; the other frameworks render in shades of gray and light up from the legend. Frameworks
 // within 3% of the fastest share the lead: differences that small are within run-to-run variation.
 const CHART_LIBS = ['storm', 'hibernate', 'jooq', 'exposed', 'exposedDao', 'ktorm', 'jimmer'];
+const CHART_STORM = '#ffd60a';
 const CHART_GRAYS = {
-  hibernate: '#b6b6c0', jooq: '#a2a2ad', exposed: '#8d8d99', exposedDao: '#6f6f7a',
-  ktorm: '#7e7e89', jimmer: '#9898a2',
+  hibernate: '#b4bec4', jooq: '#9faab1', exposed: '#8a969e', exposedDao: '#6c7880',
+  ktorm: '#7b878f', jimmer: '#959fa6',
 };
 const CHART_LABELS = {
   singleRowById: 'PK lookup', joinWithMapping10: 'join·10', joinWithMapping100: 'join·100',
@@ -1423,14 +1334,14 @@ function lineChartHtml() {
 
   const series = CHART_LIBS.map((lib) => {
     const pts = chartWorkloads.map((w, i) => `${x(i).toFixed(1)},${y(ratio(w, lib)).toFixed(1)}`).join(' ');
-    const stroke = lib === 'storm' ? 'url(#bmlcg)' : CHART_GRAYS[lib];
+    const stroke = lib === 'storm' ? CHART_STORM : CHART_GRAYS[lib];
     const dots = chartWorkloads.map((w, i) => {
       const r = ratio(w, lib);
-      return `<circle class="bm-lc-dot" data-lib="${lib}" cx="${x(i).toFixed(1)}" cy="${y(r).toFixed(1)}" r="${lib === 'storm' ? 3.4 : 2.6}" fill="${lib === 'storm' ? '#818cf8' : CHART_GRAYS[lib]}"><title>${LIBS[lib].name} · ${CHART_LABELS[w.id]} · ${r.toFixed(2)}× JDBC (${fmt(w.results[lib][0])})</title></circle>`;
+      return `<circle class="bm-lc-dot" data-lib="${lib}" cx="${x(i).toFixed(1)}" cy="${y(r).toFixed(1)}" r="${lib === 'storm' ? 3.4 : 2.6}" fill="${lib === 'storm' ? CHART_STORM : CHART_GRAYS[lib]}"><title>${LIBS[lib].name} · ${CHART_LABELS[w.id]} · ${r.toFixed(2)}× JDBC (${fmt(w.results[lib][0])})</title></circle>`;
     }).join('');
     // Each line carries its own name at its right end; the label rides in the series group and
     // dims with it. endLabelY (computed above) spreads any names that would otherwise overprint.
-    const endLabel = `<text class="bm-lc-endlab${lib === 'storm' ? ' storm' : ''}" x="${W - m.r + 10}" y="${(endLabelY[lib] + 3.5).toFixed(1)}" fill="${lib === 'storm' ? 'url(#bmlcg)' : CHART_GRAYS[lib]}">${LIBS[lib].name}</text>`;
+    const endLabel = `<text class="bm-lc-endlab${lib === 'storm' ? ' storm' : ''}" x="${W - m.r + 10}" y="${(endLabelY[lib] + 3.5).toFixed(1)}" fill="${lib === 'storm' ? CHART_STORM : CHART_GRAYS[lib]}">${LIBS[lib].name}</text>`;
     return `<g class="bm-lc-series${lib === 'storm' ? ' storm' : ''}" data-lib="${lib}">
       <polyline class="bm-lc-line" points="${pts}" stroke="${stroke}"/>${dots}${endLabel}</g>`;
   }).join('\n');
@@ -1451,15 +1362,6 @@ function lineChartHtml() {
   return `<div class="bm-lc" id="bm-lc">
     <div class="bm-lc-head"><h3>Time relative to hand-written JDBC</h3><span class="bm-lc-hint">library ÷ JDBC · lower is faster</span></div>
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Each framework's time as a multiple of the JDBC baseline across the twelve workloads">
-      <defs><linearGradient id="bmlcs" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stop-color="#e6e9ef"/><stop offset="24%" stop-color="#b6bcc8"/>
-        <stop offset="48%" stop-color="#8b919d"/><stop offset="54%" stop-color="#7e848f"/>
-        <stop offset="74%" stop-color="#adb3bf"/><stop offset="92%" stop-color="#e2e5ec"/>
-        <stop offset="100%" stop-color="#9aa0ac"/>
-      </linearGradient>
-      <linearGradient id="bmlcg" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stop-color="#a78bfa"/><stop offset="55%" stop-color="#818cf8"/><stop offset="100%" stop-color="#7dd3fc"/>
-      </linearGradient></defs>
       ${grid}${yLabels}${xLabels}
       ${series}
       ${daggerMark}
@@ -1524,90 +1426,90 @@ export function wireBenchChart() {
 const BM_CSS = `
   .bm-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:22px;margin:26px 0 10px}
   @media(max-width:900px){.bm-grid{grid-template-columns:1fr}}
-  .bm-card{border:1px solid var(--border);background:var(--panel);border-radius:14px;padding:28px 30px 24px}
+  .bm-card{border:1px solid var(--border);background:var(--panel);padding:28px 30px 24px}
   .storm-tut .art .bm-card h3{margin:0 0 6px;font-size:15.5px;letter-spacing:.01em}
   .bm-desc{margin:0 0 24px;color:var(--muted);font-size:13px;line-height:1.55}
   .bm-card .bm-desc{min-height:2lh}
   .bm-row{display:grid;grid-template-columns:92px 1fr 70px 52px;align-items:center;gap:11px;margin:11px 0}
   .bm-name{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
-  .bm-track{height:9px;background:var(--panel-2);border-radius:5px;overflow:hidden;border:1px solid var(--border-soft)}
-  .bm-bar{display:block;height:100%;background:#414150;border-radius:4px}
+  .bm-track{height:9px;background:var(--panel-2);overflow:hidden;border:1px solid var(--border-soft)}
+  .bm-bar{display:block;height:100%;background:#3d4a53}
   .bm-row.jdbc .bm-name{color:var(--muted)}
-  .bm-row.jdbc .bm-bar{background:repeating-linear-gradient(45deg,#2b2b35,#2b2b35 4px,#20202a 4px,#20202a 8px)}
-  .bm-row.storm .bm-bar{background:linear-gradient(90deg,#a78bfa,#818cf8 55%,#7dd3fc)}
-  .bm-row.storm .bm-name{width:fit-content;background:linear-gradient(100deg,#a78bfa,#818cf8 55%,#7dd3fc);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
+  .bm-row.jdbc .bm-bar{background:repeating-linear-gradient(117deg,#3d4a53 0 2px,#1a232a 2px 5px)}
+  .bm-row.storm .bm-bar{background:var(--accent)}
+  .bm-row.storm .bm-name{color:var(--accent);font-weight:700}
   .bm-val{font-family:var(--mono);font-size:11.5px;color:var(--body);text-align:right;white-space:nowrap}
   .bm-val[data-range]{position:relative;cursor:help}
   .bm-val[data-range]::after{content:attr(data-range);position:absolute;bottom:calc(100% + 7px);right:0;white-space:nowrap;
-    background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-size:10.5px;color:var(--muted);
-    opacity:0;transform:translateY(3px);pointer-events:none;transition:opacity .12s ease,transform .12s ease;
-    box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:6}
+    background:var(--panel);border:1px solid var(--border);padding:5px 9px;font-size:10.5px;color:var(--muted);
+    opacity:0;transform:translateY(3px);pointer-events:none;transition:opacity .12s ease,transform .12s ease;z-index:6}
   .bm-val[data-range]:hover::after{opacity:1;transform:translateY(0)}
   .bm-delta{font-family:var(--mono);font-size:11px;color:var(--muted);justify-self:end;white-space:nowrap}
-  .bm-row.win .bm-delta{background:linear-gradient(100deg,#fcd34d,#eda921 55%,#d98a26);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
+  .bm-row.win .bm-delta{color:var(--accent);font-weight:700}
   .bm-note{margin:10px 0 0;color:var(--faint);font-size:12px}
   .bm-card:not(.bm-loc) .bm-note{font-size:10.5px}
   .bm-mark{color:var(--faint);font-size:9px;margin-left:2px}
-  .bm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:28px 0 6px}
+  .bm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:0 40px;margin:30px 0 6px;border-top:1px solid var(--border)}
   @media(max-width:900px){.bm-stats{grid-template-columns:1fr}}
-  .bm-stat{border:1px solid var(--border);background:var(--panel);border-radius:14px;padding:16px 18px}
-  .bm-stat b{display:block;font-size:22px;margin-bottom:4px}
-  .bm-stat span{color:var(--muted);font-size:13px;line-height:1.5}
+  .bm-stat{padding:16px 0 0}
+  .bm-stat b{display:block;font-family:var(--display);font-size:38px;font-weight:900;line-height:1;text-transform:uppercase;margin-bottom:6px}
+  .bm-stat > span{color:var(--body);font-size:14px;line-height:1.5}
   .bm-meta{color:var(--faint);font-size:12.5px;font-family:var(--mono);margin:8px 0 0}
   .storm-tut .art h2{margin:52px 0 14px}
   .storm-tut .art h3{margin:44px 0 10px}
   .storm-tut .art h3 + p{margin-top:0}
-  .bm-stat b{background:linear-gradient(100deg,#feeeb0,#fbbf24 55%,#f59e0b);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .bm-stat b{color:var(--accent)}
+  .bm-stat b .ol{-webkit-text-stroke-color:var(--accent)}
   .storm-tut .getit{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap;align-items:stretch}
-  .bm-lc{border:1px solid var(--border);border-radius:14px;background:#050507;margin:22px 0 10px;padding:20px 20px 14px}
+  .bm-lc{border:1px solid var(--border);background:var(--statusbg);margin:22px 0 10px;padding:20px 20px 14px}
   .bm-lc-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:8px}
   .storm-tut .art .bm-lc h3{margin:0;font-size:14.5px;color:var(--body)}
   .bm-lc-hint{font-family:var(--mono);font-size:11px;color:var(--muted)}
   .bm-lc svg{display:block;width:100%;height:auto}
-  .bm-lc-grid{stroke:#1c1c24;stroke-width:1}
-  .bm-lc-baseline{stroke:#8a8c9a;stroke-width:1.3;stroke-dasharray:2 5;opacity:.8}
-  .bm-lc-ylab{fill:#5f616e;font-family:var(--mono);font-size:11px}
+  .bm-lc-grid{stroke:#1a232a;stroke-width:1}
+  .bm-lc-baseline{stroke:#8e9ba4;stroke-width:1.3;stroke-dasharray:2 5;opacity:.8}
+  .bm-lc-ylab{fill:#73838e;font-family:var(--mono);font-size:11px}
   .bm-lc-endlab{font-family:var(--mono);font-size:11px}
   .bm-lc-endlab.storm{font-weight:700}
-  .bm-lc-mark{fill:#8a8a96;font-family:var(--mono);font-size:10.5px}
-  .bm-lc-ring{fill:none;stroke:#8a8a96;stroke-width:1;opacity:.8}
+  .bm-lc-mark{fill:#8e9ba4;font-family:var(--mono);font-size:10.5px}
+  .bm-lc-ring{fill:none;stroke:#8e9ba4;stroke-width:1;opacity:.8}
   .bm-lc:has(.bm-lc-series[data-lib="exposed"].off) .bm-lc-ring[data-lib="exposed"]{display:none}
   .bm-lc:has(.bm-lc-series[data-lib="exposedDao"].off) .bm-lc-ring[data-lib="exposedDao"]{display:none}
   .bm-lc:has(.bm-lc-series[data-lib="exposed"].off):has(.bm-lc-series[data-lib="exposedDao"].off) .bm-lc-anno text{display:none}
-  .bm-lc-xlab{fill:#8b8d9b;font-family:var(--mono);font-size:10.5px}
+  .bm-lc-xlab{fill:#8e9ba4;font-family:var(--mono);font-size:10.5px}
   .bm-lc-line{fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
   .bm-lc-series{transition:opacity .18s ease}
   .bm-lc-series .bm-lc-line{transition:stroke-width .15s ease}
   .bm-lc-series.storm .bm-lc-line{stroke-width:3}
-  .bm-lc-series.active:not(.storm) .bm-lc-line{stroke:url(#bmlcs);stroke-width:3.5}
-  .bm-lc-series.active:not(.storm) .bm-lc-dot{fill:#dfe3ea}
-  .bm-lc-series.active.storm .bm-lc-line{stroke-width:3.5;filter:brightness(1.15)}
+  .bm-lc-series.active:not(.storm) .bm-lc-line{stroke:#e9eef0;stroke-width:3.5}
+  .bm-lc-series.active:not(.storm) .bm-lc-dot{fill:#e9eef0}
+  .bm-lc-series.active.storm .bm-lc-line{stroke-width:4}
   .bm-lc-series.off{display:none}
-  .bm-lc-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:14px;padding-top:12px;border-top:1px solid #1c1c24}
-  .bm-lc-lg{display:inline-flex;align-items:center;gap:8px;font-family:var(--sans);font-size:12.5px;color:var(--body);
-    background:transparent;border:1px solid #232330;border-radius:999px;padding:5px 11px 5px 9px;cursor:pointer;
+  .bm-lc-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:14px;padding-top:12px;border-top:1px solid #1a232a}
+  .bm-lc-lg{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11.5px;color:var(--body);
+    background:transparent;border:1px solid #27333b;padding:5px 11px 5px 9px;cursor:pointer;
     transition:border-color .15s ease,opacity .15s ease}
-  .bm-lc-lg:hover{border-color:#3a3a48}
-  .bm-lc-lg .sw{width:15px;height:3px;border-radius:2px;flex:none}
+  .bm-lc-lg:hover{border-color:#8e9ba4}
+  .bm-lc-lg .sw{width:15px;height:3px;flex:none}
   .bm-lc-lg.storm{color:var(--text);font-weight:600}
-  .bm-lc-lg.storm .sw{background:linear-gradient(90deg,#a78bfa,#7dd3fc)}
+  .bm-lc-lg.storm .sw{background:var(--accent)}
   .bm-lc-lg.off{opacity:.35}
-  .bm-lc-lg.off .sw{background:#33333d !important}
+  .bm-lc-lg.off .sw{background:#27333b !important}
   .bm-lc-note{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-left:auto}
-  .bm-row.win .bm-name{width:fit-content;background:linear-gradient(100deg,#fcd34d,#eda921 55%,#d98a26);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
-  .bm-row.win .bm-bar{background:linear-gradient(90deg,#fcd34d,#eda921 55%,#d98a26)}
+  .bm-row.win .bm-name{color:var(--accent);font-weight:700}
+  .bm-row.win .bm-bar{background:var(--accent)}
   .bm-scroll{overflow-x:auto;margin:6px 0 26px}
   .bm-facts{display:table;width:100%;border-collapse:collapse;font-size:13px;line-height:1.6;margin:0}
   .bm-facts thead,.bm-facts thead tr{background:transparent;border:0}
   .bm-facts tbody tr,.bm-facts tr{background:transparent;border:0}
   .bm-facts tr:nth-child(2n){background:transparent}
   .bm-facts th{background:transparent;border:0;border-bottom:1px solid var(--border);text-align:left;color:var(--muted);font-weight:600;font-size:11px;letter-spacing:.6px;text-transform:uppercase;padding:6px 26px 10px 0;white-space:nowrap}
-  .bm-facts td{border:0;border-bottom:1px solid rgba(148,148,170,.12);vertical-align:top;color:var(--muted);padding:13px 26px 13px 0}
+  .bm-facts td{border:0;border-bottom:1px solid var(--border-soft);vertical-align:top;color:var(--muted);padding:13px 26px 13px 0}
   .bm-facts tr:last-child td{border-bottom:none}
   .bm-facts th:last-child,.bm-facts td:last-child{padding-right:0}
   .bm-facts td:first-child{color:var(--text);white-space:nowrap}
   .bm-matrix-read{color:var(--muted);font-size:13.5px}
-  .bm-details{margin:20px 0 8px;border:1px solid var(--border);border-radius:14px;background:var(--panel-2)}
+  .bm-details{margin:20px 0 8px;border:1px solid var(--border);background:var(--panel-2)}
   .bm-matrix-read + .bm-details{margin-top:44px}
   .bm-details summary{cursor:pointer;padding:14px 18px;font-size:14px;font-weight:600;color:var(--body);list-style:none;display:flex;align-items:center;gap:10px;user-select:none}
   .bm-details summary::-webkit-details-marker{display:none}
@@ -1631,8 +1533,8 @@ const BM_CSS = `
     .bm-loc .bm-row{grid-template-columns:minmax(0,1fr) minmax(48px,.55fr) auto;gap:10px}
     .bm-loc .bm-name{overflow-wrap:anywhere}
   }
-  .bm-tag{display:inline-block;font-style:normal;font-size:9.5px;line-height:1;padding:3px 7px;margin-left:6px;border:1px solid var(--border);border-radius:999px;color:var(--muted);white-space:nowrap;vertical-align:1px}
-  .bm-limits{border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:12px;background:var(--panel-2);padding:16px 20px;margin:8px 0 24px}
+  .bm-tag{display:inline-block;font-style:normal;font-size:9.5px;line-height:1;padding:3px 7px;margin-left:6px;border:1px solid var(--border);color:var(--muted);white-space:nowrap;vertical-align:1px}
+  .bm-limits{border:1px solid var(--border);border-left:3px solid var(--accent);background:var(--panel-2);padding:16px 20px;margin:8px 0 24px}
   .storm-tut .art .bm-limits h3{margin:0 0 6px;font-size:15px}
   .bm-limits p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.6}
 `;
@@ -1661,17 +1563,17 @@ function buildBody() {
 ${navHtml('benchmarks')}
 
 <div class="pagehero">
-  <h1>Concise by design.<br><span class="grad">Fast by default.</span></h1>
+  <h1>Concise <span class="ol">by design.</span><br><span class="grad">Fast <span class="ol">by default.</span></span></h1>
   <p class="dek">Across this reproducible latency suite Storm takes five of twelve workloads outright, with no framework inside 3%. It is in the leading group on ten and top three on all twelve, a consistency no other framework matches. Its clearest margins are on the mapping-heavy joins.</p>
   <p class="dek">Eight implementations run against the same database with identical schema, data, and transaction boundaries. Every result includes a real TCP round trip, and the source behind every number is open for inspection.</p>
   <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.14.1 · measured 2026-09-13</p>
 
   <div class="bm-stats">
-    <div class="bm-stat"><b>5 of 12</b><span>workloads where Storm is fastest, with no framework within 3%.</span></div>
-    <div class="bm-stat"><b>10 of 12</b><span>workloads where Storm is within 3% of the fastest.</span></div>
-    <div class="bm-stat"><b>Only one</b><span>framework in the top three on every workload. The next most consistent manages four, and Storm's worst placing across the suite is third.</span></div>
+    <div class="bm-stat"><b>5 <span class="ol">of 12</span></b><span>workloads where Storm is fastest, with no framework within 3%.</span></div>
+    <div class="bm-stat"><b>10 <span class="ol">of 12</span></b><span>workloads where Storm is within 3% of the fastest.</span></div>
+    <div class="bm-stat"><b><span class="ol">Only</span> one</b><span>framework in the top three on every workload. The next most consistent manages four, and Storm's worst placing across the suite is third.</span></div>
   </div>
-  ${heroArt('benchmarks', {priority: true})}
+  ${stormFieldHtml('benchmarks', {low: 66, inset: 24})}
 </div>
 
 <div class="art art-wide">
@@ -1964,6 +1866,7 @@ ${FOOT_HTML}
 }
 
 export default function Benchmarks() {
+  useStormField();
   useEffect(() => {
     const cleanupToggles = wireSqlToggles();
     const cleanupChart = wireBenchChart();
@@ -1984,12 +1887,12 @@ export default function Benchmarks() {
         <meta property="og:title" content={TITLE} />
         <meta property="og:description" content={DESC} />
         <meta property="og:url" content={url} />
-        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={TITLE} />
         <meta name="twitter:description" content={DESC} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+        <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
         <script type="application/ld+json">{JSON.stringify({
           '@context': 'https://schema.org',
           '@type': 'WebPage',
