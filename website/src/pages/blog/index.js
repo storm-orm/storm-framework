@@ -1,6 +1,7 @@
 import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
-import {TUT_CSS, navHtml, FOOT_HTML, heroArt} from '../../components/tutorial/tutorialTheme';
+import {stormFieldHtml, useStormField} from '../../components/storm/stormField';
+import {TUT_CSS, navHtml, FOOT_HTML} from '../../components/tutorial/tutorialTheme';
 
 // The blog hub at /blog, rendered in the landing-page style (see
 // tutorialTheme.js) rather than with Docusaurus's built-in blog plugin, so it
@@ -144,7 +145,7 @@ const filterBar = `
   ).join('')}
 </div>`;
 
-// The filter pills themselves are styled in the shared theme, alongside the
+// The filter tabs themselves are styled in the shared theme, alongside the
 // tutorials row, so the two stay identical.
 const BLOG_FILTER_CSS = ``;
 
@@ -181,10 +182,10 @@ const BODY = `
 ${navHtml('blog')}
 
 <div class="pagehero">
-  <h1>Ideas behind<br><span class="grad">the framework.</span></h1>
+  <h1>Ideas behind<br><span class="grad ol">the framework.</span></h1>
   <p class="sub">Notes on the design decisions in ST/ORM and on how it works inside.</p>
 ${filterBar}
-${heroArt('blog', {priority: true})}
+${stormFieldHtml('blog', {low: 66, inset: 24})}
 </div>
 
 <div class="shead" id="articles"><span class="mark">//</span>Articles<span class="sdesc">Why ST/ORM is built the way it is, and what that means for the code you write.</span></div>
@@ -196,6 +197,7 @@ ${FOOT_HTML}
 `;
 
 export default function Blog() {
+  useStormField();
   useEffect(() => wireBlogFilters(), []);
   return (
     <>
@@ -212,7 +214,7 @@ export default function Blog() {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>

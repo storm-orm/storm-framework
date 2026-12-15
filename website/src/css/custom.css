@@ -1,103 +1,237 @@
-/* Docs (Infima) theme aligned with the marketing site's dark palette. The
-   custom landing/tutorial/blog pages carry their own dark shell; these variables
-   bring the Docusaurus-chrome pages (/docs) onto the same tokens: background
-   #070709, panels #0f0f14, text #eaeaf0, indigo accent #818cf8, borders #20202a,
-   and the Inter / JetBrains Mono type pair. Default mode is dark (see
-   docusaurus.config.ts colorMode); the light theme keeps a readable purple. */
+/* Docs (Infima) theme on the same design system as the hand-built pages (see
+   ROOT_CSS in src/components/tutorial/tutorialTheme.js, the source of these
+   values): storm-slate surfaces (#0a0f13 page, #10171c panels), #e9eef0 text,
+   #27333b rules, the lightning yellow #ffd60a as the one signal color, and the
+   same three faces: Big Shoulders for the wordmark and page titles, IBM Plex
+   Sans for prose, JetBrains Mono for code and controls. Everything is square and flat:
+   Infima's radii and shadows are zeroed at the variable level. The site is
+   dark only (see colorMode in docusaurus.config.ts); the light variables exist
+   so the theme stays legible if the switch is ever enabled. */
 
 :root {
-  /* Type pair shared with the marketing pages. */
-  --ifm-font-family-base: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ifm-font-family-base: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --ifm-font-family-monospace: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --ifm-code-font-size: 92%;
+  --ifm-heading-font-weight: 700;
 
-  /* Light theme uses a darker indigo so buttons/links keep contrast on white. */
-  --ifm-color-primary: #4f46e5;
-  --ifm-color-primary-dark: #4740ce;
-  --ifm-color-primary-darker: #433cc2;
-  --ifm-color-primary-darkest: #3731a0;
-  --ifm-color-primary-light: #6a62e9;
-  --ifm-color-primary-lighter: #7972eb;
-  --ifm-color-primary-lightest: #9d98f0;
+  /* Square and flat. */
+  --ifm-global-radius: 0;
+  --ifm-code-border-radius: 0;
+  --ifm-pre-border-radius: 0;
+  --ifm-button-border-radius: 0;
+  --ifm-card-border-radius: 0;
+  --ifm-alert-border-radius: 0;
+  --ifm-badge-border-radius: 0;
+  --ifm-breadcrumb-border-radius: 0;
+  --ifm-pagination-nav-border-radius: 0;
+  --ifm-navbar-shadow: none;
+  --ifm-global-shadow-lw: none;
+  --ifm-global-shadow-md: none;
+  --ifm-global-shadow-tl: none;
+
+  /* Yellow has no contrast on white, so the light theme carries the slate as
+     its primary instead. */
+  --ifm-color-primary: #1d3a4a;
+  --ifm-color-primary-dark: #1a3443;
+  --ifm-color-primary-darker: #19313f;
+  --ifm-color-primary-darkest: #142934;
+  --ifm-color-primary-light: #204051;
+  --ifm-color-primary-lighter: #214355;
+  --ifm-color-primary-lightest: #264b60;
 }
 
-[data-theme='dark'] {
-  /* Accent: the marketing --accent (#818cf8), the lighter shade on dark. */
-  --ifm-color-primary: #818cf8;
-  --ifm-color-primary-dark: #6470f6;
-  --ifm-color-primary-darker: #5563f5;
-  --ifm-color-primary-darkest: #2b3cf2;
-  --ifm-color-primary-light: #9ea8fa;
-  --ifm-color-primary-lighter: #adb5fb;
-  --ifm-color-primary-lightest: #d8dcfe;
+/* Infima sets its own dark surfaces and emphasis ramp on html[data-theme='dark'].
+   The selector here carries the same specificity, so these values win by
+   coming later; a bare [data-theme='dark'] would lose to Infima's. */
+html[data-theme='dark'] {
+  --ifm-color-primary: #ffd60a;
+  --ifm-color-primary-dark: #f0c800;
+  --ifm-color-primary-darker: #e3bd00;
+  --ifm-color-primary-darkest: #bb9c00;
+  --ifm-color-primary-light: #ffdb29;
+  --ifm-color-primary-lighter: #ffde38;
+  --ifm-color-primary-lightest: #ffe566;
 
-  /* Surfaces and text mapped from the site tokens. */
-  --ifm-background-color: #070709;
-  --ifm-background-surface-color: #0f0f14;
-  --ifm-navbar-background-color: #0b0b0f;
-  --ifm-footer-background-color: #0b0b0f;
-  --ifm-font-color-base: #eaeaf0;
-  --ifm-heading-color: #eaeaf0;
-  --ifm-color-content: #b7b8c2;
-  --ifm-color-content-secondary: #8a8a96;
+  /* Surfaces and text. */
+  --ifm-background-color: #0a0f13;
+  --ifm-background-surface-color: #10171c;
+  --ifm-navbar-background-color: #0a0f13;
+  --ifm-footer-background-color: #0a0f13;
+  --ifm-font-color-base: #e9eef0;
+  --ifm-heading-color: #e9eef0;
+  --ifm-color-content: #c6ced3;
+  --ifm-color-content-secondary: #98a5ad;
 
-  /* Borders / rules → --border #20202a, softened via the emphasis ramp. */
-  --ifm-toc-border-color: #20202a;
-  --ifm-table-border-color: #20202a;
-  --ifm-hr-border-color: #20202a;
-  --ifm-color-emphasis-100: #0f0f14;
-  --ifm-color-emphasis-200: #17171f;
-  --ifm-color-emphasis-300: #20202a;
+  /* Rules, softened via the emphasis ramp. */
+  --ifm-toc-border-color: #27333b;
+  --ifm-table-border-color: #27333b;
+  --ifm-hr-border-color: #27333b;
+  --ifm-hr-background-color: #27333b;
+  --ifm-color-emphasis-100: #10171c;
+  --ifm-color-emphasis-200: #1a232a;
+  --ifm-color-emphasis-300: #27333b;
 
-  /* Links, sidebar menu, breadcrumbs → accent. */
-  --ifm-link-color: #a5b4fc;
-  --ifm-menu-color: #b7b8c2;
-  --ifm-menu-color-active: #a5b4fc;
-  --ifm-menu-color-background-active: rgba(129, 140, 248, 0.08);
-  --ifm-menu-color-background-hover: rgba(129, 140, 248, 0.06);
-  --ifm-breadcrumb-color-active: #a5b4fc;
-  --ifm-breadcrumb-item-background-active: rgba(129, 140, 248, 0.1);
+  /* Links in prose keep the text color and are marked by a yellow underline
+     (see .markdown below); navigation takes the accent for its active item. */
+  --ifm-link-color: #e9eef0;
+  --ifm-link-hover-color: #ffd60a;
+  --ifm-menu-color: #c6ced3;
+  --ifm-menu-color-active: #ffd60a;
+  --ifm-menu-color-background-active: rgba(255, 214, 10, 0.08);
+  --ifm-menu-color-background-hover: rgba(233, 238, 240, 0.05);
+  --ifm-breadcrumb-color-active: #e9eef0;
+  --ifm-breadcrumb-item-background-active: transparent;
 
-  /* Code blocks → panel background (dracula tokens still read fine on it). */
-  --ifm-code-background: #0f0f14;
-  --prism-background-color: #0b0b0f;
-  --docusaurus-highlighted-code-line-bg: rgba(129, 140, 248, 0.14);
+  /* Code blocks: panel fill; the token colors come from the Prism theme in
+     docusaurus.config.ts. */
+  --ifm-code-background: #10171c;
+  --prism-background-color: #10171c;
+  --docusaurus-highlighted-code-line-bg: rgba(255, 214, 10, 0.12);
 }
 
-/* Navbar: subtle bottom rule like the marketing nav, and the same translucent
-   backdrop, so moving between /quickstart and /docs does not change the chrome. */
+/* Navbar: opaque page color over a hairline. The same bar as on
+   the hand-built pages, so moving between /quickstart and /docs does not
+   change the chrome. */
 [data-theme='dark'] .navbar {
-  border-bottom: 1px solid #17171f;
+  --ifm-navbar-height: 59px;
+  border-bottom: 1px solid #27333b;
   box-shadow: none;
-  background: rgba(7, 7, 9, 0.7);
-  backdrop-filter: blur(12px);
 }
-
-/* Logo: the marketing pages give the mark an indigo glow; match it so the
-   brand reads the same on both sides of the site. */
-.navbar__logo img {
-  filter: drop-shadow(0 0 10px rgba(129, 140, 248, 0.35));
+.navbar__logo {
+  height: 26px;
+  margin-right: 10px;
 }
-
-/* Brand wordmark: the marketing nav sets "ST/ORM" tight and semibold. */
-.navbar__title {
+/* "GitHub" is set as plain text, as on the hand-built pages. */
+.navbar__link > svg {
+  display: none;
+}
+/* The closing item of the bar: the one filled button, on every page. */
+[data-theme='dark'] .navbar__link.navbar-cta {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  margin-left: 12px;
+  padding: 0 18px;
+  background: #ffd60a;
+  color: #0a0f13;
+  font-size: 14.5px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  transition: background 0.12s;
+}
+[data-theme='dark'] .navbar__link.navbar-cta:hover {
+  background: #e9eef0;
+  color: #0a0f13;
+}
+[data-theme='dark'] .menu__link.navbar-cta {
+  justify-content: center;
+  margin-top: 10px;
+  background: #ffd60a;
+  color: #0a0f13;
+  font-weight: 600;
 }
 
-/* Navbar links: quiet by default, full-strength on hover and for the active
-   item — the same treatment as the hand-built nav. */
+/* Between the width at which the bar becomes a menu and the width at which
+   everything fits, the bar gives up room in steps: the search box narrows and
+   drops its key hints, the links close up, and last the search box shows as
+   its icon until it has the focus, when the version menu makes way for it. */
+@media (min-width: 997px) and (max-width: 1260px) {
+  .navbar__search-input {
+    width: 9rem;
+  }
+  .navbar__search [class*='searchHintContainer'] {
+    display: none;
+  }
+}
+@media (min-width: 997px) and (max-width: 1180px) {
+  .navbar__items--right > .navbar__item {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+  [data-theme='dark'] .navbar__link.navbar-cta {
+    margin-left: 8px;
+    padding: 0 14px;
+  }
+}
+@media (min-width: 997px) and (max-width: 1110px) {
+  .navbar__search-input:not(:focus) {
+    width: 2.25rem;
+    padding-right: 0;
+  }
+  .navbar__search-input:focus {
+    width: 8rem;
+  }
+  .navbar__items--right:has(.navbar__search-input:focus) > .dropdown {
+    display: none;
+  }
+}
+@media (min-width: 997px) and (max-width: 1050px) {
+  .navbar__items--right > .navbar__item {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+  .navbar__search {
+    margin-left: 6px;
+  }
+}
+
+.navbar__title {
+  font-family: 'Big Shoulders', 'Arial Narrow', Impact, sans-serif;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+/* The slash of ST/ORM, wherever the name is set in the display face. It is
+   drawn, not typed: a bar that leans further and weighs more than the font's
+   slash, and that stands taller than the capitals, a little above them and
+   further below the baseline. The margins take that overshoot back, so the
+   line it stands in keeps its height. The character stays in the text for
+   copying and for screen readers; an inline block that clips its content
+   sits with the bottom of its margin box on the baseline. */
+.mark-slash {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: baseline;
+  width: 0.43em;
+  height: 1.09em;
+  margin: -0.09em 0 -0.2em;
+  color: transparent;
+  background: #ffd60a;
+  clip-path: polygon(60.8% 0, 100% 0, 39.5% 100%, 0 100%);
+}
+
+/* Navbar links: quiet by default, full strength on hover, and the active one
+   underlined in the accent. */
+.navbar__link {
+  font-size: 14px;
+  font-weight: 500;
+}
 [data-theme='dark'] .navbar__link {
-  color: #8a8a96;
+  color: #98a5ad;
 }
 [data-theme='dark'] .navbar__link:hover,
 [data-theme='dark'] .navbar__link--active {
-  color: #eaeaf0;
+  color: #e9eef0;
+}
+[data-theme='dark'] .navbar__link--active {
+  text-decoration: underline;
+  text-decoration-color: #ffd60a;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 7px;
+}
+/* One item is current at a time. On a page of the Agentic Coding section both
+   "AI" and "Documentation" are active (see the navbar items in
+   docusaurus.config.ts); the more specific one keeps the mark. */
+[data-theme='dark'] .navbar__items:has(.navbar-agentic.navbar__link--active) .navbar-docs.navbar__link--active {
+  color: #98a5ad;
+  text-decoration: none;
+}
+[data-theme='dark'] .navbar__items:has(.navbar-agentic.navbar__link--active) .navbar-docs.navbar__link--active:hover {
+  color: #e9eef0;
 }
 
-/* One focus ring across the docs chrome, matching the marketing pages:
-   keyboard-only, indigo, offset clear of the control. Infima's default is a
-   faint box-shadow that disappears on the dark background. */
+/* One focus ring across the docs chrome, matching the hand-built pages:
+   keyboard-only, in the accent, offset clear of the control. Infima's default
+   is a faint box-shadow that disappears on the dark background. */
 .navbar__link:focus-visible,
 .navbar__brand:focus-visible,
 .menu__link:focus-visible,
@@ -112,77 +246,142 @@
 .theme-code-block button:focus-visible {
   outline: 2px solid var(--ifm-color-primary);
   outline-offset: 3px;
-  border-radius: 6px;
 }
 
-/* Buttons: the marketing .btn is a 9px-radius pill on the panel color with an
-   indigo fill for the primary action. Map Infima's buttons onto it. */
+/* Page title in the display face, like every headline on the hand-built
+   pages. Section headings stay in the sans: a long page of condensed headings
+   is slower to scan. */
+.markdown h1:first-child,
+article header h1 {
+  font-family: 'Big Shoulders', 'Arial Narrow', Impact, sans-serif;
+  font-size: 3.6rem;
+  font-weight: 800;
+  letter-spacing: 0.005em;
+  line-height: 1;
+}
+
+/* A link in prose keeps the color of the text around it and is marked by a
+   yellow underline, so a paragraph with several links does not turn yellow.
+   Scoped to running text: heading anchors and doc cards are links too and
+   carry their own affordance. */
+[data-theme='dark'] .markdown :is(p, li, td, th, dd) a {
+  text-decoration: underline;
+  text-decoration-color: #ffd60a;
+  text-underline-offset: 3px;
+}
+
+/* Buttons: square, the accent fill for the primary action. */
 .button {
-  border-radius: 9px;
   font-weight: 600;
 }
+[data-theme='dark'] .button--primary {
+  color: #0a0f13;
+}
 [data-theme='dark'] .button--secondary {
-  background: #0f0f14;
-  border-color: #20202a;
-  color: #eaeaf0;
+  background: transparent;
+  border-color: #27333b;
+  color: #e9eef0;
 }
 [data-theme='dark'] .button--secondary:hover {
-  background: #17171f;
-  border-color: #34343d;
-  color: #eaeaf0;
+  background: transparent;
+  border-color: #ffd60a;
+  color: #ffd60a;
 }
 
-/* Code blocks: the marketing editor sits on a panel fill inside a soft border
-   with a 12px radius. Infima's default is a flatter, borderless block. */
+/* Code blocks: a ruled box, as on the hand-built pages. */
 [data-theme='dark'] .theme-code-block {
-  border: 1px solid #17171f;
-  border-radius: 12px;
+  border: 1px solid #27333b;
+  box-shadow: none;
 }
 
-
-/* Sidebar rhythm: a little more air between items and a rounded active state,
-   so the long Core Concepts list scans as groups rather than a wall. */
+/* Sidebar: the active item is marked by a yellow bar on its left edge, and
+   nested lists hang from a hairline, so the long Core Concepts list scans as
+   groups rather than a wall. */
 .menu__link {
-  border-radius: 8px;
   line-height: 1.45;
 }
-.menu__list-item-collapsible {
-  border-radius: 8px;
+[data-theme='dark'] .menu__link--active:not(.menu__link--sublist) {
+  box-shadow: inset 2px 0 0 #ffd60a;
 }
 [data-theme='dark'] .menu__list .menu__list {
-  border-left: 1px solid #17171f;
+  border-left: 1px solid #1a232a;
   margin-left: 0.55rem;
   padding-left: 0.35rem;
 }
 
+/* Previous / next: two ruled cells, the accent on hover. */
+[data-theme='dark'] .pagination-nav__link {
+  border-color: #27333b;
+}
+[data-theme='dark'] .pagination-nav__link:hover {
+  border-color: #ffd60a;
+}
+
+/* Footer: opens with the hatch band that closes every hand-built page, a field
+   of rules leaning at the angle of the slash in ST/ORM, worn like paint. */
+[data-theme='dark'] .footer {
+  /* The footer's own style class sets this variable on the element, so the
+     page ground has to be set here and not on the root. */
+  --ifm-footer-background-color: #0a0f13;
+  position: relative;
+  border-top: 1px solid #27333b;
+  padding-top: calc(var(--ifm-footer-padding-vertical) + 13px);
+}
+[data-theme='dark'] .footer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background: repeating-linear-gradient(117deg, transparent 0 6px, #27333b 6px 8px);
+  border-bottom: 1px solid #27333b;
+  -webkit-mask: url(/img/wear.svg) 300px 120px / 700px 210px;
+  mask: url(/img/wear.svg) 300px 120px / 700px 210px;
+}
+.footer__title {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+[data-theme='dark'] .footer__title {
+  color: #98a5ad;
+}
+[data-theme='dark'] .footer__link-item:hover {
+  color: #ffd60a;
+  text-decoration: none;
+}
+
 /* Search: the local index ships with Infima's default light-ish input. Bring it
-   onto the panel/border tokens so it belongs in the dark navbar. */
+   onto the panel and rule colors so it belongs in the dark navbar. */
 [data-theme='dark'] .navbar__search-input {
-  background-color: #0f0f14;
-  border: 1px solid #20202a;
-  color: #eaeaf0;
+  background-color: #10171c;
+  border: 1px solid #27333b;
+  border-radius: 0;
+  color: #e9eef0;
+  font-size: 13.5px;
 }
 [data-theme='dark'] .navbar__search-input:focus {
-  border-color: rgba(129, 140, 248, 0.5);
+  border-color: #ffd60a;
   outline: none;
 }
 [data-theme='dark'] .navbar__search-input::placeholder {
-  color: #565662;
+  color: #5d6a73;
 }
 [data-theme='dark'] .search-result-match {
-  color: var(--ifm-color-primary-lightest);
-  background: rgba(129, 140, 248, 0.14);
+  color: #ffd60a;
+  background: rgba(255, 214, 10, 0.12);
 }
 
-/* The row the keyboard cursor is on is filled with the primary indigo, and the
-   plugin's default text on it is white: 2.98:1, under the 4.5:1 minimum, on
-   precisely the row a keyboard user is reading. Both are plugin-provided custom
-   properties, so darken the text rather than fight the hashed module classes.
-   Near-black on the indigo measures 6.6:1, and matches the marketing primary
+/* The row the keyboard cursor is on is filled with the accent, and the
+   plugin's default text on it is white, which has no contrast on yellow. Both
+   are plugin-provided custom properties, so darken the text rather than fight
+   the hashed module classes. The page slate on the accent matches the primary
    button, which is the same fill with the same dark label. */
 [data-theme='dark'] {
-  --search-local-highlight-color: #818cf8;
-  --search-local-hit-active-color: #0a0a0f;
+  --search-local-highlight-color: #ffd60a;
+  --search-local-hit-active-color: #0a0f13;
 }
 
 /* Long inline code (fully qualified class names, Gradle coordinates) is the
@@ -194,10 +393,11 @@
   overflow-wrap: anywhere;
 }
 
-/* Inline code chips: match the marketing --panel/--border-soft look. */
+/* Inline code chips: a flat panel fill inside a hairline, as on the hand-built
+   pages. */
 [data-theme='dark'] code {
-  background: #0f0f14;
-  border: 1px solid #17171f;
+  background: #10171c;
+  border: 1px solid #1a232a;
 }
 
 /* Cleaner tables in docs and blog. Infima draws a full cell grid (vertical +
@@ -228,4 +428,126 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--ifm-color-emphasis-700);
+}
+
+/* The version of the docs being read: a line of text above the title, not a
+   badge. */
+.theme-doc-version-badge {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #98a5ad;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* The storm field (src/components/storm/stormField.js): one canvas fixed
+   behind the page, under its content. Its host is a stacking context of its
+   own; see the page wrappers in tutorialTheme.js and .notfound below. */
+.stormfield {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* The closing wordmark of every page: the name at poster scale, drawn in
+   outline with the slash filled and worn, and cut off by the bottom of the
+   page. */
+.bigmark {
+  /* Room above the capitals for the slash, which stands taller than they do. */
+  box-sizing: border-box;
+  height: 0.67em;
+  padding-top: 0.09em;
+  overflow: hidden;
+  color: transparent;
+  font-family: 'Big Shoulders', 'Arial Narrow', Impact, sans-serif;
+  font-size: clamp(110px, 29vw, 440px);
+  font-weight: 900;
+  line-height: 0.8;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-text-stroke: 1px #5d6a73;
+}
+.bigmark span {
+  display: inline-block;
+  color: #ffd60a;
+  -webkit-text-stroke: 0;
+  -webkit-mask: url(/img/wear.svg) 0 0 / 700px 210px;
+  mask: url(/img/wear.svg) 0 0 / 700px 210px;
+  -webkit-mask-clip: no-clip;
+  mask-clip: no-clip;
+}
+.footer + .bigmark {
+  margin-top: 28px;
+}
+
+/* The page shown for an address that does not exist (src/theme/NotFound). */
+.notfound {
+  /* The storm field reads its colors and faces from these properties, which
+     the hand-built pages set on the root (ROOT_CSS in tutorialTheme.js). */
+  --bg: #0a0f13;
+  --border: #27333b;
+  --faint: #5d6a73;
+  --muted: #98a5ad;
+  --text: #e9eef0;
+  --accent: #ffd60a;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --display: 'Big Shoulders', 'Arial Narrow', Impact, sans-serif;
+  position: relative;
+  isolation: isolate;
+  padding: 104px 0 150px;
+}
+.notfound .wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.notfound h1 {
+  max-width: 11ch;
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(46px, 7.4vw, 92px);
+  font-weight: 900;
+  line-height: 0.9;
+  text-transform: uppercase;
+}
+.notfound p {
+  max-width: 46ch;
+  margin: 26px 0 0;
+  color: #c6ced3;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.notfound .notfound__path {
+  margin-top: 14px;
+  color: #98a5ad;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.notfound .notfound__links {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 34px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.notfound .notfound__links a {
+  color: #e9eef0;
+  text-decoration: underline;
+  text-decoration-color: #ffd60a;
+  text-underline-offset: 4px;
+}
+.notfound .notfound__links a:hover {
+  color: #ffd60a;
+}
+.notfound .notfound__links a:not(:last-child)::after {
+  content: '/';
+  display: inline-block;
+  margin: 0 14px;
+  color: #5d6a73;
 }

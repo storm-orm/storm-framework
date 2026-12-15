@@ -1,6 +1,7 @@
 import React from 'react';
 import Head from '@docusaurus/Head';
-import {TUT_CSS, navHtml, FOOT_HTML, heroArt} from '../../components/tutorial/tutorialTheme';
+import {stormFieldHtml, useStormField} from '../../components/storm/stormField';
+import {TUT_CSS, navHtml, FOOT_HTML} from '../../components/tutorial/tutorialTheme';
 
 // The starter-template hub at /templates, rendered in the landing-page style
 // (see tutorialTheme.js). Three minimal applications, one per language and
@@ -19,9 +20,9 @@ const BODY = `
 ${navHtml('templates')}
 
 <div class="pagehero">
-  <h1>Start your project<br><span class="grad">with one vertical slice.</span></h1>
+  <h1><span class="ol">Start your project</span><br><span class="grad">with one vertical slice.</span></h1>
   <p class="sub">Each template is a working Storm application at its smallest: two entities, one repository query, one service, two endpoints, and the tests that cover them. It runs on H2 the moment you clone it, and PostgreSQL is a configuration change. Around three hundred lines, so there is nothing to delete before your own code goes in.</p>
-  ${heroArt('examples', {priority: true})}
+  ${stormFieldHtml('examples', {low: 66, inset: 24})}
 </div>
 
 <div class="shead" id="templates"><span class="mark">//</span>Starter templates<span class="sdesc">GitHub template repositories. Press <b>Use this template</b>, rename the package, replace the schema, and the project is yours. Working with a coding agent? Run <code>npx @storm-orm/cli init</code> in the new project and the agent knows Storm too.</span></div>
@@ -71,6 +72,7 @@ ${FOOT_HTML}
 `;
 
 export default function Templates() {
+  useStormField();
   return (
     <>
       <Head>
@@ -86,7 +88,7 @@ export default function Templates() {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>

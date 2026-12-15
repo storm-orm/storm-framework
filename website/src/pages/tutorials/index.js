@@ -1,6 +1,7 @@
 import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
-import {TUT_CSS, navHtml, FOOT_HTML, heroArt} from '../../components/tutorial/tutorialTheme';
+import {stormFieldHtml, useStormField} from '../../components/storm/stormField';
+import {TUT_CSS, navHtml, FOOT_HTML} from '../../components/tutorial/tutorialTheme';
 
 // The tutorial hub at /tutorials, rendered in the landing-page style (see
 // tutorialTheme.js). Three series: "From JPA" and "From Exposed" compare the
@@ -17,7 +18,7 @@ const BODY = `
 ${navHtml('tutorials')}
 
 <div class="pagehero">
-  <h1>Familiar Tasks.<br><span class="grad">Simpler Solutions.</span></h1>
+  <h1><span class="ol">Familiar Tasks.</span><br><span class="grad">Simpler Solutions.</span></h1>
   <p class="sub">Task-focused tutorials for engineers coming from JPA, Hibernate, or Exposed, plus how-to recipes for Storm itself. Each comparison takes a persistence task you already know, shows both approaches side by side, and lets you inspect the SQL they produce.</p>
   <div class="catnav">
     <a href="" class="on" data-all="1" aria-current="true">All<b>27</b></a>
@@ -26,7 +27,7 @@ ${navHtml('tutorials')}
     <a href="#from-exposed">From Exposed<b>7</b></a>
     <a href="#storm-way">The Storm way<b>9</b></a>
   </div>
-  ${heroArt('tutorials', {priority: true})}
+  ${stormFieldHtml('tutorials', {low: 66, inset: 24})}
 </div>
 
 <div class="shead" id="start-here"><span class="mark">//</span>Start here<span class="sdesc">New to Storm? Build a complete REST API from an empty project, then use the task recipes below as you go.</span></div>
@@ -230,6 +231,7 @@ function wireTutorialFilters() {
 }
 
 export default function Tutorials() {
+  useStormField();
   useEffect(() => wireTutorialFilters(), []);
   return (
     <>
@@ -246,7 +248,7 @@ export default function Tutorials() {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>

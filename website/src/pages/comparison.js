@@ -1,6 +1,7 @@
 import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
-import {TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles, heroArt} from '../components/tutorial/tutorialTheme';
+import {stormFieldHtml, useStormField} from '../components/storm/stormField';
+import {TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles} from '../components/tutorial/tutorialTheme';
 
 // The comparison page at /comparison, in the landing/tutorial style. A
 // scannable, code-light companion to the in-depth docs/comparison.md: a
@@ -97,9 +98,9 @@ function buildBody() {
 ${navHtml('comparison')}
 
 <div class="pagehero">
-  <h1>Your options.<br><span class="grad">Side by side.</span></h1>
+  <h1>Your options.<br><span class="grad">Side <span class="ol">by</span> side.</span></h1>
   <p class="dek">There is no universally best data framework. Storm is built for teams, and the coding agents working alongside them, who want explicit, predictable database access with concise, immutable models. Here is where it sits next to the alternatives, and where each of them is the better call.</p>
-  ${heroArt('comparison', {priority: true})}
+  ${stormFieldHtml('comparison', {low: 66, inset: 24})}
 </div>
 
 <div class="art art-wide">
@@ -134,6 +135,7 @@ ${FOOT_HTML}
 }
 
 export default function Comparison() {
+  useStormField();
   useEffect(() => wireSqlToggles(), []);
   const url = 'https://orm.st/comparison';
   return (
@@ -151,7 +153,7 @@ export default function Comparison() {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>

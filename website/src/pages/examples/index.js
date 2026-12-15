@@ -1,6 +1,7 @@
 import React from 'react';
 import Head from '@docusaurus/Head';
-import {TUT_CSS, navHtml, FOOT_HTML, heroArt} from '../../components/tutorial/tutorialTheme';
+import {stormFieldHtml, useStormField} from '../../components/storm/stormField';
+import {TUT_CSS, navHtml, FOOT_HTML} from '../../components/tutorial/tutorialTheme';
 
 // The example-projects hub at /examples, rendered in the landing-page style
 // (see tutorialTheme.js). Three complete movie-browser applications built on
@@ -17,7 +18,7 @@ import {TUT_CSS, navHtml, FOOT_HTML, heroArt} from '../../components/tutorial/tu
 
 const LIVE_CSS = `
   .storm-tut .live{max-width:1080px;margin:0 auto;padding:20px 24px 6px;position:relative;z-index:1}
-  .storm-tut .live .panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center;border:1px solid rgba(129,140,248,.45);border-radius:14px;padding:20px 22px;background:var(--panel-2)}
+  .storm-tut .live .panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center;border:1px solid var(--border);padding:20px 22px;background:var(--panel-2)}
   .storm-tut .live .tt{font-size:16.5px;font-weight:650;letter-spacing:-.01em}
   .storm-tut .live .tt .arrow{color:var(--accent);margin-left:8px}
   .storm-tut .live .td,.storm-tut .live p{color:var(--muted);font-size:13.5px;line-height:1.62;margin:8px 0 0}
@@ -25,15 +26,16 @@ const LIVE_CSS = `
   .storm-tut .live a:hover{text-decoration:underline}
   .storm-tut .live .tm{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
   .storm-tut .live .shot{display:block}
-  .storm-tut .live .shot img{display:block;width:100%;height:auto;border:1px solid var(--border-soft);border-radius:10px}
+  .storm-tut .live .shot img{display:block;width:100%;height:auto;border:1px solid var(--border-soft);}
   .storm-tut .live .side{display:flex;flex-direction:column;gap:16px}
-  .storm-tut .live .tm span{font-family:var(--mono);font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:4px 11px}
+  .storm-tut .live .tm{font-size:13px;color:var(--muted);gap:0}
+  .storm-tut .live .tm span:not(:last-child)::after{content:"/";color:var(--faint);margin:0 8px}
   .storm-tut .live .host{border-top:1px solid var(--border-soft);padding-top:16px}
   .storm-tut .live .brand{display:flex;gap:12px;align-items:center}
   .storm-tut .live .logo{width:32px;height:32px;flex:none}
-  .storm-tut .live .eyebrow{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
+  .storm-tut .live .eyebrow{font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
   .storm-tut .live .name{font-size:15.5px;font-weight:650;letter-spacing:-.01em}
-  .storm-tut .live code{font-family:var(--mono);font-size:.9em;background:var(--panel);border:1px solid var(--border-soft);border-radius:6px;padding:1px 6px;color:var(--plain);white-space:nowrap}
+  .storm-tut .live code{font-family:var(--mono);font-size:.9em;background:var(--panel);border:1px solid var(--border-soft);padding:1px 6px;color:var(--plain);white-space:nowrap}
   @media (max-width:760px){
     .storm-tut .live .panel{grid-template-columns:1fr;gap:18px}
   }
@@ -50,9 +52,9 @@ const BODY = `
 ${navHtml('examples')}
 
 <div class="pagehero">
-  <h1>Real applications,<br><span class="grad">built with Storm.</span></h1>
+  <h1>Real applications,<br><span class="grad"><span class="ol">built with</span> Storm.</span></h1>
   <p class="sub">The same movie browser on the public IMDB dataset, built on Ktor and Spring Boot, in Kotlin and Java, with GraalVM native-image variants. The Ktor native image, extended into Moviedome, runs live at <a href="https://moviedome.org">moviedome.org</a>. Each one shows idiomatic Storm at the scale of a real application. Clone one and run it with Docker and Gradle. Beginning a project of your own? Start from a <a href="/templates/">template</a>: the same stacks, one vertical slice each, with nothing to delete first.</p>
-  ${heroArt('examples', {priority: true})}
+  ${stormFieldHtml('examples', {low: 66, inset: 24})}
 </div>
 
 <div class="shead" id="live"><span class="mark">//</span>Try it live<span class="sdesc">The Ktor GraalVM example, extended into Moviedome and running in production on the public IMDb and TMDB datasets.</span></div>
@@ -118,6 +120,7 @@ ${FOOT_HTML}
 `;
 
 export default function Examples() {
+  useStormField();
   return (
     <>
       <Head>
@@ -133,7 +136,7 @@ export default function Examples() {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>

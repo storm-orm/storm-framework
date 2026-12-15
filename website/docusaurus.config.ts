@@ -23,15 +23,43 @@ const DISCORD = 'https://discord.gg/SgQpcweUJD';
 // conduct reports have their own address, dev@orm.st.
 const CONTACT_EMAIL = 'hello@orm.st';
 
+// The pages of the Agentic Coding section of the docs sidebar (see
+// sidebars.ts), in any docs version: the "AI" navbar item is active on these.
+const AGENTIC_DOCS = '^/docs/(?:next/|\\d+\\.\\d+\\.\\d+/)?(?:ai|ai-reference|database-and-mcp)/?$';
+
+// Syntax colors for the docs code blocks: the same token palette as the
+// hand-highlighted blocks on the hand-built pages (ROOT_CSS in
+// src/components/tutorial/tutorialTheme.js), so a snippet reads the same on
+// both sides of the site. The comment gray clears 4.5:1 on the panel fill.
+const stormPrismTheme = {
+  plain: {color: '#d2dadf', backgroundColor: '#10171c'},
+  styles: [
+    {types: ['comment', 'prolog', 'doctype', 'cdata'], style: {color: '#73838e'}},
+    {types: ['keyword', 'boolean', 'atrule', 'tag', 'selector'], style: {color: '#ffc94d'}},
+    {types: ['string', 'char', 'attr-value', 'inserted'], style: {color: '#b4dd7f'}},
+    {types: ['number', 'constant', 'symbol', 'deleted'], style: {color: '#f28b82'}},
+    {types: ['function'], style: {color: '#f5a877'}},
+    {types: ['class-name', 'builtin', 'namespace'], style: {color: '#74d0f1'}},
+    {types: ['annotation', 'attr-name', 'decorator'], style: {color: '#8fe3c9'}},
+    {types: ['punctuation', 'operator'], style: {color: '#a9b5bc'}},
+  ],
+};
+
 const config: Config = {
   title: 'Storm Framework',
   tagline: 'A modern ORM for Kotlin 2.0+ and Java 21+, built for agentic coding and performance',
-  favicon: 'img/storm-dark.png',
+  // The logo on a square of the page ground, so it holds on light and dark
+  // tab bars alike.
+  favicon: 'img/storm-icon.png',
+  headTags: [
+    {tagName: 'link', attributes: {rel: 'apple-touch-icon', href: '/img/storm-icon.png'}},
+  ],
 
-  // Load the marketing type pair (Inter + JetBrains Mono) on the docs pages too,
-  // so the Docusaurus-chrome theme matches the custom pages (see custom.css).
+  // Load the site's type pair (IBM Plex Sans + JetBrains Mono) on the docs
+  // pages too, so the Docusaurus-chrome theme matches the custom pages (see
+  // custom.css).
   stylesheets: [
-    'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap',
+    'https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap',
   ],
 
   url: 'https://orm.st',
@@ -218,66 +246,82 @@ const config: Config = {
 
   themeConfig: {
     // TODO(campaign): replace with a purpose-built 1200x630 social card.
-    image: 'img/storm.png',
+    // The card a link to any page of the site unfurls with. Its source, and
+    // the command that renders it, is scripts/social-card.html.
+    image: 'img/social-card.png',
     navbar: {
+      // src/theme/Logo draws the slash of the title in the accent.
       title: 'ST/ORM',
       logo: {
-        alt: 'Storm Logo',
-        src: 'img/storm-dark.png',
-        srcDark: 'img/storm-light.png',
+        alt: 'Storm',
+        src: 'img/storm-logo.png',
       },
+      // The same bar as on the hand-built pages (navHtml in
+      // src/components/tutorial/tutorialTheme.js): the same links in the same
+      // order, ending in the "Get started" button. The docs add the version
+      // menu and the search box before the button.
       items: [
-        {
-          type: 'docsVersionDropdown',
-          position: 'right',
-        },
-        // The canonical first-run path, listed first and labelled the same as
-        // the marketing CTAs so "Quickstart" means one thing across the site.
-        {
-          to: '/quickstart',
-          label: 'Quickstart',
-          position: 'left',
-        },
-        {
-          type: 'docSidebar',
-          sidebarId: 'docs',
-          position: 'left',
-          label: 'Documentation',
-        },
+        // "Documentation" is active on every docs page, and "AI" on the pages
+        // of the Agentic Coding section, which are docs pages too. On those
+        // the two would both carry the active underline; custom.css gives it
+        // to "AI" alone there, by these two class names.
         {
           to: '/docs/ai',
           label: 'AI',
-          position: 'left',
+          position: 'right',
+          className: 'navbar-agentic',
+          activeBaseRegex: AGENTIC_DOCS,
         },
         {
           to: '/tutorials/',
           label: 'Tutorials',
-          position: 'left',
+          position: 'right',
         },
         {
           to: '/examples/',
           label: 'Examples',
-          position: 'left',
+          position: 'right',
         },
         {
           to: '/comparison',
           label: 'Comparison',
-          position: 'left',
+          position: 'right',
         },
         {
           to: '/benchmarks',
           label: 'Benchmarks',
-          position: 'left',
+          position: 'right',
         },
         {
           to: '/blog/',
           label: 'Blog',
-          position: 'left',
+          position: 'right',
+        },
+        {
+          type: 'docSidebar',
+          sidebarId: 'docs',
+          position: 'right',
+          label: 'Documentation',
+          className: 'navbar-docs',
         },
         {
           href: GITHUB_REPO,
           label: 'GitHub',
           position: 'right',
+        },
+        {
+          type: 'docsVersionDropdown',
+          position: 'right',
+        },
+        {
+          type: 'search',
+          position: 'right',
+        },
+        {
+          to: '/quickstart',
+          label: 'Get started',
+          position: 'right',
+          className: 'navbar-cta',
         },
       ],
     },
@@ -332,20 +376,7 @@ const config: Config = {
     },
     prism: {
       theme: prismThemes.github,
-      // Dracula, with one correction: its comment colour measures 4.06:1 on the
-      // code background, just under the 4.5:1 minimum — and comments in these
-      // samples carry the explanation, not decoration. One step lighter in the
-      // same hue clears it at 4.8:1. It has to be patched into the theme rather
-      // than overridden in CSS, because prism-react-renderer writes token
-      // colours as inline styles, which no stylesheet rule can outrank.
-      darkTheme: {
-        ...prismThemes.dracula,
-        styles: prismThemes.dracula.styles.map((entry) =>
-          entry.types.includes('comment')
-            ? {...entry, style: {...entry.style, color: '#6f7cae'}}
-            : entry
-        ),
-      },
+      darkTheme: stormPrismTheme,
       additionalLanguages: ['java', 'kotlin', 'groovy'],
     },
     colorMode: {

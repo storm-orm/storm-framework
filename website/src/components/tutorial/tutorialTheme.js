@@ -1,8 +1,8 @@
 // Shared look and building blocks for the tutorial pages under `/tutorials/*`.
 //
-// The palette, fonts and editor chrome are lifted from the landing page
-// (src/pages/index.js) so tutorials read as subpages of the front page rather
-// than as docs pages. Pages compose: <Head> + <style>{TUT_CSS}</style> +
+// The palette, fonts and code-block chrome are shared with the landing page
+// (src/pages/index.js, which imports ROOT_CSS from here) so
+// tutorials read as subpages of the front page rather than as docs pages. Pages compose: <Head> + <style>{TUT_CSS}</style> +
 // navHtml()/FOOT_HTML + editor() blocks, and call wireSqlToggles() in a
 // useEffect to activate the per-block "Show SQL" consoles.
 
@@ -18,8 +18,8 @@ const esc = (s) =>
 export const GH = 'https://github.com/storm-orm/storm-framework';
 
 // The community server. A permanent invite (no expiry, no use limit): Discord's
-// default invites lapse after seven days, and a dead invite in the footer of
-// every page would go unnoticed for a long time.
+// default invites lapse after seven days, and a dead invite on the site would
+// go unnoticed for a long time.
 export const DISCORD = 'https://discord.gg/SgQpcweUJD';
 
 // Token helpers for hand-highlighted code, same classes/colors as the landing
@@ -72,7 +72,7 @@ export const DATABASE_VARIANTS = [
   {label: 'SQLite', idType: 'INTEGER', idClause: 'PRIMARY KEY', strType: 'TEXT', strLen: false, intType: 'INTEGER', dblType: 'REAL', inlineFk: true},
 ];
 
-// An editor-chrome code block. `code` and `sql` are pre-highlighted HTML built
+// A titled code block. `code` and `sql` are pre-highlighted HTML built
 // with the token helpers above. When `sql` is present the block gets a
 // "Show SQL" toggle that reveals the generated SQL, like the landing editor.
 // When `copy` is present the block gets a "Copy" button: pass a plain-text
@@ -143,7 +143,6 @@ export function editor({file, tag, code, sql, copy, variants}) {
   return `
 <div class="editor">
   <div class="ebar">
-    <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
     <span class="fname">${esc((variants && variants[selectedIdx] && variants[selectedIdx].file) || file || '')}</span>
     <span class="langtag">${esc((variants && variants[selectedIdx] && variants[selectedIdx].tag) || tag || '')}</span>
     ${varSel}${sqlBtn}${copyBtn}
@@ -290,7 +289,7 @@ export function TutorialPage({title, description, slug, body}) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Big+Shoulders:opsz,wght@10..72,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
           rel="stylesheet"
         />
       </Head>
@@ -302,7 +301,7 @@ export function TutorialPage({title, description, slug, body}) {
 
 export const navHtml = (active) => `
 <nav><div class="wrap nav">
-  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-light.png" alt="Storm" /><span>ST<b>/ORM</b></span></a><span class="tech-tag">Kotlin 2.0–2.5</span></div>
+  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span></a><span class="tech-tag">Kotlin 2.0–2.5</span></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
@@ -318,63 +317,84 @@ export const navHtml = (active) => `
   </div>
 </div></nav>`;
 
-/**
- * Decorative schema artwork for a page hero.
- *
- * Two crops per page: a wide desktop composition with copy space on the left,
- * and a narrower tablet crop. AVIF is offered first with WebP as the fallback,
- * and the intrinsic size is declared so the art reserves its space instead of
- * shifting the hero as it decodes. There is no small-screen crop: below the
- * width where the art has room beside the copy the layout hides it entirely.
- *
- * The artwork carries no information the copy does not already state, so it is
- * marked `aria-hidden` with an empty alt: announcing it would only add noise
- * to a screen reader. Pass `priority` on the page whose hero is the largest
- * paint above the fold; the rest load lazily.
- */
-export const heroArt = (page, {priority = false} = {}) => `
-<picture class="heroart heroart-${page}" aria-hidden="true">
-  <source media="(max-width:1200px)" type="image/avif" srcset="/img/hero/orm-${page}-tablet.avif" />
-  <source media="(max-width:1200px)" type="image/webp" srcset="/img/hero/orm-${page}-tablet.webp" />
-  <source type="image/avif" srcset="/img/hero/orm-${page}-desktop.avif" />
-  <img src="/img/hero/orm-${page}-desktop.webp" alt="" width="1600" height="900" decoding="async"
-    ${priority ? 'fetchpriority="high"' : 'loading="lazy"'} />
-</picture>`;
-
 export const FOOT_HTML = `
-<footer><div class="wrap foot">
-  <div class="brand"><img class="logo" src="/img/storm-light.png" alt="Storm" /></div>
-  <div class="links"><a href="/">orm.st</a><a href="/quickstart">Quickstart</a><a href="/docs/ai">Agentic coding</a><a href="/docs/">Documentation</a><a href="/tutorials/">Tutorials</a><a href="/templates/">Templates</a><a href="/examples/">Examples</a><a href="/comparison">Comparison</a><a href="/benchmarks">Benchmarks</a><a href="/blog/">Blog</a><a href="${GH}" target="_blank" rel="noopener">GitHub</a><a href="${DISCORD}" target="_blank" rel="noopener">Discord</a><a href="https://central.sonatype.com/namespace/st.orm">Maven Central</a></div>
-</div></footer>`;
+<footer>
+<div class="bigmark" aria-hidden="true">ST<span class="mark-slash">/</span>ORM</div></footer>`;
 
-export const TUT_CSS = `
+// Design tokens and page canvas for every hand-built page. The landing page
+// (src/pages/index.js) imports this block too, so the palette, the type pair
+// and the hatch are defined once. The docs chrome mirrors the same values in
+// src/css/custom.css.
+//
+// The system borrows from the weather service: the chart a forecaster draws of
+// a storm, and the bulletin that announces it. One flat storm-slate surface,
+// one signal color (the yellow of the lightning bolt in the logo), used in
+// blocks rather than in tints. Three faces, each with one job: Big Shoulders,
+// a condensed poster grotesque, for headlines and figures; IBM Plex Sans for
+// prose, labels and controls; JetBrains Mono for code, commands and readings
+// only. Everything is square and separated by hairline rules, and a rule or a
+// box is drawn only where it separates something; nothing glows, blurs or
+// floats. --hatch is
+// a field of rules leaning at the angle of the slash in ST/ORM. --wear is the
+// one texture: a mask of chipped and scratched paint, laid over the hatch, the
+// accent band and the slash of the closing wordmark so they read as painted
+// markings that have seen use.
+//
+// The canvas of the storm field (src/components/storm/stormField.js) and the
+// closing wordmark are styled in src/css/custom.css, which every page loads,
+// because the docs chrome draws them as well.
+export const ROOT_CSS = `
   :root{
-    --bg:#070709; --panel:#0f0f14; --panel-2:#0b0b0f; --statusbg:#08080b;
-    --border:#20202a; --border-soft:#17171f;
-    --text:#eaeaf0; --muted:#8a8a96; --faint:#565662; --body:#b7b8c2;
-    --accent:#818cf8; --accent-2:#a78bfa; --green:#5eead4;
-    --kw:#c4b5fd; --type:#7dd3fc; --str:#86efac; --com:#767e8f; --fn:#f0abfc; --num:#fcd34d; --anno:#fbbf24; --plain:#cfd0d8;
+    --bg:#0a0f13; --panel:#10171c; --panel-2:#0d1318; --statusbg:#080c0f;
+    --border:#27333b; --border-soft:#1a232a;
+    --text:#e9eef0; --muted:#98a5ad; --faint:#5d6a73; --body:#c6ced3;
+    --accent:#ffd60a; --accent-ink:#0a0f13; --accent-wash:rgba(255,214,10,.08); --green:#5fe0b7;
+    --kw:#ffc94d; --type:#74d0f1; --str:#b4dd7f; --com:#73838e; --fn:#f5a877; --num:#f28b82; --anno:#8fe3c9; --plain:#d2dadf;
+    --display:"Big Shoulders","Arial Narrow","Helvetica Neue Condensed",Impact,sans-serif;
     --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-    --sans:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    --sans:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    --hatch:repeating-linear-gradient(117deg,transparent 0 6px,var(--border) 6px 8px);
+    --wear:url(/img/wear.svg);
   }
   html{background:var(--bg)}
-  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased;
-    background-image:radial-gradient(1100px 540px at 18% -10%,rgba(129,140,248,.14),transparent 62%);}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+
+  /* The storm field (stormField.js) is one canvas fixed behind the whole page.
+     The page wrapper is its own stacking context, so the canvas can sit under
+     all of the page's content and still above the page background. The canvas
+     and the closing wordmark are styled in src/css/custom.css, because the
+     docs chrome draws them too. */
+  .storm-home,.storm-tut{position:relative;isolation:isolate}
+
+  /* Outline type. In a display heading the words that carry it are filled
+     and the rest are drawn in outline. Which words those are is decided per
+     heading, in its markup, so no two page titles are cut the same way: one
+     has a whole line in outline, another only the words that join its two
+     halves. A figure has its number filled and the words around it in
+     outline. The closing wordmark is the same idea, outline letters around a
+     filled slash. Outline inside an accent line is drawn in the accent. The
+     stroke follows the type size, so small settings do not close up. */
+  .storm-home .ol,.storm-tut .ol{color:transparent;-webkit-text-stroke:clamp(1px,.024em,1.75px) var(--text)}
+  .storm-home .grad .ol,.storm-tut .grad .ol,.storm-tut .grad.ol{color:transparent;-webkit-text-stroke-color:var(--accent)}
+`;
+
+export const TUT_CSS = `
+  ${ROOT_CSS}
   .storm-tut a{color:inherit;text-decoration:none}
   .storm-tut *{box-sizing:border-box}
   .storm-tut .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
 
-  .storm-tut nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);background:rgba(7,7,9,.7);border-bottom:1px solid var(--border-soft)}
-  .storm-tut .nav{display:flex;align-items:center;justify-content:space-between;height:62px}
-  .storm-tut .brand{display:flex;align-items:center;gap:9px;font-weight:600;letter-spacing:-.01em}
-  .storm-tut .brand .bhome{display:flex;align-items:center;gap:9px}
-  .storm-tut .logo{height:26px;width:auto;display:block;position:relative;top:-2px;filter:drop-shadow(0 0 10px rgba(129,140,248,.35))}
-  .storm-tut .brand b{font-family:var(--mono);font-weight:700}
-  .storm-tut .tech-tag{font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.02em;border-left:1px solid var(--border);padding-left:12px}
-  .storm-tut .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;color:var(--muted)}
+  .storm-tut nav{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border)}
+  .storm-tut .nav{display:flex;align-items:center;justify-content:space-between;height:58px}
+  .storm-tut .brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.01em}
+  .storm-tut nav .brand{font-family:var(--display);font-size:22px;font-weight:900;letter-spacing:.02em}
+  .storm-tut .brand .bhome{display:flex;align-items:center;gap:10px}
+  .storm-tut .logo{height:26px;width:auto;display:block;position:relative;top:-1px}
+  .storm-tut .tech-tag{font-family:var(--mono);font-size:11px;font-weight:400;color:var(--faint);letter-spacing:.02em;border-left:1px solid var(--border);padding-left:12px}
+  .storm-tut .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:500;color:var(--muted)}
   .storm-tut .nav-links a{white-space:nowrap}
   .storm-tut .nav-links a:hover{color:var(--text)}
-  .storm-tut .nav-links a.on{color:var(--text)}
+  .storm-tut .nav-links a.on{color:var(--text);text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:7px}
   .storm-tut .nav-toggle{display:none}
   /* Off entirely above the breakpoint, where the links are always visible and a
      toggle would only add a dead tab stop. */
@@ -382,71 +402,78 @@ export const TUT_CSS = `
   /* One focus ring for every interactive control on the page. Keyboard-only
      (:focus-visible), so it never fires on a mouse click. */
   .storm-tut a:focus-visible,.storm-tut button:focus-visible,.storm-tut select:focus-visible,
-  .storm-tut .nav-toggle-cb:focus-visible + .nav-toggle{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
-  .storm-tut .btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border-radius:9px;font-size:14.5px;
-    font-weight:550;border:1px solid var(--border);background:var(--panel);transition:.16s;cursor:pointer}
-  .storm-tut .btn:hover{border-color:#34343d;transform:translateY(-1px)}
-  .storm-tut .btn.primary{background:var(--accent);color:#0a0a0f;border-color:var(--accent);font-weight:600}
-  .storm-tut .btn.primary:hover{background:#9aa3ff}
-  .storm-tut .grad{background:linear-gradient(100deg,#a78bfa,#818cf8 50%,#7dd3fc);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .storm-tut .nav-toggle-cb:focus-visible + .nav-toggle{outline:2px solid var(--accent);outline-offset:3px}
+  .storm-tut .btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;font-size:14.5px;
+    font-weight:600;color:var(--text);border:1px solid var(--border);background:var(--bg);transition:background .12s,color .12s,border-color .12s;cursor:pointer}
+  .storm-tut .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .storm-tut .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .storm-tut .btn.primary:hover{background:var(--text);border-color:var(--text);color:var(--accent-ink)}
+  .storm-tut .grad{color:var(--accent)}
 
   /* article shell */
   .storm-tut .art{max-width:860px;margin:0 auto;padding:54px 24px 48px}
-  .storm-tut .crumbs{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.04em}
+  .storm-tut .crumbs{font-size:13.5px;color:var(--muted)}
   .storm-tut .crumbs a:hover{color:var(--text)}
-  .storm-tut .crumbs .sep{margin:0 9px;color:#2c2c36}
-  .storm-tut h1{font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.035em;font-weight:800;margin:18px 0 0}
-  .storm-tut .dek{color:var(--muted);font-size:17.5px;line-height:1.66;margin:20px 0 0;max-width:700px}
-  .storm-tut .meta{display:flex;gap:8px;margin-top:24px;flex-wrap:wrap}
-  .storm-tut .meta span{font-family:var(--mono);font-size:11.5px;color:var(--muted);border:1px solid var(--border-soft);border-radius:999px;padding:5px 13px}
-  .storm-tut h2{font-size:25px;letter-spacing:-.02em;font-weight:700;margin:62px 0 0}
+  .storm-tut .crumbs .sep{margin:0 9px;color:var(--faint)}
+  /* Headlines are set in the display face. It is condensed, so it takes a
+     large size and a long article title still breaks into two lines. Article
+     titles keep their case: several of them name a class or an exception. */
+  .storm-tut h1{font-family:var(--display);font-size:clamp(36px,5.6vw,60px);line-height:1;letter-spacing:.005em;font-weight:800;margin:18px 0 0}
+  .storm-tut .dek{color:var(--body);font-size:18px;line-height:1.6;margin:20px 0 0;max-width:62ch;text-wrap:pretty}
+  /* Series, reading time and language: one line of plain text under the dek. */
+  .storm-tut .meta{display:flex;margin-top:20px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
+  .storm-tut .meta span:not(:last-child)::after{content:"/";color:var(--faint);margin:0 10px}
+  .storm-tut h2{font-size:25px;letter-spacing:-.015em;font-weight:700;margin:60px 0 0;text-wrap:balance}
   .storm-tut h2 .hno{font-family:var(--mono);font-size:14px;font-weight:500;color:var(--accent);margin-right:12px}
-  .storm-tut p{color:var(--body);font-size:15.5px;line-height:1.75;margin:16px 0 0}
+  /* Running text is held to a reading measure of about 70 characters. Code
+     blocks, tables and figures keep the full width of the column, so the
+     prose reads as a narrower channel down its left side. */
+  .storm-tut p{color:var(--body);font-size:16px;line-height:1.72;margin:16px 0 0;max-width:70ch;text-wrap:pretty}
   .storm-tut p b,.storm-tut li b{color:var(--text);font-weight:600}
-  .storm-tut ul{color:var(--body);font-size:15.5px;line-height:1.75;margin:14px 0 0;padding-left:22px}
+  .storm-tut ul{color:var(--body);font-size:16px;line-height:1.72;margin:14px 0 0;padding-left:22px;max-width:70ch}
   .storm-tut li{margin-top:6px}
   .storm-tut li::marker{color:var(--faint)}
-  .storm-tut p code,.storm-tut li code,.storm-tut td code,.storm-tut .note code{font-family:var(--mono);font-size:.86em;background:var(--panel);border:1px solid var(--border-soft);border-radius:6px;padding:1.5px 6px;color:var(--plain);white-space:nowrap}
-  .storm-tut .art a.tlink{color:var(--accent)}
-  .storm-tut .art a.tlink:hover{text-decoration:underline}
-  /* Star ask (combined with .grad): the gradient text is transparent, so the
-     underline color is set explicitly and only revealed on hover. */
+  .storm-tut p code,.storm-tut li code,.storm-tut td code,.storm-tut .note code{font-family:var(--mono);font-size:.86em;background:var(--panel);border:1px solid var(--border-soft);padding:1.5px 6px;color:var(--plain);white-space:nowrap}
+  /* A link in prose keeps the color of the text around it and is marked by a
+     yellow underline, so a paragraph with several links does not turn yellow. */
+  .storm-tut .art a.tlink{color:var(--text);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+  .storm-tut .art a.tlink:hover{color:var(--accent)}
   .storm-tut .art a.star{font-weight:600;text-decoration:none}
-  .storm-tut .art a.star:hover{text-decoration:underline;text-decoration-color:#a5b4fc;text-decoration-thickness:2px;text-underline-offset:4px}
+  .storm-tut .art a.star:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
 
-  /* editor chrome (landing look, sized for articles) */
-  .storm-tut .editor{margin:26px 0 0;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--panel);
-    box-shadow:0 40px 90px -50px rgba(0,0,0,.8),0 0 0 1px rgba(129,140,248,.05)}
-  .storm-tut .ebar{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-bottom:1px solid var(--border-soft);background:rgba(255,255,255,.014)}
-  .storm-tut .dot{width:11px;height:11px;border-radius:50%;flex:none}.storm-tut .dot.r{background:#ff5f57}.storm-tut .dot.y{background:#febc2e}.storm-tut .dot.g{background:#28c840}
-  .storm-tut .fname{margin-left:10px;font-family:var(--mono);font-size:12.5px;color:var(--faint)}
+  /* Code block: a ruled box with a title bar. The yellow square before the
+     file name is the block's only ornament. */
+  .storm-tut .editor{margin:26px 0 0;border:1px solid var(--border);overflow:hidden;background:var(--panel)}
+  .storm-tut .ebar{display:flex;align-items:center;gap:8px;height:42px;padding:0 14px;border-bottom:1px solid var(--border-soft);background:var(--panel-2)}
+  .storm-tut .fname{display:inline-flex;align-items:center;font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+  .storm-tut .fname::before{content:"";width:8px;height:8px;background:var(--accent);margin-right:10px;flex:none}
   .storm-tut .langtag{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.05em}
-  .storm-tut .sqlbtn,.storm-tut .copybtn{margin-left:14px;display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11.5px;
-    color:var(--accent);border:1px solid rgba(129,140,248,.3);border-radius:7px;padding:4px 10px;cursor:pointer;transition:.16s;user-select:none}
-  .storm-tut .sqlbtn:hover,.storm-tut .copybtn:hover{background:rgba(129,140,248,.12);border-color:rgba(129,140,248,.5)}
-  .storm-tut .sqlbtn.on,.storm-tut .copybtn.on{background:rgba(129,140,248,.16);color:#aab2ff}
+  .storm-tut .sqlbtn,.storm-tut .copybtn{margin-left:8px;display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11.5px;
+    color:var(--muted);border:1px solid var(--border);padding:4px 10px;cursor:pointer;transition:background .12s,color .12s,border-color .12s;user-select:none}
+  .storm-tut .sqlbtn:hover,.storm-tut .copybtn:hover{color:var(--accent);border-color:var(--accent)}
+  .storm-tut .sqlbtn.on,.storm-tut .copybtn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
   .storm-tut .sqlbtn .ico,.storm-tut .copybtn .ico{width:13px;height:13px;opacity:.9}
   .storm-tut .clonebar{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;color:var(--plain);
-    background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:0 18px;min-height:44px;overflow-x:auto;white-space:nowrap}
-  .storm-tut .clonebar .dollar{color:var(--green);user-select:none}
+    background:var(--panel);border:1px solid var(--border);padding:0 14px;min-height:44px;overflow-x:auto;white-space:nowrap}
+  .storm-tut .clonebar .dollar{color:var(--accent);user-select:none}
   .storm-tut .clonebar .clonecmd{overflow-x:auto}
   .storm-tut .clonebar .copybtn{margin-left:auto;flex:none;gap:0;padding:5px 8px}
   .storm-tut .clonebar .copybtn .ico-check{display:none}
-  .storm-tut .clonebar .copybtn.on{color:#7ee787;border-color:rgba(126,231,135,.5);background:rgba(126,231,135,.12)}
+  .storm-tut .clonebar .copybtn.on{color:var(--green);border-color:var(--green);background:transparent}
   .storm-tut .clonebar .copybtn.on .ico-copy{display:none}
   .storm-tut .clonebar .copybtn.on .ico-check{display:inline-block}
   /* variant selector (same chrome as the buttons; native select behind a
      custom chevron because appearance:none drops the platform arrow) */
-  .storm-tut .varwrap{position:relative;margin-left:14px;display:inline-flex;align-items:center}
+  .storm-tut .varwrap{position:relative;margin-left:8px;display:inline-flex;align-items:center}
   .storm-tut .varwrap::after{content:"▾";position:absolute;right:9px;pointer-events:none;color:var(--accent);font-size:10px}
-  .storm-tut .varsel{appearance:none;-webkit-appearance:none;font-family:var(--mono);font-size:11.5px;color:var(--accent);
-    background:transparent;border:1px solid rgba(129,140,248,.3);border-radius:7px;padding:4px 24px 4px 10px;cursor:pointer;transition:.16s}
-  .storm-tut .varsel:hover{background:rgba(129,140,248,.12);border-color:rgba(129,140,248,.5)}
+  .storm-tut .varsel{appearance:none;-webkit-appearance:none;font-family:var(--mono);font-size:11.5px;color:var(--text);
+    background:transparent;border:1px solid var(--border);border-radius:0;padding:4px 24px 4px 10px;cursor:pointer;transition:border-color .12s}
+  .storm-tut .varsel:hover{border-color:var(--accent)}
   .storm-tut .varsel option{background:var(--panel-2);color:var(--text)}
   .storm-tut .codearea.varpane{display:none}
   .storm-tut .codearea.varpane.on{display:flex}
-  .storm-tut .codearea{display:flex;background:linear-gradient(180deg,var(--panel),var(--panel-2))}
-  .storm-tut .gutter{padding:18px 0;width:46px;text-align:right;color:#3b3b46;font-family:var(--mono);font-size:12px;
+  .storm-tut .codearea{display:flex;background:var(--panel)}
+  .storm-tut .gutter{padding:18px 0;width:46px;text-align:right;color:#3d4a53;font-family:var(--mono);font-size:12px;
     line-height:24px;user-select:none;border-right:1px solid var(--border-soft);flex:none}
   .storm-tut .gutter div{padding-right:14px}
   .storm-tut .code{margin:0;padding:18px 22px;font-family:var(--mono);font-size:13.5px;line-height:24px;white-space:pre;overflow-x:auto;flex:1}
@@ -456,67 +483,63 @@ export const TUT_CSS = `
 
   /* per-block SQL console */
   .storm-tut .sqlhead{display:none;align-items:center;gap:9px;height:34px;padding:0 18px;border-top:1px solid var(--border-soft);background:var(--statusbg);
-    font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+    font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
   .storm-tut .sqlhead .ar{color:var(--accent)}
   .storm-tut .sqlconsole{display:none;border-top:1px solid var(--border-soft);background:var(--statusbg)}
   .storm-tut .editor.show-sql .sqlconsole,.storm-tut .editor.show-sql .sqlhead{display:flex}
   .storm-tut .sqlpanel{margin:0;padding:14px 18px 18px;font-family:var(--mono);font-size:12.5px;line-height:1.75;white-space:pre;overflow-x:auto;color:var(--plain);flex:1}
   .storm-tut .sqlconsole .sqlpane{display:none}
   .storm-tut .sqlconsole .sqlpane.on{display:block}
-  .storm-tut .sqlk{color:var(--accent)}.storm-tut .sqlq{color:var(--num)}.storm-tut .sqlc{color:var(--com)}
+  .storm-tut .sqlk{color:var(--accent)}.storm-tut .sqlq{color:var(--str)}.storm-tut .sqlc{color:var(--com)}
 
-  /* at-a-glance two-pane strip */
-  .storm-tut .glance{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:26px 0 0}
+  /* at-a-glance two-pane strip: two cells sharing one rule */
+  .storm-tut .glance{display:grid;grid-template-columns:1fr 1fr;gap:1px;margin:26px 0 0;background:var(--border);border:1px solid var(--border)}
   @media(max-width:720px){.storm-tut .glance{grid-template-columns:1fr}}
   /* On phones the title bar can't fit filename + language tag + selector, so
      the language tag yields when a variant selector is present. */
   @media(max-width:600px){.storm-tut .ebar:has(.varsel) .langtag{display:none}}
-  .storm-tut .gpane{border:1px solid var(--border-soft);border-radius:12px;background:var(--panel-2);overflow:hidden}
+  .storm-tut .gpane{background:var(--panel-2);overflow:hidden}
   .storm-tut .gpane .glabel{display:flex;align-items:center;height:34px;padding:0 14px;border-bottom:1px solid var(--border-soft);
-    font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+    font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
   .storm-tut .gpane.storm .glabel{color:var(--accent)}
   .storm-tut .gpane pre{margin:0;padding:14px 16px;font-family:var(--mono);font-size:13px;line-height:22px;white-space:pre;overflow-x:auto}
 
   /* callout */
-  .storm-tut .note{margin:26px 0 0;border:1px solid var(--border-soft);border-left:3px solid var(--accent);border-radius:10px;
-    background:var(--panel-2);padding:15px 18px;font-size:14.5px;line-height:1.7;color:var(--body)}
-  .storm-tut .note a{color:var(--accent)}
-  .storm-tut .note a:hover{text-decoration:underline}
+  .storm-tut .note{margin:26px 0 0;border-left:2px solid var(--accent);max-width:70ch;
+    padding:2px 0 2px 18px;font-size:15px;line-height:1.7;color:var(--body)}
+  .storm-tut .note a{color:var(--text);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+  .storm-tut .note a:hover{color:var(--accent)}
 
-  /* comparison table — framed card, horizontal rules only (no boxy grid),
-     the outer border closes the bottom so the last row never looks unfinished.
+  /* comparison table: a framed box with horizontal rules only, the outer
+     border closing the bottom so the last row never looks unfinished.
      Explicitly zeroes cell borders so Infima's default grid does not bleed
      through. */
   .storm-tut table.cmp{width:100%;border-collapse:separate;border-spacing:0;margin:26px 0 0;font-size:14px;
-    background:var(--panel-2);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+    background:var(--panel-2);border:1px solid var(--border);overflow:hidden}
   /* A wide matrix (the /comparison page's six columns) cannot shrink to a phone
-     and stay readable, and the overflow:hidden above — which is what rounds the
-     card's corners — clips the right-hand columns out of sight instead of
-     letting them scroll. Where a table is wrapped in .cmp-scroll the wrapper
-     takes the card chrome and does the scrolling, and the table keeps a legible
+     and stay readable. Where a table is wrapped in .cmp-scroll the wrapper
+     takes the frame and does the scrolling, and the table keeps a legible
      minimum width. Narrow .cmp tables (two or three columns, used in the
      tutorials) are left alone: they fit, and wrapping them would add a
      scrollbar for nothing. */
-  .storm-tut .cmp-scroll{margin:26px 0 0;border:1px solid var(--border);border-radius:12px;
+  .storm-tut .cmp-scroll{margin:26px 0 0;border:1px solid var(--border);
     background:var(--panel-2);overflow-x:auto;-webkit-overflow-scrolling:touch}
   .storm-tut .cmp-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-  .storm-tut .cmp-scroll table.cmp{margin:0;border:0;border-radius:0;min-width:820px}
+  .storm-tut .cmp-scroll table.cmp{margin:0;border:0;min-width:820px}
   .storm-tut .cmp th,.storm-tut .cmp td{border:0;text-align:left;padding:13px 16px;vertical-align:top;line-height:1.55}
-  .storm-tut .cmp thead th{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;
-    color:var(--muted);background:rgba(255,255,255,.022);border-bottom:1px solid var(--border);white-space:nowrap}
+  .storm-tut .cmp thead th{font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--muted);background:var(--panel);border-bottom:1px solid var(--border);white-space:nowrap}
   .storm-tut .cmp tbody td{border-top:1px solid var(--border-soft);color:var(--body)}
   .storm-tut .cmp tbody tr:first-child td{border-top:0}
-  .storm-tut .cmp tbody tr:nth-child(even) td{background:rgba(255,255,255,.014)}
   .storm-tut .cmp td:first-child{color:var(--text);font-weight:600}
-  /* The brand gradient on the Storm column is reserved for the .cmp-brand
-     matrix on the /comparison page, so it stays a distinctive flourish there.
-     Tutorial comparison tables use plain .cmp and keep column 2 unstyled.
-     Clipped into the header text (like .grad) and washed at low alpha across
-     the cells, so the column reads as one highlighted band. */
-  .storm-tut .cmp-brand thead th:nth-child(2){background:linear-gradient(100deg,#a78bfa,#818cf8 50%,#7dd3fc);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .storm-tut .cmp-brand tbody tr td:nth-child(2){background:linear-gradient(100deg,rgba(129,140,248,.30),rgba(96,165,250,.26) 50%,rgba(125,211,252,.34));color:var(--text);font-weight:500}
+  /* The Storm column of the .cmp-brand matrix on the /comparison page is one
+     highlighted band: a yellow header, a faint yellow wash down the cells and
+     a hairline on either side. Tutorial comparison tables use plain .cmp and
+     keep column 2 unstyled. */
+  .storm-tut .cmp-brand thead th:nth-child(2){color:var(--accent);box-shadow:inset 1px 0 0 rgba(255,214,10,.4),inset -1px 0 0 rgba(255,214,10,.4),inset 0 2px 0 var(--accent)}
+  .storm-tut .cmp-brand tbody tr td:nth-child(2){background:var(--accent-wash);color:var(--text);font-weight:500;box-shadow:inset 1px 0 0 rgba(255,214,10,.4),inset -1px 0 0 rgba(255,214,10,.4)}
   /* let long inline code wrap inside cells instead of forcing the table wider
-     than its container (which the rounded overflow:hidden would then clip) */
+     than its container (which the frame's overflow:hidden would then clip) */
   .storm-tut .cmp th code,.storm-tut .cmp td code{white-space:normal;word-break:break-word}
 
   /* cta + doc refs */
@@ -524,19 +547,16 @@ export const TUT_CSS = `
   /* Star ask sharing the closing CTA row: centered against the button height,
      wraps below it on narrow screens. */
   .storm-tut .cta .starline{margin:0;color:var(--muted);font-size:15px}
-  .storm-tut .refs{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
-  .storm-tut .refs a{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--border-soft);border-radius:999px;padding:6px 14px;transition:.16s}
-  .storm-tut .refs a:hover{color:var(--accent);border-color:rgba(129,140,248,.4)}
+  .storm-tut .refs{display:flex;gap:6px 0;margin-top:22px;flex-wrap:wrap}
+  .storm-tut .refs a{font-size:14.5px;color:var(--body);transition:color .12s}
+  .storm-tut .refs a:not(:last-child)::after{content:"/";display:inline-block;color:var(--faint);margin:0 12px}
+  .storm-tut .refs a:hover{color:var(--accent)}
 
-  /* One hero for every hub page: same centred measure, same horizontal padding,
-     same vertical rhythm, so heading position and spacing match as you move
-     between them. The proportions follow the comparison and benchmarks heroes,
-     which read best. */
-  /* Height follows the hero's own copy: the artwork is absolutely positioned and
-     overflows on its own, so reserving a minimum here only opened a gap under
-     the shorter heroes. */
-  .storm-tut .pagehero{position:relative;max-width:1080px;margin:0 auto;padding:56px 24px 14px}
-  .storm-tut .pagehero>*:not(.heroart){position:relative;z-index:1}
+  /* One hero for every hub page: same measure, same horizontal padding, same
+     vertical rhythm, so heading position and spacing match as you move between
+     them. The storm field is anchored to this element: its low sits toward
+     the right end of the hero, beside the headline. */
+  .storm-tut .pagehero{position:relative;max-width:1080px;margin:0 auto;padding:44px 24px 10px}
   /* Hub pages share one measure end to end: the hero, the sections under it and
      the article body all sit on the same lane, so the headline starts on the
      site's left edge on every page and nothing is wider than what follows it.
@@ -544,98 +564,69 @@ export const TUT_CSS = `
      posts; the hub pages opt into the wide lane. */
   .storm-tut .art-wide{max-width:1080px}
   /* Descriptive copy is held near 62ch: comfortable to read and narrow enough
-     that the artwork behind it stays clear of the text column. */
+     that the low of the storm field stays clear of the text column. */
   .storm-tut .pagehero .sub,.storm-tut .pagehero .dek{max-width:62ch}
-  .storm-tut .pagehero .dek{color:var(--muted);font-size:17.5px;line-height:1.66;margin:20px 0 0}
-  .storm-tut .pagehero .sub{color:var(--muted);font-size:17.5px;line-height:1.66;margin:20px 0 0}
-  .storm-tut .pagehero h1{text-wrap:balance}
+  .storm-tut .pagehero .dek{color:var(--body);font-size:17px;line-height:1.62;margin:18px 0 0}
+  .storm-tut .pagehero .sub{color:var(--body);font-size:17px;line-height:1.62;margin:18px 0 0}
+  /* Hub headlines are in capitals like the landing page's, a step smaller:
+     these pages are for finding something, and the list should start high. */
+  .storm-tut .pagehero h1{font-size:clamp(40px,6.2vw,68px);line-height:.92;font-weight:900;text-transform:uppercase;text-wrap:balance}
 
-  /* The artwork sits to the right of the hero copy, sized and placed to the same
-     values on every page: one right edge, one height, one crop. The radial layer
-     dissolves its outer edges so nothing reads as a rectangle, and the
-     horizontal layer holds it back over the text column and releases it toward
-     the right. A third layer retires it downward, reaching true transparency
-     before the element ends so it dissolves into the page rather than stopping
-     on a straight edge above the content below. The image's black sits on a near-black page, so screen blending
-     drops that black into the background and leaves only the schema light. */
-  .storm-tut .heroart{display:block;position:absolute;top:-60px;right:-60px;width:min(62%,790px);height:560px;
-    pointer-events:none;user-select:none;z-index:0;opacity:.9;mix-blend-mode:screen;
-    -webkit-mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.62) 54%,#000 68%),linear-gradient(to bottom,#000 48%,rgba(0,0,0,.74) 72%,transparent 94%);
-    mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.62) 54%,#000 68%),linear-gradient(to bottom,#000 48%,rgba(0,0,0,.74) 72%,transparent 94%);
-    -webkit-mask-composite:source-in;mask-composite:intersect}
-  .storm-tut .heroart img{width:100%;height:100%;object-fit:cover;object-position:88% center;display:block}
-  /* Per-composition trim: each render places its schema a little differently in
-     the frame, so these settle them onto the same optical line. */
-  /* Its schema runs lower in the frame than the others and its cards sit close
-     behind, so the downward fade starts a little earlier here. */
-  .storm-tut .heroart-examples{top:-30px;
-    -webkit-mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.62) 54%,#000 68%),linear-gradient(to bottom,#000 28%,rgba(0,0,0,.42) 58%,transparent 84%);
-    mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.62) 54%,#000 68%),linear-gradient(to bottom,#000 28%,rgba(0,0,0,.42) 58%,transparent 84%)}
-  /* Sits lowest of the set, so it also takes a bottom fade that finishes above
-     the article cards; without it the art would still be lit where they begin. */
-  .storm-tut .heroart-blog{top:-5px;
-    -webkit-mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.62) 54%,#000 68%),linear-gradient(to bottom,#000 42%,rgba(0,0,0,.7) 68%,transparent 90%);
-    mask-image:radial-gradient(72% 82% at 56% 42%,#000 18%,rgba(0,0,0,.55) 50%,transparent 76%),linear-gradient(to right,transparent 0%,rgba(0,0,0,.15) 38%,rgba(0,0,0,.62) 54%,#000 68%),linear-gradient(to bottom,#000 42%,rgba(0,0,0,.7) 68%,transparent 90%)}
-  /* Positioned art would otherwise paint over the static sections that follow. */
-  .storm-tut .shead,.storm-tut .cards,.storm-tut .art>*{position:relative;z-index:1}
   /* The hero already carries the leading space, so the article body that follows
      it starts tight rather than adding its own. */
   .storm-tut .pagehero + .art{padding-top:6px}
-  /* The artwork needs clear space to the right of the copy. Below this width
-     there is none: it would either sit under the text or take a screen of its
-     own to scroll past, and it carries no information the copy does not. So it
-     is dropped rather than restacked. */
-  @media(max-width:1100px){
-    .storm-tut .heroart{display:none}
-  }
-  @media(prefers-reduced-motion:no-preference){
-    .storm-tut .heroart{animation:storm-hero-fade .9s ease both}
-  }
-  @keyframes storm-hero-fade{from{opacity:0}to{opacity:1}}
-
-  /* Filter pills, matching the landing page's scene selector so the two read as
-     the same control: quiet by default, the active one lifted with a brighter
-     edge, a faint glow and a deeper fill. The gradient edge is drawn with a
-     padding-box/border-box background pair, since a border cannot take a
-     gradient on its own. Shared by the tutorials and blog rows. */
-  .storm-tut .catnav,.storm-tut .bfilters{display:flex;gap:8px;margin-top:26px;flex-wrap:wrap;max-width:62ch}
-  .storm-tut .catnav a,.storm-tut .bchip{font-family:var(--mono);font-size:11.5px;line-height:1;color:var(--faint);
-    border:1px solid transparent;border-radius:999px;padding:8px 15px;cursor:pointer;
-    transition:color .2s ease,box-shadow .2s ease;
-    background:linear-gradient(var(--bg),var(--bg)) padding-box,linear-gradient(150deg,#4a4e74 0%,#3c3e62 22%,#2d2e47 46%,#27273d 54%,#383a62 74%,#454877 92%,#313352 100%) border-box}
-  .storm-tut .catnav a:hover,.storm-tut .bchip:hover{color:var(--muted);box-shadow:0 0 8px rgba(129,140,248,.10)}
-  .storm-tut .catnav a:focus-visible,.storm-tut .bchip:focus-visible{outline:2px solid var(--accent);outline-offset:3px;color:var(--muted)}
-  .storm-tut .catnav a.on,.storm-tut .bchip.on{color:#f2ecff;box-shadow:0 0 10px rgba(129,140,248,.14);
-    background:linear-gradient(#131028,#131028) padding-box,linear-gradient(150deg,#7a80be 0%,#6167a2 22%,#4a4f80 46%,#434877 54%,#6167a2 74%,#7c82c0 92%,#545a90 100%) border-box}
-  .storm-tut .catnav a b,.storm-tut .bchip b{color:rgba(178,182,220,.42);font-weight:500;margin-left:7px}
-  .storm-tut .catnav a.on b,.storm-tut .bchip.on b{color:rgba(215,220,255,.5)}
-  .storm-tut .shead{max-width:1080px;margin:0 auto;padding:52px 24px 0;font-family:var(--mono);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--text);scroll-margin-top:86px}
+  /* Filter tabs: plain text, the active one underlined in the accent, the same
+     mark the navigation uses for the current page. Shared by the tutorials and
+     blog rows. */
+  .storm-tut .catnav,.storm-tut .bfilters{display:flex;gap:4px 22px;margin-top:24px;flex-wrap:wrap}
+  .storm-tut .catnav a,.storm-tut .bchip{font:inherit;font-size:14.5px;font-weight:500;line-height:1.2;color:var(--muted);
+    border:0;border-radius:0;background:none;padding:6px 0;cursor:pointer;box-shadow:inset 0 -2px 0 transparent;transition:color .12s}
+  .storm-tut .catnav a:hover,.storm-tut .bchip:hover{color:var(--text)}
+  .storm-tut .catnav a:focus-visible,.storm-tut .bchip:focus-visible{outline:2px solid var(--accent);outline-offset:3px;color:var(--text)}
+  .storm-tut .catnav a.on,.storm-tut .bchip.on{color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
+  .storm-tut .catnav a b,.storm-tut .bchip b{color:var(--faint);font-weight:400;margin-left:6px;font-variant-numeric:tabular-nums}
+  /* Section head of a list: its name in the display face, one line on what is
+     in it. */
+  .storm-tut .shead{max-width:1080px;margin:0 auto;padding:54px 24px 0;font-family:var(--display);font-size:27px;font-weight:800;line-height:1;letter-spacing:.01em;text-transform:uppercase;color:var(--text);scroll-margin-top:86px}
   .storm-tut .shead .mark{color:var(--accent);margin-right:10px}
-  .storm-tut .shead .sdesc{display:block;margin-top:9px;font-family:var(--sans);font-size:14.5px;letter-spacing:0;text-transform:none;color:var(--muted);line-height:1.6}
-  .storm-tut .cards{max-width:1080px;margin:0 auto;padding:20px 24px 6px;display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
-  @media(max-width:840px){.storm-tut .cards{grid-template-columns:1fr}}
-  .storm-tut .tcard{display:block;border:1px solid var(--border-soft);border-radius:14px;padding:20px 22px;background:var(--panel-2);transition:.16s}
-  .storm-tut .tcard:hover{border-color:rgba(129,140,248,.45);transform:translateY(-1px)}
-  .storm-tut .tcard:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-color:rgba(129,140,248,.45)}
-  .storm-tut .tcard .tt{font-size:16.5px;font-weight:650;letter-spacing:-.01em}
-  .storm-tut .tcard .tt .arrow{color:var(--accent);margin-left:8px}
-  .storm-tut .tcard .td{color:var(--muted);font-size:13.5px;line-height:1.62;margin-top:8px}
-  .storm-tut .tcard .tm{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
-  /* --muted rather than --faint: at 11px these are normal-size text, and --faint
-     on the card background measures 2.72:1, below the 4.5:1 minimum. --muted
-     clears it at 5.76:1 while staying quieter than the body copy. */
-  .storm-tut .tcard .tm span{font-family:var(--mono);font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:4px 11px}
-  .storm-tut .soon{max-width:1080px;margin:0 auto;padding:30px 24px 70px}
-  .storm-tut .soon .lbl{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
-  .storm-tut .soon .chips{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
-  .storm-tut .soon .chips span{font-family:var(--mono);font-size:12px;color:var(--muted);background:var(--panel-2);border:1px solid var(--border-soft);border-radius:8px;padding:7px 14px}
-  .storm-tut .soon p{color:var(--faint);font-size:13.5px;margin-top:16px}
-  .storm-tut .soon a{color:var(--muted)}
+  .storm-tut .shead .sdesc{display:block;margin-top:10px;max-width:70ch;font-family:var(--sans);font-size:15px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--body);line-height:1.6}
+  .storm-tut .shead .sdesc b{font-weight:600;color:var(--text)}
+  .storm-tut .shead .sdesc code{font-family:var(--mono);font-size:.88em;color:var(--text)}
+  /* An index is a list, set as one: a row per entry with its title, what it
+     covers, and its particulars in three columns, divided by hairlines. A
+     reader scanning for a topic runs down the first column. Every row is its
+     own grid, so the last column has a fixed width: sized to its content it
+     would shift the other two from row to row. */
+  .storm-tut .cards{max-width:1080px;margin:0 auto;padding:18px 24px 6px;display:block}
+  .storm-tut .tcard{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr) 216px;gap:4px 36px;align-items:baseline;
+    padding:14px 0 15px;border-top:1px solid var(--border-soft)}
+  .storm-tut .tcard:first-child{border-top-color:var(--border)}
+  .storm-tut .tcard:last-child{border-bottom:1px solid var(--border-soft)}
+  .storm-tut .tcard:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .storm-tut .tcard .tt{font-size:16px;font-weight:600;line-height:1.35;letter-spacing:-.005em;transition:color .12s;text-wrap:balance}
+  .storm-tut .tcard:hover .tt{color:var(--accent)}
+  .storm-tut .tcard .tt .arrow{display:none}
+  .storm-tut .tcard .td{color:var(--body);font-size:14.5px;line-height:1.55;text-wrap:pretty}
+  .storm-tut .tcard .tm{display:flex;flex-wrap:wrap;justify-content:flex-end;font-size:13px;color:var(--muted);line-height:1.55;font-variant-numeric:tabular-nums}
+  .storm-tut .tcard .tm span:not(:last-child)::after{content:"/";color:var(--faint);margin:0 8px}
+  @media(max-width:840px){
+    .storm-tut .tcard{grid-template-columns:1fr}
+    .storm-tut .tcard .tm{justify-content:flex-start}
+  }
+  .storm-tut .soon{max-width:1080px;margin:0 auto;padding:36px 24px 70px}
+  .storm-tut .soon .lbl{font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .storm-tut .soon .chips{display:flex;margin-top:10px;flex-wrap:wrap;font-size:14.5px;color:var(--body)}
+  .storm-tut .soon .chips span:not(:last-child)::after{content:"/";color:var(--faint);margin:0 12px}
+  .storm-tut .soon p{color:var(--muted);font-size:14px;margin-top:14px}
+  .storm-tut .soon a{color:var(--body);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
   .storm-tut .soon a:hover{color:var(--accent)}
 
-  .storm-tut footer{border-top:1px solid var(--border-soft);margin-top:70px;padding:36px 0;color:var(--faint);font-size:13.5px}
-  .storm-tut .foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px}
-  .storm-tut .foot .links{display:flex;gap:22px;font-family:var(--mono);flex-wrap:wrap}.storm-tut .foot a{color:var(--muted)}.storm-tut .foot a:hover{color:var(--text)}
+  /* The footer is the hatch band, the page's closing rule, and the wordmark.
+     It repeats no navigation: the bar at the top stays in view. */
+  .storm-tut footer{border-top:1px solid var(--border);margin-top:70px}
+  .storm-tut footer::before{content:"";display:block;height:12px;background:var(--hatch);border-bottom:1px solid var(--border);
+    -webkit-mask:var(--wear) 300px 120px/700px 210px;mask:var(--wear) 300px 120px/700px 210px}
+  .storm-tut footer .bigmark{margin-top:52px}
   @media(max-width:1100px){.storm-tut .tech-tag{display:none}}
   /* Narrow screens: replace the row of links with a hamburger that drops down a
      full menu (CSS-only via a hidden checkbox, so no JS is needed on any page).
@@ -647,14 +638,14 @@ export const TUT_CSS = `
        which would take it out of the tab order and leave the mobile menu
        keyboard-unreachable. Clicks land on the label, which forwards them. */
     .storm-tut .nav-toggle-cb{display:block;position:absolute;width:1px;height:1px;margin:0;padding:0;opacity:0;pointer-events:none}
-    .storm-tut .nav-toggle{display:flex;flex-direction:column;justify-content:center;gap:5px;width:40px;height:38px;padding:9px 8px;cursor:pointer;border:1px solid var(--border);border-radius:9px;background:var(--panel)}
-    .storm-tut .nav-toggle span{display:block;height:2px;width:100%;background:var(--text);border-radius:2px;transition:transform .2s,opacity .2s}
+    .storm-tut .nav-toggle{display:flex;flex-direction:column;justify-content:center;gap:5px;width:40px;height:38px;padding:9px 8px;cursor:pointer;border:1px solid var(--border);background:transparent}
+    .storm-tut .nav-toggle span{display:block;height:2px;width:100%;background:var(--text);transition:transform .2s,opacity .2s}
     .storm-tut .nav-toggle-cb:checked ~ .nav-toggle span:nth-child(1){transform:translateY(7px) rotate(45deg)}
     .storm-tut .nav-toggle-cb:checked ~ .nav-toggle span:nth-child(2){opacity:0}
     .storm-tut .nav-toggle-cb:checked ~ .nav-toggle span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
-    .storm-tut .nav-links{position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;background:rgba(7,7,9,.98);backdrop-filter:blur(12px);border-bottom:1px solid var(--border-soft);padding:8px 0;display:none}
+    .storm-tut .nav-links{position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;background:var(--bg);border-bottom:1px solid var(--border);padding:8px 0;display:none}
     .storm-tut .nav-toggle-cb:checked ~ .nav-links{display:flex}
-    .storm-tut .nav-links a{padding:13px 24px;font-size:15px}
+    .storm-tut .nav-links a{padding:13px 24px;font-size:14px}
     .storm-tut .nav-links a.btn{margin:10px 24px 6px;justify-content:center}
   }
 `;
