@@ -322,8 +322,8 @@ export const FOOT_HTML = `
 <div class="bigmark" aria-hidden="true">ST<span class="mark-slash">/</span>ORM</div></footer>`;
 
 // Design tokens and page canvas for every hand-built page. The landing page
-// (src/pages/index.js) imports this block too, so the palette, the type pair
-// and the hatch are defined once. The docs chrome mirrors the same values in
+// (src/pages/index.js) imports this block too, so the palette and the
+// typefaces are defined once. The docs chrome mirrors the same values in
 // src/css/custom.css.
 //
 // The system borrows from the weather service: the chart a forecaster draws of
@@ -334,11 +334,9 @@ export const FOOT_HTML = `
 // prose, labels and controls; JetBrains Mono for code, commands and readings
 // only. Everything is square and separated by hairline rules, and a rule or a
 // box is drawn only where it separates something; nothing glows, blurs or
-// floats. --hatch is
-// a field of rules leaning at the angle of the slash in ST/ORM. --wear is the
-// one texture: a mask of chipped and scratched paint, laid over the hatch, the
-// accent band and the slash of the closing wordmark so they read as painted
-// markings that have seen use.
+// floats. The one
+// texture is painted wood, the boards put up before a hurricane: see "Painted
+// wood" in src/css/custom.css for where it appears.
 //
 // The canvas of the storm field (src/components/storm/stormField.js) and the
 // closing wordmark are styled in src/css/custom.css, which every page loads,
@@ -353,8 +351,6 @@ export const ROOT_CSS = `
     --display:"Big Shoulders","Arial Narrow","Helvetica Neue Condensed",Impact,sans-serif;
     --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
     --sans:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-    --hatch:repeating-linear-gradient(117deg,transparent 0 6px,var(--border) 6px 8px);
-    --wear:url(/img/wear.svg);
   }
   html{background:var(--bg)}
   body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
@@ -621,11 +617,10 @@ export const TUT_CSS = `
   .storm-tut .soon a{color:var(--body);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
   .storm-tut .soon a:hover{color:var(--accent)}
 
-  /* The footer is the hatch band, the page's closing rule, and the wordmark.
-     It repeats no navigation: the bar at the top stays in view. */
-  .storm-tut footer{border-top:1px solid var(--border);margin-top:70px}
-  .storm-tut footer::before{content:"";display:block;height:12px;background:var(--hatch);border-bottom:1px solid var(--border);
-    -webkit-mask:var(--wear) 300px 120px/700px 210px;mask:var(--wear) 300px 120px/700px 210px}
+  /* The footer is a hairline, set in from the edges, and the wordmark. It
+     repeats no navigation: the bar at the top stays in view. */
+  .storm-tut footer{margin-top:70px}
+  .storm-tut footer::before{content:"";display:block;height:1px;margin:0 3.8vw;background:var(--border)}
   .storm-tut footer .bigmark{margin-top:52px}
   @media(max-width:1100px){.storm-tut .tech-tag{display:none}}
   /* Narrow screens: replace the row of links with a hamburger that drops down a

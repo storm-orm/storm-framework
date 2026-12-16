@@ -195,8 +195,99 @@ html[data-theme='dark'] {
   height: 1.09em;
   margin: -0.09em 0 -0.2em;
   color: transparent;
-  background: #ffd60a;
+  background: var(--paint);
   clip-path: polygon(60.8% 0, 100% 0, 39.5% 100%, 0 100%);
+}
+
+/* Painted wood: the material of the boards people screw over their windows
+   when a hurricane is announced. It appears three times on the landing page,
+   in rising detail: a hint of grain in the slash of the headline, the two storm
+   boards (.storm-board), and the slash of the closing wordmark (.bigmark).
+   Every other yellow surface of the site is flat.
+
+   The images are transparent layers drawn by scripts/wood.mjs. The color under
+   them is --paint and nothing else, so it can change without redrawing them. */
+:root {
+  --paint: var(--accent, #ffd60a);
+  --wood-face: url(/img/wood/board.svg);
+  --wood-edge: url(/img/wood/edge.svg);
+  --wood-screw: url(/img/wood/screw.svg);
+  --wood-slash: url(/img/wood/slash.svg);
+  --wood-slash-board: url(/img/wood/slash-board.svg);
+}
+.mark-slash--wood {
+  background: var(--wood-slash) 0 0 / 100% 100% no-repeat, var(--paint);
+}
+
+/* The storm boards: each is wider than the window it protects, hangs slightly
+   off level, and is held by two screws at either end. The text is a child of
+   its board and turns with it. Set on the element: --tilt, and --lay and
+   --chips, the stretch of the images this board is cut from. */
+.storm-boards {
+  --screw: clamp(10px, 1vw, 14px);
+  /* From the edge of the window to the center of a screw: in the margin beside
+     the content, where that is wide enough to hold one. */
+  --screw-inset: clamp(12px, calc((100vw - 1072px) / 4), 40px);
+  --overhang: 40px;
+  overflow: hidden;
+  /* Room for the corners, which a tilt lifts in proportion to the width. */
+  padding: calc(0.65vw + 12px) 0 calc(0.45vw + 24px);
+}
+.storm-board {
+  position: relative;
+  margin: 0 calc(-1 * var(--overhang));
+  padding: 0 var(--overhang);
+  color: #0a0f13;
+  background: var(--wood-face) calc(50% + var(--lay, 0px)) var(--lay-down, 0) / 1920px 300px, var(--paint);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 12px 22px -8px rgba(0, 0, 0, 0.75);
+  transform: rotate(var(--tilt));
+}
+/* The boards lean away from each other, so the gap is a wedge: its middle is
+   half the rise of both tilts, plus what is left open at the narrow end. */
+.storm-board + .storm-board {
+  margin-top: calc(0.96vw + 5px);
+}
+/* The two long edges: chipped paint, a lit arris above, and below it the bare
+   side of the board turned slightly into view. */
+.storm-board::before,
+.storm-board::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 14px;
+  pointer-events: none;
+}
+.storm-board::before {
+  top: 0;
+  background: linear-gradient(rgba(255, 246, 205, 0.75), rgba(255, 246, 205, 0.75)) 0 0 / 100% 1px no-repeat,
+    var(--wood-edge) calc(50% + var(--chips, 0px)) 0 / 1920px 14px repeat-x;
+}
+.storm-board::after {
+  bottom: 0;
+  transform: scaleY(-1);
+  background: linear-gradient(#6f4a26, #a97a48) 0 0 / 100% 3px no-repeat,
+    var(--wood-edge) calc(50% + var(--chips-below, 0px)) 2px / 1920px 14px repeat-x;
+}
+.storm-board .screw {
+  position: absolute;
+  width: calc(var(--screw) * 1.23);
+  height: calc(var(--screw) * 1.23);
+  margin: calc(var(--screw) * -0.615);
+  background: var(--wood-screw) 0 0 / 100% 100% no-repeat;
+  transform: rotate(var(--turn, 0deg));
+}
+.storm-board .screw:nth-of-type(odd) {
+  left: calc(var(--overhang) + var(--screw-inset));
+}
+.storm-board .screw:nth-of-type(even) {
+  right: calc(var(--overhang) + var(--screw-inset));
+}
+.storm-board .screw:nth-of-type(-n + 2) {
+  top: 25%;
+}
+.storm-board .screw:nth-of-type(n + 3) {
+  top: 75%;
 }
 
 /* Navbar links: quiet by default, full strength on hover, and the active one
@@ -317,27 +408,12 @@ article header h1 {
   border-color: #ffd60a;
 }
 
-/* Footer: opens with the hatch band that closes every hand-built page, a field
-   of rules leaning at the angle of the slash in ST/ORM, worn like paint. */
+/* Footer: opens with a hairline, like that of every hand-built page. */
 [data-theme='dark'] .footer {
   /* The footer's own style class sets this variable on the element, so the
      page ground has to be set here and not on the root. */
   --ifm-footer-background-color: #0a0f13;
-  position: relative;
   border-top: 1px solid #27333b;
-  padding-top: calc(var(--ifm-footer-padding-vertical) + 13px);
-}
-[data-theme='dark'] .footer::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
-  background: repeating-linear-gradient(117deg, transparent 0 6px, #27333b 6px 8px);
-  border-bottom: 1px solid #27333b;
-  -webkit-mask: url(/img/wear.svg) 300px 120px / 700px 210px;
-  mask: url(/img/wear.svg) 300px 120px / 700px 210px;
 }
 .footer__title {
   font-size: 11.5px;
@@ -454,7 +530,7 @@ article header h1 {
 }
 
 /* The closing wordmark of every page: the name at poster scale, drawn in
-   outline with the slash filled and worn, and cut off by the bottom of the
+   outline with the slash as a painted board, and cut off by the bottom of the
    page. */
 .bigmark {
   /* Room above the capitals for the slash, which stands taller than they do. */
@@ -472,14 +548,9 @@ article header h1 {
   user-select: none;
   -webkit-text-stroke: 1px #5d6a73;
 }
-.bigmark span {
-  display: inline-block;
-  color: #ffd60a;
+.bigmark .mark-slash {
+  background: var(--wood-slash-board) 0 0 / 100% 100% no-repeat, var(--paint);
   -webkit-text-stroke: 0;
-  -webkit-mask: url(/img/wear.svg) 0 0 / 700px 210px;
-  mask: url(/img/wear.svg) 0 0 / 700px 210px;
-  -webkit-mask-clip: no-clip;
-  mask-clip: no-clip;
 }
 .footer + .bigmark {
   margin-top: 28px;
