@@ -65,7 +65,10 @@ updates:
       # Storm's own artifacts: the reactor's version comes from ${revision} at build time.
       - dependency-name: "st.orm:*"
   - package-ecosystem: github-actions
-    directory: /
+    # The workflows, and the actions they share.
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: monthly
   - package-ecosystem: npm

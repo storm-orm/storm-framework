@@ -1,0 +1,44 @@
+name: Maven repository cache
+description: Restores the local Maven repository from the cache and, in the job that asks for it, saves it.
+
+# Every artifact a job does not find in its local repository is a request to Maven Central, which answers a
+# runner that asks too much with 429 Too Many Requests and fails the build. So a job starts from the repository
+# of an earlier run, and one job saves it: the one that runs the whole build, whose repository holds what every
+# other job needs. A job that runs part of the build restores only, since a cache key is written once and the
+# first job to finish would otherwise save a repository without the plugins and test dependencies of the rest.
+#
+# A change to a pom gives a new key and restores the newest repository of the month, so a dependency bump
+# downloads what it bumped. The month in the key starts a fresh repository once a month, which keeps the
+# versions that bumps leave behind from piling up.
+
+inputs:
+  save:
+    description: Whether the job saves the repository when it succeeds. Set it in the one job that runs the whole build.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Name the cache of this month
+      id: month
+      shell: bash
+      run: echo "value=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the Maven repository, and save it when the job succeeds
+      if: inputs.save == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ steps.month.outputs.value }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ runner.os }}-${{ steps.month.outputs.value }}-
+
+    - name: Restore the Maven repository
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ steps.month.outputs.value }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ runner.os }}-${{ steps.month.outputs.value }}-

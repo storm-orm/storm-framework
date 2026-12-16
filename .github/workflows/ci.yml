@@ -36,12 +36,22 @@ jobs:
           java-version: |
             25
             21
-          cache: 'maven'
+
+      - name: Restore and save the Maven repository
+        uses: ./.github/actions/maven-repository
+        with:
+          save: true
 
       - name: Require a JDK 24 or later toolchain
         # Without one, storm-core builds without its repository class writer and repositories stay proxies, which
         # is right for GitHub's default code scanning build but never for a tested or published one.
         run: grep -Eq '<version>(2[4-9]|[3-9][0-9])' ~/.m2/toolchains.xml
+
+      - name: Check the Maven wrapper
+        # The release publishes with the wrapper's Maven, which no other step of this build runs. Running it here
+        # fetches the distribution the wrapper names and checks it against the pinned checksum, so a wrapper bump
+        # that cannot start fails its pull request rather than the release.
+        run: ./mvnw --version
 
       - name: Check formatting
         run: mvn spotless:check -B
@@ -108,7 +118,9 @@ jobs:
           java-version: |
             25
             21
-          cache: 'maven'
+
+      - name: Restore the Maven repository
+        uses: ./.github/actions/maven-repository
 
       - name: Write the bill of materials of the shipped dependency graph
         run: mvn -B -DskipTests -Dmaven.javadoc.skip=true -Dspotless.check.skip=true package org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom
