@@ -35,7 +35,9 @@ jobs:
             25
             21
           distribution: temurin
-          cache: maven
+
+      - name: Restore the Maven repository
+        uses: ./.github/actions/maven-repository
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
