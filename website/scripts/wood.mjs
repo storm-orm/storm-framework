@@ -19,10 +19,12 @@ import {fileURLToPath} from 'node:url';
 
 const OUT = fileURLToPath(new URL('../static/img/wood/', import.meta.url));
 
-/* The ink of the grain, the wood under the paint, and its shaded side. */
+/* The ink of the grain, the wood under the paint with its shaded side, and the
+   primer that shows where the paint has broken off. */
 const INK = '#4a2c00';
-const BARE = '#dcb683';
-const BARE_DARK = '#9c6f3f';
+const BARE = '#c9a878';
+const BARE_DARK = '#8d683f';
+const PRIMER = '#f6e6a4';
 
 function random(seed) {
   let state = seed >>> 0;
@@ -262,93 +264,141 @@ function grain(board) {
   const lines = Object.entries(groups)
     .map(([name, paths]) => `<path opacity="${alpha[name]}" d="${paths.join('')}"/>`)
     .join('');
-  /* Fibres: short hairs of pore between the rings, lying the way they run. */
-  let hairs = '';
-  for (let count = 0; count < (board.fibres ?? 0); count++) {
+  /* Fibres: the bulk of what is seen of wood under a coat of paint. Very many,
+     hair-fine and faint, lying the way the rings run, most of them shaded and
+     some catching light. No single one is meant to be noticed. */
+  const hairs = {shade: '', deep: '', light: ''};
+  for (let count = 0; count < board.fibres; count++) {
     const x = next() * width;
     const y = next() * height;
-    const reach = weight * (12 + next() * 34);
+    const reach = board.hair * (14 + next() ** 2 * 110);
     const slope = (value(x - 4, y) - value(x + 4, y)) / 8 / ((value(x, y + 1) - value(x, y - 1)) / 2 || 1);
-    if (Math.abs(slope) > 0.35 || board.knots.some(entry => insideKnot(entry, [x, y]))) continue;
-    hairs += `M${round(x)} ${round(y)}l${round(reach)} ${round(reach * slope)}`;
+    if (Math.abs(slope) > 0.3 || board.knots.some(entry => insideKnot(entry, [x, y]))) continue;
+    const draw = next();
+    hairs[draw < 0.64 ? 'shade' : draw < 0.74 ? 'deep' : 'light'] += `M${Math.round(x)} ${round(y)}l${Math.round(reach)} ${round(reach * slope)}`;
   }
-  return {lines, hairs: hairs && `<path fill="none" stroke="${INK}" stroke-width="${round(weight * 0.4)}" opacity="${alpha.fibre}" d="${hairs}"/>`};
-}
-
-/* The heart of a knot: a few uneven rings around a darker core with a check,
-   the small crack a branch leaves when it dries. */
-function knot({x, y, radius, stretch}, {seed, weight, alpha}) {
-  const next = random(seed);
-  const wobble = [next() * 6, next() * 6];
-  const ring = scale => {
-    const points = [];
-    for (let index = 0; index < 18; index++) {
-      const angle = (index / 18) * Math.PI * 2;
-      const uneven = 1 + 0.07 * Math.sin(angle * 2 + wobble[0]) + 0.05 * Math.sin(angle * 3 + wobble[1] + scale * 3);
-      points.push([
-        x + Math.cos(angle) * radius * scale * uneven * Math.min(1.35, stretch * 0.75),
-        y + Math.sin(angle) * radius * scale * uneven * 0.92,
-      ]);
-    }
-    return outline([...points, points[0]]);
+  const hair = (d, color, share, opacity) =>
+    `<path stroke="${color}" stroke-width="${round(board.hair * share)}" opacity="${opacity}" d="${d}"/>`;
+  return {
+    lines,
+    hairs: `<g fill="none">${hair(hairs.shade, INK, 0.7, alpha.fibre)}${hair(hairs.deep, INK, 0.8, alpha.fibre * 1.4)}${hair(hairs.light, '#fff', 0.8, alpha.fibre * 1.6)}</g>`,
   };
-  const crack = [0.15, 1.75, 3.5, 4.75].map(angle => {
-    const reach = radius * (0.22 + next() * 0.24);
-    const turn = angle + (next() - 0.5) * 0.5;
-    return `M${round(x)} ${round(y)}l${round(Math.cos(turn) * reach)} ${round(Math.sin(turn) * reach)}`;
-  }).join('');
-  return `<path opacity="${alpha.fill}" d="${ring(0.86)}"/><path opacity="${alpha.fill}" d="${ring(0.5)}"/>`
-    + `<g fill="none" stroke="${INK}" stroke-width="${weight}" stroke-linecap="round" opacity="${alpha.line}">`
-    + `<path opacity=".5" d="${ring(1.5)}${ring(1.22)}"/><path d="${ring(0.86)}${ring(0.64)}${ring(0.4)}"/><path stroke-width="${round(weight * 1.2)}" d="${crack}"/></g>`;
 }
 
-/* A chip along an edge: paint broken off in small steps, shallow for most of
-   its length with one deeper pocket, and the bare wood under it. `edge` is the y of the edge, `inward` the
-   direction into the board. */
+/* The unevenness of a painted face: broad, soft patches along the board where
+   the coat is a little thinner or the wood under it a little darker. They wrap
+   with the image. */
+function patches({width, height, seed}, count, opacity) {
+  const next = random(seed + 500);
+  let body = '';
+  for (let index = 0; index < count; index++) {
+    const x = next() * width;
+    const y = next() * height;
+    const rx = width * (0.1 + next() * 0.16);
+    const ry = height * (0.12 + next() * 0.22);
+    const fill = index % 3 === 2 ? 'light' : 'shade';
+    for (const shift of [-width, 0, width]) {
+      if (x + shift + rx < 0 || x + shift - rx > width) continue;
+      body += `<ellipse cx="${round(x + shift)}" cy="${round(y)}" rx="${round(rx)}" ry="${round(ry)}" fill="url(#${fill})"/>`;
+    }
+  }
+  return `<g opacity="${opacity}">${body}</g>`;
+}
+
+/* Soft fills: shade and light that fade out to nothing, the wood in a chip and
+   the steel of a nail. */
+const SOFT = '<defs>'
+  + `<radialGradient id="shade"><stop stop-color="${INK}"/><stop offset=".45" stop-color="${INK}" stop-opacity=".5"/><stop offset="1" stop-color="${INK}" stop-opacity="0"/></radialGradient>`
+  + '<radialGradient id="light"><stop stop-color="#fff"/><stop offset=".45" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>'
+  + '<linearGradient id="steel" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#6f7579"/><stop offset="1" stop-color="#4b5154"/></linearGradient>'
+  + '<linearGradient id="rim" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#a3a9ac"/><stop offset=".45" stop-color="#596064"/><stop offset="1" stop-color="#23282b"/></linearGradient>'
+  + '</defs>';
+
+/* A knot under paint: a soft darkening that the grain flows around, a denser
+   heart a little off its middle, and fine broken traces of its rings. */
+function knot({x, y, radius, stretch}, {seed, weight, opacity}) {
+  const next = random(seed);
+  const wide = radius * Math.min(1.35, stretch * 0.75);
+  const blot = (scale, share, dx = 0, dy = 0) =>
+    `<ellipse cx="${round(x + dx * wide)}" cy="${round(y + dy * radius)}" rx="${round(wide * scale)}" ry="${round(radius * scale * 0.9)}" fill="url(#shade)" opacity="${round(opacity * share * 100) / 100}"/>`;
+  let traces = '';
+  for (let index = 0; index < 13; index++) {
+    const scale = 0.3 + (index / 13) * 1.15 + next() * 0.06;
+    const from = next() * Math.PI * 2;
+    const sweep = 0.5 + next() * 1.3;
+    const at = angle => {
+      const uneven = scale * (1 + 0.06 * Math.sin(angle * 2 + seed) + 0.04 * Math.sin(angle * 3 + index));
+      return `${round(x + Math.cos(angle) * wide * uneven)} ${round(y + Math.sin(angle) * radius * 0.9 * uneven)}`;
+    };
+    const steps = [0, 0.25, 0.5, 0.75, 1].map(share => at(from + sweep * share));
+    traces += `M${steps[0]}Q${steps[1]} ${steps[2]}T${steps[4]}`;
+  }
+  return blot(2.1, 0.55) + blot(1.15, 0.8, 0.06, 0.04) + blot(0.5, 1.2, 0.1, 0.08)
+    + `<path fill="none" stroke="${INK}" stroke-width="${round(weight * 0.6)}" opacity="${round(opacity * 70) / 100}" d="${traces}"/>`;
+}
+
+/* Paint flaked off along an edge. It lets go along the fibres, so the break is
+   long and low and frayed rather than cut: several spans of noise, from the
+   length of the flake down to a splinter. What lies bare is dry wood, darker
+   toward the paint that still stands over it, and a hairline of primer runs
+   along the break. Nothing is outlined. `edge` is the y of the edge, `inward`
+   the direction into the board. */
 function chip({at, length, depth, edge, inward, seed, weight}) {
   const next = random(seed);
+  const step = weight * 1.5;
+  const steps = Math.max(8, Math.round(length / step));
+  const spans = [26, 9, 3].map((span, index) => noise(seed + 10 + index, Math.max(2, Math.round(length / (span * weight))) + 2, 1));
   const peak = 0.3 + next() * 0.4;
-  const points = [];
-  const steps = Math.max(7, Math.round(length / 7));
-  let hold = 0;
-  for (let index = 0; index <= steps; index++) {
-    const t = index / steps;
-    const rise = t < peak ? t / peak : (1 - t) / (1 - peak);
-    const pocket = Math.abs(t - peak) < 0.2 ? 0.42 + next() * 0.2 : 0;
-    if (index % 2 === 0 || next() > 0.6) hold = Math.min(1, rise * 2.4) * (0.26 + next() * 0.24) + pocket;
-    const jitter = (next() - 0.5) * (length / steps) * 0.7;
-    const x = index === 0 || index === steps ? at + t * length : at + t * length + jitter;
-    points.push([x, edge + inward * depth * (index === 0 || index === steps ? 0 : Math.max(0.05, hold))]);
-  }
-  const line = points.map(([x, y], index) => `${index ? 'L' : 'M'}${round(x)} ${round(y)}`).join('');
+  const profile = t => {
+    const swell = Math.sin(Math.PI * (t < peak ? (0.5 * t) / peak : 0.5 + (0.5 * (t - peak)) / (1 - peak))) ** 0.7;
+    const at = (index, span) => spans[index]((t * length) / (span * weight), 0);
+    return Math.max(0.04, swell * (0.52 + 0.4 * at(0, 26) + 0.24 * at(1, 9)) + 0.09 * at(2, 3) * swell);
+  };
+  const run = (share, lift = 0) => {
+    const points = [];
+    for (let index = 0; index <= steps; index++) {
+      const t = index / steps;
+      const y = index === 0 || index === steps ? 0 : depth * profile(t) * share + lift;
+      points.push(`${round(at + t * length)} ${round(edge + inward * Math.max(0, y))}`);
+    }
+    return points;
+  };
   const outside = edge - inward * 4;
-  const body = `${line}L${round(at + length)} ${round(outside)}L${round(at)} ${round(outside)}z`;
-  /* The wood under the paint shows a little of the same grain. */
-  const fibres = [0.24, 0.5].map(share => {
-    const from = at + length * (peak - 0.26 + share * 0.2);
-    return `M${round(from)} ${round(edge + inward * depth * share)}h${round(length * (0.42 - share * 0.4))}`;
-  }).join('');
-  return `<path fill="${BARE}" d="${body}"/>`
-    + `<path fill="none" stroke="${BARE_DARK}" stroke-opacity=".5" stroke-width="${round(weight * 0.8)}" d="${fibres}"/>`
-    + `<path fill="none" stroke="${INK}" stroke-opacity=".42" stroke-width="${round(weight * 0.8)}" stroke-linejoin="round" d="${line}"/>`;
+  const close = `L${round(at + length)} ${round(outside)}L${round(at)} ${round(outside)}z`;
+  const bare = `M${run(1).join('L')}`;
+  /* Splinters: the fibres of the bare wood, only where it is wide enough. */
+  let dark = '';
+  let pale = '';
+  const splinters = Math.round((length * depth) / (weight * weight * 18));
+  for (let count = 0; count < splinters; count++) {
+    const t = 0.08 + next() * 0.84;
+    const level = next() * 0.86;
+    const reach = Math.min(length * 0.3, weight * (5 + next() * 22));
+    const ends = Math.min(0.99, t + reach / length);
+    if (Math.min(profile(t), profile(ends), profile((t + ends) / 2)) < level) continue;
+    const line = `M${round(at + t * length)} ${round(edge + inward * depth * level)}h${round(reach)}`;
+    if (next() < 0.62) dark += line; else pale += line;
+  }
+  return `<path fill="${PRIMER}" d="M${run(1, weight * 0.55).join('L')}${close}"/>`
+    + `<path fill="${BARE_DARK}" d="${bare}${close}"/>`
+    + `<path fill="${BARE}" d="M${run(0.84).join('L')}${close}"/>`
+    + `<g fill="none" stroke-width="${round(weight * 0.5)}"><path stroke="${BARE_DARK}" opacity=".6" d="${dark}"/><path stroke="#ecd9b4" opacity=".6" d="${pale}"/></g>`;
 }
 
-/* The flat head of a steel nail, driven until it bites into the paint: the
-   pressed ring around it, the head with its edge, light on the upper left of
-   that edge, and the dent the hammer left. `turn` is how far the nail went in
-   askew, which moves the light and the dent around the head a little. */
+/* The flat head of a steel nail, driven flush: a dull disc, a worn rim that
+   catches light on one side and turns dark on the other, and a soft hollow where
+   it has pressed the paint down, with a scuff from the hammer. `turn` is how far it went in askew, which turns the
+   scuff. */
 function nail({x, y, radius, turn}) {
   const at = share => round(radius * share);
-  return `<g transform="translate(${round(x)} ${round(y)})rotate(${turn})">`
-    + `<ellipse cx="${at(0.08)}" cy="${at(0.14)}" rx="${at(1.2)}" ry="${at(1.16)}" fill="${INK}" opacity=".4"/>`
-    + `<ellipse rx="${at(1)}" ry="${at(0.95)}" fill="#2b3338"/>`
-    + `<ellipse cx="${at(-0.05)}" cy="${at(-0.07)}" rx="${at(0.86)}" ry="${at(0.82)}" fill="#5c676e"/>`
-    + `<path d="M${at(-0.78)} ${at(0.12)}A${at(0.8)} ${at(0.76)} 0 0 1 ${at(0.22)} ${at(-0.8)}" fill="none" stroke="#a9b4ba" stroke-width="${at(0.13)}" stroke-linecap="round"/>`
-    + `<ellipse cx="${at(0.16)}" cy="${at(0.14)}" rx="${at(0.4)}" ry="${at(0.3)}" transform="rotate(-24)" fill="#465157"/></g>`;
+  return `<g transform="translate(${round(x)} ${round(y)})">`
+    + `<ellipse cx="${at(0.12)}" cy="${at(0.2)}" rx="${at(1.65)}" ry="${at(1.6)}" fill="url(#shade)" opacity=".75"/>`
+    + `<ellipse rx="${at(1)}" ry="${at(0.95)}" fill="url(#rim)"/><ellipse rx="${at(0.87)}" ry="${at(0.82)}" fill="url(#steel)"/>`
+    + `<path transform="rotate(${turn - 30})" d="M${at(-0.42)} ${at(-0.1)}h${at(0.62)}M${at(-0.2)} ${at(0.12)}h${at(0.5)}M${at(-0.34)} ${at(0.3)}h${at(0.3)}" stroke="#b3babd" stroke-opacity=".28" stroke-width="${at(0.07)}"/></g>`;
 }
 
 const svg = (width, height, body) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>\n`;
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${SOFT}${body}</svg>\n`;
 
 /* The grain twice: dark in the hollows, and once more in white just beside it,
    which is how a line of grain catches light through a coat of paint. */
@@ -358,15 +408,15 @@ const relief = (body, shift, light) =>
 /* The face of the storm boards, repeating in both directions. */
 function boardFace() {
   const board = {
-    width: 1920, height: 300, seed: 41, rings: 5.4, weight: 1.05, step: 26, fibres: 340, resolution: {x: 8, y: 1.5},
+    width: 1920, height: 300, seed: 41, rings: 3.6, weight: 0.62, step: 26, fibres: 2800, hair: 0.62, resolution: {x: 8, y: 1.5},
     heart: {y: 128, wander: 34, depth: 58, turns: 4, slant: 0.72},
     waves: [{along: 640, across: 100, depth: 13}, {along: 274, across: 60, depth: 5}, {along: 96, across: 25, depth: 1.1}],
     knots: [{x: 1392, y: 122, radius: 12, stretch: 2.1}, {x: 330, y: 226, radius: 9, stretch: 2.3}],
-    alpha: {faint: 0.11, plain: 0.16, strong: 0.22, fibre: 0.16},
+    alpha: {faint: 0.07, plain: 0.11, strong: 0.14, fibre: 0.09},
   };
-  const knots = board.knots.map((entry, index) => knot(entry, {seed: 5 + index, weight: 0.9, alpha: {fill: 0.045, line: 0.11}}));
+  const knots = board.knots.map((entry, index) => knot(entry, {seed: 5 + index, weight: 0.9, opacity: 0.2})).join('');
   const {lines, hairs} = grain(board);
-  return svg(board.width, board.height, relief(lines + knots.join(''), 0.9, 0.5) + hairs);
+  return svg(board.width, board.height, patches(board, 11, 0.07) + relief(lines, 0.7, 0.22) + hairs + knots);
 }
 
 /* Chips along the edge of a board, drawn for the top; the stylesheet flips the
@@ -389,14 +439,15 @@ const along = body =>
 /* In the headline: grain and one knot, nothing else. */
 function slashPlain() {
   const board = {
-    width: SLASH.length, height: SLASH.breadth, seed: 77, rings: 21, weight: 7.5, step: 30, resolution: {x: 8, y: 2},
+    width: SLASH.length, height: SLASH.breadth, seed: 77, rings: 12, weight: 4, step: 30, fibres: 520, hair: 3.4, resolution: {x: 8, y: 2},
     heart: {y: 84, wander: 20, depth: 60, turns: 2, slant: 0.8},
     waves: [{along: 620, across: 82, depth: 10}, {along: 248, across: 55, depth: 4}],
     knots: [{x: 742, y: 98, radius: 19, stretch: 2.2}],
-    alpha: {faint: 0.12, plain: 0.18, strong: 0.24},
+    alpha: {faint: 0.09, plain: 0.13, strong: 0.18, fibre: 0.1},
   };
-  const body = grain(board).lines + knot(board.knots[0], {seed: 12, weight: 5, alpha: {fill: 0.11, line: 0.17}});
-  return svg(SLASH.width, SLASH.height, along(`<g fill="${INK}">${body}</g>`));
+  const {lines, hairs} = grain(board);
+  return svg(SLASH.width, SLASH.height,
+    along(`${patches(board, 5, 0.09)}<g fill="${INK}">${lines}</g>${hairs}${knot(board.knots[0], {seed: 12, weight: 4, opacity: 0.26})}`));
 }
 
 /* In the closing wordmark, four times the size: finer grain, the bare side of
@@ -456,23 +507,24 @@ const SLASH_BOARDS = [
 function slashBoard({seed, heart, knots, chips, end, nails}) {
   const {length, breadth} = SLASH;
   const board = {
-    width: length, height: breadth, seed, rings: 5.5, weight: 1.9, step: 20, fibres: 160, resolution: {x: 6, y: 1.2},
+    width: length, height: breadth, seed, rings: 4.2, weight: 1.15, step: 20, fibres: 1700, hair: 1.05, resolution: {x: 6, y: 1.2},
     heart, knots,
     waves: [{along: 620, across: 82, depth: 10}, {along: 248, across: 41, depth: 4}],
-    alpha: {faint: 0.16, plain: 0.24, strong: 0.33, fibre: 0.22},
+    alpha: {faint: 0.08, plain: 0.13, strong: 0.19, fibre: 0.11},
   };
   const side = breadth - 7;
   const {lines, hairs} = grain(board);
-  const hearts = knots.map((entry, index) => knot(entry, {seed: 8 + index, weight: 2, alpha: {fill: 0.07, line: 0.2}})).join('');
-  const face = relief(lines + hearts, 1.8, 0.45) + hairs;
-  const edge = `<path fill="${BARE_DARK}" d="M0 ${side}h${length}v12H0z"/><path fill="${INK}" opacity=".35" d="M0 ${side}h${length}v1.4H0z"/>`;
+  const hearts = knots.map((entry, index) => knot(entry, {seed: 8 + index, weight: 1.7, opacity: 0.24})).join('');
+  const face = patches(board, 6, 0.09) + relief(lines, 1.2, 0.22) + hairs + hearts;
+  const edge = `<path fill="${BARE_DARK}" d="M0 ${side}h${length}v12H0z"/><path fill="${INK}" opacity=".3" d="M0 ${side + 4}h${length}v8H0z"/><path fill="${INK}" opacity=".35" d="M0 ${side}h${length}v1.2H0z"/>`;
   const broken = chips.map(({far, ...entry}) =>
     chip({...entry, ...(far ? {edge: side, inward: -1} : {edge: 0, inward: 1}), weight: 1.8})).join('');
   return svg(SLASH.width, SLASH.height, along(face + edge + broken)
     + chip({...end, edge: 0, inward: 1, weight: 1.8}) + nails.map(entry => nail({...entry, radius: 11.5})).join(''));
 }
 
-const nailHead = () => svg(32, 32, nail({x: 16, y: 16, radius: 13, turn: 0}));
+/* The image is wider than the head, for the hollow around it. */
+const nailHead = () => svg(32, 32, nail({x: 16, y: 16, radius: 8.8, turn: 0}));
 
 mkdirSync(OUT, {recursive: true});
 const files = {

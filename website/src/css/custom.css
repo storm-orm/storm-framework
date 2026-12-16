@@ -224,7 +224,7 @@ html[data-theme='dark'] {
    its board and turns with it. Set on the element: --tilt, and --lay and
    --chips, the stretch of the images this board is cut from. */
 .storm-boards {
-  --nail: clamp(9px, 0.85vw, 12px);
+  --nail: clamp(8px, 0.8vw, 11px);
   /* From the edge of the window to the center of a nail: in the margin beside
      the content, where that is wide enough to hold one. */
   --nail-inset: clamp(12px, calc((100vw - 1072px) / 4), 40px);
@@ -238,7 +238,9 @@ html[data-theme='dark'] {
   margin: 0 calc(-1 * var(--overhang));
   padding: 0 var(--overhang);
   color: #0a0f13;
-  background: var(--wood-face) calc(50% + var(--lay, 0px)) var(--lay-down, 0) / 1920px 300px, var(--paint);
+  /* The light comes from above, so the face falls off a little toward its foot. */
+  background: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 30%, rgba(74, 44, 0, 0) 55%, rgba(74, 44, 0, 0.09)),
+    var(--wood-face) calc(50% + var(--lay, 0px)) var(--lay-down, 0) / 1920px 300px, var(--paint);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 12px 22px -8px rgba(0, 0, 0, 0.75);
   transform: rotate(var(--tilt));
 }
@@ -271,9 +273,10 @@ html[data-theme='dark'] {
 }
 .storm-board .nail {
   position: absolute;
-  width: calc(var(--nail) * 1.23);
-  height: calc(var(--nail) * 1.23);
-  margin: calc(var(--nail) * -0.615);
+  /* The image is 32 units wide and the head in it 17.6. */
+  width: calc(var(--nail) * 1.82);
+  height: calc(var(--nail) * 1.82);
+  margin: calc(var(--nail) * -0.91);
   background: var(--wood-nail) 0 0 / 100% 100% no-repeat;
   /* Driven in by hand, so none sits quite above or level with another: each is
      off by its own share of the inset, sideways and along the height. */
