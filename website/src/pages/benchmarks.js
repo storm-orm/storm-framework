@@ -1573,7 +1573,7 @@ ${navHtml('benchmarks')}
     <div class="bm-stat"><b>10 <span class="ol">of 12</span></b><span>workloads where Storm is within 3% of the fastest.</span></div>
     <div class="bm-stat"><b><span class="ol">Only</span> one</b><span>framework in the top three on every workload. The next most consistent manages four, and Storm's worst placing across the suite is third.</span></div>
   </div>
-  ${stormFieldHtml('benchmarks', {low: 66, inset: 24})}
+  ${stormFieldHtml('benchmarks')}
 </div>
 
 <div class="art art-wide">

@@ -54,7 +54,7 @@ ${navHtml('examples')}
 <div class="pagehero">
   <h1>Real applications,<br><span class="grad"><span class="ol">built with</span> Storm.</span></h1>
   <p class="sub">The same movie browser on the public IMDB dataset, built on Ktor and Spring Boot, in Kotlin and Java, with GraalVM native-image variants. The Ktor native image, extended into Moviedome, runs live at <a href="https://moviedome.org">moviedome.org</a>. Each one shows idiomatic Storm at the scale of a real application. Clone one and run it with Docker and Gradle. Beginning a project of your own? Start from a <a href="/templates/">template</a>: the same stacks, one vertical slice each, with nothing to delete first.</p>
-  ${stormFieldHtml('examples', {low: 66, inset: 24})}
+  ${stormFieldHtml('examples')}
 </div>
 
 <div class="shead" id="live"><span class="mark">//</span>Try it live<span class="sdesc">The Ktor GraalVM example, extended into Moviedome and running in production on the public IMDb and TMDB datasets.</span></div>

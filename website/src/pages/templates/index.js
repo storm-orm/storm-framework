@@ -22,7 +22,7 @@ ${navHtml('templates')}
 <div class="pagehero">
   <h1><span class="ol">Start your project</span><br><span class="grad">with one vertical slice.</span></h1>
   <p class="sub">Each template is a working Storm application at its smallest: two entities, one repository query, one service, two endpoints, and the tests that cover them. It runs on H2 the moment you clone it, and PostgreSQL is a configuration change. Around three hundred lines, so there is nothing to delete before your own code goes in.</p>
-  ${stormFieldHtml('examples', {low: 66, inset: 24})}
+  ${stormFieldHtml('templates')}
 </div>
 
 <div class="shead" id="templates"><span class="mark">//</span>Starter templates<span class="sdesc">GitHub template repositories. Press <b>Use this template</b>, rename the package, replace the schema, and the project is yours. Working with a coding agent? Run <code>npx @storm-orm/cli init</code> in the new project and the agent knows Storm too.</span></div>

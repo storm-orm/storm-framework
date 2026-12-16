@@ -333,17 +333,18 @@ function chip({at, length, depth, edge, inward, seed, weight}) {
     + `<path fill="none" stroke="${INK}" stroke-opacity=".42" stroke-width="${round(weight * 0.8)}" stroke-linejoin="round" d="${line}"/>`;
 }
 
-/* A countersunk cross-head screw, matte and dark, sitting just under the face
-   of the board: a soft ring of shade, the head, and the cross cut into it. */
-function screw({x, y, radius, turn}) {
-  const arm = round(radius * 0.56);
-  const slot = round(radius * 0.27);
-  return `<g transform="translate(${round(x)} ${round(y)})">`
-    + `<circle r="${round(radius * 1.16)}" fill="${INK}" opacity=".42"/>`
-    + `<circle r="${round(radius)}" fill="#23292d"/>`
-    + `<circle r="${round(radius * 0.9)}" fill="#3d464c"/>`
-    + `<path d="M${round(-radius * 0.82)} ${round(radius * 0.2)}a${round(radius * 0.86)} ${round(radius * 0.86)} 0 0 0 ${round(radius * 1.64)} 0" fill="none" stroke="#6b767d" stroke-opacity=".55" stroke-width="${round(radius * 0.1)}"/>`
-    + `<path transform="rotate(${turn})" d="M-${arm} 0H${arm}M0-${arm}V${arm}" stroke="#0b0e10" stroke-width="${slot}"/></g>`;
+/* The flat head of a steel nail, driven until it bites into the paint: the
+   pressed ring around it, the head with its edge, light on the upper left of
+   that edge, and the dent the hammer left. `turn` is how far the nail went in
+   askew, which moves the light and the dent around the head a little. */
+function nail({x, y, radius, turn}) {
+  const at = share => round(radius * share);
+  return `<g transform="translate(${round(x)} ${round(y)})rotate(${turn})">`
+    + `<ellipse cx="${at(0.08)}" cy="${at(0.14)}" rx="${at(1.2)}" ry="${at(1.16)}" fill="${INK}" opacity=".4"/>`
+    + `<ellipse rx="${at(1)}" ry="${at(0.95)}" fill="#2b3338"/>`
+    + `<ellipse cx="${at(-0.05)}" cy="${at(-0.07)}" rx="${at(0.86)}" ry="${at(0.82)}" fill="#5c676e"/>`
+    + `<path d="M${at(-0.78)} ${at(0.12)}A${at(0.8)} ${at(0.76)} 0 0 1 ${at(0.22)} ${at(-0.8)}" fill="none" stroke="#a9b4ba" stroke-width="${at(0.13)}" stroke-linecap="round"/>`
+    + `<ellipse cx="${at(0.16)}" cy="${at(0.14)}" rx="${at(0.4)}" ry="${at(0.3)}" transform="rotate(-24)" fill="#465157"/></g>`;
 }
 
 const svg = (width, height, body) =>
@@ -399,41 +400,86 @@ function slashPlain() {
 }
 
 /* In the closing wordmark, four times the size: finer grain, the bare side of
-   the board, chips and a screw at the top. The page ends partway down the
+   the board, chips and the nails at the top. The page ends partway down the
    slash, so the foot of the board, and whatever holds it there, is out of
-   sight. */
-function slashBoard() {
+   sight.
+
+   No two boards in a stack are the same, so there are four of them, and a page
+   names the one it closes with (navHtml in tutorialTheme.js). They differ in
+   where the heart of the trunk runs, where the knots sit, where the paint has
+   chipped and how many nails went in, and where. Distances along the board count
+   from its foot, and what lies below about 560 is never seen. A chip that is
+   `far` breaks into the edge with the bare side, the others into the opposite
+   one. */
+const SLASH_BOARDS = [
+  {
+    seed: 19, heart: {y: 70, wander: 26, depth: 64, turns: 2, slant: 0.75},
+    knots: [{x: 872, y: 74, radius: 15, stretch: 2}],
+    chips: [
+      {at: 470, length: 74, depth: 17, far: true, seed: 61}, {at: 760, length: 34, depth: 6, far: true, seed: 62},
+      {at: 1010, length: 46, depth: 8, seed: 63}, {at: 610, length: 30, depth: 5, seed: 64},
+    ],
+    end: {at: 296, length: 78, depth: 15, seed: 65},
+    nails: [{x: 318, y: 70, turn: 12}],
+  },
+  {
+    seed: 46, heart: {y: 108, wander: 18, depth: 78, turns: 3, slant: 0.7},
+    knots: [{x: 716, y: 48, radius: 18, stretch: 2.2}],
+    chips: [
+      {at: 1066, length: 70, depth: 15, far: true, seed: 71}, {at: 640, length: 28, depth: 5, far: true, seed: 72},
+      {at: 846, length: 58, depth: 9, seed: 73},
+    ],
+    end: {at: 372, length: 40, depth: 8, seed: 74},
+    nails: [{x: 296, y: 58, turn: -16}, {x: 367, y: 83, turn: 21}],
+  },
+  {
+    seed: 83, heart: {y: 44, wander: 30, depth: 46, turns: 2, slant: 0.85},
+    knots: [{x: 1004, y: 112, radius: 12, stretch: 2.1}, {x: 668, y: 92, radius: 16, stretch: 1.9}],
+    chips: [
+      {at: 820, length: 88, depth: 16, seed: 81}, {at: 1120, length: 26, depth: 5, seed: 82},
+      {at: 930, length: 36, depth: 7, far: true, seed: 83},
+    ],
+    end: {at: 276, length: 52, depth: 9, seed: 84},
+    nails: [{x: 341, y: 52, turn: -9}],
+  },
+  {
+    seed: 128, heart: {y: 84, wander: 34, depth: 92, turns: 2, slant: 0.78},
+    knots: [],
+    chips: [
+      {at: 700, length: 96, depth: 18, far: true, seed: 91}, {at: 1136, length: 40, depth: 7, seed: 92},
+      {at: 880, length: 24, depth: 4, seed: 93}, {at: 980, length: 30, depth: 6, far: true, seed: 94},
+    ],
+    end: {at: 324, length: 64, depth: 12, seed: 95},
+    nails: [{x: 291, y: 92, turn: 18}, {x: 350, y: 61, turn: -22}],
+  },
+];
+function slashBoard({seed, heart, knots, chips, end, nails}) {
   const {length, breadth} = SLASH;
   const board = {
-    width: length, height: breadth, seed: 19, rings: 5.5, weight: 1.9, step: 20, fibres: 160, resolution: {x: 6, y: 1.2},
-    heart: {y: 70, wander: 26, depth: 64, turns: 2, slant: 0.75},
+    width: length, height: breadth, seed, rings: 5.5, weight: 1.9, step: 20, fibres: 160, resolution: {x: 6, y: 1.2},
+    heart, knots,
     waves: [{along: 620, across: 82, depth: 10}, {along: 248, across: 41, depth: 4}],
-    knots: [{x: 872, y: 74, radius: 15, stretch: 2}],
     alpha: {faint: 0.16, plain: 0.24, strong: 0.33, fibre: 0.22},
   };
   const side = breadth - 7;
   const {lines, hairs} = grain(board);
-  const heart = knot(board.knots[0], {seed: 8, weight: 2, alpha: {fill: 0.07, line: 0.2}});
-  const face = relief(lines + heart, 1.8, 0.45) + hairs;
+  const hearts = knots.map((entry, index) => knot(entry, {seed: 8 + index, weight: 2, alpha: {fill: 0.07, line: 0.2}})).join('');
+  const face = relief(lines + hearts, 1.8, 0.45) + hairs;
   const edge = `<path fill="${BARE_DARK}" d="M0 ${side}h${length}v12H0z"/><path fill="${INK}" opacity=".35" d="M0 ${side}h${length}v1.4H0z"/>`;
-  const chips = [
-    {at: 470, length: 74, depth: 17, edge: side, inward: -1, seed: 61},
-    {at: 760, length: 34, depth: 6, edge: side, inward: -1, seed: 62},
-    {at: 1010, length: 46, depth: 8, edge: 0, inward: 1, seed: 63},
-    {at: 610, length: 30, depth: 5, edge: 0, inward: 1, seed: 64},
-  ].map(entry => chip({...entry, weight: 1.8})).join('');
-  const end = chip({at: 296, length: 78, depth: 15, edge: 0, inward: 1, seed: 65, weight: 1.8});
-  const fixing = screw({x: 322, y: 62, radius: 13, turn: 12});
-  return svg(SLASH.width, SLASH.height, along(face + edge + chips) + end + fixing);
+  const broken = chips.map(({far, ...entry}) =>
+    chip({...entry, ...(far ? {edge: side, inward: -1} : {edge: 0, inward: 1}), weight: 1.8})).join('');
+  return svg(SLASH.width, SLASH.height, along(face + edge + broken)
+    + chip({...end, edge: 0, inward: 1, weight: 1.8}) + nails.map(entry => nail({...entry, radius: 11.5})).join(''));
 }
 
-const screwHead = () => svg(32, 32, screw({x: 16, y: 16, radius: 13, turn: 0}));
+const nailHead = () => svg(32, 32, nail({x: 16, y: 16, radius: 13, turn: 0}));
 
 mkdirSync(OUT, {recursive: true});
 const files = {
-  'board.svg': boardFace(), 'edge.svg': boardEdge(), 'screw.svg': screwHead(),
-  'slash.svg': slashPlain(), 'slash-board.svg': slashBoard(),
+  'board.svg': boardFace(), 'edge.svg': boardEdge(), 'nail.svg': nailHead(),
+  'slash.svg': slashPlain(),
 };
+SLASH_BOARDS.forEach((board, index) => { files[`slash-board-${index + 1}.svg`] = slashBoard(board); });
 for (const [name, content] of Object.entries(files)) {
   writeFileSync(OUT + name, content);
   console.log(name, `${(content.length / 1024).toFixed(1)} kB`);

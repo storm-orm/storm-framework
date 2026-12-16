@@ -103,10 +103,10 @@
     `<path d="M${x - tx * 13} ${y - ty * 13}L${x + tx * 13} ${y + ty * 13}L${x + ty * 19} ${y - tx * 19}z" fill="${color}"/>`;
   const scallop = (x, y, tx, ty, color) =>
     `<path d="M${x - tx * 11} ${y - ty * 11}A11 11 0 0 1 ${x + tx * 11} ${y + ty * 11}z" fill="${color}"/>`;
-  drawFront(front(-0.62, -0.5, 190, 30), css('--text'), 3, 7, scallop);
+  drawFront(front(-0.5, 0.45, 160, 26), css('--text'), 3, 7, scallop);
   drawFront(front(0.43, 1.3, 330, 48), css('--accent'), 4.5, 6, tooth);
   // Stations: a circle filled by cloud cover (quarters), pressure and name.
-  for (const [name, dx, dy, cover, pressure] of [['OWNER', 138, 96, 4, 987], ['PET', -132, 118, 3, 984], ['VISIT', 44, 318, 2, 991]]) {
+  for (const [name, dx, dy, cover, pressure] of [['OWNER', 138, 96, 4, 983], ['PET', -132, 118, 3, 982], ['VISIT', 44, 318, 2, 988]]) {
     const x = LOW[0] + dx, y = LOW[1] + dy, r = 6.5;
     out.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${css('--bg')}" stroke="${css('--text')}" stroke-width="1.8"/>`);
     const end = -Math.PI / 2 + cover * Math.PI / 2;

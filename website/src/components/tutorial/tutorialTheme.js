@@ -299,8 +299,12 @@ export function TutorialPage({title, description, slug, body}) {
   );
 }
 
+// The board that the wordmark at the foot of each section is painted on (see
+// .bigmark in src/css/custom.css). Neighbours in the navigation differ.
+const BOARDS = {tutorials: 2, examples: 3, templates: 4, comparison: 4, benchmarks: 2, blog: 3};
+
 export const navHtml = (active) => `
-<nav><div class="wrap nav">
+<nav data-board="${BOARDS[active] ?? 1}"><div class="wrap nav">
   <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span></a><span class="tech-tag">Kotlin 2.0–2.5</span></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>

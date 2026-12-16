@@ -7,7 +7,7 @@ export default function FooterWithWordmark(props) {
   return (
     <>
       <Footer {...props} />
-      <div className="bigmark" aria-hidden="true">
+      <div className="bigmark" data-board="4" aria-hidden="true">
         ST<span className="mark-slash">/</span>ORM
       </div>
     </>
