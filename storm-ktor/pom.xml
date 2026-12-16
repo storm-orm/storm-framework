@@ -193,7 +193,7 @@
                 <!-- Dokka 2.0 analyses with a Kotlin 2.0 frontend, which cannot read the Kotlin 2.3 metadata this
                      module and its stdlib carry; 2.2 can. The rest of the framework stays on 2.0 with its own
                      compiler generation. -->
-                <version>2.2.0</version>
+                <version>2.3.1</version>
                 <!-- The module has no Java sources, and Dokka's default source roots are the project's compile
                      roots, which include Maven's src/main/java whether it exists or not. Naming the Kotlin root
                      keeps a missing directory from being reported as an error on every build. -->
