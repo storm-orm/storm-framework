@@ -360,27 +360,17 @@ const CSS = `
   /* Supported databases and integrations: the one full-bleed block of the
      accent on the page, with the names set large in the page color and divided
      by slashes. A statement of scope at poster scale, not a wall of badges.
-     It is painted like a floor marking: a strip of the hatch along each edge,
-     and the paint worn through, most at the edges and barely under the text. */
-  .storm-home .dbband{position:relative;isolation:isolate;color:var(--accent-ink)}
-  .storm-home .dbband::before{content:"";position:absolute;inset:0;z-index:-1;
-    background:
-      linear-gradient(var(--accent-ink),var(--accent-ink)) 0 12px/100% 1px no-repeat,
-      linear-gradient(var(--accent-ink),var(--accent-ink)) 0 calc(100% - 12px)/100% 1px no-repeat,
-      repeating-linear-gradient(117deg,transparent 0 6px,var(--accent-ink) 6px 8px) top/100% 12px no-repeat,
-      repeating-linear-gradient(117deg,transparent 0 6px,var(--accent-ink) 6px 8px) bottom/100% 12px no-repeat,
-      var(--accent);
-    -webkit-mask:var(--wear) 0 0/1400px 420px,linear-gradient(transparent 0,rgba(0,0,0,.9) 26%,rgba(0,0,0,.9) 74%,transparent 100%);
-    mask:var(--wear) 0 0/1400px 420px,linear-gradient(transparent 0,rgba(0,0,0,.9) 26%,rgba(0,0,0,.9) 74%,transparent 100%)}
-  .storm-home .strips{display:grid;grid-template-columns:auto 1fr;gap:14px 32px;align-items:center;padding:46px 0 48px}
-  .storm-home .strip-col{display:contents}
+     Each line is painted on a storm board (.storm-board in custom.css). The
+     column of labels has one width, so the names start at the same place on
+     both boards. */
+  .storm-home .strip{display:grid;grid-template-columns:121px 1fr;gap:14px 32px;align-items:center;padding-top:34px;padding-bottom:36px}
+  .storm-home .storm-board + .storm-board .strip{padding-top:24px;padding-bottom:26px}
   .storm-home .db-label{font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
   .storm-home .dbs{display:flex;flex-wrap:wrap;gap:2px 0}
   .storm-home .dbs span{font-family:var(--display);font-size:clamp(26px,3.6vw,42px);font-weight:900;line-height:1;text-transform:uppercase}
   .storm-home .dbs span:not(:last-child)::after{content:"/";opacity:.38;margin:0 .32em}
   @media(max-width:600px){
-    .storm-home .strips{grid-template-columns:1fr;gap:8px}
-    .storm-home .strip-col + .strip-col .db-label{margin-top:14px}
+    .storm-home .strip{grid-template-columns:1fr;gap:8px}
   }
 
   /* Production evaluation: the closing section answers "can I adopt this?"
@@ -429,11 +419,9 @@ const CSS = `
   .storm-home .verify .vlinks a:not(:last-child)::after{content:"/";display:inline-block;color:var(--faint);margin:0 12px}
   .storm-home .verify .vlinks a:hover{color:var(--accent)}
 
-  /* The footer is the hatch band, the page's closing rule, and the wordmark.
-     It repeats no navigation: the bar at the top stays in view. */
-  .storm-home footer{border-top:1px solid var(--border)}
-  .storm-home footer::before{content:"";display:block;height:12px;background:var(--hatch);border-bottom:1px solid var(--border);
-    -webkit-mask:var(--wear) 300px 120px/700px 210px;mask:var(--wear) 300px 120px/700px 210px}
+  /* The footer is a hairline, set in from the edges, and the wordmark. It
+     repeats no navigation: the bar at the top stays in view. */
+  .storm-home footer::before{content:"";display:block;height:1px;margin:0 3.8vw;background:var(--border)}
   .storm-home footer .bigmark{margin-top:52px}
   @media(max-width:1100px){.storm-home .tech-tag{display:none}}
   /* Narrow screens: the row of links gives way to the hamburger menu where it
@@ -717,6 +705,11 @@ function meter(figure, label) {
   return `<div class="meter" aria-hidden="true"></div>`;
 }
 
+// The four screws of a storm board, two at either end, each driven home to a
+// different angle (in degrees: top left, top right, bottom left, bottom right).
+const screwsHtml = (...turns) =>
+  turns.map((turn) => `<i class="screw" aria-hidden="true" style="--turn:${turn}deg"></i>`).join('');
+
 // The plate in the agent section (see .plate in the CSS): the statement behind
 // owners.findAll(Owner_.city.name eq "Sunnyvale"), the one OWNER_GRAPH and the
 // Query example show, set down the left edge line by line. Each clause that
@@ -893,7 +886,7 @@ ${stormFieldHtml('home', {low: 190})}
 <div class="wrap">
   <h1>
     <span class="hline">Radically Simple. Fast.</span>
-    <span class="hline">ST<span class="mark-slash">/</span>ORM <span class="ol">for Kotlin.</span></span>
+    <span class="hline">ST<span class="mark-slash mark-slash--wood">/</span>ORM <span class="ol">for Kotlin.</span></span>
   </h1>
   <p class="sub sub-lead">A modern alternative to Hibernate, built for agentic coding and performance.</p>
   <p class="sub" style="max-width:700px">Your data class is the type-safe model. Your agent gets the exact details it needs to act on, and your queries generally run faster than with any other ORM.</p>
@@ -974,22 +967,26 @@ ${stormFieldHtml('home', {low: 190})}
   </div>
 </div></section>
 
-<div class="dbband"><div class="wrap dbstrip">
-  <div class="strips">
-    <div class="strip-col">
+<div class="storm-boards">
+  <div class="storm-board" style="--tilt:-.7deg;--lay:4px;--lay-down:-16px;--chips:0px;--chips-below:-560px">
+    ${screwsHtml(14, -31, 52, 8)}
+    <div class="wrap strip">
       <div class="db-label">Optimized for</div>
       <div class="dbs">
         <span>PostgreSQL</span><span>MySQL</span><span>MariaDB</span><span>Oracle</span><span>SQL&nbsp;Server</span><span>SQLite</span><span>H2</span>
       </div>
     </div>
-    <div class="strip-col">
+  </div>
+  <div class="storm-board" style="--tilt:.4deg;--lay:1010px;--lay-down:-168px;--chips:890px;--chips-below:130px">
+    ${screwsHtml(-18, 37, 5, -44)}
+    <div class="wrap strip">
       <div class="db-label">Integrates with</div>
       <div class="dbs">
         <span>Ktor</span><span>Spring&nbsp;Boot</span><span>GraalVM</span>
       </div>
     </div>
   </div>
-</div></div>
+</div>
 
 <section class="adopt"><div class="wrap">
   <h2>Evaluating Storm for production</h2>
