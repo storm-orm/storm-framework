@@ -199,7 +199,7 @@ html[data-theme='dark'] {
   clip-path: polygon(60.8% 0, 100% 0, 39.5% 100%, 0 100%);
 }
 
-/* Painted wood: the material of the boards people screw over their windows
+/* Painted wood: the material of the boards people nail over their windows
    when a hurricane is announced. It appears three times on the landing page,
    in rising detail: a hint of grain in the slash of the headline, the two storm
    boards (.storm-board), and the slash of the closing wordmark (.bigmark).
@@ -211,23 +211,23 @@ html[data-theme='dark'] {
   --paint: var(--accent, #ffd60a);
   --wood-face: url(/img/wood/board.svg);
   --wood-edge: url(/img/wood/edge.svg);
-  --wood-screw: url(/img/wood/screw.svg);
+  --wood-nail: url(/img/wood/nail.svg);
   --wood-slash: url(/img/wood/slash.svg);
-  --wood-slash-board: url(/img/wood/slash-board.svg);
+  --wood-slash-board: url(/img/wood/slash-board-1.svg);
 }
 .mark-slash--wood {
   background: var(--wood-slash) 0 0 / 100% 100% no-repeat, var(--paint);
 }
 
 /* The storm boards: each is wider than the window it protects, hangs slightly
-   off level, and is held by two screws at either end. The text is a child of
+   off level, and is held by two nails at either end. The text is a child of
    its board and turns with it. Set on the element: --tilt, and --lay and
    --chips, the stretch of the images this board is cut from. */
 .storm-boards {
-  --screw: clamp(10px, 1vw, 14px);
-  /* From the edge of the window to the center of a screw: in the margin beside
+  --nail: clamp(8px, 0.8vw, 11px);
+  /* From the edge of the window to the center of a nail: in the margin beside
      the content, where that is wide enough to hold one. */
-  --screw-inset: clamp(12px, calc((100vw - 1072px) / 4), 40px);
+  --nail-inset: clamp(12px, calc((100vw - 1072px) / 4), 40px);
   --overhang: 40px;
   overflow: hidden;
   /* Room for the corners, which a tilt lifts in proportion to the width. */
@@ -238,7 +238,9 @@ html[data-theme='dark'] {
   margin: 0 calc(-1 * var(--overhang));
   padding: 0 var(--overhang);
   color: #0a0f13;
-  background: var(--wood-face) calc(50% + var(--lay, 0px)) var(--lay-down, 0) / 1920px 300px, var(--paint);
+  /* The light comes from above, so the face falls off a little toward its foot. */
+  background: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 30%, rgba(74, 44, 0, 0) 55%, rgba(74, 44, 0, 0.09)),
+    var(--wood-face) calc(50% + var(--lay, 0px)) var(--lay-down, 0) / 1920px 300px, var(--paint);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 12px 22px -8px rgba(0, 0, 0, 0.75);
   transform: rotate(var(--tilt));
 }
@@ -269,24 +271,27 @@ html[data-theme='dark'] {
   background: linear-gradient(#6f4a26, #a97a48) 0 0 / 100% 3px no-repeat,
     var(--wood-edge) calc(50% + var(--chips-below, 0px)) 2px / 1920px 14px repeat-x;
 }
-.storm-board .screw {
+.storm-board .nail {
   position: absolute;
-  width: calc(var(--screw) * 1.23);
-  height: calc(var(--screw) * 1.23);
-  margin: calc(var(--screw) * -0.615);
-  background: var(--wood-screw) 0 0 / 100% 100% no-repeat;
-  transform: rotate(var(--turn, 0deg));
+  /* The image is 32 units wide and the head in it 17.6. */
+  width: calc(var(--nail) * 1.82);
+  height: calc(var(--nail) * 1.82);
+  margin: calc(var(--nail) * -0.91);
+  background: var(--wood-nail) 0 0 / 100% 100% no-repeat;
+  /* Driven in by hand, so none sits quite above or level with another: each is
+     off by its own share of the inset, sideways and along the height. */
+  transform: translate(calc(var(--off-x) * var(--nail-inset)), calc(var(--off-y) * var(--nail-inset))) rotate(var(--turn));
 }
-.storm-board .screw:nth-of-type(odd) {
-  left: calc(var(--overhang) + var(--screw-inset));
+.storm-board .nail:nth-of-type(odd) {
+  left: calc(var(--overhang) + var(--nail-inset));
 }
-.storm-board .screw:nth-of-type(even) {
-  right: calc(var(--overhang) + var(--screw-inset));
+.storm-board .nail:nth-of-type(even) {
+  right: calc(var(--overhang) + var(--nail-inset));
 }
-.storm-board .screw:nth-of-type(-n + 2) {
+.storm-board .nail:nth-of-type(-n + 2) {
   top: 25%;
 }
-.storm-board .screw:nth-of-type(n + 3) {
+.storm-board .nail:nth-of-type(n + 3) {
   top: 75%;
 }
 
@@ -551,6 +556,22 @@ article header h1 {
 .bigmark .mark-slash {
   background: var(--wood-slash-board) 0 0 / 100% 100% no-repeat, var(--paint);
   -webkit-text-stroke: 0;
+}
+/* Which of the four boards a page closes with. The hand-built pages name it on
+   their nav (navHtml in tutorialTheme.js) and the docs on the wordmark itself.
+   A page that names none has the first. Only the board a page shows is
+   downloaded. */
+[data-board='2'] ~ footer,
+.bigmark[data-board='2'] {
+  --wood-slash-board: url(/img/wood/slash-board-2.svg);
+}
+[data-board='3'] ~ footer,
+.bigmark[data-board='3'] {
+  --wood-slash-board: url(/img/wood/slash-board-3.svg);
+}
+[data-board='4'] ~ footer,
+.bigmark[data-board='4'] {
+  --wood-slash-board: url(/img/wood/slash-board-4.svg);
 }
 .footer + .bigmark {
   margin-top: 28px;

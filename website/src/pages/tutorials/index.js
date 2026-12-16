@@ -27,7 +27,7 @@ ${navHtml('tutorials')}
     <a href="#from-exposed">From Exposed<b>7</b></a>
     <a href="#storm-way">The Storm way<b>9</b></a>
   </div>
-  ${stormFieldHtml('tutorials', {low: 66, inset: 24})}
+  ${stormFieldHtml('tutorials')}
 </div>
 
 <div class="shead" id="start-here"><span class="mark">//</span>Start here<span class="sdesc">New to Storm? Build a complete REST API from an empty project, then use the task recipes below as you go.</span></div>

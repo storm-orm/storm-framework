@@ -705,10 +705,12 @@ function meter(figure, label) {
   return `<div class="meter" aria-hidden="true"></div>`;
 }
 
-// The four screws of a storm board, two at either end, each driven home to a
-// different angle (in degrees: top left, top right, bottom left, bottom right).
-const screwsHtml = (...turns) =>
-  turns.map((turn) => `<i class="screw" aria-hidden="true" style="--turn:${turn}deg"></i>`).join('');
+// The four nails of a storm board, two at either end: top left, top right,
+// bottom left, bottom right. Each as how far it is off its place, sideways and
+// along the height (in shares of the inset, see .nail in custom.css), and how
+// far it went in askew (in degrees).
+const nailsHtml = (...nails) =>
+  nails.map(([x, y, turn]) => `<i class="nail" aria-hidden="true" style="--off-x:${x};--off-y:${y};--turn:${turn}deg"></i>`).join('');
 
 // The plate in the agent section (see .plate in the CSS): the statement behind
 // owners.findAll(Owner_.city.name eq "Sunnyvale"), the one OWNER_GRAPH and the
@@ -882,7 +884,7 @@ function buildBody(version) {
 </div></nav>
 
 <header>
-${stormFieldHtml('home', {low: 190})}
+${stormFieldHtml('home')}
 <div class="wrap">
   <h1>
     <span class="hline">Radically Simple. Fast.</span>
@@ -969,7 +971,7 @@ ${stormFieldHtml('home', {low: 190})}
 
 <div class="storm-boards">
   <div class="storm-board" style="--tilt:-.7deg;--lay:4px;--lay-down:-16px;--chips:0px;--chips-below:-560px">
-    ${screwsHtml(14, -31, 52, 8)}
+    ${nailsHtml([-.22, .12, 14], [.2, -.16, -18], [.24, -.1, -9], [-.14, .2, 24])}
     <div class="wrap strip">
       <div class="db-label">Optimized for</div>
       <div class="dbs">
@@ -978,7 +980,7 @@ ${stormFieldHtml('home', {low: 190})}
     </div>
   </div>
   <div class="storm-board" style="--tilt:.4deg;--lay:1010px;--lay-down:-168px;--chips:890px;--chips-below:130px">
-    ${screwsHtml(-18, 37, 5, -44)}
+    ${nailsHtml([.28, -.14, -21], [-.26, .18, 10], [-.1, .16, 17], [.3, .04, -12])}
     <div class="wrap strip">
       <div class="db-label">Integrates with</div>
       <div class="dbs">

@@ -18,7 +18,7 @@ const BODY = `
     <a href="${GH}/issues/new" target="_blank" rel="noopener">Report the broken link</a>
   </div>
 </div>
-${stormFieldHtml('notfound', {low: 150, inset: 70})}`;
+${stormFieldHtml('notfound')}`;
 
 export default function NotFoundContent() {
   const main = useRef(null);

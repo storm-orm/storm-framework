@@ -185,7 +185,7 @@ ${navHtml('blog')}
   <h1>Ideas behind<br><span class="grad ol">the framework.</span></h1>
   <p class="sub">Notes on the design decisions in ST/ORM and on how it works inside.</p>
 ${filterBar}
-${stormFieldHtml('blog', {low: 66, inset: 24})}
+${stormFieldHtml('blog')}
 </div>
 
 <div class="shead" id="articles"><span class="mark">//</span>Articles<span class="sdesc">Why ST/ORM is built the way it is, and what that means for the code you write.</span></div>

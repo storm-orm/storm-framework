@@ -100,7 +100,7 @@ ${navHtml('comparison')}
 <div class="pagehero">
   <h1>Your options.<br><span class="grad">Side <span class="ol">by</span> side.</span></h1>
   <p class="dek">There is no universally best data framework. Storm is built for teams, and the coding agents working alongside them, who want explicit, predictable database access with concise, immutable models. Here is where it sits next to the alternatives, and where each of them is the better call.</p>
-  ${stormFieldHtml('comparison', {low: 66, inset: 24})}
+  ${stormFieldHtml('comparison')}
 </div>
 
 <div class="art art-wide">
