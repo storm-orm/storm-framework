@@ -399,8 +399,9 @@ function slashPlain() {
 }
 
 /* In the closing wordmark, four times the size: finer grain, the bare side of
-   the board, chips and screws. The page ends partway down the slash, so the
-   lower screw sits above that line and not at the foot of the shape. */
+   the board, chips and a screw at the top. The page ends partway down the
+   slash, so the foot of the board, and whatever holds it there, is out of
+   sight. */
 function slashBoard() {
   const {length, breadth} = SLASH;
   const board = {
@@ -422,8 +423,8 @@ function slashBoard() {
     {at: 610, length: 30, depth: 5, edge: 0, inward: 1, seed: 64},
   ].map(entry => chip({...entry, weight: 1.8})).join('');
   const end = chip({at: 296, length: 78, depth: 15, edge: 0, inward: 1, seed: 65, weight: 1.8});
-  const screws = screw({x: 322, y: 62, radius: 13, turn: 12}) + screw({x: 196, y: 590, radius: 13, turn: -24});
-  return svg(SLASH.width, SLASH.height, along(face + edge + chips) + end + screws);
+  const fixing = screw({x: 322, y: 62, radius: 13, turn: 12});
+  return svg(SLASH.width, SLASH.height, along(face + edge + chips) + end + fixing);
 }
 
 const screwHead = () => svg(32, 32, screw({x: 16, y: 16, radius: 13, turn: 0}));
