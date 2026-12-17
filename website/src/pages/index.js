@@ -357,18 +357,32 @@ const CSS = `
     .storm-home .agentkit{margin-top:56px}
   }
 
-  /* Supported databases and integrations: the one full-bleed block of the
-     accent on the page, with the names set large in the page color and divided
-     by slashes. A statement of scope at poster scale, not a wall of badges.
-     Each line is painted on a storm board (.storm-board in custom.css). The
-     column of labels has one width, so the names start at the same place on
-     both boards. */
-  .storm-home .strip{display:grid;grid-template-columns:121px 1fr;gap:14px 32px;align-items:center;padding-top:34px;padding-bottom:36px}
-  .storm-home .storm-board + .storm-board .strip{padding-top:24px;padding-bottom:26px}
-  .storm-home .db-label{font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
-  .storm-home .dbs{display:flex;flex-wrap:wrap;gap:2px 0}
-  .storm-home .dbs span{font-family:var(--display);font-size:clamp(26px,3.6vw,42px);font-weight:900;line-height:1;text-transform:uppercase}
-  .storm-home .dbs span:not(:last-child)::after{content:"/";opacity:.38;margin:0 .32em}
+  /* Supported databases and integrations, printed on the storm board
+     (.storm-board in custom.css): the names set large and divided by slashes,
+     a statement of scope at poster scale and not a wall of badges. The two
+     groups share the column of labels, so the names start at the same place
+     in both, and only space divides them. The labels are in the face and the
+     weight of the names, at about half their size.
+
+     Every name carries the slash in front of it, in a box of one width, and
+     the row starts that width to the left of where it is cut off. So the
+     slash of the first name of a line falls outside, and a line neither
+     starts nor ends with one however the names wrap.
+
+     The slashes are painted on the bare wood by hand. Paint on OSB is never
+     even: it is lighter on a pale strand and deeper in a gap, so the row is
+     laid over the sheet as hard light, which lets the strands under a slash
+     shade it and leaves the black of the names black. And a brush on rough
+     wood leaves an uneven edge and skips a fibre here and there, which is what
+     the filters do (PAINT_FILTERS below). */
+  .storm-home .strip{--label:clamp(17px,2vw,23px);position:relative;display:grid;grid-template-columns:calc(var(--label) * 7.5) 1fr;gap:10px 32px;align-items:center;padding-top:clamp(22px,2.4vw,32px)}
+  .storm-home .strip + .strip{padding-top:clamp(36px,5.4vw,72px);padding-bottom:clamp(38px,4.8vw,62px)}
+  .storm-home .db-label{font-family:var(--display);font-size:var(--label);font-weight:900;line-height:1;letter-spacing:.035em;text-transform:uppercase;white-space:nowrap}
+  .storm-home .dbs{--slash:1.04em;display:flex;flex-wrap:wrap;gap:2px 0;margin-left:calc(-1 * var(--slash));clip-path:inset(-.2em -1em -.2em var(--slash));mix-blend-mode:hard-light;
+    font-family:var(--display);font-size:clamp(26px,3.6vw,42px);font-weight:900;line-height:1;text-transform:uppercase}
+  .storm-home .dbs span::before{content:"/";content:"/" / "";display:inline-block;width:var(--slash);text-align:center;color:#ffc50a;filter:url(#paint-1)}
+  .storm-home .dbs span:nth-child(3n)::before{filter:url(#paint-2)}
+  .storm-home .dbs span:nth-child(3n + 1)::before{filter:url(#paint-3)}
   @media(max-width:600px){
     .storm-home .strip{grid-template-columns:1fr;gap:8px}
   }
@@ -705,12 +719,19 @@ function meter(figure, label) {
   return `<div class="meter" aria-hidden="true"></div>`;
 }
 
-// The four nails of a storm board, two at either end: top left, top right,
-// bottom left, bottom right. Each as how far it is off its place, sideways and
-// along the height (in shares of the inset, see .nail in custom.css), and how
-// far it went in askew (in degrees).
-const nailsHtml = (...nails) =>
-  nails.map(([x, y, turn]) => `<i class="nail" aria-hidden="true" style="--off-x:${x};--off-y:${y};--turn:${turn}deg"></i>`).join('');
+// What a brush does to a slash painted on rough wood (.dbs in the CSS): the
+// edge is pushed about by a pixel or so, and specks of the wood are left bare.
+// Three of them, each with its own unevenness, so that no two slashes next to
+// each other are alike.
+const PAINT_FILTERS = `<svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">${
+  [[7, 3], [19, 11], [31, 23]].map(([edge, specks], index) =>
+    `<filter id="paint-${index + 1}" x="-20%" y="-10%" width="140%" height="120%" color-interpolation-filters="sRGB">`
+    + `<feTurbulence type="fractalNoise" baseFrequency=".22 .09" numOctaves="2" seed="${edge}" result="edge"/>`
+    + `<feDisplacementMap in="SourceGraphic" in2="edge" scale="1.9" xChannelSelector="R" yChannelSelector="G" result="brushed"/>`
+    + `<feTurbulence type="fractalNoise" baseFrequency=".5 .16" numOctaves="2" seed="${specks}"/>`
+    + `<feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  9 0 0 0 -2.3"/>`
+    + `<feComposite in="brushed" operator="in"/></filter>`).join('')
+}</svg>`;
 
 // The plate in the agent section (see .plate in the CSS): the statement behind
 // owners.findAll(Owner_.city.name eq "Sunnyvale"), the one OWNER_GRAPH and the
@@ -969,23 +990,21 @@ ${stormFieldHtml('home')}
   </div>
 </div></section>
 
-<div class="storm-boards">
-  <div class="storm-board" style="--tilt:-.7deg;--lay:4px;--lay-down:-16px;--chips:0px;--chips-below:-560px">
-    ${nailsHtml([-.22, .12, 14], [.2, -.16, -18], [.24, -.1, -9], [-.14, .2, 24])}
-    <div class="wrap strip">
-      <div class="db-label">Optimized for</div>
-      <div class="dbs">
-        <span>PostgreSQL</span><span>MySQL</span><span>MariaDB</span><span>Oracle</span><span>SQL&nbsp;Server</span><span>SQLite</span><span>H2</span>
-      </div>
+<div class="storm-board">
+  ${PAINT_FILTERS}
+  <i class="sheet" aria-hidden="true"><i class="under"></i><i class="face"></i></i>
+  <i class="nail nail--left" aria-hidden="true"></i>
+  <i class="nail nail--right" aria-hidden="true"></i>
+  <div class="wrap strip">
+    <div class="db-label">Optimized for</div>
+    <div class="dbs">
+      <span>PostgreSQL</span><span>MySQL</span><span>MariaDB</span><span>Oracle</span><span>SQL&nbsp;Server</span><span>SQLite</span><span>H2</span>
     </div>
   </div>
-  <div class="storm-board" style="--tilt:.4deg;--lay:1010px;--lay-down:-168px;--chips:890px;--chips-below:130px">
-    ${nailsHtml([.28, -.14, -21], [-.26, .18, 10], [-.1, .16, 17], [.3, .04, -12])}
-    <div class="wrap strip">
-      <div class="db-label">Integrates with</div>
-      <div class="dbs">
-        <span>Ktor</span><span>Spring&nbsp;Boot</span><span>GraalVM</span>
-      </div>
+  <div class="wrap strip">
+    <div class="db-label">Integrates with</div>
+    <div class="dbs">
+      <span>Ktor</span><span>Spring&nbsp;Boot</span><span>GraalVM</span>
     </div>
   </div>
 </div>

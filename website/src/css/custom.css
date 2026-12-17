@@ -199,100 +199,126 @@ html[data-theme='dark'] {
   clip-path: polygon(60.8% 0, 100% 0, 39.5% 100%, 0 100%);
 }
 
-/* Painted wood: the material of the boards people nail over their windows
-   when a hurricane is announced. It appears three times on the landing page,
-   in rising detail: a hint of grain in the slash of the headline, the two storm
-   boards (.storm-board), and the slash of the closing wordmark (.bigmark).
-   Every other yellow surface of the site is flat.
+/* Painted wood: the slash of ST/ORM is cut from the same OSB as the storm
+   board of the landing page (.storm-board), and painted in the accent. It appears twice,
+   in rising detail: in the headline of the landing page, where the strands
+   show faintly through the paint, and in the closing wordmark (.bigmark), where
+   it is a board with chipped paint. Every other yellow surface
+   of the site is flat.
 
-   The images are transparent layers drawn by scripts/wood.mjs. The color under
-   them is --paint and nothing else, so it can change without redrawing them. */
+   The strands are the shade and the light they leave in a coat of paint,
+   drawn by scripts/osb.mjs in middle grey and laid over the paint as hard
+   light. The color under them is --paint and nothing else, so it can change
+   without redrawing them. */
 :root {
   --paint: var(--accent, #ffd60a);
-  --wood-face: url(/img/wood/board.svg);
-  --wood-edge: url(/img/wood/edge.svg);
-  --wood-nail: url(/img/wood/nail.svg);
-  --wood-slash: url(/img/wood/slash.svg);
+  --wood-painted: url(/img/osb/osb-painted.webp);
   --wood-slash-board: url(/img/wood/slash-board-1.svg);
+  /* Where in the sheet the board of the closing wordmark is cut from. */
+  --wood-cut: 18% 34%;
 }
 .mark-slash--wood {
-  background: var(--wood-slash) 0 0 / 100% 100% no-repeat, var(--paint);
+  background: var(--wood-painted) 62% 8% / 1.9em 1.9em, var(--paint);
+  background-blend-mode: hard-light;
 }
 
-/* The storm boards: each is wider than the window it protects, hangs slightly
-   off level, and is held by two nails at either end. The text is a child of
-   its board and turns with it. Set on the element: --tilt, and --lay and
-   --chips, the stretch of the images this board is cut from. */
-.storm-boards {
-  --nail: clamp(8px, 0.8vw, 11px);
-  /* From the edge of the window to the center of a nail: in the margin beside
-     the content, where that is wide enough to hold one. */
-  --nail-inset: clamp(12px, calc((100vw - 1072px) / 4), 40px);
-  --overhang: 40px;
-  overflow: hidden;
-  /* Room for the corners, which a tilt lifts in proportion to the width. */
-  padding: calc(0.65vw + 12px) 0 calc(0.45vw + 24px);
-}
+/* The storm board of the landing page: a sheet of unfinished OSB, nailed up
+   the way one is nailed over a window before the storm arrives. The sheet is
+   far larger than what shows of it: it runs on down behind the next section,
+   which cuts it off, so it has no lower edge and no lower nails.
+
+   Sheet and nails take their place from the same measures. The images are
+   drawn by scripts/osb.mjs. */
 .storm-board {
+  /* From the side of the page to the side of the sheet. On a wide page the
+     sheet stands 72px out of the column of content (1072px) on either side. */
+  --edge: max(clamp(6px, 1.6vw, 24px), calc(50% - 608px));
+  /* The cut of the saw lies this far inside the sheet's element: the room
+     outside it is for the fibres that stand proud of the cut. */
+  --proud: 3px;
+  --nail: clamp(6px, 0.68vw, 10px);
+  /* From an edge of the sheet to where a nail would sit if it sat true. */
+  --nail-inset: clamp(11px, 1.9vw, 26px);
+  /* The width of the image of the sheet, which is twice as wide as high: a
+     little smaller on a small page. */
+  --strands: clamp(880px, 50vw + 560px, 1280px);
   position: relative;
-  margin: 0 calc(-1 * var(--overhang));
-  padding: 0 var(--overhang);
+  overflow: hidden;
+  /* Room for the shade of the top edge. */
+  padding-top: 10px;
   color: #0a0f13;
-  /* The light comes from above, so the face falls off a little toward its foot. */
-  background: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 30%, rgba(74, 44, 0, 0) 55%, rgba(74, 44, 0, 0.09)),
-    var(--wood-face) calc(50% + var(--lay, 0px)) var(--lay-down, 0) / 1920px 300px, var(--paint);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 12px 22px -8px rgba(0, 0, 0, 0.75);
-  transform: rotate(var(--tilt));
 }
-/* The boards lean away from each other, so the gap is a wedge: its middle is
-   half the rise of both tilts, plus what is left open at the narrow end. */
-.storm-board + .storm-board {
-  margin-top: calc(0.96vw + 5px);
-}
-/* The two long edges: chipped paint, a lit arris above, and below it the bare
-   side of the board turned slightly into view. */
-.storm-board::before,
-.storm-board::after {
-  content: '';
+/* The sheet shades the wall along its edges, and its upper arris catches the
+   light. */
+.storm-board .sheet {
   position: absolute;
-  left: 0;
-  right: 0;
-  height: 14px;
-  pointer-events: none;
+  top: calc(10px - var(--proud));
+  bottom: -24px;
+  left: calc(var(--edge) - var(--proud));
+  right: calc(var(--edge) - var(--proud));
+  filter: drop-shadow(0 -1px 0 rgba(255, 247, 230, 0.4)) drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.8)) drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55));
 }
-.storm-board::before {
-  top: 0;
-  background: linear-gradient(rgba(255, 246, 205, 0.75), rgba(255, 246, 205, 0.75)) 0 0 / 100% 1px no-repeat,
-    var(--wood-edge) calc(50% + var(--chips, 0px)) 0 / 1920px 14px repeat-x;
+/* The sheet is two layers: its face, and the strands under the face, in its
+   shade. A saw never leaves OSB quite clean, so each has its own cut edge at
+   the top and at either end: the lower layer that of the sheet as a whole,
+   the face one that breaks further back where a strand has come away, which
+   shows the wood under it.
+
+   A layer is cut twice, its top by the element and its two ends by what is
+   inside it, so the corners are cut by both. Each mask is a strip along its
+   edge and a plain rest that overlaps it, so no seam opens between them. */
+.storm-board .sheet i,
+.storm-board .sheet i::before {
+  position: absolute;
+  inset: 0;
 }
-.storm-board::after {
-  bottom: 0;
-  transform: scaleY(-1);
-  background: linear-gradient(#6f4a26, #a97a48) 0 0 / 100% 3px no-repeat,
-    var(--wood-edge) calc(50% + var(--chips-below, 0px)) 2px / 1920px 14px repeat-x;
+.storm-board .sheet i::before {
+  content: '';
+  --ends: url(/img/osb/edge-left.svg) 0 0 / 14px 1280px no-repeat, url(/img/osb/edge-right.svg) 100% 0 / 14px 1280px no-repeat,
+    linear-gradient(#000, #000) 10px 0 / calc(100% - 20px) 100% no-repeat;
+  -webkit-mask: var(--ends);
+  mask: var(--ends);
 }
+.storm-board .sheet .under {
+  -webkit-mask: url(/img/osb/edge-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
+  mask: url(/img/osb/edge-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
+}
+/* The color is the average of the image, for as long as that is on its way. */
+.storm-board .sheet .under::before {
+  background: linear-gradient(rgba(58, 38, 12, 0.4), rgba(58, 38, 12, 0.4)),
+    #dab881 url(/img/osb/osb.webp) calc(50% + 437px) 211px / var(--strands) calc(var(--strands) / 2);
+}
+.storm-board .sheet .face {
+  -webkit-mask: url(/img/osb/face-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
+  mask: url(/img/osb/face-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
+}
+.storm-board .sheet .face::before {
+  --ends: url(/img/osb/face-left.svg) 0 0 / 14px 1280px no-repeat, url(/img/osb/face-right.svg) 100% 0 / 14px 1280px no-repeat,
+    linear-gradient(#000, #000) 10px 0 / calc(100% - 20px) 100% no-repeat;
+  background: #dab881 url(/img/osb/osb.webp) 50% 0 / var(--strands) calc(var(--strands) / 2);
+}
+/* Two nails near the upper corners: a dark steel head, lit from above,
+   pressed a little into the wood. They were driven in by hand, so neither
+   sits true and the two are not level. Each is off by its own share of the
+   inset. */
 .storm-board .nail {
   position: absolute;
-  /* The image is 32 units wide and the head in it 17.6. */
-  width: calc(var(--nail) * 1.82);
-  height: calc(var(--nail) * 1.82);
-  margin: calc(var(--nail) * -0.91);
-  background: var(--wood-nail) 0 0 / 100% 100% no-repeat;
-  /* Driven in by hand, so none sits quite above or level with another: each is
-     off by its own share of the inset, sideways and along the height. */
-  transform: translate(calc(var(--off-x) * var(--nail-inset)), calc(var(--off-y) * var(--nail-inset))) rotate(var(--turn));
+  top: calc(10px + var(--nail-inset) * var(--down));
+  width: var(--nail);
+  height: var(--nail);
+  margin: calc(var(--nail) / -2);
+  border-radius: 50%;
+  background: linear-gradient(165deg, #6f767d, #41464c 42%, #25292d);
+  box-shadow: inset 0 0.6px 0 rgba(255, 255, 255, 0.38), inset 0 -1px 1px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(58, 42, 20, 0.3),
+    0 1px 1.5px 0.5px rgba(40, 28, 10, 0.5);
 }
-.storm-board .nail:nth-of-type(odd) {
-  left: calc(var(--overhang) + var(--nail-inset));
+.storm-board .nail--left {
+  left: calc(var(--edge) + var(--nail-inset) * 1.12);
+  --down: 0.92;
 }
-.storm-board .nail:nth-of-type(even) {
-  right: calc(var(--overhang) + var(--nail-inset));
-}
-.storm-board .nail:nth-of-type(-n + 2) {
-  top: 25%;
-}
-.storm-board .nail:nth-of-type(n + 3) {
-  top: 75%;
+.storm-board .nail--right {
+  right: calc(var(--edge) + var(--nail-inset) * 0.84);
+  --down: 1.7;
 }
 
 /* Navbar links: quiet by default, full strength on hover, and the active one
@@ -553,8 +579,12 @@ article header h1 {
   user-select: none;
   -webkit-text-stroke: 1px #5d6a73;
 }
+/* The chips and the bare side of the board (scripts/wood.mjs) lie over its
+   painted strands, which keep the size they have in the storm board when the
+   wordmark is at its largest. */
 .bigmark .mark-slash {
-  background: var(--wood-slash-board) 0 0 / 100% 100% no-repeat, var(--paint);
+  background: var(--wood-slash-board) 0 0 / 100% 100% no-repeat, var(--wood-painted) var(--wood-cut) / 1.16em 1.16em, var(--paint);
+  background-blend-mode: normal, hard-light;
   -webkit-text-stroke: 0;
 }
 /* Which of the four boards a page closes with. The hand-built pages name it on
@@ -564,14 +594,17 @@ article header h1 {
 [data-board='2'] ~ footer,
 .bigmark[data-board='2'] {
   --wood-slash-board: url(/img/wood/slash-board-2.svg);
+  --wood-cut: 71% 12%;
 }
 [data-board='3'] ~ footer,
 .bigmark[data-board='3'] {
   --wood-slash-board: url(/img/wood/slash-board-3.svg);
+  --wood-cut: 44% 80%;
 }
 [data-board='4'] ~ footer,
 .bigmark[data-board='4'] {
   --wood-slash-board: url(/img/wood/slash-board-4.svg);
+  --wood-cut: 90% 55%;
 }
 .footer + .bigmark {
   margin-top: 28px;
