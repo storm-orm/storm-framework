@@ -339,8 +339,9 @@ export const FOOT_HTML = `
 // only. Everything is square and separated by hairline rules, and a rule or a
 // box is drawn only where it separates something; nothing glows, blurs or
 // floats. The one
-// texture is painted wood, the boards put up before a hurricane: see "Painted
-// wood" in src/css/custom.css for where it appears.
+// material is OSB, as it is put up before a hurricane: bare in the sheet nailed
+// up on the landing page, and painted in the slash of the wordmark. See
+// "Painted wood" and "The storm board" in src/css/custom.css.
 //
 // The canvas of the storm field (src/components/storm/stormField.js) and the
 // closing wordmark are styled in src/css/custom.css, which every page loads,
