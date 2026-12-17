@@ -233,6 +233,9 @@ html[data-theme='dark'] {
   /* From the side of the page to the side of the sheet. On a wide page the
      sheet stands 72px out of the column of content (1072px) on either side. */
   --edge: max(clamp(6px, 1.6vw, 24px), calc(50% - 608px));
+  /* The least room between a side of the sheet and what is printed on it,
+     about what the top of the sheet leaves above the names. */
+  --inset: clamp(18px, 2.8vw, 32px);
   /* The cut of the saw lies this far inside the sheet's element: the room
      outside it is for the fibres that stand proud of the cut. */
   --proud: 3px;

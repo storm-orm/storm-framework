@@ -364,6 +364,11 @@ const CSS = `
      in both, and only space divides them. The labels are in the face and the
      weight of the names, at about half their size.
 
+     On a wide page the groups stand in the column of content, well inside
+     the sheet. On a narrower one the sheet is hardly wider than that column,
+     so the groups keep their own distance from its sides (--inset) and stand
+     a little inside the column.
+
      Every name carries the slash in front of it, in a box of one width, and
      the row starts that width to the left of where it is cut off. So the
      slash of the first name of a line falls outside, and a line neither
@@ -375,7 +380,7 @@ const CSS = `
      shade it and leaves the black of the names black. And a brush on rough
      wood leaves an uneven edge and skips a fibre here and there, which is what
      the filters do (PAINT_FILTERS below). */
-  .storm-home .strip{--label:clamp(17px,2vw,23px);position:relative;display:grid;grid-template-columns:calc(var(--label) * 7.5) 1fr;gap:10px 32px;align-items:center;padding-top:clamp(22px,2.4vw,32px)}
+  .storm-home .strip{--label:clamp(17px,2vw,23px);position:relative;display:grid;grid-template-columns:calc(var(--label) * 7.5) 1fr;gap:10px 32px;align-items:center;max-width:none;padding:clamp(22px,2.4vw,32px) max(calc(50% - 536px),calc(var(--edge) + var(--inset))) 0}
   .storm-home .strip + .strip{padding-top:clamp(36px,5.4vw,72px);padding-bottom:clamp(38px,4.8vw,62px)}
   .storm-home .db-label{font-family:var(--display);font-size:var(--label);font-weight:900;line-height:1;letter-spacing:.035em;text-transform:uppercase;white-space:nowrap}
   .storm-home .dbs{--slash:1.04em;display:flex;flex-wrap:wrap;gap:2px 0;margin-left:calc(-1 * var(--slash));clip-path:inset(-.2em -1em -.2em var(--slash));mix-blend-mode:hard-light;
