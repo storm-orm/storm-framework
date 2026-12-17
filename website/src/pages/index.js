@@ -361,7 +361,8 @@ const CSS = `
      (.storm-board in custom.css): the names set large and divided by slashes,
      a statement of scope at poster scale and not a wall of badges. The two
      groups share the column of labels, so the names start at the same place
-     in both, and only space divides them.
+     in both, and only space divides them. The labels are in the face and the
+     weight of the names, at about half their size.
 
      Every name carries the slash in front of it, in a box of one width, and
      the row starts that width to the left of where it is cut off. So the
@@ -374,9 +375,9 @@ const CSS = `
      shade it and leaves the black of the names black. And a brush on rough
      wood leaves an uneven edge and skips a fibre here and there, which is what
      the filters do (PAINT_FILTERS below). */
-  .storm-home .strip{position:relative;display:grid;grid-template-columns:146px 1fr;gap:14px 32px;align-items:center;padding-top:clamp(22px,2.4vw,32px)}
+  .storm-home .strip{--label:clamp(17px,2vw,23px);position:relative;display:grid;grid-template-columns:calc(var(--label) * 7.5) 1fr;gap:10px 32px;align-items:center;padding-top:clamp(22px,2.4vw,32px)}
   .storm-home .strip + .strip{padding-top:clamp(36px,5.4vw,72px);padding-bottom:clamp(38px,4.8vw,62px)}
-  .storm-home .db-label{font-size:13.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
+  .storm-home .db-label{font-family:var(--display);font-size:var(--label);font-weight:900;line-height:1;letter-spacing:.035em;text-transform:uppercase;white-space:nowrap}
   .storm-home .dbs{--slash:1.04em;display:flex;flex-wrap:wrap;gap:2px 0;margin-left:calc(-1 * var(--slash));clip-path:inset(-.2em -1em -.2em var(--slash));mix-blend-mode:hard-light;
     font-family:var(--display);font-size:clamp(26px,3.6vw,42px);font-weight:900;line-height:1;text-transform:uppercase}
   .storm-home .dbs span::before{content:"/";content:"/" / "";display:inline-block;width:var(--slash);text-align:center;color:#ffc50a;filter:url(#paint-1)}
