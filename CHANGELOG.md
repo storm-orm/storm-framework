@@ -12,6 +12,8 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-17
+
 A patch release around sealed entities and statement advice. A transaction at `REPEATABLE_READ` or higher reads a sealed entity as it was last written, a Single-Table entity is dirty-checked, a foreign key to a subtype refuses a row of another subtype, and a query caches entities as its template is configured. `@AcceptAdvice` is decided at the call site the log line names, the advice log reports a statement that runs outside the Spring transaction around it, and Kotlin 2.5 has a compiler plugin variant.
 
 ### Added
