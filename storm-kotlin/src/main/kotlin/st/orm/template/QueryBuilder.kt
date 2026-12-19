@@ -26,9 +26,6 @@ import st.orm.core.template.impl.Elements.Clause.ORDER_BY_DESCENDING
 import st.orm.core.template.impl.Elements.Columns
 import st.orm.core.template.impl.Elements.ObjectExpression
 import st.orm.core.template.impl.Elements.PathExpression
-import st.orm.template.TemplateString.Companion.combine
-import st.orm.template.TemplateString.Companion.raw
-import st.orm.template.TemplateString.Companion.wrap
 import st.orm.template.impl.combineAnd
 import st.orm.template.impl.combineOr
 import st.orm.template.impl.compare
@@ -243,7 +240,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @see set
      * @since 1.16
      */
-    public abstract fun set(field: Metamodel<out T, *>, template: TemplateString): QueryBuilder<T, R, ID>
+    public abstract fun set(field: Metamodel<out T, *>, template: Template): QueryBuilder<T, R, ID>
 
     /**
      * Sets a column of the rows an UPDATE query updates to the value the given SQL expression computes, such as an
@@ -509,7 +506,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @param template the condition to join.
      * @return the query builder.
      */
-    public abstract fun crossJoin(template: TemplateString): QueryBuilder<Data, R, ID>
+    public abstract fun crossJoin(template: Template): QueryBuilder<Data, R, ID>
 
     /**
      * Adds an inner join to the query.
@@ -527,7 +524,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    public abstract fun innerJoin(template: TemplateString, alias: String): JoinBuilder<T, R, ID>
+    public abstract fun innerJoin(template: Template, alias: String): JoinBuilder<T, R, ID>
 
     /**
      * Adds a left join to the query.
@@ -545,7 +542,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    public abstract fun leftJoin(template: TemplateString, alias: String): JoinBuilder<T, R, ID>
+    public abstract fun leftJoin(template: Template, alias: String): JoinBuilder<T, R, ID>
 
     /**
      * Adds a right join to the query.
@@ -563,7 +560,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    public abstract fun rightJoin(template: TemplateString, alias: String): JoinBuilder<T, R, ID>
+    public abstract fun rightJoin(template: Template, alias: String): JoinBuilder<T, R, ID>
 
     /**
      * Adds a join of the specified type to the query using a template.
@@ -589,7 +586,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      */
     public abstract fun join(
         type: JoinType,
-        template: TemplateString,
+        template: Template,
         alias: String,
     ): JoinBuilder<T, R, ID>
 
@@ -770,7 +767,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @param template the expression.
      * @return the query builder.
      */
-    public fun where(template: TemplateString): QueryBuilder<T, R, ID> = whereBuilder { where(template) }
+    public fun where(template: Template): QueryBuilder<T, R, ID> = whereBuilder { where(template) }
 
     /**
      * Adds a WHERE clause to the query using a [WhereBuilder].
@@ -862,7 +859,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
     private fun columnList(
         path: List<Navigable<out T, *>>,
         clause: Elements.Clause,
-    ): TemplateString {
+    ): Template {
         val templates = buildList {
             path.forEachIndexed { index, navigable ->
                 add(wrap(Columns(listOf(navigable.asMetamodel()), CASCADE, clause)))
@@ -891,7 +888,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @return the query builder.
      * @since 1.2
      */
-    public abstract fun groupBy(template: TemplateString): QueryBuilder<T, R, ID>
+    public abstract fun groupBy(template: Template): QueryBuilder<T, R, ID>
 
     /**
      * Adds a HAVING clause to the query using the specified expression.
@@ -944,7 +941,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @return the query builder.
      * @since 1.2
      */
-    public abstract fun having(template: TemplateString): QueryBuilder<T, R, ID>
+    public abstract fun having(template: Template): QueryBuilder<T, R, ID>
 
     /**
      * Adds a HAVING clause to the query for the specified predicate. Multiple calls to this method are combined using
@@ -1046,7 +1043,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @return the query builder.
      * @since 1.9
      */
-    public fun orderByDescending(template: TemplateString): QueryBuilder<T, R, ID> = orderBy(combine(template, raw(" DESC")))
+    public fun orderByDescending(template: Template): QueryBuilder<T, R, ID> = orderBy(combine(template, raw(" DESC")))
 
     /**
      * Adds an ORDER BY clause to the query using a string template.
@@ -1065,7 +1062,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @return the query builder.
      * @since 1.2
      */
-    public abstract fun orderBy(template: TemplateString): QueryBuilder<T, R, ID>
+    public abstract fun orderBy(template: Template): QueryBuilder<T, R, ID>
 
     /**
      * Adds an ORDER BY key that puts the rows matching the predicate before the rows that do not, keeping the order
@@ -1178,7 +1175,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @throws PersistenceException if the lock mode is not supported for the current query.
      * @since 1.2
      */
-    public abstract fun forLock(template: TemplateString): QueryBuilder<T, R, ID>
+    public abstract fun forLock(template: Template): QueryBuilder<T, R, ID>
 
     //
     // Optimizer hints.

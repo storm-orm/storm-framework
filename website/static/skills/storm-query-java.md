@@ -143,7 +143,7 @@ Builder quick reference:
 2. **Metamodel in templates:** When you do need a template fragment (e.g., for `COUNT(*)` in a select clause), still use metamodel references inside it (`${User_.email}`, not `"email"`). This keeps column references type-safe and refactor-proof.
 3. **Full SQL last resort:** Use a full `SELECT ... FROM ...` SQL template only for totally custom queries (CTEs, UNIONs, window functions) that the QueryBuilder cannot build at all. Even then, use bind variables (`${value}`) and metamodel references (`${Entity_.field}`).
 
-Write templates as `sql("...")`, never `TemplateString.raw()`. The Storm compiler plugin rewrites each `sql(...)` call at compile time.
+Write templates as `sql("...")`. The Storm compiler plugin rewrites each `sql(...)` call at compile time.
 
 **Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin(T.class).on(sql("..."))`) or a full `orm.query(sql("..."))` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add `@FK` (with `Ref<T>` for PK fields, full entity for non-PK fields); the join becomes `.innerJoin(Entity.class).on(OtherEntity.class)`, pure code. A template join is justified only when the database has no FK constraint.
 

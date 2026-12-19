@@ -35,7 +35,7 @@ import st.orm.Slice;
 import st.orm.Window;
 import st.orm.template.Model;
 import st.orm.template.QueryBuilder;
-import st.orm.template.TemplateString;
+import st.orm.template.Template;
 
 /**
  * Provides a generic interface with read operations for projections.
@@ -121,7 +121,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @return a new query builder for the custom {@code selectType}.
      * @param <R> the result type of the query.
      */
-    <R> QueryBuilder<P, R, ID> select(Class<R> selectType, TemplateString template);
+    <R> QueryBuilder<P, R, ID> select(Class<R> selectType, Template template);
 
     /**
      * Creates a new query builder for selecting refs to projections of the type managed by this repository.

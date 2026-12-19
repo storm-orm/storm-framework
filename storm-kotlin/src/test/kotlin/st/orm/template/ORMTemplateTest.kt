@@ -19,6 +19,7 @@ import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.context.junit.jupiter.SpringExtension
 import st.orm.*
 import st.orm.repository.*
+import st.orm.template.Templates.sql
 import st.orm.template.model.*
 import javax.sql.DataSource
 
@@ -448,10 +449,10 @@ internal open class ORMTemplateTest(
     }
 
     @Test
-    fun `select with TemplateString should return typed results`() {
+    fun `select with Template should return typed results`() {
         val repo = orm.entity(City::class)
-        val templateString = TemplateString.wrap(City::class)
-        val cities = repo.select(City::class, templateString).resultList
+        val template = sql { "${t(City::class)}" }
+        val cities = repo.select(City::class, template).resultList
         cities shouldHaveSize 6
     }
 
@@ -1312,21 +1313,21 @@ internal open class ORMTemplateTest(
     @Test
     fun `subquery with single type should be usable in whereExists`() {
         val repo = orm.entity(City::class)
-        val cities = repo.select().whereExists { subquery(Owner::class).where(TemplateString.raw("1 = 1")) }.resultList
+        val cities = repo.select().whereExists { subquery(Owner::class).where(sql { "1 = 1" }) }.resultList
         cities shouldHaveSize 6
     }
 
     @Test
     fun `subquery with fromType and selectType should work`() {
         val repo = orm.entity(City::class)
-        val cities = repo.select().whereExists { subquery(Owner::class, Owner::class).where(TemplateString.raw("1 = 1")) }.resultList
+        val cities = repo.select().whereExists { subquery(Owner::class, Owner::class).where(sql { "1 = 1" }) }.resultList
         cities shouldHaveSize 6
     }
 
     @Test
     fun `subquery with fromType and TemplateBuilder should work`() {
         val repo = orm.entity(City::class)
-        val cities = repo.select().whereExists { subquery(Owner::class) { "1" }.where(TemplateString.raw("1 = 1")) }.resultList
+        val cities = repo.select().whereExists { subquery(Owner::class) { "1" }.where(sql { "1 = 1" }) }.resultList
         cities shouldHaveSize 6
     }
 
@@ -1425,7 +1426,7 @@ internal open class ORMTemplateTest(
     fun `whereNotExists with subquery should return empty when subquery matches all`() {
         val repo = orm.entity(City::class)
         val cities = repo.select().whereNotExists(
-            orm.selectFrom(Owner::class).where(TemplateString.raw("1 = 1")),
+            orm.selectFrom(Owner::class).where(sql { "1 = 1" }),
         ).resultList
         cities shouldHaveSize 0
     }

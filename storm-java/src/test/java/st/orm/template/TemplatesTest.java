@@ -24,7 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
-import st.orm.template.impl.TemplateStrings;
+import st.orm.template.impl.TemplateAccess;
 import st.orm.template.model.City;
 import st.orm.template.model.Owner;
 
@@ -311,7 +311,7 @@ public class TemplatesTest {
         assertFalse(model.columns().isEmpty());
     }
 
-    // PredicateBuilder - and with TemplateString
+    // PredicateBuilder - and with Template
 
     @Test
     public void testPredicateBuilderAndWithTemplate() {
@@ -322,7 +322,7 @@ public class TemplatesTest {
         assertEquals(3, cities.size());
     }
 
-    // PredicateBuilder - or with TemplateString
+    // PredicateBuilder - or with Template
 
     @Test
     public void testPredicateBuilderOrWithTemplate() {
@@ -338,7 +338,7 @@ public class TemplatesTest {
     @Test
     public void testSqlWithoutCompilerPluginThrows() {
         // A method reference is never rewritten by the compiler plugin.
-        Function<String, TemplateString> unprocessed = Templates::sql;
+        Function<String, Template> unprocessed = Templates::sql;
         var exception = assertThrows(IllegalStateException.class, () -> unprocessed.apply("SELECT 1"));
         assertTrue(exception.getMessage().contains("storm-java-compiler-plugin"));
     }
@@ -391,7 +391,7 @@ public class TemplatesTest {
 
     @Test
     public void testSqlWithoutCompilerPluginNamesTheFallback() {
-        Function<String, TemplateString> unprocessed = Templates::sql;
+        Function<String, Template> unprocessed = Templates::sql;
         var exception = assertThrows(IllegalStateException.class, () -> unprocessed.apply("SELECT 1"));
         assertTrue(exception.getMessage().contains("Templates.template("));
     }
@@ -400,19 +400,19 @@ public class TemplatesTest {
     public void testTemplateConversionIsInstalledOnce() {
         Templates.template("SELECT 1");
         var exception = assertThrows(IllegalStateException.class,
-                () -> TemplateStrings.install(template -> null));
+                () -> TemplateAccess.install(template -> null));
         assertEquals("The template conversion is installed already.", exception.getMessage());
     }
 
     @Test
     public void testTemplateConversionRejectsNull() {
-        assertThrows(NullPointerException.class, () -> TemplateStrings.convert(null));
+        assertThrows(NullPointerException.class, () -> TemplateAccess.convert(null));
     }
 
     @Test
-    public void testTemplateStringRejectsMismatchedFragments() {
+    public void testTemplateRejectsMismatchedFragments() {
         var exception = assertThrows(IllegalArgumentException.class,
-                () -> new TemplateString(List.of("SELECT 1"), List.of(1)));
+                () -> new Template(List.of("SELECT 1"), List.of(1)));
         assertEquals("A template has one more fragment than it has values, but got 1 and 1.", exception.getMessage());
     }
 }

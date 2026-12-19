@@ -66,7 +66,7 @@ public interface SubqueryTemplate {
      */
     default <T extends Data, R extends Data> QueryBuilder<T, ?, ?> subquery(Class<T> fromType,
                                                                             Class<R> selectType) {
-        return subquery(fromType, TemplateString.value(select(selectType, DECLARED)));
+        return subquery(fromType, Template.wrap(select(selectType, DECLARED)));
     }
 
     /**
@@ -78,5 +78,5 @@ public interface SubqueryTemplate {
      * @param <T> the table type to select from.
      */
     <T extends Data> QueryBuilder<T, ?, ?> subquery(Class<T> fromType,
-                                                    TemplateString template);
+                                                    Template template);
 }

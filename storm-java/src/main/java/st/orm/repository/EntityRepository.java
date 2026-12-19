@@ -41,7 +41,7 @@ import st.orm.UnexpectedRowCountException;
 import st.orm.Window;
 import st.orm.template.Model;
 import st.orm.template.QueryBuilder;
-import st.orm.template.TemplateString;
+import st.orm.template.Template;
 
 /**
  * Provides a generic interface with CRUD operations for entities.
@@ -273,7 +273,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @return a new query builder for the specialized {@code selectType}.
      * @param <R> the result type of the query.
      */
-    <R> QueryBuilder<E, R, ID> select(Class<R> selectType, TemplateString template);
+    <R> QueryBuilder<E, R, ID> select(Class<R> selectType, Template template);
 
     /**
      * Creates a new query builder for selecting refs to entities of the type managed by this repository.

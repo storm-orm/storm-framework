@@ -127,7 +127,7 @@ Every rule has one authority and is checked there, once.
   - A regular join is for when the related rows' columns belong in the result, the ordering or the grouping.
   - This holds whichever table the join is on: `on` names any table of the query, one the root reaches through a path included. A select of the root with `distinct` and an inner join that only filters is this pattern, also where a comment calls the `distinct` required.
   - Two to-many hops chain two semi-joins, never two joins and `distinct`: `on` names a semi-joined table, or the table a semi-joined link row points at.
-- **Write template expressions as lambdas** (`{ "..." }`) in Kotlin, or `sql("...")` in Java. Never construct `TemplateString.raw()`.
+- **Write template expressions as lambdas** (`{ "..." }`) in Kotlin, or `sql("...")` in Java. When a template is needed as a value, write `sql { "..." }` in Kotlin; a template used inside another template becomes part of it.
 - **Reference columns through the metamodel** (`User_.email`), including inside templates, rather than hardcoding column names.
 - **Prefer the reified form unless it needs `_`.** Never write `_` placeholders.
   - In Kotlin, write a type argument (`.innerJoin<X>().on<Y>()`, `subquery<X>()`, `selectFrom<X>()`, `resultList<T>()`, `orm.repository<UserRepository>()`) unless the call would need `_` for the remaining type arguments; then use the class literal.

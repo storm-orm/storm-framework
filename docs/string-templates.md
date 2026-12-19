@@ -182,6 +182,30 @@ orm.query { "FROM ${from(User::class, autoJoin = false)} JOIN ${table(City::clas
 orm.query { "SELECT ${User::class} FROM ${User::class} WHERE ${unsafe("name = 'Alice'")}" }
 ```
 
+### Templates as Values
+
+Most of the API takes the template lambda itself. `sql { }` gives the template as a value, a `Template`, that can be stored, passed on and reused:
+
+```kotlin
+import st.orm.template.Templates.sql
+
+val active: Template = sql { "${User_.active} = ${true}" }
+
+users.select().where(active).resultList
+```
+
+A template used inside another template becomes part of it. The text is joined and the bind values keep their order, so statements are composed from parts without string concatenation:
+
+```kotlin
+val adults = sql { "${User_.birthDate} <= $cutoff" }
+
+orm.query { "SELECT ${User::class} FROM ${User::class} WHERE $active AND $adults" }
+
+// Wrapping a query in an outer statement.
+val ids = sql { "SELECT ${User_.id} FROM ${User::class} WHERE $active" }
+orm.query { "SELECT COUNT(*) FROM ($ids) t" }
+```
+
 ### Fallback: Manual t() Wrapping
 
 If the compiler plugin is not available, you can wrap interpolations in `t()` manually. The compiler plugin detects existing `t()` and `interpolate()` calls and leaves them unchanged, so mixing both styles in the same project is safe:
@@ -237,7 +261,7 @@ Java previewed string templates in JDK 21 and 22 ([JEP 430](https://openjdk.org/
 
 | String templates | Storm |
 |---|---|
-| A template is not a string. It is a value that holds the literal text as fragments and the results of the embedded expressions as values. | A `TemplateString` holds exactly that, with one more fragment than values. Both stay inside Storm; application code passes the template on and does not take it apart. |
+| A template is not a string. It is a value that holds the literal text as fragments and the results of the embedded expressions as values. | A `Template` holds exactly that, with one more fragment than values. Both stay inside Storm; application code passes the template on and does not take it apart. |
 | Nothing is interpolated implicitly. The library that receives the template combines the two, and it can validate and transform every value on the way. | The template engine receives fragments and values apart. A type expands to its columns, a metamodel field resolves to its column, and every other value becomes a bind variable. |
 | The result does not have to be a string. | A template becomes a prepared statement with bind variables, never a concatenated SQL string. |
 | An embedded expression is an ordinary Java expression that the compiler resolves and type-checks. Expressions are evaluated once, from left to right. | A hole and an operand of `+` are compiled as ordinary Java expressions and are evaluated once, in the order they are written. |
@@ -247,7 +271,7 @@ Java previewed string templates in JDK 21 and 22 ([JEP 430](https://openjdk.org/
 
 String templates are the feature Storm's Java API is ultimately meant for. `sql(...)` is the closest form that today's Java allows, not a replacement for it.
 
-Because the model is the same, the language feature needs no new concepts in Storm. When Java delivers string templates, Storm accepts the language's template value wherever it accepts a `TemplateString` today, and passes its fragments and values to the same engine. Template elements such as `from(...)`, `table(...)` and `unsafe(...)`, the SQL that is generated and the values that are bound stay as they are. A template then moves from `sql(...)` to the language syntax by rewriting how it is written, and nothing else:
+Because the model is the same, the language feature needs no new concepts in Storm. When Java delivers string templates, Storm accepts the language's template value wherever it accepts a `Template` today, and passes its fragments and values to the same engine. Template elements such as `from(...)`, `table(...)` and `unsafe(...)`, the SQL that is generated and the values that are bound stay as they are. A template then moves from `sql(...)` to the language syntax by rewriting how it is written, and nothing else:
 
 ```java
 // Today.
@@ -297,7 +321,20 @@ Three consequences are worth knowing:
 - **`+` always joins parts of the template.** The plugin rewrites the call before types are known, so `sql("LIMIT " + limit + 1)` binds `limit` and `1` as two values. Arithmetic on a value is parenthesized: `sql("LIMIT " + (limit + 1))`.
 - **A template needs at least one string literal.** `sql(text)` with only a variable is a compile error, because the variable would be bound as a value instead of being read as SQL.
 
-A template can be a value of another template, for example as a derived table:
+A `sql(...)` call returns a `Template`, which can be stored, passed on and reused. A template used inside another template becomes part of it. The text is joined and the bind values keep their order, so statements are composed from parts without string concatenation:
+
+```java
+Template active = sql(User_.active + " = ${true}");
+Template adults = sql(User_.birthDate + " <= " + cutoff);
+
+orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE ${active} AND " + adults));
+
+// Wrapping a query in an outer statement.
+Template ids = sql("SELECT ${User_.id} FROM ${User.class} WHERE ${active}");
+orm.query(sql("SELECT COUNT(*) FROM (${ids}) t"));
+```
+
+As a derived table with an alias, a template goes through `from(...)`:
 
 ```java
 orm.query(sql("""

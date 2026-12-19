@@ -23,7 +23,9 @@ import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import st.orm.core.template.TemplateBuilder;
-import st.orm.template.impl.TemplateStrings;
+import st.orm.core.template.TemplateString;
+import st.orm.core.template.impl.StringTemplates;
+import st.orm.template.impl.TemplateAccess;
 
 /**
  * A SQL template: the SQL text, split into fragments, and the values that go between the fragments.
@@ -46,23 +48,31 @@ import st.orm.template.impl.TemplateStrings;
  *
  * @since 1.17
  */
-public final class TemplateString {
+public final class Template {
 
     static {
-        TemplateStrings.install(template ->
-                st.orm.core.template.TemplateString.of(template.fragments, template.values));
+        TemplateAccess.install(Template::engineForm);
     }
 
     private final List<String> fragments;
     private final List<@Nullable Object> values;
+    private final boolean nests;
 
-    TemplateString(List<String> fragments, List<@Nullable Object> values) {
+    Template(List<String> fragments, List<@Nullable Object> values) {
         if (fragments.size() != values.size() + 1) {
             throw new IllegalArgumentException("A template has one more fragment than it has values, but got %d and %d."
                     .formatted(fragments.size(), values.size()));
         }
         this.fragments = List.copyOf(fragments);
         this.values = unmodifiableList(new ArrayList<>(values));
+        boolean nests = false;
+        for (Object value : this.values) {
+            if (value instanceof Template) {
+                nests = true;
+                break;
+            }
+        }
+        this.nests = nests;
     }
 
     /** The SQL text around the values; one more than there are values. */
@@ -75,37 +85,49 @@ public final class TemplateString {
         return values;
     }
 
+    /** The template as the template engine reads it. A template among the values becomes part of this one. */
+    private TemplateString engineForm() {
+        if (!nests) {
+            return TemplateString.of(fragments, values);
+        }
+        List<@Nullable Object> engineValues = new ArrayList<>(values.size());
+        for (Object value : values) {
+            engineValues.add(value instanceof Template nested ? nested.engineForm() : value);
+        }
+        return StringTemplates.flatten(TemplateString.of(fragments, engineValues));
+    }
+
     /** A template from SQL text with a NUL character for each value. */
-    static TemplateString parse(String template, @Nullable Object... values) {
+    static Template parse(String template, @Nullable Object... values) {
         var parsed = TemplateBuilder.create(template, values);
-        return new TemplateString(parsed.fragments(), parsed.values());
+        return new Template(parsed.fragments(), parsed.values());
     }
 
     /** A template that is only SQL text. */
-    static TemplateString text(String sql) {
-        return new TemplateString(List.of(sql), List.of());
+    static Template raw(String sql) {
+        return new Template(List.of(sql), List.of());
     }
 
     /** A template that is a single value. */
-    static TemplateString value(@Nullable Object value) {
-        return new TemplateString(List.of("", ""), Collections.singletonList(value));
+    static Template wrap(@Nullable Object value) {
+        return new Template(List.of("", ""), Collections.singletonList(value));
     }
 
     /** Joins templates end to end. */
-    static TemplateString combine(List<TemplateString> templates) {
+    static Template combine(List<Template> templates) {
         List<String> fragments = new ArrayList<>(List.of(""));
         List<@Nullable Object> values = new ArrayList<>();
-        for (TemplateString template : templates) {
+        for (Template template : templates) {
             int last = fragments.size() - 1;
             fragments.set(last, fragments.get(last) + template.fragments().getFirst());
             fragments.addAll(template.fragments().subList(1, template.fragments().size()));
             values.addAll(template.values());
         }
-        return new TemplateString(fragments, values);
+        return new Template(fragments, values);
     }
 
     /** Joins templates end to end. */
-    static TemplateString combine(TemplateString... templates) {
+    static Template combine(Template... templates) {
         return combine(Arrays.asList(templates));
     }
 }

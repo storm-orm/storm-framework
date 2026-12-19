@@ -16,10 +16,12 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 - Added `storm-java-compiler-plugin` (#972): a `javac` plugin, on the annotation processor path, that rewrites each `Templates.sql(...)` call at compile time into its SQL text and its values. The compiler resolves and type-checks every value, and a template that cannot be read is a compile error at its own line. The Gradle plugin adds it to Java builds, with the `javac` exports it needs; a Maven build adds both itself.
 - Added `Templates.template(text, values...)` to the Java API (#972): a template from SQL text with a `\0` for each value, for a build that cannot run the compiler plugin.
+- A template can be a value of another template, in Kotlin and in Java (#972). It becomes part of the enclosing template: the text is joined and the bind values keep their order, as in `sql { "SELECT COUNT(*) FROM ($ids) t" }`. A template among the values was refused before.
 
 ### Changed
 
-- **Breaking:** the Java API writes SQL templates as `Templates.sql(...)` (#972). A string literal is SQL text; a `${expression}` hole in it, and every other operand of `+`, is a value: `orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE ${User_.email} = ${email}"))`. The methods that took a `StringTemplate` take Storm's own `TemplateString`, and `RAW."..."` templates are rewritten as `sql("...")`. A `sql(...)` call compiled without the compiler plugin throws when it is reached.
+- **Breaking:** the Java API writes SQL templates as `Templates.sql(...)` (#972). A string literal is SQL text; a `${expression}` hole in it, and every other operand of `+`, is a value: `orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE ${User_.email} = ${email}"))`. The methods that took a `StringTemplate` take Storm's own `Template`, and `RAW."..."` templates are rewritten as `sql("...")`. A `sql(...)` call compiled without the compiler plugin throws when it is reached.
+- **Breaking:** the Kotlin API's `TemplateString` is named `Template` (#972), the name the Java API uses for the same type, and it is created with `Templates.sql { }`, the counterpart of Java's `sql(...)`. `TemplateString.raw { }` becomes `sql { }`. `raw(String)`, `wrap` and `combine` are removed: text is written as `sql { "..." }`, a value as `sql { "$value" }`, and templates are joined by using one inside another.
 - **Breaking:** `storm-java21` is published as `storm-java` (#972). The old coordinate relocates to the new one, so a build that still names it resolves `storm-java` with a warning.
 - The Java API builds and runs on JDK 21 or later, without `--enable-preview` (#972). The `javaPreview` option of the Gradle plugin is removed.
 

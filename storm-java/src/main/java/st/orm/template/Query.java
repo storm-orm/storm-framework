@@ -28,7 +28,7 @@ import st.orm.Ref;
  * Represents a constructed SQL statement that is ready for execution.
  *
  * <p>{@code Query} is the result of building a query via the {@link QueryBuilder} or the
- * {@link QueryTemplate#query(TemplateString)} method. It supports both DQL (Data Query Language) statements such as
+ * {@link QueryTemplate#query(Template)} method. It supports both DQL (Data Query Language) statements such as
  * SELECT, and DML (Data Manipulation Language) statements such as INSERT, UPDATE, and DELETE.</p>
  *
  * <p>For SELECT statements, results can be retrieved as streams, lists, single results, or optional results. The

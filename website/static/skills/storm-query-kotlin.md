@@ -179,7 +179,7 @@ fun findWithPostalCodeAndEmail(city: City, minAge: Int): List<User> =
     }.resultList
 ```
 
-Write template lambdas with `${}` interpolation (the compiler plugin handles parameter binding automatically), never `TemplateString.raw()` or `${t(...)}` manually.
+Write template lambdas with `${}` interpolation (the compiler plugin handles parameter binding automatically), never `${t(...)}` manually. For a template as a value, to store, pass on or reuse inside another template, write `sql { "..." }`.
 
 **Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin<T>().on { "..." }`) or a full `orm.query { }` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add `@FK` (with `Ref<T>` for PK fields, full entity for non-PK fields); the join becomes `.innerJoin<Entity>().on<OnEntity>()`, pure code. A template join is justified only when the database has no FK constraint.
 

@@ -15,50 +15,40 @@
  */
 package st.orm.template
 
-import st.orm.template.TemplateString.Companion.combine
-import st.orm.template.TemplateString.Companion.raw
-import st.orm.template.TemplateString.Companion.wrap
+import st.orm.core.template.TemplateString
+import st.orm.core.template.impl.StringTemplates
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Represents a compiled SQL template string that can be passed to Storm's query engine for execution.
+ * A SQL template: the SQL text and the values that go between its parts.
  *
- * A `TemplateString` is typically produced by a [TemplateBuilder] lambda (via the [build] extension function)
- * or by the companion factory methods [raw], [wrap], and [combine]. It encapsulates both the SQL fragments and
- * any interpolated parameters, allowing the query engine to generate a safe, parameterized SQL statement.
+ * A template is written as a [TemplateBuilder] lambda. Most of the API takes the lambda itself; [Templates.sql]
+ * turns one into a `Template` value that can be stored, passed on and used as a value of another template, where
+ * it becomes part of that template.
  *
  * ```
- * val template = TemplateString.raw { "SELECT ${t(User::class)} FROM ${t(User::class)} WHERE ${t(User::class)}.name = ${t("Alice")}" }
- * orm.query(template).getResultList(User::class)
+ * val active = sql { "${User_.active} = ${true}" }
+ * orm.query { "SELECT ${User::class} FROM ${User::class} WHERE $active" }.getResultList(User::class)
  * ```
  *
- * @since 1.4
+ * The template engine never concatenates a value into the SQL. A type expands to its columns, a metamodel field
+ * resolves to its column and everything else becomes a bind variable.
+ *
+ * @since 1.17
+ * @see Templates.sql
  * @see TemplateBuilder
  * @see TemplateContext
  */
-public sealed interface TemplateString {
-    public companion object {
-        /**
-         * Create a new template string from the given [TemplateBuilder].
-         */
-        public fun raw(builder: TemplateBuilder): TemplateString = builder.build()
+public sealed interface Template
 
-        /**
-         * Create a new template string from a raw SQL string. No parameter interpolation is performed.
-         */
-        public fun raw(str: String): TemplateString = TemplateStringHolder(st.orm.core.template.TemplateString.of(str))
+/** A template that is only SQL text. */
+internal fun raw(sql: String): Template = TemplateHolder(TemplateString.of(sql))
 
-        /**
-         * Create a new template string that wraps a single value as a bind variable.
-         */
-        public fun wrap(value: Any?): TemplateString = TemplateStringHolder(st.orm.core.template.TemplateString.wrap(value))
+/** A template that is a single value. */
+internal fun wrap(value: Any?): Template = TemplateHolder(TemplateString.wrap(value))
 
-        /**
-         * Combine multiple template strings into a single template string.
-         */
-        public fun combine(vararg templates: TemplateString): TemplateString = TemplateStringHolder(st.orm.core.template.TemplateString.combine(*templates.map { it.unwrap }.toTypedArray()))
-    }
-}
+/** Joins templates end to end. */
+internal fun combine(vararg templates: Template): Template = TemplateHolder(TemplateString.combine(*templates.map { it.unwrap }.toTypedArray()))
 
 /**
  * A function type alias for building SQL template strings. The receiver [TemplateContext] provides the [t][TemplateContext.t]
@@ -69,7 +59,7 @@ public sealed interface TemplateString {
  * ```
  *
  * @see TemplateContext
- * @see TemplateString
+ * @see Template
  */
 public typealias TemplateBuilder = TemplateContext.() -> String
 
@@ -81,7 +71,7 @@ public typealias TemplateBuilder = TemplateContext.() -> String
  * which resolves them into the appropriate SQL fragments and bind variables based on their position in the query.
  *
  * @see TemplateBuilder
- * @see TemplateString
+ * @see Template
  */
 @SqlDsl
 public interface TemplateContext {
@@ -117,7 +107,7 @@ public interface TemplateContext {
 }
 
 /**
- * Builds this [TemplateBuilder] into a [TemplateString] ready for use with the Storm query engine.
+ * Builds this [TemplateBuilder] into a [Template] ready for use with the Storm query engine.
  *
  * This method validates interpolation safety by checking whether the Storm compiler plugin processed the lambda
  * (via [TemplateContext.autoInterpolation]). Explicit [TemplateContext.t]/[TemplateContext.interpolate] calls do not
@@ -126,12 +116,20 @@ public interface TemplateContext {
  * (default) logs a warning once per JVM, `fail` throws an [IllegalStateException], and `none` disables the check.
  * Any other value fails with an [IllegalStateException].
  */
-public fun TemplateBuilder.build(): TemplateString {
+public fun TemplateBuilder.build(): Template {
     var autoInterpolation = false
+    var nests = false
     val coreTemplate = st.orm.core.template.TemplateBuilder.create { ctx ->
         with(
             object : TemplateContext {
-                override fun interpolate(o: Any?): String = ctx.interpolate(o)
+                // A template among the values becomes part of this one.
+                override fun interpolate(o: Any?): String {
+                    if (o is Template) {
+                        nests = true
+                        return ctx.interpolate(o.unwrap)
+                    }
+                    return ctx.interpolate(o)
+                }
                 override fun autoInterpolation() {
                     autoInterpolation = true
                 }
@@ -163,7 +161,7 @@ public fun TemplateBuilder.build(): TemplateString {
             )
         }
     }
-    return TemplateStringHolder(coreTemplate)
+    return TemplateHolder(if (nests) StringTemplates.flatten(coreTemplate) else coreTemplate)
 }
 
 private object InterpolationMode {
@@ -172,9 +170,9 @@ private object InterpolationMode {
     val warned: AtomicBoolean = AtomicBoolean()
 }
 
-internal data class TemplateStringHolder(
-    val templateString: st.orm.core.template.TemplateString,
-) : TemplateString
+internal data class TemplateHolder(
+    val templateString: TemplateString,
+) : Template
 
-internal val TemplateString.unwrap: st.orm.core.template.TemplateString get() =
-    (this as TemplateStringHolder).templateString
+internal val Template.unwrap: TemplateString get() =
+    (this as TemplateHolder).templateString

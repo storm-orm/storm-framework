@@ -99,7 +99,7 @@ All interpolated values become bind parameters, so templates are SQL injection s
 **Note:** `Query.resultList` (Kotlin property, no type parameter) returns `List<Array<Any>>`, raw rows. For typed results, use the reified extension `query.resultList<T>()` (`import st.orm.template.resultList`) or `query.getResultList(T::class)`. Reified counterparts also exist for `singleResult<T>()`, `optionalResult<T>()`, `resultStream<T>()`, and `resultFlow<T>()`. This differs from QueryBuilder's `.resultList`, which returns `List<R>` already typed to the query's result type.
 
 Critical rules:
-- **Always use lambdas, never `TemplateString.raw()`**: write template expressions as lambdas (`{ "..." }`) so the compiler plugin can process them. Never construct `TemplateString.raw("...")` manually.
+- **Always use lambdas**: write template expressions as lambdas (`{ "..." }`) so the compiler plugin can process them. For a template as a value, write `sql { "..." }`; used inside another template it becomes part of that template, bind values included.
 - **`${}` interpolation with the compiler plugin**: the plugin wraps all `${}` interpolations inside template lambdas, so do NOT call `t()` manually; use standard Kotlin string interpolation. `t()` exists only as a fallback for projects without the compiler plugin.
 - **Metamodel navigation depth**: the root entity allows multiple levels of navigation, but joined (non-root) entities navigate only one level deep. For deeper navigation from a joined entity, explicitly join the intermediate entity:
   ```kotlin

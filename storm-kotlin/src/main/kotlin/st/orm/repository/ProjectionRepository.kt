@@ -162,7 +162,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @return a new query builder for the custom `selectType`.
      * @param <R> the result type of the query.
      */
-    public fun <R : Any> select(selectType: KClass<R>, template: TemplateString): QueryBuilder<P, R, ID>
+    public fun <R : Any> select(selectType: KClass<R>, template: Template): QueryBuilder<P, R, ID>
 
     /**
      * Creates a new query builder for selecting refs to projections of the type managed by this repository.

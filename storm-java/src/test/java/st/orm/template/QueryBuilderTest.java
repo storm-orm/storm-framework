@@ -119,7 +119,7 @@ public class QueryBuilderTest {
         assertEquals(2, cities.size());
     }
 
-    // QueryBuilder - where with TemplateString
+    // QueryBuilder - where with Template
 
     @Test
     public void testWhereWithStringTemplate() {
@@ -335,7 +335,7 @@ public class QueryBuilderTest {
         assertFalse(cities.isEmpty());
     }
 
-    // QueryBuilder - join with TemplateString
+    // QueryBuilder - join with Template
 
     @Test
     public void testInnerJoinWithTemplate() {
@@ -1150,7 +1150,7 @@ public class QueryBuilderTest {
         assertTrue(cities.get(0).name().compareTo(cities.get(1).name()) >= 0);
     }
 
-    // QueryBuilder - orderByDescending with TemplateString
+    // QueryBuilder - orderByDescending with Template
 
     @Test
     public void testOrderByDescendingTemplate() {

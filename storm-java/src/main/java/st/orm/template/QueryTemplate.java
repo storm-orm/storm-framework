@@ -27,7 +27,7 @@ import st.orm.Ref;
  * complementary approaches to database access:</p>
  * <ul>
  *   <li><strong>String Templates</strong> -- Write SQL using Java String Templates with type-safe interpolation of
- *       entity classes, records, and parameters via the {@link #query(TemplateString)} method.</li>
+ *       entity classes, records, and parameters via the {@link #query(Template)} method.</li>
  *   <li><strong>Query Builder</strong> -- Construct queries programmatically using the fluent
  *       {@link #selectFrom(Class)}, {@link #deleteFrom(Class)} and {@link #updateFrom(Class)} methods, which return a
  *       {@link QueryBuilder}.</li>
@@ -143,7 +143,7 @@ public interface QueryTemplate extends SubqueryTemplate {
      */
     default <T extends Data, R> QueryBuilder<T, R, ?> selectFrom(Class<T> fromType,
                                                                  Class<R> selectType) {
-        return selectFrom(fromType, selectType, TemplateString.value(fromType));
+        return selectFrom(fromType, selectType, Template.wrap(fromType));
     }
 
     /**
@@ -158,7 +158,7 @@ public interface QueryTemplate extends SubqueryTemplate {
      */
     <T extends Data, R> QueryBuilder<T, R, ?> selectFrom(Class<T> fromType,
                                                          Class<R> selectType,
-                                                         TemplateString template);
+                                                         Template template);
 
     /**
      * Creates a query builder for the specified table to delete from.
@@ -197,5 +197,5 @@ public interface QueryTemplate extends SubqueryTemplate {
      * @param template the query template.
      * @return the query.
      */
-    Query query(TemplateString template);
+    Query query(Template template);
 }

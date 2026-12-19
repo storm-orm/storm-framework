@@ -20,8 +20,8 @@ import st.orm.Data;
 /**
  * A builder for specifying the ON condition of a JOIN clause using a custom string template expression.
  *
- * <p>{@code JoinBuilder} is returned by the join methods on {@link QueryBuilder} that accept a {@link TemplateString}
- * or a subquery. It provides a single {@link #on(TemplateString)} method to specify the join condition.</p>
+ * <p>{@code JoinBuilder} is returned by the join methods on {@link QueryBuilder} that accept a {@link Template}
+ * or a subquery. It provides a single {@link #on(Template)} method to specify the join condition.</p>
  *
  * <h2>Example</h2>
  * <pre>{@code
@@ -46,5 +46,5 @@ public interface JoinBuilder<T extends Data, R, ID> {
      * @param template the condition to join on.
      * @return the query builder.
      */
-    QueryBuilder<Data, R, ID> on(TemplateString template);
+    QueryBuilder<Data, R, ID> on(Template template);
 }

@@ -242,6 +242,15 @@ public class SqlTemplateFormsTest {
                 + " WHERE x.id < " + maximum)));
     }
 
+    @Test
+    public void templateNestsInAnotherTemplateWithoutAnElement() {
+        int minimum = 2;
+        Template filter = sql("id > ${minimum}");
+        assertEquals(4, count(sql("SELECT COUNT(*) FROM city WHERE ${filter}")));
+        assertEquals(4, count(sql("SELECT COUNT(*) FROM city WHERE " + filter)));
+        assertEquals(3, count(sql("SELECT COUNT(*) FROM city WHERE " + filter + " AND " + sql("id < ${6}"))));
+    }
+
     // Where a template is passed.
 
     @Test
@@ -261,11 +270,11 @@ public class SqlTemplateFormsTest {
         assertEquals(2, cities.size());
     }
 
-    private long count(TemplateString template) {
+    private long count(Template template) {
         return orm.query(template).getSingleResult(long.class);
     }
 
-    private void assertSelectsMadison(String name, TemplateString template) {
+    private void assertSelectsMadison(String name, Template template) {
         assertEquals(FRAGMENTS, template.fragments());
         assertEquals(List.of(City.class, City.class, City_.name, name), template.values());
         assertEquals(List.of(new City(2, "Madison")), orm.query(template).getResultList(City.class));

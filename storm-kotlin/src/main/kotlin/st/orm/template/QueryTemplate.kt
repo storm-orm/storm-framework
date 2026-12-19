@@ -18,7 +18,6 @@ package st.orm.template
 import st.orm.BindVars
 import st.orm.Data
 import st.orm.Ref
-import st.orm.template.TemplateString.Companion.wrap
 import kotlin.reflect.KClass
 
 /**
@@ -26,7 +25,7 @@ import kotlin.reflect.KClass
  *
  * `QueryTemplate` is the core interface for interacting with the Storm SQL template engine in Kotlin. It offers two
  * complementary approaches to database access:
- * - **Template Strings** -- Write SQL using Storm's `TemplateString` with type-safe interpolation of
+ * - **Template Strings** -- Write SQL using Storm's `Template` with type-safe interpolation of
  *   entity classes, records, and parameters via the [query] method.
  * - **Query Builder** -- Construct queries programmatically using the fluent [selectFrom], [updateFrom] and [deleteFrom]
  *   methods, which return a [QueryBuilder].
@@ -159,7 +158,7 @@ public interface QueryTemplate : SubqueryTemplate {
     public fun <T : Data, R : Any> selectFrom(
         fromType: KClass<T>,
         selectType: KClass<R>,
-        template: TemplateString,
+        template: Template,
     ): QueryBuilder<T, R, *>
 
     /**
@@ -206,7 +205,7 @@ public interface QueryTemplate : SubqueryTemplate {
      * @param template the query template.
      * @return the query.
      */
-    public fun query(template: TemplateString): Query
+    public fun query(template: Template): Query
 }
 
 /**

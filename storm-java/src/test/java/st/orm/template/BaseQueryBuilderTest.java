@@ -82,7 +82,7 @@ public class BaseQueryBuilderTest {
         }
 
         @Override
-        public QueryBuilder<T, R, ID> set(Metamodel<? extends T, ?> field, TemplateString template) {
+        public QueryBuilder<T, R, ID> set(Metamodel<? extends T, ?> field, Template template) {
             return delegate.set(field, template);
         }
 
@@ -132,27 +132,27 @@ public class BaseQueryBuilderTest {
         }
 
         @Override
-        public QueryBuilder<Data, R, ID> crossJoin(TemplateString template) {
+        public QueryBuilder<Data, R, ID> crossJoin(Template template) {
             return delegate.crossJoin(template);
         }
 
         @Override
-        public JoinBuilder<T, R, ID> innerJoin(TemplateString template, String alias) {
+        public JoinBuilder<T, R, ID> innerJoin(Template template, String alias) {
             return delegate.innerJoin(template, alias);
         }
 
         @Override
-        public JoinBuilder<T, R, ID> leftJoin(TemplateString template, String alias) {
+        public JoinBuilder<T, R, ID> leftJoin(Template template, String alias) {
             return delegate.leftJoin(template, alias);
         }
 
         @Override
-        public JoinBuilder<T, R, ID> rightJoin(TemplateString template, String alias) {
+        public JoinBuilder<T, R, ID> rightJoin(Template template, String alias) {
             return delegate.rightJoin(template, alias);
         }
 
         @Override
-        public JoinBuilder<T, R, ID> join(JoinType type, TemplateString template, String alias) {
+        public JoinBuilder<T, R, ID> join(JoinType type, Template template, String alias) {
             return delegate.join(type, template, alias);
         }
 
@@ -167,12 +167,12 @@ public class BaseQueryBuilderTest {
         }
 
         @Override
-        public QueryBuilder<T, R, ID> groupBy(TemplateString template) {
+        public QueryBuilder<T, R, ID> groupBy(Template template) {
             return delegate.groupBy(template);
         }
 
         @Override
-        public QueryBuilder<T, R, ID> having(TemplateString template) {
+        public QueryBuilder<T, R, ID> having(Template template) {
             return delegate.having(template);
         }
 
@@ -187,7 +187,7 @@ public class BaseQueryBuilderTest {
         }
 
         @Override
-        public QueryBuilder<T, R, ID> orderBy(TemplateString template) {
+        public QueryBuilder<T, R, ID> orderBy(Template template) {
             return delegate.orderBy(template);
         }
 
@@ -217,7 +217,7 @@ public class BaseQueryBuilderTest {
         }
 
         @Override
-        public QueryBuilder<T, R, ID> forLock(TemplateString template) {
+        public QueryBuilder<T, R, ID> forLock(Template template) {
             return delegate.forLock(template);
         }
 

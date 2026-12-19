@@ -320,7 +320,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @return a new query builder for the specialized `selectType`.
      * @param <R> the result type of the query.
      */
-    public fun <R : Any> select(selectType: KClass<R>, template: TemplateString): QueryBuilder<E, R, ID>
+    public fun <R : Any> select(selectType: KClass<R>, template: Template): QueryBuilder<E, R, ID>
 
     /**
      * Creates a new query builder for selecting refs to entities of the type managed by this repository.

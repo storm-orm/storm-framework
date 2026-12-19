@@ -20,7 +20,7 @@ import static st.orm.JoinType.cross;
 import static st.orm.JoinType.inner;
 import static st.orm.JoinType.left;
 import static st.orm.JoinType.right;
-import static st.orm.template.impl.TemplateStrings.convert;
+import static st.orm.template.impl.TemplateAccess.convert;
 
 import java.util.List;
 import java.util.Optional;
@@ -38,19 +38,20 @@ import st.orm.Scrollable;
 import st.orm.Window;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Providers;
+import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Subqueryable;
 import st.orm.template.JoinBuilder;
 import st.orm.template.PredicateBuilder;
 import st.orm.template.Query;
 import st.orm.template.QueryBuilder;
-import st.orm.template.TemplateString;
+import st.orm.template.Template;
 import st.orm.template.Templates;
 import st.orm.template.TypedJoinBuilder;
 import st.orm.template.WhereBuilder;
 
 public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R, ID> implements Subqueryable {
     private final static ORMReflection REFLECTION = Providers.getORMReflection();
-    private static final TemplateString EMPTY = Templates.template("");
+    private static final Template EMPTY = Templates.template("");
 
     private final st.orm.core.template.QueryBuilder<T, R, ID> core;
 
@@ -121,7 +122,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
     }
 
     @Override
-    public QueryBuilder<T, R, ID> set(Metamodel<? extends T, ?> field, TemplateString template) {
+    public QueryBuilder<T, R, ID> set(Metamodel<? extends T, ?> field, Template template) {
         return new QueryBuilderImpl<>(core.set(field, convert(template)));
     }
 
@@ -156,7 +157,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @since 1.2
      */
     @Override
-    public QueryBuilder<T, R, ID> orderBy(TemplateString template) {
+    public QueryBuilder<T, R, ID> orderBy(Template template) {
         return new QueryBuilderImpl<>(core.orderBy(convert(template)));
     }
 
@@ -178,7 +179,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @since 1.2
      */
     @Override
-    public QueryBuilder<T, R, ID> groupBy(TemplateString template) {
+    public QueryBuilder<T, R, ID> groupBy(Template template) {
         return new QueryBuilderImpl<>(core.groupBy(convert(template)));
     }
 
@@ -191,7 +192,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @since 1.2
      */
     @Override
-    public QueryBuilder<T, R, ID> having(TemplateString template) {
+    public QueryBuilder<T, R, ID> having(Template template) {
         return new QueryBuilderImpl<>(core.having(convert(template)));
     }
 
@@ -266,7 +267,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @since 1.2
      */
     @Override
-    public QueryBuilder<T, R, ID> forLock(TemplateString template) {
+    public QueryBuilder<T, R, ID> forLock(Template template) {
         return new QueryBuilderImpl<>(core.forLock(convert(template)));
     }
 
@@ -458,7 +459,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
             }
 
             @Override
-            public QueryBuilder<Data, R, ID> on(TemplateString template) {
+            public QueryBuilder<Data, R, ID> on(Template template) {
                 return new QueryBuilderImpl<>(joinBuilder.on(convert(template)));
             }
         };
@@ -471,7 +472,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @return the query builder.
      */
     @Override
-    public QueryBuilder<Data, R, ID> crossJoin(TemplateString template) {
+    public QueryBuilder<Data, R, ID> crossJoin(Template template) {
         return join(cross(), template, "").on(EMPTY);
     }
 
@@ -483,7 +484,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @return the query builder.
      */
     @Override
-    public JoinBuilder<T, R, ID> innerJoin(TemplateString template, String alias) {
+    public JoinBuilder<T, R, ID> innerJoin(Template template, String alias) {
         return join(inner(), template, alias);
     }
 
@@ -495,7 +496,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @return the query builder.
      */
     @Override
-    public JoinBuilder<T, R, ID> leftJoin(TemplateString template, String alias) {
+    public JoinBuilder<T, R, ID> leftJoin(Template template, String alias) {
         return join(left(), template, alias);
     }
 
@@ -507,7 +508,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @return the query builder.
      */
     @Override
-    public JoinBuilder<T, R, ID> rightJoin(TemplateString template, String alias) {
+    public JoinBuilder<T, R, ID> rightJoin(Template template, String alias) {
         return join(right(), template, alias);
     }
 
@@ -520,7 +521,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
      * @return the query builder.
      */
     @Override
-    public JoinBuilder<T, R, ID> join(JoinType type, TemplateString template, String alias) {
+    public JoinBuilder<T, R, ID> join(JoinType type, Template template, String alias) {
         st.orm.core.template.JoinBuilder<T, R, ID> joinBuilder = core.join(type, convert(template), alias);
         return onTemplate -> new QueryBuilderImpl<>(joinBuilder.on(convert(onTemplate)));
     }
@@ -567,7 +568,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
         }
 
         @Override
-        public PredicateBuilder<TX, RX, IDX> and(TemplateString template) {
+        public PredicateBuilder<TX, RX, IDX> and(Template template) {
             return new PredicateBuilderImpl<>(core.and(convert(template)));
         }
 
@@ -577,7 +578,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
         }
 
         @Override
-        public PredicateBuilder<TX, RX, IDX> or(TemplateString template) {
+        public PredicateBuilder<TX, RX, IDX> or(Template template) {
             return new PredicateBuilderImpl<>(core.or(convert(template)));
         }
     }
@@ -590,7 +591,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
         }
 
         @Override
-        public <T extends Data> QueryBuilder<T, ?, ?> subquery(Class<T> fromType, TemplateString template) {
+        public <T extends Data> QueryBuilder<T, ?, ?> subquery(Class<T> fromType, Template template) {
             return new QueryBuilderImpl<>(core.subquery(fromType, convert(template)));
         }
 
@@ -655,7 +656,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
         }
 
         @Override
-        public PredicateBuilder<TX, RX, IDX> where(TemplateString template) throws PersistenceException {
+        public PredicateBuilder<TX, RX, IDX> where(Template template) throws PersistenceException {
             return new PredicateBuilderImpl<>(core.where(convert(template)));
         }
 
@@ -715,7 +716,7 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
     }
 
     @Override
-    public st.orm.core.template.TemplateString getSubquery() {
+    public TemplateString getSubquery() {
         return ((Subqueryable) core).getSubquery();
     }
 }

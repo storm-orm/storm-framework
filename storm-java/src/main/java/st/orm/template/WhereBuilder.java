@@ -68,7 +68,7 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
      * not one on SQL Server or on Oracle before 23.</p>
      */
     public final PredicateBuilder<T, R, ID> TRUE() {
-        return where(TemplateString.text("1 = 1"));
+        return where(Template.raw("1 = 1"));
     }
 
     /**
@@ -78,7 +78,7 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
      * not one on SQL Server or on Oracle before 23.</p>
      */
     public final PredicateBuilder<T, R, ID> FALSE() {
-        return where(TemplateString.text("1 <> 1"));
+        return where(Template.raw("1 <> 1"));
     }
 
     /**
@@ -478,5 +478,5 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
      * @param template the expression to add.
      * @return the predicate builder.
      */
-    public abstract PredicateBuilder<T, R, ID> where(TemplateString template);
+    public abstract PredicateBuilder<T, R, ID> where(Template template);
 }

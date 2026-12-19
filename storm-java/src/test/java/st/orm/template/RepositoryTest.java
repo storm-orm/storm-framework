@@ -876,7 +876,7 @@ public class RepositoryTest {
     @Test
     public void testRepositoryProxyMultiParamMethod() {
         CityRepository cityRepo = orm.repository(CityRepository.class);
-        // select(Class, TemplateString) has 2 parameters, covering toShortSignature separator (L188).
+        // select(Class, Template) has 2 parameters, covering toShortSignature separator (L188).
         List<String> names = cityRepo.select(String.class, sql("${City.class}.name")).getResultList();
         assertEquals(6, names.size());
     }

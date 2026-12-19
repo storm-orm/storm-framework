@@ -16,7 +16,7 @@
 package st.orm.repository.impl;
 
 import static java.util.Objects.requireNonNull;
-import static st.orm.template.impl.TemplateStrings.convert;
+import static st.orm.template.impl.TemplateAccess.convert;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,7 +32,7 @@ import st.orm.repository.ProjectionRepository;
 import st.orm.template.Model;
 import st.orm.template.ORMTemplate;
 import st.orm.template.QueryBuilder;
-import st.orm.template.TemplateString;
+import st.orm.template.Template;
 import st.orm.template.impl.ModelImpl;
 import st.orm.template.impl.ORMTemplateImpl;
 import st.orm.template.impl.QueryBuilderImpl;
@@ -82,7 +82,7 @@ public final class ProjectionRepositoryImpl<P extends Projection<ID>, ID> implem
     }
 
     @Override
-    public <R> QueryBuilder<P, R, ID> select(Class<R> selectType, TemplateString template) {
+    public <R> QueryBuilder<P, R, ID> select(Class<R> selectType, Template template) {
         return new QueryBuilderImpl<>(core.select(selectType, convert(template)));
     }
 

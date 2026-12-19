@@ -16,7 +16,7 @@
 package st.orm.repository.impl;
 
 import static java.util.Objects.requireNonNull;
-import static st.orm.template.impl.TemplateStrings.convert;
+import static st.orm.template.impl.TemplateAccess.convert;
 
 import java.util.List;
 import java.util.Optional;
@@ -33,7 +33,7 @@ import st.orm.repository.EntityRepository;
 import st.orm.template.Model;
 import st.orm.template.ORMTemplate;
 import st.orm.template.QueryBuilder;
-import st.orm.template.TemplateString;
+import st.orm.template.Template;
 import st.orm.template.impl.ModelImpl;
 import st.orm.template.impl.ORMTemplateImpl;
 import st.orm.template.impl.QueryBuilderImpl;
@@ -88,7 +88,7 @@ public final class EntityRepositoryImpl<E extends Entity<ID>, ID> implements Ent
     }
 
     @Override
-    public <R> QueryBuilder<E, R, ID> select(Class<R> selectType, TemplateString template) {
+    public <R> QueryBuilder<E, R, ID> select(Class<R> selectType, Template template) {
         return new QueryBuilderImpl<>(core.select(selectType, convert(template)));
     }
 

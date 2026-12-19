@@ -16,7 +16,7 @@
 package st.orm.template.impl;
 
 import static java.util.Objects.requireNonNull;
-import static st.orm.template.impl.TemplateStrings.convert;
+import static st.orm.template.impl.TemplateAccess.convert;
 
 import st.orm.BindVars;
 import st.orm.Data;
@@ -26,7 +26,7 @@ import st.orm.template.Model;
 import st.orm.template.Query;
 import st.orm.template.QueryBuilder;
 import st.orm.template.QueryTemplate;
-import st.orm.template.TemplateString;
+import st.orm.template.Template;
 
 
 public class QueryTemplateImpl implements QueryTemplate {
@@ -64,7 +64,7 @@ public class QueryTemplateImpl implements QueryTemplate {
     }
 
     @Override
-    public <T extends Data, R> QueryBuilder<T, R, Object> selectFrom(Class<T> fromType, Class<R> selectType, TemplateString template) {
+    public <T extends Data, R> QueryBuilder<T, R, Object> selectFrom(Class<T> fromType, Class<R> selectType, Template template) {
         return new QueryBuilderImpl<>(core.selectFrom(fromType, selectType, convert(template)));
     }
 
@@ -84,7 +84,7 @@ public class QueryTemplateImpl implements QueryTemplate {
     }
 
     @Override
-    public Query query(TemplateString template) throws PersistenceException {
+    public Query query(Template template) throws PersistenceException {
         return new QueryImpl(core.query(convert(template)));
     }
 
@@ -99,7 +99,7 @@ public class QueryTemplateImpl implements QueryTemplate {
     }
 
     @Override
-    public <T extends Data> QueryBuilder<T, ?, ?> subquery(Class<T> fromType, TemplateString template) {
+    public <T extends Data> QueryBuilder<T, ?, ?> subquery(Class<T> fromType, Template template) {
         return new QueryBuilderImpl<>(core.subquery(fromType, convert(template)));
     }
 }

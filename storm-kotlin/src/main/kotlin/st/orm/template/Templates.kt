@@ -141,6 +141,23 @@ import kotlin.reflect.KClass
 public object Templates {
 
     /**
+     * Creates a SQL template from a template lambda.
+     *
+     * Most of the API takes the lambda itself. This form gives the template as a value, to store it, pass it on or
+     * use it as a value of another template, where it becomes part of that template:
+     *
+     * ```
+     * val active = sql { "${User_.active} = ${true}" }
+     * orm.query { "SELECT ${User::class} FROM ${User::class} WHERE $active" }
+     * ```
+     *
+     * @param template the template lambda.
+     * @return the SQL template.
+     * @since 1.17
+     */
+    public fun sql(template: TemplateBuilder): Template = template.build()
+
+    /**
      * Generates a SELECT element for the specified table class.
      *
      * This method creates a `SELECT` clause for the provided table record, including all of its
@@ -267,7 +284,7 @@ public object Templates {
     /**
      * Generates a FROM element using a provided SQL template string with an alias.
      *
-     * This method allows you to specify a custom [TemplateString] to be used as the source in the `FROM`
+     * This method allows you to specify a custom [Template] to be used as the source in the `FROM`
      * clause, applying the provided alias. This is useful when you need to include subqueries or complex table
      * expressions in your SQL queries.
      *
@@ -279,11 +296,11 @@ public object Templates {
      *
      * In this context, the alias is mandatory and auto-joining of foreign keys is not applicable.
      *
-     * @param template the [TemplateString] representing the custom SQL to be used in the FROM clause.
+     * @param template the [Template] representing the custom SQL to be used in the FROM clause.
      * @param alias the alias to assign to the frame clause in the query. The alias must not require escaping.
      * @return an [Element] representing the FROM clause with the specified template and alias.
      */
-    public fun from(template: TemplateString, alias: String): Element = Elements.From(TemplateSource(template.unwrap), alias, false)
+    public fun from(template: Template, alias: String): Element = Elements.From(TemplateSource(template.unwrap), alias, false)
 
     /**
      * Generates an INSERT element for the specified table class.
@@ -1434,7 +1451,7 @@ public object Templates {
     public fun subquery(builder: TemplateBuilder, correlate: Boolean): Element = subquery(builder.build(), correlate)
 
     /**
-     * Creates a subquery element from a [TemplateString].
+     * Creates a subquery element from a [Template].
      *
      * If [correlate] is `true`, the subquery may reference aliases from the outer query.
      * If `false`, the subquery is independent.
@@ -1450,7 +1467,7 @@ public object Templates {
      * @param correlate whether the subquery may reference outer query aliases.
      * @return an [Element] representing the subquery.
      */
-    public fun subquery(template: TemplateString, correlate: Boolean): Element = Elements.Subquery(template.unwrap, correlate)
+    public fun subquery(template: Template, correlate: Boolean): Element = Elements.Subquery(template.unwrap, correlate)
 
     /**
      * Injects raw SQL into the query without any processing or sanitization.

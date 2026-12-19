@@ -23,7 +23,7 @@ import st.orm.Data;
  *
  * <p>{@code TypedJoinBuilder} extends {@link JoinBuilder} and is returned by the join methods on
  * {@link QueryBuilder} that accept an entity class. In addition to the template-based
- * {@link JoinBuilder#on(TemplateString) on(TemplateString)} method, it provides an
+ * {@link JoinBuilder#on(Template) on(Template)} method, it provides an
  * {@link #on(Class) on(Class)} method that resolves the join condition automatically based on the foreign key
  * relationships defined in the entity graph.</p>
  *

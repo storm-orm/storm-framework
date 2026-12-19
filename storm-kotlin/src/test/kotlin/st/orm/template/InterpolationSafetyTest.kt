@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
+import st.orm.template.Templates.sql
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -20,7 +21,7 @@ internal class InterpolationSafetyTest {
     fun `fail mode throws for a template without the plugin marker`() {
         withInterpolationMode("fail") {
             val exception = shouldThrow<IllegalStateException> {
-                TemplateString.raw(TemplateContext::literalWithoutMarker)
+                sql(TemplateContext::literalWithoutMarker)
             }
             exception.message shouldContain "compiler plugin"
         }
@@ -30,7 +31,7 @@ internal class InterpolationSafetyTest {
     fun `fail mode throws when explicit t calls are present but the plugin marker is absent`() {
         withInterpolationMode("fail") {
             val exception = shouldThrow<IllegalStateException> {
-                TemplateString.raw(TemplateContext::explicitTWithoutMarker)
+                sql(TemplateContext::explicitTWithoutMarker)
             }
             exception.message shouldContain "compiler plugin"
         }
@@ -40,14 +41,14 @@ internal class InterpolationSafetyTest {
     fun `fail mode accepts a lambda transformed by the compiler plugin`() {
         withInterpolationMode("fail") {
             val name = "Alice"
-            TemplateString.raw { "SELECT * FROM city WHERE name = $name" }.shouldNotBeNull()
+            sql { "SELECT * FROM city WHERE name = $name" }.shouldNotBeNull()
         }
     }
 
     @Test
     fun `fail mode accepts a pure literal lambda transformed by the compiler plugin`() {
         withInterpolationMode("fail") {
-            TemplateString.raw { "SELECT COUNT(*) FROM city" }.shouldNotBeNull()
+            sql { "SELECT COUNT(*) FROM city" }.shouldNotBeNull()
         }
     }
 
@@ -55,7 +56,7 @@ internal class InterpolationSafetyTest {
     fun `warn mode builds a template without the plugin marker`() {
         withInterpolationMode("warn") {
             withoutTemplateLog {
-                TemplateString.raw(TemplateContext::explicitTWithoutMarker).shouldNotBeNull()
+                sql(TemplateContext::explicitTWithoutMarker).shouldNotBeNull()
             }
         }
     }
@@ -63,7 +64,7 @@ internal class InterpolationSafetyTest {
     @Test
     fun `none mode disables the check`() {
         withInterpolationMode("none") {
-            TemplateString.raw(TemplateContext::explicitTWithoutMarker).shouldNotBeNull()
+            sql(TemplateContext::explicitTWithoutMarker).shouldNotBeNull()
         }
     }
 
@@ -71,7 +72,7 @@ internal class InterpolationSafetyTest {
     fun `mode matching is trimmed and case-insensitive`() {
         withInterpolationMode(" FAIL ") {
             val exception = shouldThrow<IllegalStateException> {
-                TemplateString.raw(TemplateContext::literalWithoutMarker)
+                sql(TemplateContext::literalWithoutMarker)
             }
             exception.message shouldContain "compiler plugin"
         }
@@ -81,7 +82,7 @@ internal class InterpolationSafetyTest {
     fun `unknown mode fails fast naming the valid values`() {
         withInterpolationMode("off") {
             val exception = shouldThrow<IllegalStateException> {
-                TemplateString.raw(TemplateContext::literalWithoutMarker)
+                sql(TemplateContext::literalWithoutMarker)
             }
             exception.message shouldContain "Valid values are: warn, fail, none"
         }
@@ -90,7 +91,7 @@ internal class InterpolationSafetyTest {
     @Test
     fun `unknown mode is not consulted when the plugin marker is present`() {
         withInterpolationMode("bogus") {
-            TemplateString.raw { "SELECT COUNT(*) FROM city" }.shouldNotBeNull()
+            sql { "SELECT COUNT(*) FROM city" }.shouldNotBeNull()
         }
     }
 }

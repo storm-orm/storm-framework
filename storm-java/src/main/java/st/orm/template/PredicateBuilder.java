@@ -68,7 +68,7 @@ public interface PredicateBuilder<T extends Data, R, ID> {
      * @param template the template string representing the predicate to add.
      * @return the predicate builder.
      */
-    PredicateBuilder<T, R, ID> and(TemplateString template);
+    PredicateBuilder<T, R, ID> and(Template template);
 
     /**
      * Adds a predicate to the WHERE clause using an OR condition.
@@ -91,5 +91,5 @@ public interface PredicateBuilder<T extends Data, R, ID> {
      * @param template the template string representing the predicate to add.
      * @return the predicate builder.
      */
-    PredicateBuilder<T, R, ID> or(TemplateString template);
+    PredicateBuilder<T, R, ID> or(Template template);
 }

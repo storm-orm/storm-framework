@@ -53,7 +53,7 @@ internal class ProjectionRepositoryImpl<P, ID : Any>(
 
     override fun <R : Any> select(
         selectType: KClass<R>,
-        template: TemplateString,
+        template: Template,
     ): QueryBuilder<P, R, ID> = QueryBuilderImpl<P, R, ID>(
         core.select(selectType.java, template.unwrap),
     )

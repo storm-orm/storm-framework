@@ -251,7 +251,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @see #set(Metamodel, Object)
      * @since 1.16
      */
-    public abstract QueryBuilder<T, R, ID> set(Metamodel<? extends T, ?> field, TemplateString template);
+    public abstract QueryBuilder<T, R, ID> set(Metamodel<? extends T, ?> field, Template template);
 
     /**
      * Sets the columns of a field of the rows an UPDATE query updates to {@code NULL}. A field that is not nullable
@@ -447,7 +447,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @param template the condition to join.
      * @return the query builder.
      */
-    public abstract QueryBuilder<Data, R, ID> crossJoin(TemplateString template);
+    public abstract QueryBuilder<Data, R, ID> crossJoin(Template template);
 
     /**
      * Adds an inner join to the query.
@@ -456,7 +456,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    public abstract JoinBuilder<T, R, ID> innerJoin(TemplateString template, String alias);
+    public abstract JoinBuilder<T, R, ID> innerJoin(Template template, String alias);
 
     /**
      * Adds a left join to the query.
@@ -465,7 +465,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    public abstract JoinBuilder<T, R, ID> leftJoin(TemplateString template, String alias);
+    public abstract JoinBuilder<T, R, ID> leftJoin(Template template, String alias);
 
     /**
      * Adds a right join to the query.
@@ -474,7 +474,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    public abstract JoinBuilder<T, R, ID> rightJoin(TemplateString template, String alias);
+    public abstract JoinBuilder<T, R, ID> rightJoin(Template template, String alias);
 
     /**
      * Adds a join of the specified type to the query using a template.
@@ -484,7 +484,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    public abstract JoinBuilder<T, R, ID> join(JoinType type, TemplateString template, String alias);
+    public abstract JoinBuilder<T, R, ID> join(JoinType type, Template template, String alias);
 
     /**
      * Adds a join of the specified type to the query using a subquery.
@@ -669,7 +669,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @param template the expression.
      * @return the query builder.
      */
-    public final QueryBuilder<T, R, ID> where(TemplateString template) {
+    public final QueryBuilder<T, R, ID> where(Template template) {
         return where(it -> it.where(template));
     }
 
@@ -721,13 +721,13 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      */
     @SafeVarargs
     public final QueryBuilder<T, R, ID> groupBy(Navigable<? extends T, ?> path, Navigable<? extends T, ?>... more) {
-        List<TemplateString> templates = paths(path, more).stream()
-                .<TemplateString>flatMap(navigable -> {
+        List<Template> templates = paths(path, more).stream()
+                .<Template>flatMap(navigable -> {
                     Columns columns = new Columns(List.of(navigable.asMetamodel()), CASCADE, GROUP_BY);
-                    return Stream.of(TemplateString.value(columns), TemplateString.text(", "));
+                    return Stream.of(Template.wrap(columns), Template.raw(", "));
                 })
                 .toList();
-        return groupBy(TemplateString.combine(templates.subList(0, templates.size() - 1)));
+        return groupBy(Template.combine(templates.subList(0, templates.size() - 1)));
     }
 
     /**
@@ -738,7 +738,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @return the query builder.
      * @since 1.2
      */
-    public abstract QueryBuilder<T, R, ID> groupBy(TemplateString template);
+    public abstract QueryBuilder<T, R, ID> groupBy(Template template);
 
     /**
      * Adds a HAVING clause to the query using the specified expression.
@@ -754,7 +754,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     public final <V> QueryBuilder<T, R, ID> having(Navigable<? extends T, V> path,
                                                    Operator operator,
                                                    V... o) {
-        return having(TemplateString.value(new ObjectExpression(path.asMetamodel(), operator, o)));
+        return having(Template.wrap(new ObjectExpression(path.asMetamodel(), operator, o)));
     }
 
     /**
@@ -772,7 +772,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     public final <V> QueryBuilder<T, R, ID> having(Navigable<? extends T, V> path,
                                                    Operator operator,
                                                    Navigable<?, V> other) {
-        return having(TemplateString.value(new PathExpression(path.asMetamodel(), operator, other.asMetamodel())));
+        return having(Template.wrap(new PathExpression(path.asMetamodel(), operator, other.asMetamodel())));
     }
 
     /**
@@ -783,7 +783,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @return the query builder.
      * @since 1.2
      */
-    public abstract QueryBuilder<T, R, ID> having(TemplateString template);
+    public abstract QueryBuilder<T, R, ID> having(Template template);
 
     /**
      * Adds a HAVING clause that keeps the groups for which the specified subquery returns at least one row.
@@ -813,13 +813,13 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      */
     @SafeVarargs
     public final QueryBuilder<T, R, ID> orderBy(Navigable<? extends T, ?> path, Navigable<? extends T, ?>... more) {
-        List<TemplateString> templates = paths(path, more).stream()
-                .<TemplateString>flatMap(navigable -> {
+        List<Template> templates = paths(path, more).stream()
+                .<Template>flatMap(navigable -> {
                     Columns columns = new Columns(List.of(navigable.asMetamodel()), CASCADE, ORDER_BY_ASCENDING);
-                    return Stream.of(TemplateString.value(columns), TemplateString.text(", "));
+                    return Stream.of(Template.wrap(columns), Template.raw(", "));
                 })
                 .toList();
-        return orderBy(TemplateString.combine(templates.subList(0, templates.size() - 1)));
+        return orderBy(Template.combine(templates.subList(0, templates.size() - 1)));
     }
 
     /**
@@ -833,13 +833,13 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      */
     @SafeVarargs
     public final QueryBuilder<T, R, ID> orderByDescending(Navigable<? extends T, ?> path, Navigable<? extends T, ?>... more) {
-        List<TemplateString> templates = paths(path, more).stream()
-                .<TemplateString>flatMap(navigable -> {
+        List<Template> templates = paths(path, more).stream()
+                .<Template>flatMap(navigable -> {
                     Columns columns = new Columns(List.of(navigable.asMetamodel()), CASCADE, ORDER_BY_DESCENDING);
-                    return Stream.of(TemplateString.value(columns), TemplateString.text(", "));
+                    return Stream.of(Template.wrap(columns), Template.raw(", "));
                 })
                 .toList();
-        return orderBy(TemplateString.combine(templates.subList(0, templates.size() - 1)));
+        return orderBy(Template.combine(templates.subList(0, templates.size() - 1)));
     }
 
     /**
@@ -850,8 +850,8 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @return the query builder.
      * @since 1.9
      */
-    public final QueryBuilder<T, R, ID> orderByDescending(TemplateString template) {
-        return orderBy(TemplateString.combine(template, TemplateString.text(" DESC")));
+    public final QueryBuilder<T, R, ID> orderByDescending(Template template) {
+        return orderBy(Template.combine(template, Template.raw(" DESC")));
     }
 
     /**
@@ -862,7 +862,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @return the query builder.
      * @since 1.2
      */
-    public abstract QueryBuilder<T, R, ID> orderBy(TemplateString template);
+    public abstract QueryBuilder<T, R, ID> orderBy(Template template);
 
     /**
      * Adds an ORDER BY key that puts the rows matching the predicate before the rows that do not, keeping the order
@@ -964,7 +964,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @throws PersistenceException if the lock mode is not supported for the current query.
      * @since 1.2
      */
-    public abstract QueryBuilder<T, R, ID> forLock(TemplateString template);
+    public abstract QueryBuilder<T, R, ID> forLock(Template template);
 
     //
     // Optimizer hints.
@@ -1145,7 +1145,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
         QueryBuilder<T, R, ID> sorted = this;
         for (var order : pageable.orders()) {
             // The Pageable's sort field may be rooted anywhere in the query, so the column is named directly.
-            sorted = sorted.orderBy(TemplateString.value(new Columns(List.of(order.field()), CASCADE, order.descending() ? ORDER_BY_DESCENDING : ORDER_BY_ASCENDING)));
+            sorted = sorted.orderBy(Template.wrap(new Columns(List.of(order.field()), CASCADE, order.descending() ? ORDER_BY_DESCENDING : ORDER_BY_ASCENDING)));
         }
         return sorted.offset((int) pageable.offset()).limit(limit).getResultList();
     }

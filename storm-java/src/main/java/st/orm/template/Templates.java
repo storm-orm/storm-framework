@@ -19,7 +19,7 @@ import static java.util.Objects.requireNonNull;
 import static st.orm.Operator.IN;
 import static st.orm.ResolveScope.CASCADE;
 import static st.orm.SelectMode.NESTED;
-import static st.orm.template.impl.TemplateStrings.convert;
+import static st.orm.template.impl.TemplateAccess.convert;
 
 import java.sql.Connection;
 import java.util.Arrays;
@@ -270,7 +270,7 @@ public interface Templates {
     /**
      * Generates a FROM element using a provided SQL string template with an alias.
      *
-     * <p>This method allows you to specify a custom {@link TemplateString} to be used as the source in the {@code FROM}
+     * <p>This method allows you to specify a custom {@link Template} to be used as the source in the {@code FROM}
      * clause, applying the provided alias. This is useful when you need to include subqueries or complex table
      * expressions in your SQL queries.
      *
@@ -282,11 +282,11 @@ public interface Templates {
      *
      * </p> in this context, the alias is mandatory and auto-joining of foreign keys is not applicable.</p>
      *
-     * @param template the {@link TemplateString} representing the custom SQL to be used in the FROM clause.
+     * @param template the {@link Template} representing the custom SQL to be used in the FROM clause.
      * @param alias the alias to assign to the frame clause in the query. The alias must not require escaping.
      * @return an {@link Element} representing the FROM clause with the specified template and alias.
      */
-    static Element from(TemplateString template, String alias) {
+    static Element from(Template template, String alias) {
         return new From(new TemplateSource(convert(template)), requireNonNull(alias, "alias"), false);
     }
 
@@ -1481,7 +1481,7 @@ public interface Templates {
      *                  If {@code false}, the subquery is independent and does not access the outer query.
      * @return a new {@code Subquery} element based on the provided template and correlation flag.
      */
-    static Element subquery(TemplateString template, boolean correlate) {
+    static Element subquery(Template template, boolean correlate) {
         return new Subquery(convert(template), correlate);
     }
 
@@ -1521,7 +1521,7 @@ public interface Templates {
      * @throws IllegalStateException if the call was compiled without the Storm compiler plugin.
      * @since 1.17
      */
-    static TemplateString sql(String template) {
+    static Template sql(String template) {
         throw new IllegalStateException("""
                 Templates.sql(...) was compiled without the Storm compiler plugin, so its SQL text cannot be told \
                 apart from concatenated values. Add storm-java-compiler-plugin to the annotation processor path, or \
@@ -1540,8 +1540,8 @@ public interface Templates {
      * @return the SQL template.
      * @since 1.17
      */
-    static TemplateString sql(String[] fragments, @Nullable Object[] values) {
-        return new TemplateString(List.of(fragments), Arrays.asList(values));
+    static Template sql(String[] fragments, @Nullable Object[] values) {
+        return new Template(List.of(fragments), Arrays.asList(values));
     }
 
     /**
@@ -1566,8 +1566,8 @@ public interface Templates {
      * @throws IllegalArgumentException if the text does not have one NUL character for each value.
      * @since 1.17
      */
-    static TemplateString template(String text, @Nullable Object... values) {
-        return TemplateString.parse(text, values);
+    static Template template(String text, @Nullable Object... values) {
+        return Template.parse(text, values);
     }
 
     /**
