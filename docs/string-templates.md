@@ -414,18 +414,7 @@ The exports are needed only by the JVM that compiles. The application itself run
 
 An IDE that compiles with its own compiler process needs the same options on that process. When they are missing, the build fails at the first `sql(...)` call with an error that lists them. A file that does not call `sql(...)` compiles without the exports.
 
-The plugin runs next to other annotation processors. With [Lombok](https://projectlombok.org/) on the same processor path, generated methods work inside a hole:
-
-```java
-@Builder(toBuilder = true)
-record User(@PK Integer id, String name, String email) implements Entity<Integer> {}
-
-orm.query(sql("""
-        UPDATE ${User.class}
-        SET ${User_.name} = ${user.toBuilder().name(name).build().name()}
-        WHERE ${User_.id} = ${user.id()}"""))
-    .executeUpdate();
-```
+The plugin runs next to other annotation processors on the same processor path, such as the metamodel processor and [Lombok](https://projectlombok.org/). A method that another processor generates can be called inside a hole like any other method.
 
 ### Without the Plugin
 
