@@ -120,6 +120,19 @@ List<User> result = users.select()
     .getResultList();
 ```
 
+A predicate as a value, to store, reuse or pass to a repository method. `Predicates.where` takes the same arguments as `it.where` and needs no lambda:
+```java
+import static st.orm.template.Predicates.where;
+
+var adults = where(User_.city, EQUALS, city)
+        .and(where(User_.birthDate, LESS_THAN, LocalDate.of(2000, 1, 1)));
+
+List<User> found = users.findAll(adults);
+long count = users.count(adults);
+List<User> page = users.select().where(adults).orderBy(User_.name).limit(20).getResultList();
+```
+`find`, `get`, `findAll`, `count`, `exists`, `select`, `delete` and `removeAll` take a predicate, and so do `where`, `having` and `orderFirst` on the query builder. `having(predicate)` is how a `HAVING` clause gets an `OR` without a template.
+
 Builder quick reference:
 - Nested paths: `User_.city.country.code` with the appropriate operator.
 - Ordering: `.orderBy(User_.name)`, `.orderByDescending(User_.createdAt)`.

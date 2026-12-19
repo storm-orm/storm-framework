@@ -40,6 +40,8 @@ import st.orm.Slice;
 import st.orm.UnexpectedRowCountException;
 import st.orm.Window;
 import st.orm.template.Model;
+import st.orm.template.PredicateBuilder;
+import st.orm.template.Predicates;
 import st.orm.template.QueryBuilder;
 import st.orm.template.Template;
 
@@ -1845,4 +1847,153 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.16
      */
     void removeById(Stream<ID> ids, int batchSize);
+
+    // Predicates built as values.
+
+    /**
+     * Returns a query builder that selects the entities matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the query builder.
+     * @since 1.17
+     */
+    default QueryBuilder<E, E, ID> select(PredicateBuilder<E, ?, ?> predicate) {
+        return select().where(predicate);
+    }
+
+    /**
+     * Returns a query builder that selects refs to the entities matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the query builder.
+     * @since 1.17
+     */
+    default QueryBuilder<E, Ref<E>, ID> selectRef(PredicateBuilder<E, ?, ?> predicate) {
+        return selectRef().where(predicate);
+    }
+
+    /**
+     * Returns the entities matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the matching entities.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default List<E> findAll(PredicateBuilder<E, ?, ?> predicate) {
+        return select().where(predicate).getResultList();
+    }
+
+    /**
+     * Returns refs to the entities matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return refs to the matching entities.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default List<Ref<E>> findAllRef(PredicateBuilder<E, ?, ?> predicate) {
+        return selectRef().where(predicate).getResultList();
+    }
+
+    /**
+     * Returns the entity matching the predicate, if there is one.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the matching entity, or empty if none matches.
+     * @throws NonUniqueResultException if more than one entity matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default Optional<E> find(PredicateBuilder<E, ?, ?> predicate) {
+        return select().where(predicate).getOptionalResult();
+    }
+
+    /**
+     * Returns a ref to the entity matching the predicate, if there is one.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return a ref to the matching entity, or empty if none matches.
+     * @throws NonUniqueResultException if more than one entity matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default Optional<Ref<E>> findRef(PredicateBuilder<E, ?, ?> predicate) {
+        return selectRef().where(predicate).getOptionalResult();
+    }
+
+    /**
+     * Returns the entity matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the matching entity.
+     * @throws NoResultException if no entity matches.
+     * @throws NonUniqueResultException if more than one entity matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default E get(PredicateBuilder<E, ?, ?> predicate) {
+        return select().where(predicate).getSingleResult();
+    }
+
+    /**
+     * Returns a ref to the entity matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return a ref to the matching entity.
+     * @throws NoResultException if no entity matches.
+     * @throws NonUniqueResultException if more than one entity matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default Ref<E> getRef(PredicateBuilder<E, ?, ?> predicate) {
+        return selectRef().where(predicate).getSingleResult();
+    }
+
+    /**
+     * Counts the entities matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the number of matching entities.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default long count(PredicateBuilder<E, ?, ?> predicate) {
+        return selectCount().where(predicate).getSingleResult();
+    }
+
+    /**
+     * Returns whether any entity matches the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return true if at least one entity matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default boolean exists(PredicateBuilder<E, ?, ?> predicate) {
+        return select().where(predicate).exists();
+    }
+
+    /**
+     * Returns a query builder that deletes the entities matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the query builder.
+     * @since 1.17
+     */
+    default QueryBuilder<E, ?, ID> delete(PredicateBuilder<E, ?, ?> predicate) {
+        return delete().where(predicate);
+    }
+
+    /**
+     * Deletes the entities matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the number of entities deleted.
+     * @throws PersistenceException if the delete fails.
+     * @since 1.17
+     */
+    default int removeAll(PredicateBuilder<E, ?, ?> predicate) {
+        return delete().where(predicate).executeUpdate();
+    }
 }

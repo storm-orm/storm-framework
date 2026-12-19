@@ -723,7 +723,7 @@ public class QueryBuilderTest {
 
     @Test
     public void testHavingWithOrTemplate() {
-        // Java composes a HAVING disjunction with the template form: it has no standalone predicate constructor.
+        // A HAVING disjunction written as a template; PredicatesTest covers the predicate form.
         List<Long> result = orm.entity(Owner.class).selectCount()
                 .groupBy(Owner_.lastName)
                 .having(sql("${Owner_.lastName} = ${\"Davis\"} OR ${Owner_.lastName} = ${\"Franklin\"}"))

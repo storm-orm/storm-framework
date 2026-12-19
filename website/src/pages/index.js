@@ -597,7 +597,7 @@ const SCENES = [
       K("var "),P("owner = owners."),F("getById"),P("("),N("1"),P(");\n"),
       K("var "),P("cityName = owner."),F("city"),P("()."),F("name"),P("();"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
       C("// Filter across the graph with the generated metamodel.\n"),
-      K("var "),P("sunnyvale = owners."),F("findAllBy"),P("(Owner_.city.name, "),S('"Sunnyvale"'),P(");") ] } },
+      K("var "),P("sunnyvale = owners."),F("findAll"),P("("),F("where"),P("(Owner_.city.name, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P("));") ] } },
 
   { name:'Repository', file:'OwnerRepository.kt',
     caption:"your own type-safe queries · CRUD inherited",
@@ -1296,7 +1296,7 @@ export default function Home() {
     const sceneOf=(idx)=>{ const sc=SCENES[idx]; return lang==='java'&&sc.java?{...sc,...sc.java}:sc; };
     // The comments in the SQL panel quote the snippet, so they follow its language.
     const SQL_JAVA=[
-      ['findAll(Owner_.city.name eq "Sunnyvale")','findAllBy(Owner_.city.name, "Sunnyvale")'],
+      ['findAll(Owner_.city.name eq "Sunnyvale")','findAll(where(Owner_.city.name, EQUALS, "Sunnyvale"))'],
       ['transaction(REQUIRES_NEW, REPEATABLE_READ, timeoutSeconds = 5)','transaction(options, ...) with REQUIRES_NEW, REPEATABLE_READ and a timeout of 5 seconds'],
       ['$minimum becomes ?','${minimum} becomes ?'],
     ];

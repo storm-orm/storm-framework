@@ -192,6 +192,16 @@ public class BaseQueryBuilderTest {
         }
 
         @Override
+        public QueryBuilder<T, R, ID> orderFirst(PredicateBuilder<? extends T, ?, ?> predicate) {
+            return delegate.orderFirst(predicate);
+        }
+
+        @Override
+        public QueryBuilder<T, R, ID> having(PredicateBuilder<? extends T, ?, ?> predicate) {
+            return delegate.having(predicate);
+        }
+
+        @Override
         public QueryBuilder<T, R, ID> orderFirst(Function<WhereBuilder<T, R, ID>, PredicateBuilder<T, ?, ?>> predicate) {
             return delegate.orderFirst(predicate);
         }

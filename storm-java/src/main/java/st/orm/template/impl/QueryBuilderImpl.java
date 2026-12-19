@@ -196,6 +196,16 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
         return new QueryBuilderImpl<>(core.having(convert(template)));
     }
 
+    @Override
+    public QueryBuilder<T, R, ID> having(PredicateBuilder<? extends T, ?, ?> predicate) {
+        return new QueryBuilderImpl<>(core.having(((PredicateBuilderImpl<? extends T, ?, ?>) predicate).core));
+    }
+
+    @Override
+    public QueryBuilder<T, R, ID> orderFirst(PredicateBuilder<? extends T, ?, ?> predicate) {
+        return new QueryBuilderImpl<>(core.orderFirst(((PredicateBuilderImpl<? extends T, ?, ?>) predicate).core));
+    }
+
     /**
      * Adds a HAVING clause that keeps the groups for which the specified subquery returns at least one row.
      *
