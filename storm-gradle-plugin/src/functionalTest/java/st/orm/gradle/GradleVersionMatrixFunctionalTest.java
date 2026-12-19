@@ -69,11 +69,11 @@ public class GradleVersionMatrixFunctionalTest {
                 }
                 """);
         assertTrue(output.contains("DEP implementation st.orm:storm-bom:"), output);
-        assertTrue(output.contains("DEP implementation st.orm:storm-java21:"), output);
+        assertTrue(output.contains("DEP implementation st.orm:storm-java:"), output);
         assertTrue(output.contains("DEP annotationProcessor st.orm:storm-metamodel-processor:"), output);
         assertTrue(output.contains("DEP testAnnotationProcessor st.orm:storm-metamodel-processor:"), output);
-        assertTrue(output.contains("--enable-preview"), output);
-        assertTrue(output.contains("JAVADOC javadoc source=21 preview=true"), output);
+        assertTrue(output.contains("DEP annotationProcessor st.orm:storm-java-compiler-plugin:"), output);
+        assertTrue(output.contains("FORK compileJava true [--add-exports"), output);
     }
 
     @ParameterizedTest

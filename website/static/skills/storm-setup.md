@@ -56,7 +56,7 @@ dependencies {
 }
 ```
 
-The `storm { }` extension covers overrides (`metamodel`, `compilerPlugin`, `compilerPluginVariant`, `javaPreview`).
+The `storm { }` extension covers overrides (`metamodel`, `compilerPlugin`, `compilerPluginVariant`).
 
 #### Manual Gradle setup (explicit configuration)
 
@@ -87,14 +87,14 @@ dependencies {
 
 ### Java (Maven)
 - Import `st.orm:storm-bom` in dependencyManagement
-- `st.orm:storm-java21`
+- `st.orm:storm-java`
 - `st.orm:storm-core` (runtime scope)
 - `st.orm:storm-metamodel-processor` (provided scope)
-- Requires `--enable-preview` in maven-compiler-plugin and maven-surefire-plugin
+- `st.orm:storm-java-compiler-plugin` (provided scope). It rewrites `sql(...)` templates. A project that writes them sets `<fork>true</fork>` on maven-compiler-plugin and passes `-J--add-exports=jdk.compiler/com.sun.tools.javac.<package>=ALL-UNNAMED` for the packages `api`, `code`, `parser`, `tree` and `util`
 
 ### Spring Boot
 - Kotlin: `st.orm:storm-kotlin-spring-boot-starter` (replaces `storm-kotlin` + `storm-core`).
-- Java: `st.orm:storm-spring-boot-starter` (replaces `storm-java21` + `storm-core`).
+- Java: `st.orm:storm-spring-boot-starter` (replaces `storm-java` + `storm-core`).
 - The starters auto-register `ORMTemplate` as a Spring bean, and auto-discover repository interfaces and register them as beans. No configuration is needed.
 - Plain `storm-spring` or `storm-kotlin-spring` (without the starter) requires switching scanning on: `@EnableStormRepositories(basePackages = ...)`, or, in multi-template applications, a `RepositoryBeanFactoryPostProcessor(basePackages = ..., ormTemplateBeanName = ..., repositoryPrefix = ...)` bean per repository set.
 - Optional: `st.orm:storm-spring-boot-test-autoconfigure` (test scope) for the `@DataStormTest` test slice, the Storm counterpart of `@DataJpaTest`.

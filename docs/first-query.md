@@ -187,7 +187,7 @@ List<Role> roles = orm.entity(Role.class)
 record CityCount(City city, long count) {}
 
 List<CityCount> counts = users
-    .select(CityCount.class, RAW."\{City.class}, COUNT(*)")
+    .select(CityCount.class, sql("${City.class}, COUNT(*)"))
     .groupBy(User_.city)
     .getResultList();
 ```
@@ -254,15 +254,15 @@ With the [Storm compiler plugin](string-templates.md), interpolated expressions 
 <TabItem value="java" label="Java">
 
 ```java
-List<User> users = orm.query(RAW."""
-        SELECT \{User.class}
-        FROM \{User.class}
-        WHERE \{User_.city} = \{city}
-        ORDER BY \{User_.name}""")
+List<User> users = orm.query(sql("""
+        SELECT ${User.class}
+        FROM ${User.class}
+        WHERE ${User_.city} = ${city}
+        ORDER BY ${User_.name}"""))
     .getResultList(User.class);
 ```
 
-Java uses String Templates (JEP 430) with the `RAW` processor. Entity types expand to column lists, metamodel fields to column names, and values to parameterized placeholders.
+Java writes the template inside `sql(...)`, which Storm's compiler plugin turns into SQL fragments and values. Entity types expand to column lists, metamodel fields to column names, and values to parameterized placeholders.
 
 </TabItem>
 </Tabs>

@@ -265,10 +265,10 @@ List<Ref<User>> users = orm.entity(UserRole.class)
 Using SQL Templates:
 
 ```java
-List<Ref<User>> users = orm.query(RAW."""
-        SELECT \{select(User.class, SelectMode.PK)}
-        FROM \{UserRole.class}
-        WHERE \{role}""")
+List<Ref<User>> users = orm.query(sql("""
+        SELECT ${select(User.class, SelectMode.PK)}
+        FROM ${UserRole.class}
+        WHERE ${role}"""))
     .getRefList(User.class, Integer.class);
 ```
 
@@ -311,10 +311,10 @@ Using SQL Templates:
 
 ```java
 List<Ref<User>> users = ...;
-List<Role> roles = orm.query(RAW."""
-        SELECT DISTINCT \{Role.class}
-        FROM \{UserRole.class}
-        WHERE \{users}""")
+List<Role> roles = orm.query(sql("""
+        SELECT DISTINCT ${Role.class}
+        FROM ${UserRole.class}
+        WHERE ${users}"""))
     .getResultList(Role.class);
 ```
 
@@ -383,7 +383,7 @@ val names = orm.entity(User::class)
 record CountryName(String name) {}
 
 List<CountryName> names = orm.entity(User.class)
-    .select(CountryName.class, RAW."\{User_.city.country.name}")
+    .select(CountryName.class, sql("${User_.city.country.name}"))
     .where(User_.city.country.name, EQUALS, "United States")
     .getResultList();
 ```
@@ -574,7 +574,7 @@ val counts: Map<Ref<Pet>, Long> = orm.entity(Visit::class)
 record GroupedByPet(Ref<Pet> pet, long count) {}
 
 Map<Ref<Pet>, Long> counts = orm.entity(Visit.class)
-    .select(GroupedByPet.class, RAW."\{Visit_.pet}, COUNT(*)")
+    .select(GroupedByPet.class, sql("${Visit_.pet}, COUNT(*)"))
     .groupBy(Visit_.pet)
     .getResultList().stream()
     .collect(toMap(GroupedByPet::pet, GroupedByPet::count));
@@ -583,10 +583,10 @@ Map<Ref<Pet>, Long> counts = orm.entity(Visit.class)
 Using SQL Templates:
 
 ```java
-Map<Ref<Pet>, Long> counts = orm.query(RAW."""
-        SELECT \{Visit_.pet}, COUNT(*)
-        FROM \{Visit.class}
-        GROUP BY \{Visit_.pet}""")
+Map<Ref<Pet>, Long> counts = orm.query(sql("""
+        SELECT ${Visit_.pet}, COUNT(*)
+        FROM ${Visit.class}
+        GROUP BY ${Visit_.pet}"""))
     .getResultList(GroupedByPet.class).stream()
     .collect(toMap(GroupedByPet::pet, GroupedByPet::count));
 ```

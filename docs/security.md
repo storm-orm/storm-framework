@@ -68,9 +68,9 @@ val matches = orm.query { """
 
 ```java
 // Both 'name' and 'bornAfter' become JDBC parameters.
-List<Pet> matches = orm.query(RAW."""
-        SELECT \{Pet.class} FROM \{Pet.class}
-        WHERE \{Pet_.name} = \{name} AND \{Pet_.birthDate} > \{bornAfter}""")
+List<Pet> matches = orm.query(sql("""
+        SELECT ${Pet.class} FROM ${Pet.class}
+        WHERE ${Pet_.name} = ${name} AND ${Pet_.birthDate} > ${bornAfter}"""))
     .getResultList(Pet.class);
 ```
 

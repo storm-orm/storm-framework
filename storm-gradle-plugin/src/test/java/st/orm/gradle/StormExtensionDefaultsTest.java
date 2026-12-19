@@ -32,7 +32,6 @@ public class StormExtensionDefaultsTest {
         assertNotNull(extension);
         assertTrue(extension.getMetamodel().get());
         assertTrue(extension.getCompilerPlugin().get());
-        assertTrue(extension.getJavaPreview().get());
         assertFalse(extension.getCompilerPluginVariant().isPresent());
     }
 
@@ -45,7 +44,7 @@ public class StormExtensionDefaultsTest {
         var implementation = project.getConfigurations().getByName("implementation").getIncoming().getDependencies();
         assertTrue(implementation.stream().anyMatch(dependency ->
                 "storm-bom".equals(dependency.getName()) && version.equals(dependency.getVersion())));
-        assertTrue(implementation.stream().anyMatch(dependency -> "storm-java21".equals(dependency.getName())));
+        assertTrue(implementation.stream().anyMatch(dependency -> "storm-java".equals(dependency.getName())));
         var runtimeOnly = project.getConfigurations().getByName("runtimeOnly").getIncoming().getDependencies();
         assertTrue(runtimeOnly.stream().anyMatch(dependency -> "storm-core".equals(dependency.getName())));
         var annotationProcessor =

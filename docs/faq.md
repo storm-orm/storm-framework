@@ -9,11 +9,6 @@ import TabItem from '@theme/TabItem';
 
 Storm works with any JDBC-compatible database. Dialect packages provide optimized support for PostgreSQL, MySQL, MariaDB, Oracle, and MS SQL Server. See [Database Dialects](dialects.md).
 
-### Does Storm require preview features?
-
-- **Kotlin:** No. The Kotlin API has no preview dependencies.
-- **Java:** Yes. The Java API is built on String Templates, a preview feature that is still evolving in the JDK. String Templates are the best way to write SQL that is both readable and injection-safe by design, and Storm ships with support today rather than waiting for the feature to stabilize. If you prefer a stable API right now, the Kotlin API requires no preview features. Only `storm-java21` depends on this preview feature. The Java API is production-ready from a quality perspective, but its API surface will adapt as String Templates move toward a stable release.
-
 ### Can I use Storm with Spring Boot?
 
 Yes. See [Spring Integration](spring-integration.md).
@@ -251,7 +246,7 @@ orm.query { "SELECT * FROM user WHERE email = $email" }
 <TabItem value="java" label="Java">
 
 ```java
-orm.query(RAW."SELECT * FROM user WHERE email = \{email}")
+orm.query(sql("SELECT * FROM user WHERE email = ${email}"))
     .getResultList();
 ```
 
@@ -259,6 +254,10 @@ orm.query(RAW."SELECT * FROM user WHERE email = \{email}")
 </Tabs>
 
 Interpolated values like `email` are automatically converted to bind variables (`?`) in the generated SQL, preventing SQL injection.
+
+### What happens to `sql(...)` when Java gets string templates?
+
+Nothing has to change, and a template can move whenever you like. Storm's template model is the one of Java's string templates: a template is a value with fragments and values, and the library that receives it decides what happens to each value. When Java delivers the feature, Storm accepts the language's template value wherever it accepts a `sql(...)` template, with the same template elements and the same generated SQL. `sql(...)` keeps working next to it. The `${` of `sql(...)` is not a preference over the `\{` of string templates; it is the form that compiles on current Java versions. See [Built for Java String Templates](string-templates.md#built-for-java-string-templates).
 
 ### How do I handle pagination?
 
@@ -413,7 +412,7 @@ orm.query { "SELECT * FROM user WHERE SOUNDEX(name) = SOUNDEX($name)" }
 <TabItem value="java" label="Java">
 
 ```java
-orm.query(RAW."SELECT * FROM user WHERE SOUNDEX(name) = SOUNDEX(\{name})")
+orm.query(sql("SELECT * FROM user WHERE SOUNDEX(name) = SOUNDEX(${name})"))
     .getResultList();
 ```
 

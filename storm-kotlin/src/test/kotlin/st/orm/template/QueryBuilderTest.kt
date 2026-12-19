@@ -37,6 +37,7 @@ import st.orm.TypedMetamodel
 import st.orm.Window
 import st.orm.core.template.impl.SlowStatementLog
 import st.orm.repository.entity
+import st.orm.template.Templates.sql
 import st.orm.template.model.*
 import st.orm.test.SqlCapture
 import java.time.Duration
@@ -1041,11 +1042,11 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `where with TemplateString should filter results`() {
+    fun `where with Template should filter results`() {
         val repo = orm.entity(City::class)
         val namePath = metamodel<City, String>(repo.model, "name")
-        val templateString = TemplateString.raw { "${t(Templates.column(namePath))} = ${t("Windsor")}" }
-        val cities = repo.select().where(templateString).resultList
+        val template = sql { "${t(Templates.column(namePath))} = ${t("Windsor")}" }
+        val cities = repo.select().where(template).resultList
         cities shouldHaveSize 1
         cities[0].name shouldBe "Windsor"
     }
@@ -1083,11 +1084,11 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `innerJoin with TemplateString and alias should join and filter`() {
+    fun `innerJoin with Template and alias should join and filter`() {
         // Use City (which has no FK relations) and join to pet_type to avoid alias conflicts.
         val repo = orm.entity(City::class)
-        val templateString = TemplateString.raw("pet_type")
-        val count = repo.select().innerJoin(templateString, "pt").on { "pt.id = ${t(Templates.alias(City::class))}.id" }.resultCount
+        val template = sql { "pet_type" }
+        val count = repo.select().innerJoin(template, "pt").on { "pt.id = ${t(Templates.alias(City::class))}.id" }.resultCount
         // Pet types have IDs 0-5, cities have IDs 1-6. Matching IDs: 1,2,3,4,5 = 5.
         count shouldBe 5L
     }
@@ -1102,10 +1103,10 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `leftJoin with TemplateString and alias should include all rows`() {
+    fun `leftJoin with Template and alias should include all rows`() {
         val repo = orm.entity(City::class)
-        val templateString = TemplateString.raw("vet")
-        val count = repo.select().leftJoin(templateString, "v").on { "v.id = ${t(Templates.alias(City::class))}.id" }.resultCount
+        val template = sql { "vet" }
+        val count = repo.select().leftJoin(template, "v").on { "v.id = ${t(Templates.alias(City::class))}.id" }.resultCount
         // 6 cities, all have matching vet ids (1..6), left join keeps all.
         count shouldBe 6L
     }
@@ -1119,10 +1120,10 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `rightJoin with TemplateString and alias should include join-side rows`() {
+    fun `rightJoin with Template and alias should include join-side rows`() {
         val repo = orm.entity(City::class)
-        val templateString = TemplateString.raw("vet")
-        val count = repo.select().rightJoin(templateString, "v").on { "v.id = ${t(Templates.alias(City::class))}.id" }.resultCount
+        val template = sql { "vet" }
+        val count = repo.select().rightJoin(template, "v").on { "v.id = ${t(Templates.alias(City::class))}.id" }.resultCount
         // 6 vets, all have matching city ids (1..6), right join keeps all.
         count shouldBe 6L
     }
@@ -1136,10 +1137,10 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `crossJoin with TemplateString should produce cartesian product`() {
+    fun `crossJoin with Template should produce cartesian product`() {
         val repo = orm.entity(City::class)
-        val templateString = TemplateString.raw("pet_type")
-        val count = repo.select().crossJoin(templateString).resultCount
+        val template = sql { "pet_type" }
+        val count = repo.select().crossJoin(template).resultCount
         // 6 cities x 6 pet types = 36
         count shouldBe 36L
     }
@@ -1153,10 +1154,10 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `join with JoinType and TemplateString should work`() {
+    fun `join with JoinType and Template should work`() {
         val repo = orm.entity(City::class)
-        val templateString = TemplateString.raw("pet_type")
-        val count = repo.select().join(JoinType.inner(), templateString, "pt").on { "pt.id = ${t(Templates.alias(City::class))}.id" }.resultCount
+        val template = sql { "pet_type" }
+        val count = repo.select().join(JoinType.inner(), template, "pt").on { "pt.id = ${t(Templates.alias(City::class))}.id" }.resultCount
         // Pet types have IDs 0-5, cities have IDs 1-6. Matching IDs: 1,2,3,4,5 = 5.
         count shouldBe 5L
     }
@@ -1188,11 +1189,11 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `orderBy with TemplateString should sort results`() {
+    fun `orderBy with Template should sort results`() {
         val repo = orm.entity(City::class)
         val idPath = metamodel<City, Int>(repo.model, "id")
-        val templateString = TemplateString.raw { t(Templates.column(idPath)) }
-        val cities = repo.select().orderBy(templateString).resultList
+        val template = sql { t(Templates.column(idPath)) }
+        val cities = repo.select().orderBy(template).resultList
         cities[0].id shouldBe 1
     }
 
@@ -1206,11 +1207,11 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `orderByDescending with TemplateString should sort descending`() {
+    fun `orderByDescending with Template should sort descending`() {
         val repo = orm.entity(City::class)
         val idPath = metamodel<City, Int>(repo.model, "id")
-        val templateString = TemplateString.raw { t(Templates.column(idPath)) }
-        val cities = repo.select().orderByDescending(templateString).resultList
+        val template = sql { t(Templates.column(idPath)) }
+        val cities = repo.select().orderByDescending(template).resultList
         cities[0].id shouldBe 6
     }
 
@@ -1251,27 +1252,27 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `groupBy with TemplateString should group results`() {
+    fun `groupBy with Template should group results`() {
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, Any>(repo.model, "city_id")
-        val templateString = TemplateString.raw { t(Templates.column(cityPath)) }
-        val counts = repo.selectCount().groupBy(templateString).resultList
+        val template = sql { t(Templates.column(cityPath)) }
+        val counts = repo.selectCount().groupBy(template).resultList
         counts shouldHaveSize 6
     }
 
     @Test
-    fun `having with TemplateString should filter grouped results`() {
+    fun `having with Template should filter grouped results`() {
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, Any>(repo.model, "city_id")
-        val templateString = TemplateString.raw { "COUNT(*) > ${t(1)}" }
-        val counts = repo.selectCount().groupBy(cityPath).having(templateString).resultList
+        val template = sql { "COUNT(*) > ${t(1)}" }
+        val counts = repo.selectCount().groupBy(cityPath).having(template).resultList
         counts shouldHaveSize 2
     }
 
     @Test
-    fun `forLock with TemplateString should apply lock mode`() {
-        val templateString = TemplateString.raw("FOR UPDATE")
-        val city = orm.entity(City::class).select().where(1).forLock(templateString).singleResult
+    fun `forLock with Template should apply lock mode`() {
+        val template = sql { "FOR UPDATE" }
+        val city = orm.entity(City::class).select().where(1).forLock(template).singleResult
         city.id shouldBe 1
     }
 
@@ -1331,12 +1332,12 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `predicate and with TemplateString should combine conditions`() {
+    fun `predicate and with Template should combine conditions`() {
         val repo = orm.entity(City::class)
         val namePath = metamodel<City, String>(repo.model, "name")
-        val templateString = TemplateString.raw { "${t(Templates.column(metamodel<City, Int>(repo.model, "id")))} = ${t(2)}" }
+        val template = sql { "${t(Templates.column(metamodel<City, Int>(repo.model, "id")))} = ${t(2)}" }
         val result = repo.select().whereBuilder {
-            (namePath eq "Madison") and templateString
+            (namePath eq "Madison") and template
         }.resultList
         result shouldHaveSize 1
         result[0].name shouldBe "Madison"
@@ -1353,12 +1354,12 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `predicate or with TemplateString should combine conditions`() {
+    fun `predicate or with Template should combine conditions`() {
         val repo = orm.entity(City::class)
         val namePath = metamodel<City, String>(repo.model, "name")
-        val templateString = TemplateString.raw { "${t(Templates.column(namePath))} = ${t("Windsor")}" }
+        val template = sql { "${t(Templates.column(namePath))} = ${t("Windsor")}" }
         val result = repo.select().whereBuilder {
-            (namePath eq "Madison") or templateString
+            (namePath eq "Madison") or template
         }.resultList
         result shouldHaveSize 2
     }
@@ -1428,12 +1429,12 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `whereBuilder with where TemplateString should filter`() {
+    fun `whereBuilder with where Template should filter`() {
         val repo = orm.entity(City::class)
         val namePath = metamodel<City, String>(repo.model, "name")
-        val templateString = TemplateString.raw { "${t(Templates.column(namePath))} = ${t("McFarland")}" }
+        val template = sql { "${t(Templates.column(namePath))} = ${t("McFarland")}" }
         val result = repo.select().whereBuilder {
-            where(templateString)
+            where(template)
         }.resultList
         result shouldHaveSize 1
     }
@@ -1531,9 +1532,9 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `selectFrom with TemplateString should work`() {
-        val templateString = TemplateString.wrap(City::class)
-        val cities = orm.selectFrom(City::class, City::class, templateString).resultList
+    fun `selectFrom with Template should work`() {
+        val template = sql { "${t(City::class)}" }
+        val cities = orm.selectFrom(City::class, City::class, template).resultList
         cities shouldHaveSize 6
     }
 
@@ -1561,9 +1562,9 @@ internal open class QueryBuilderTest(
     }
 
     @Test
-    fun `query with TemplateString should execute`() {
-        val templateString = TemplateString.raw { "SELECT ${t(City::class)} FROM ${t(City::class)}" }
-        val query = orm.query(templateString)
+    fun `query with Template should execute`() {
+        val template = sql { "SELECT ${t(City::class)} FROM ${t(City::class)}" }
+        val query = orm.query(template)
         val cities = query.getResultList(City::class)
         cities shouldHaveSize 6
     }
@@ -2761,8 +2762,8 @@ internal open class QueryBuilderTest(
     fun `join with joinType and template and alias should produce correct result`() {
         val repo = orm.entity(Pet::class)
         val count = repo.select()
-            .join(JoinType.inner(), TemplateString.raw("visit"), "v")
-            .on(TemplateString.raw("v.pet_id = p.id"))
+            .join(JoinType.inner(), sql { "visit" }, "v")
+            .on(sql { "v.pet_id = p.id" })
             .resultList.size
         count shouldNotBe 0
     }
@@ -3009,7 +3010,7 @@ internal open class QueryBuilderTest(
         override fun unsafe(): QueryBuilder<City, City, Int> = delegate.unsafe()
         override fun <V : Any> set(field: Metamodel<out City, V>, value: V?): QueryBuilder<City, City, Int> = delegate.set(field, value)
         override fun <V : Data> set(field: Metamodel<out City, V>, ref: Ref<V>): QueryBuilder<City, City, Int> = delegate.set(field, ref)
-        override fun set(field: Metamodel<out City, *>, template: TemplateString): QueryBuilder<City, City, Int> = delegate.set(field, template)
+        override fun set(field: Metamodel<out City, *>, template: Template): QueryBuilder<City, City, Int> = delegate.set(field, template)
         override fun distinct(): QueryBuilder<City, City, Int> = delegate.distinct()
         override fun fetch(paths: List<Navigable<City, out Data>>): QueryBuilder<City, City, Int> = delegate.fetch(paths)
         override fun crossJoin(relation: KClass<out Data>): QueryBuilder<Data, City, Int> = delegate.crossJoin(relation)
@@ -3019,20 +3020,20 @@ internal open class QueryBuilderTest(
         override fun semiJoin(relation: KClass<out Data>): TypedJoinBuilder<City, City, Int> = delegate.semiJoin(relation)
         override fun antiJoin(relation: KClass<out Data>): TypedJoinBuilder<City, City, Int> = delegate.antiJoin(relation)
         override fun join(type: JoinType, relation: KClass<out Data>, alias: String): TypedJoinBuilder<City, City, Int> = delegate.join(type, relation, alias)
-        override fun crossJoin(template: TemplateString): QueryBuilder<Data, City, Int> = delegate.crossJoin(template)
-        override fun innerJoin(template: TemplateString, alias: String): JoinBuilder<City, City, Int> = delegate.innerJoin(template, alias)
-        override fun leftJoin(template: TemplateString, alias: String): JoinBuilder<City, City, Int> = delegate.leftJoin(template, alias)
-        override fun rightJoin(template: TemplateString, alias: String): JoinBuilder<City, City, Int> = delegate.rightJoin(template, alias)
-        override fun join(type: JoinType, template: TemplateString, alias: String): JoinBuilder<City, City, Int> = delegate.join(type, template, alias)
+        override fun crossJoin(template: Template): QueryBuilder<Data, City, Int> = delegate.crossJoin(template)
+        override fun innerJoin(template: Template, alias: String): JoinBuilder<City, City, Int> = delegate.innerJoin(template, alias)
+        override fun leftJoin(template: Template, alias: String): JoinBuilder<City, City, Int> = delegate.leftJoin(template, alias)
+        override fun rightJoin(template: Template, alias: String): JoinBuilder<City, City, Int> = delegate.rightJoin(template, alias)
+        override fun join(type: JoinType, template: Template, alias: String): JoinBuilder<City, City, Int> = delegate.join(type, template, alias)
         override fun join(type: JoinType, subquery: QueryBuilder<*, *, *>, alias: String): JoinBuilder<City, City, Int> = delegate.join(type, subquery, alias)
         override fun whereBuilder(predicate: WhereBuilder<City, City, Int>.() -> PredicateBuilder<out City, *, *>): QueryBuilder<City, City, Int> = delegate.whereBuilder(predicate)
-        override fun groupBy(template: TemplateString): QueryBuilder<City, City, Int> = delegate.groupBy(template)
-        override fun having(template: TemplateString): QueryBuilder<City, City, Int> = delegate.having(template)
+        override fun groupBy(template: Template): QueryBuilder<City, City, Int> = delegate.groupBy(template)
+        override fun having(template: Template): QueryBuilder<City, City, Int> = delegate.having(template)
         override fun having(predicate: PredicateBuilder<out City, *, *>): QueryBuilder<City, City, Int> = delegate.having(predicate)
         override fun havingExists(subquery: QueryBuilder<*, *, *>): QueryBuilder<City, City, Int> = delegate.havingExists(subquery)
         override fun havingNotExists(subquery: QueryBuilder<*, *, *>): QueryBuilder<City, City, Int> = delegate.havingNotExists(subquery)
         override fun subqueryTemplate(): SubqueryTemplate = delegate.subqueryTemplate()
-        override fun orderBy(template: TemplateString): QueryBuilder<City, City, Int> = delegate.orderBy(template)
+        override fun orderBy(template: Template): QueryBuilder<City, City, Int> = delegate.orderBy(template)
         override fun orderFirst(predicate: PredicateBuilder<out City, *, *>): QueryBuilder<City, City, Int> = delegate.orderFirst(predicate)
 
         // hasOrderBy is protected on another instance, and the tests using this forwarder never order.
@@ -3041,7 +3042,7 @@ internal open class QueryBuilderTest(
         override fun offset(offset: Int): QueryBuilder<City, City, Int> = delegate.offset(offset)
         override fun forShare(): QueryBuilder<City, City, Int> = delegate.forShare()
         override fun forUpdate(): QueryBuilder<City, City, Int> = delegate.forUpdate()
-        override fun forLock(template: TemplateString): QueryBuilder<City, City, Int> = delegate.forLock(template)
+        override fun forLock(template: Template): QueryBuilder<City, City, Int> = delegate.forLock(template)
         override fun hint(hint: String): QueryBuilder<City, City, Int> = delegate.hint(hint)
         override fun build(): Query = delegate.build()
         override fun scroll(scrollable: Scrollable<City>): Window<City> = delegate.scroll(scrollable)

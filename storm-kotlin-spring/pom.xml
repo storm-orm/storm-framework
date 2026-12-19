@@ -47,9 +47,9 @@
                             <rules>
                                 <bannedDependencies>
                                     <excludes>
-                                        <exclude>st.orm:storm-java21</exclude>
+                                        <exclude>st.orm:storm-java</exclude>
                                     </excludes>
-                                    <message>storm-java21 ships the same st.orm.template and st.orm.repository classes as storm-kotlin; storm-kotlin-spring excludes it from its storm-spring dependency, and no other path may reintroduce it.</message>
+                                    <message>storm-java ships the same st.orm.template and st.orm.repository classes as storm-kotlin; storm-kotlin-spring excludes it from its storm-spring dependency, and no other path may reintroduce it.</message>
                                 </bannedDependencies>
                             </rules>
                         </configuration>
@@ -213,7 +213,7 @@
             <exclusions>
                 <exclusion>
                     <groupId>st.orm</groupId>
-                    <artifactId>storm-java21</artifactId>
+                    <artifactId>storm-java</artifactId>
                 </exclusion>
             </exclusions>
         </dependency>

@@ -738,7 +738,7 @@ public final class CallSiteCapture {
      * the prefix; a guard test fails when a module ships a package outside them.
      */
     private static final String[] STORM_PACKAGES = {
-            "core.", "gradle.", "jackson.", "kotlin.", "ktor.", "mapping.", "metamodel.", "micrometer.", "repository.",
+            "core.", "gradle.", "jackson.", "java.", "kotlin.", "ktor.", "mapping.", "metamodel.", "micrometer.", "repository.",
             "serialization.", "spi.", "spring.", "tck.", "template.", "test."
     };
 

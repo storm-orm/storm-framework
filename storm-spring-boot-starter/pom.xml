@@ -53,7 +53,7 @@
                                     <excludes>
                                         <exclude>st.orm:storm-kotlin</exclude>
                                     </excludes>
-                                    <message>storm-kotlin ships the same st.orm.template and st.orm.repository classes as storm-java21, which this starter carries via storm-spring; the starter's tree stays on the Java stack. Exclude storm-kotlin from the dependency that introduces it.</message>
+                                    <message>storm-kotlin ships the same st.orm.template and st.orm.repository classes as storm-java, which this starter carries via storm-spring; the starter's tree stays on the Java stack. Exclude storm-kotlin from the dependency that introduces it.</message>
                                 </bannedDependencies>
                             </rules>
                         </configuration>
@@ -91,7 +91,6 @@
                     <source>${java.version}</source>
                     <target>${java.version}</target>
                     <release>${java.version}</release>
-                    <compilerArgs>--enable-preview</compilerArgs>
                 </configuration>
             </plugin>
             <plugin>
@@ -102,7 +101,6 @@
                         @{argLine}
                         -XX:+EnableDynamicAgentLoading
                         -Xshare:off
-                        --enable-preview
                         --add-opens java.base/java.lang=ALL-UNNAMED
                     </argLine>
                 </configuration>

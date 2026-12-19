@@ -62,7 +62,7 @@ internal class EntityRepositoryImpl<E, ID : Any>(
 
     override fun <R : Any> select(
         selectType: KClass<R>,
-        template: TemplateString,
+        template: Template,
     ): QueryBuilder<E, R, ID> = QueryBuilderImpl(core.select(selectType.java, template.unwrap))
 
     override fun <R : Data> selectRef(refType: KClass<R>): QueryBuilder<E, Ref<R>, ID> = QueryBuilderImpl<E, Ref<R>, ID>(core.selectRef(refType.java))

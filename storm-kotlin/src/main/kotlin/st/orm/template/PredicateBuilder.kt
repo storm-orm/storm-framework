@@ -68,7 +68,7 @@ public interface PredicateBuilder<T : Data, R : Any, ID : Any> {
      * @param template the predicate template to add.
      * @return the predicate builder.
      */
-    public infix fun and(template: TemplateString): PredicateBuilder<T, R, ID>
+    public infix fun and(template: Template): PredicateBuilder<T, R, ID>
 
     /**
      * Adds a predicate to the WHERE clause using an OR condition.
@@ -90,5 +90,5 @@ public interface PredicateBuilder<T : Data, R : Any, ID : Any> {
      * @param template the predicate template to add.
      * @return the predicate builder.
      */
-    public infix fun or(template: TemplateString): PredicateBuilder<T, R, ID>
+    public infix fun or(template: Template): PredicateBuilder<T, R, ID>
 }

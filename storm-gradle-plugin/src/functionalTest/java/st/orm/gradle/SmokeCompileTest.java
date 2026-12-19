@@ -15,8 +15,10 @@
  */
 package st.orm.gradle;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.gradle.testkit.runner.GradleRunner;
@@ -26,10 +28,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Compiles real Kotlin and Java projects against the locally installed Storm snapshot artifacts and asserts
- * the generated metamodel exists, for entities in main and test sources, and runs real javadoc against the
- * preview class files. The two main-source builds run with {@code --configuration-cache} and run twice, so
- * the full task graph (KSP respectively the annotation processor and the preview-flag argument providers) is
- * proven to serialize and be reusable. Requires a prior {@code mvn install -DskipTests} of the reactor;
+ * the generated metamodel exists, for entities in main and test sources, and that a Java SQL template is
+ * rewritten by the compiler plugin. The two main-source builds run with {@code --configuration-cache} and run
+ * twice, so the full task graph (KSP respectively the annotation processor and the compiler-export argument
+ * providers) is proven to serialize and be reusable. Requires a prior {@code mvn install -DskipTests} of the reactor;
  * gated behind {@code -Dstorm.smoke=true}. The Kotlin projects resolve the plugin from mavenLocal
  * (published by the functionalTest task) rather than TestKit's injected classpath: the injected classpath
  * is its own classloader scope, in which the bundled KSP cannot link against the Kotlin Gradle plugin.
@@ -169,6 +171,22 @@ public class SmokeCompileTest {
                 public record City(@PK Integer id, String name) implements Entity<Integer> {
                 }
                 """);
+        Files.writeString(sourceDir.resolve("CityQueries.java"), """
+                package demo;
+
+                import static st.orm.template.Templates.sql;
+
+                import java.util.List;
+                import st.orm.template.ORMTemplate;
+
+                public record CityQueries(ORMTemplate orm) {
+
+                    public List<City> findByName(String name) {
+                        return orm.query(sql("SELECT ${City.class} FROM ${City.class} WHERE " + City_.name + " = ${name}"))
+                                .getResultList(City.class);
+                    }
+                }
+                """);
         var result = runner().build();
         assertTrue(result.getOutput().contains("BUILD SUCCESSFUL"), result.getOutput());
         assertTrue(result.getOutput().contains("Configuration cache entry stored."), result.getOutput());
@@ -176,6 +194,12 @@ public class SmokeCompileTest {
             assertTrue(generated.anyMatch(path -> path.getFileName().toString().startsWith("City_")),
                     "Expected a generated City_ metamodel under build/generated/sources/annotationProcessor.");
         }
+        // A rewritten template holds its SQL text as fragments; the hole syntax only survives in a call that the
+        // compiler plugin did not rewrite.
+        var compiled = Files.readString(
+                projectDir.resolve("build/classes/java/main/demo/CityQueries.class"), StandardCharsets.ISO_8859_1);
+        assertTrue(compiled.contains("SELECT "), "Expected the SQL text of the template in the class file.");
+        assertFalse(compiled.contains("${"), "Expected the compiler plugin to rewrite the template.");
         var second = runner().build();
         assertTrue(second.getOutput().contains("Reusing configuration cache."), second.getOutput());
     }
@@ -303,53 +327,6 @@ public class SmokeCompileTest {
             assertTrue(generated.anyMatch(path -> path.getFileName().toString().startsWith("City_")),
                     "Expected a generated City_ metamodel under build/generated/sources/annotationProcessor.");
         }
-    }
-
-    /**
-     * Runs real javadoc against a source whose signature references storm-java21's ORMTemplate: javadoc
-     * embeds the javac front end, which rejects the preview class files unless the plugin passes
-     * {@code --enable-preview} to the javadoc tool as well.
-     */
-    @Test
-    @EnabledIfSystemProperty(named = "storm.smoke", matches = "true")
-    public void javadocRunsAgainstThePreviewClassFiles() throws Exception {
-        Files.writeString(projectDir.resolve("settings.gradle.kts"), FunctionalTestSupport.SETTINGS);
-        Files.writeString(projectDir.resolve("build.gradle.kts"), """
-                plugins {
-                    java
-                    id("st.orm")
-                }
-                repositories {
-                    mavenLocal()
-                    mavenCentral()
-                }
-                java {
-                    toolchain {
-                        languageVersion = JavaLanguageVersion.of(21)
-                    }
-                }
-                """);
-        var sourceDir = projectDir.resolve("src/main/java/demo");
-        Files.createDirectories(sourceDir);
-        Files.writeString(sourceDir.resolve("CityService.java"), """
-                package demo;
-
-                import st.orm.template.ORMTemplate;
-
-                /**
-                 * References storm-java21's preview class files in its signature.
-                 */
-                public record CityService(ORMTemplate orm) {
-                }
-                """);
-        var result = GradleRunner.create()
-                .withProjectDir(projectDir.toFile())
-                .withPluginClasspath()
-                .withArguments("javadoc")
-                .build();
-        assertTrue(result.getOutput().contains("BUILD SUCCESSFUL"), result.getOutput());
-        assertTrue(Files.exists(projectDir.resolve("build/docs/javadoc/index.html")),
-                "Expected generated javadoc output.");
     }
 
     /**

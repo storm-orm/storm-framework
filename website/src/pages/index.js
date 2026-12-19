@@ -914,7 +914,7 @@ ${stormFieldHtml('home')}
 <div class="wrap">
   <h1>
     <span class="hline">Radically Simple. Fast.</span>
-    <span class="hline">ST<span class="mark-slash mark-slash--wood">/</span>ORM <span class="ol">for Kotlin.</span></span>
+    <span class="hline">ST<span class="mark-slash mark-slash--wood">/</span>ORM</span>
   </h1>
   <p class="sub sub-lead">A modern alternative to Hibernate, built for agentic coding and performance.</p>
   <p class="sub" style="max-width:700px">Your data class is the type-safe model. Your agent gets the exact details it needs to act on, and your queries generally run faster than with any other ORM.</p>

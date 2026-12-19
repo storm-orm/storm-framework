@@ -73,6 +73,12 @@
             </dependency>
             <dependency>
                 <groupId>st.orm</groupId>
+                <artifactId>storm-java</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- The coordinate storm-java was published under; it relocates to storm-java. -->
+            <dependency>
+                <groupId>st.orm</groupId>
                 <artifactId>storm-java21</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -94,6 +100,11 @@
             <dependency>
                 <groupId>st.orm</groupId>
                 <artifactId>storm-metamodel-processor</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>st.orm</groupId>
+                <artifactId>storm-java-compiler-plugin</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

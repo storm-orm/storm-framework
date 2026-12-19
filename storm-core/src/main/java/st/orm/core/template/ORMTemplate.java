@@ -271,10 +271,10 @@ public interface ORMTemplate extends QueryTemplate, RepositoryLookup {
      * <pre>{@code
      * DataSource dataSource = ...;
      * ORMTemplate orm = ORMTemplate.of(dataSource);
-     * List<MyTable> otherTables = orm.query(RAW."""
-     *         SELECT \{MyTable.class}
-     *         FROM \{MyTable.class}
-     *         WHERE \{MyTable_.name} = \{"ABC"}""")
+     * List<MyTable> otherTables = orm.query(sql("""
+     *         SELECT ${MyTable.class}
+     *         FROM ${MyTable.class}
+     *         WHERE ${MyTable_.name} = ${"ABC"}"""))
      *     .getResultList(MyTable.class);
      * }</pre>
      *
@@ -295,10 +295,10 @@ public interface ORMTemplate extends QueryTemplate, RepositoryLookup {
      * <pre>{@code
      * DataSource dataSource = ...;
      * ORMTemplate orm = ORMTemplate.of(dataSource);
-     * List<MyTable> otherTables = orm.query(RAW."""
-     *         SELECT \{MyTable.class}
-     *         FROM \{MyTable.class}
-     *         WHERE \{MyTable_.name} = \{"ABC"}""")
+     * List<MyTable> otherTables = orm.query(sql("""
+     *         SELECT ${MyTable.class}
+     *         FROM ${MyTable.class}
+     *         WHERE ${MyTable_.name} = ${"ABC"}"""))
      *     .getResultList(MyTable.class);
      * }</pre>
      *
@@ -326,10 +326,10 @@ public interface ORMTemplate extends QueryTemplate, RepositoryLookup {
      * <pre>{@code
      * try (Connection connection = ...) {
      *     ORMTemplate orm = ORMTemplate.of(connection);
-     *     List<MyTable> otherTables = orm.query(RAW."""
-     *             SELECT \{MyTable.class}
-     *             FROM \{MyTable.class}
-     *             WHERE \{MyTable_.name} = \{"ABC"}""")
+     *     List<MyTable> otherTables = orm.query(sql("""
+     *             SELECT ${MyTable.class}
+     *             FROM ${MyTable.class}
+     *             WHERE ${MyTable_.name} = ${"ABC"}"""))
      *         .getResultList(MyTable.class)
      * }
      * }</pre>
@@ -353,10 +353,10 @@ public interface ORMTemplate extends QueryTemplate, RepositoryLookup {
      * <pre>{@code
      * try (Connection connection = ...) {
      *     ORMTemplate orm = ORMTemplate.of(connection);
-     *     List<MyTable> otherTables = orm.query(RAW."""
-     *             SELECT \{MyTable.class}
-     *             FROM \{MyTable.class}
-     *             WHERE \{MyTable_.name} = \{"ABC"}""")
+     *     List<MyTable> otherTables = orm.query(sql("""
+     *             SELECT ${MyTable.class}
+     *             FROM ${MyTable.class}
+     *             WHERE ${MyTable_.name} = ${"ABC"}"""))
      *         .getResultList(MyTable.class)
      * }
      * }</pre>

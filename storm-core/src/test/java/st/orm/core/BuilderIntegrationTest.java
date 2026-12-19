@@ -848,7 +848,7 @@ public class BuilderIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var ts1 = raw("\0.name = \0", City.class, "Madison");
         var ts2 = raw(" OR \0.name = \0", City.class, "Windsor");
-        var combined = st.orm.core.template.TemplateString.combine(ts1, ts2);
+        var combined = TemplateString.combine(ts1, ts2);
         var list = orm.selectFrom(City.class)
                 .where(combined)
                 .getResultList();
@@ -861,7 +861,7 @@ public class BuilderIntegrationTest {
     public void testTemplateStringWrap() {
         var orm = ORMTemplate.of(dataSource);
         // wrap(City.class) should insert the City class as a value in a template.
-        var wrapped = st.orm.core.template.TemplateString.wrap(City.class);
+        var wrapped = TemplateString.wrap(City.class);
         assertNotNull(wrapped);
         assertEquals(1, wrapped.values().size());
         assertEquals(2, wrapped.fragments().size());
@@ -871,7 +871,7 @@ public class BuilderIntegrationTest {
 
     @Test
     public void testTemplateStringEmpty() {
-        var empty = st.orm.core.template.TemplateString.EMPTY;
+        var empty = TemplateString.EMPTY;
         assertNotNull(empty);
         assertEquals(1, empty.fragments().size());
         assertEquals(0, empty.values().size());

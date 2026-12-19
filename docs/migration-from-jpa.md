@@ -315,7 +315,7 @@ orm.entity(User.class)
 List<User> searchByEmail(@Param("pattern") String pattern);
 
 // Storm (Java)
-orm.query(RAW."SELECT \{User.class} FROM \{User.class} WHERE email LIKE \{pattern}")
+orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE email LIKE ${pattern}"))
     .getResultList(User.class);
 ```
 

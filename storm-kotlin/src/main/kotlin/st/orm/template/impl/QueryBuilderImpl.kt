@@ -63,7 +63,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
 
     override fun <V : Data> set(field: Metamodel<out T, V>, ref: Ref<V>): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.set(field, ref))
 
-    override fun set(field: Metamodel<out T, *>, template: TemplateString): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.set(field, template.unwrap))
+    override fun set(field: Metamodel<out T, *>, template: Template): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.set(field, template.unwrap))
 
     /**
      * Marks the current query as a distinct query.
@@ -82,7 +82,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @return the query builder.
      * @since 1.2
      */
-    override fun orderBy(template: TemplateString): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.orderBy(template.unwrap))
+    override fun orderBy(template: Template): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.orderBy(template.unwrap))
 
     override fun orderFirst(predicate: PredicateBuilder<out T, *, *>): QueryBuilder<T, R, ID> = QueryBuilderImpl(core.orderFirst((predicate as PredicateBuilderImpl<T, *, *>).core))
 
@@ -94,7 +94,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @return the query builder.
      * @since 1.2
      */
-    override fun groupBy(template: TemplateString): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.groupBy(template.unwrap))
+    override fun groupBy(template: Template): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.groupBy(template.unwrap))
 
     /**
      * Adds a HAVING clause to the query using the specified expression. Multiple calls to this method are combined
@@ -104,7 +104,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @return the query builder.
      * @since 1.2
      */
-    override fun having(template: TemplateString): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.having(template.unwrap))
+    override fun having(template: Template): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.having(template.unwrap))
 
     /**
      * Returns `true` if any ORDER BY columns have been added to this query builder.
@@ -144,7 +144,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @throws PersistenceException if the lock mode is not supported for the current query.
      * @since 1.2
      */
-    override fun forLock(template: TemplateString): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.forLock(template.unwrap))
+    override fun forLock(template: Template): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.forLock(template.unwrap))
 
     /**
      * Adds an optimizer hint to the statement this builder builds.
@@ -237,7 +237,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @param relation the relation to join.
      * @return the query builder.
      */
-    override fun crossJoin(relation: KClass<out Data>): QueryBuilder<Data, R, ID> = join(JoinType.cross(), relation, "").on(TemplateString.raw(""))
+    override fun crossJoin(relation: KClass<out Data>): QueryBuilder<Data, R, ID> = join(JoinType.cross(), relation, "").on(raw(""))
 
     /**
      * Adds an inner join to the query.
@@ -298,7 +298,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
 
         override fun on(relation: KClass<out Data>, condition: PredicateBuilder<out Data, *, *>): QueryBuilder<Data, R, ID> = QueryBuilderImpl(joinBuilder.on(relation.java, Function { core(condition) }))
 
-        override fun on(template: TemplateString): QueryBuilder<Data, R, ID> = QueryBuilderImpl<Data, R, ID>(joinBuilder.on(template.unwrap))
+        override fun on(template: Template): QueryBuilder<Data, R, ID> = QueryBuilderImpl<Data, R, ID>(joinBuilder.on(template.unwrap))
 
         override fun on(predicate: PredicateBuilder<out Data, *, *>): QueryBuilder<Data, R, ID> = QueryBuilderImpl(joinBuilder.on(Function { core(predicate) }))
 
@@ -312,7 +312,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @param template the condition to join.
      * @return the query builder.
      */
-    override fun crossJoin(template: TemplateString): QueryBuilder<Data, R, ID> = join(JoinType.cross(), template, "").on(TemplateString.raw(""))
+    override fun crossJoin(template: Template): QueryBuilder<Data, R, ID> = join(JoinType.cross(), template, "").on(raw(""))
 
     /**
      * Adds an inner join to the query.
@@ -321,7 +321,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    override fun innerJoin(template: TemplateString, alias: String): JoinBuilder<T, R, ID> = join(JoinType.inner(), template, alias)
+    override fun innerJoin(template: Template, alias: String): JoinBuilder<T, R, ID> = join(JoinType.inner(), template, alias)
 
     /**
      * Adds a left join to the query.
@@ -330,7 +330,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    override fun leftJoin(template: TemplateString, alias: String): JoinBuilder<T, R, ID> = join(JoinType.left(), template, alias)
+    override fun leftJoin(template: Template, alias: String): JoinBuilder<T, R, ID> = join(JoinType.left(), template, alias)
 
     /**
      * Adds a right join to the query.
@@ -339,7 +339,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @param alias the alias to use for the joined relation.
      * @return the query builder.
      */
-    override fun rightJoin(template: TemplateString, alias: String): JoinBuilder<T, R, ID> = join(JoinType.right(), template, alias)
+    override fun rightJoin(template: Template, alias: String): JoinBuilder<T, R, ID> = join(JoinType.right(), template, alias)
 
     /**
      * Adds a join of the specified type to the query using a template.
@@ -351,12 +351,12 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      */
     override fun join(
         type: JoinType,
-        template: TemplateString,
+        template: Template,
         alias: String,
     ): JoinBuilder<T, R, ID> {
         val joinBuilder = core.join(type, template.unwrap, alias)
         return object : JoinBuilder<T, R, ID>() {
-            override fun on(template: TemplateString): QueryBuilder<Data, R, ID> = QueryBuilderImpl<Data, R, ID>(joinBuilder.on(template.unwrap))
+            override fun on(template: Template): QueryBuilder<Data, R, ID> = QueryBuilderImpl<Data, R, ID>(joinBuilder.on(template.unwrap))
         }
     }
 
@@ -375,22 +375,22 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
     ): JoinBuilder<T, R, ID> {
         val joinBuilder = core.join(type, (subquery as QueryBuilderImpl<*, *, *>).core, alias)
         return object : JoinBuilder<T, R, ID>() {
-            override fun on(template: TemplateString): QueryBuilder<Data, R, ID> = QueryBuilderImpl<Data, R, ID>(joinBuilder.on(template.unwrap))
+            override fun on(template: Template): QueryBuilder<Data, R, ID> = QueryBuilderImpl<Data, R, ID>(joinBuilder.on(template.unwrap))
         }
     }
 
     internal class PredicateBuilderImpl<TX : Data, RX : Any, IDX : Any>(
         val core: CorePredicateBuilder<TX, RX, IDX>,
     ) : PredicateBuilder<TX, RX, IDX> {
-        override fun and(template: TemplateString): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.and(template.unwrap))
+        override fun and(template: Template): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.and(template.unwrap))
 
-        override fun or(template: TemplateString): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.or(template.unwrap))
+        override fun or(template: Template): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.or(template.unwrap))
     }
 
     internal class WhereBuilderImpl<TX : Data, RX : Any, IDX : Any>(
         val core: CoreWhereBuilder<TX, RX, IDX>,
     ) : WhereBuilder<TX, RX, IDX> {
-        override fun <T : Data> subquery(fromType: KClass<T>, template: TemplateString): QueryBuilder<T, *, *> = QueryBuilderImpl(core.subquery(fromType.java, template.unwrap))
+        override fun <T : Data> subquery(fromType: KClass<T>, template: Template): QueryBuilder<T, *, *> = QueryBuilderImpl(core.subquery(fromType.java, template.unwrap))
 
         override fun exists(subquery: QueryBuilder<*, *, *>): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.exists((subquery as QueryBuilderImpl<*, *, *>).core))
 
@@ -440,7 +440,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
             other: Navigable<*, V>,
         ): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where<V>(path, operator, other))
 
-        override fun where(template: TemplateString): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where((template as TemplateStringHolder).templateString))
+        override fun where(template: Template): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where((template as TemplateHolder).templateString))
 
         override infix fun PredicateBuilder<out TX, *, *>.and(predicate: PredicateBuilder<out TX, *, *>): PredicateBuilder<TX, RX, IDX> {
             // The operands' cores carry only the predicate and the result is rooted at the builder's own parameters,
@@ -504,7 +504,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
      * @since 1.13
      */
     override fun subqueryTemplate(): SubqueryTemplate = object : SubqueryTemplate {
-        override fun <X : Data> subquery(fromType: KClass<X>, template: TemplateString): QueryBuilder<X, *, *> = QueryBuilderImpl(core.subqueryTemplate().subquery(fromType.java, template.unwrap))
+        override fun <X : Data> subquery(fromType: KClass<X>, template: Template): QueryBuilder<X, *, *> = QueryBuilderImpl(core.subqueryTemplate().subquery(fromType.java, template.unwrap))
     }
 
     /**

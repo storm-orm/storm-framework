@@ -19,7 +19,6 @@ import st.orm.Data
 import st.orm.Navigable
 import st.orm.Operator
 import st.orm.Ref
-import st.orm.template.TemplateString.Companion.raw
 
 /**
  * A builder for constructing the WHERE clause of a query, providing type-safe predicate construction.
@@ -319,5 +318,5 @@ public interface WhereBuilder<T : Data, R : Any, ID : Any> : SubqueryTemplate {
      * @param template the expression to add.
      * @return the predicate builder.
      */
-    public fun where(template: TemplateString): PredicateBuilder<T, R, ID>
+    public fun where(template: Template): PredicateBuilder<T, R, ID>
 }

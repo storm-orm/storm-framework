@@ -71,7 +71,7 @@ public interface SubqueryTemplate {
      * @return the subquery builder.
      * @param <T> the table type to select from.
      */
-    public fun <T : Data> subquery(fromType: KClass<T>, template: TemplateString): QueryBuilder<T, *, *>
+    public fun <T : Data> subquery(fromType: KClass<T>, template: Template): QueryBuilder<T, *, *>
 }
 
 /**

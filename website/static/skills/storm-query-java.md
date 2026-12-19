@@ -86,7 +86,7 @@ Map<City, List<User>> usersByCity = orm.entity(User.class)
 | Count by field | `countBy(field, value)` | `selectCount().where(field, EQUALS, value).getSingleResult()` |
 | Exists check | `existsBy(field, value)` | `countBy(field, value) > 0` |
 | Delete by field | `removeAllBy(field, value)` | `delete().where(field, EQUALS, value).executeUpdate()` |
-| Set columns on rows not read | `update().set(...).where(...).executeUpdate()` | a second, partial entity for the table, or an `orm.query(RAW."UPDATE ...")` template |
+| Set columns on rows not read | `update().set(...).where(...).executeUpdate()` | a second, partial entity for the table, or an `orm.query(sql("UPDATE ..."))` template |
 | Parents with their children (one-to-many) | `select().getResultGroupedBy(parentPath)` | per-parent queries in a loop (N+1) or manual grouping after `getResultList()` |
 | Filtered + **ordering/pagination** | `select().where(...).orderBy(...).getResultList()` | convenience methods (can't add ordering) |
 | Filtered + **joins** | `select().innerJoin(...).on(...).getResultList()` | convenience methods (can't add joins) |
@@ -140,12 +140,12 @@ Builder quick reference:
 **Always prefer entity/metamodel-based QueryBuilder methods over SQL template strings.** SQL templates are an escape hatch for what the QueryBuilder cannot express. Three rules:
 
 1. **Code-first:** If it can be done with QueryBuilder methods (joins, where, orderBy, groupBy, having), do it in code. Never use a template string for a `WHERE` clause that could be a `.where(field, EQUALS, value)`, or an `ORDER BY` that could be `.orderBy(field)`.
-2. **Metamodel in templates:** When you do need a template fragment (e.g., for `COUNT(*)` in a select clause), still use metamodel references inside it (`\{User_.email}`, not `"email"`). This keeps column references type-safe and refactor-proof.
-3. **Full SQL last resort:** Use a full `SELECT ... FROM ...` SQL template only for totally custom queries (CTEs, UNIONs, window functions) that the QueryBuilder cannot build at all. Even then, use bind variables (`\{value}`) and metamodel references (`\{Entity_.field}`).
+2. **Metamodel in templates:** When you do need a template fragment (e.g., for `COUNT(*)` in a select clause), still use metamodel references inside it (`${User_.email}`, not `"email"`). This keeps column references type-safe and refactor-proof.
+3. **Full SQL last resort:** Use a full `SELECT ... FROM ...` SQL template only for totally custom queries (CTEs, UNIONs, window functions) that the QueryBuilder cannot build at all. Even then, use bind variables (`${value}`) and metamodel references (`${Entity_.field}`).
 
-Write template strings as `RAW."""..."""` (Java string templates with `--enable-preview`), never `TemplateString.raw()`.
+Write templates as `sql("...")`. The Storm compiler plugin rewrites each `sql(...)` call at compile time.
 
-**Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin(T.class).on(RAW."...")`) or a full `orm.query(RAW."...")` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add `@FK` (with `Ref<T>` for PK fields, full entity for non-PK fields); the join becomes `.innerJoin(Entity.class).on(OtherEntity.class)`, pure code. A template join is justified only when the database has no FK constraint.
+**Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin(T.class).on(sql("..."))`) or a full `orm.query(sql("..."))` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add `@FK` (with `Ref<T>` for PK fields, full entity for non-PK fields); the join becomes `.innerJoin(Entity.class).on(OtherEntity.class)`, pure code. A template join is justified only when the database has no FK constraint.
 
 **Projections join like entities.** `.on(ProjectionType.class)` resolves the foreign key by matching the referenced entity's table against the projection's table. When several foreign keys reference that table the join is ambiguous: Storm fails with an error naming the candidate fields. State the key as a predicate: `.innerJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id))`.
 
@@ -254,18 +254,18 @@ record CityUserCount(@FK Ref<City> city, long userCount) {}
 
 // ✅ The foreign key field names the foreign key column
 List<CityUserCount> counts = orm.entity(User.class)
-    .select(CityUserCount.class, RAW."\{User_.city}, COUNT(*)")
+    .select(CityUserCount.class, sql("${User_.city}, COUNT(*)"))
     .groupBy(User_.city)
     .getResultList();
 
 // ❌ Redundant `.id`: identical SQL, and it reads like a join into City
 List<CityUserCount> counts = orm.entity(User.class)
-    .select(CityUserCount.class, RAW."\{User_.city.id}, COUNT(*)")
+    .select(CityUserCount.class, sql("${User_.city.id}, COUNT(*)"))
     .groupBy(User_.city.id)
     .getResultList();
 
-COUNT(DISTINCT \{User_.city})       // ✅ inside a template
-COUNT(DISTINCT \{User_.city.id})    // ❌ same column, longer
+COUNT(DISTINCT ${User_.city})       // ✅ inside a template
+COUNT(DISTINCT ${User_.city.id})    // ❌ same column, longer
 ```
 
 **Filter on a foreign key with the refs themselves.** Use `whereRef(path, refs)` rather than unwrapping refs into ids to compare against the same column.
@@ -292,9 +292,9 @@ COUNT(DISTINCT \{User_.city.id})    // ❌ same column, longer
 .groupBy(Order_.line)                    // GROUP BY o.order_id, o.line_no: same columns, no join
 
 // ❌ Template placeholders reject it: SqlTemplateException, not broken SQL
-RAW."COUNT(DISTINCT \{Order_.line})"
-RAW."\{Order_.line}, COUNT(*)"
-RAW."sub.line_id = \{Order_.line}"
+sql("COUNT(DISTINCT ${Order_.line})")
+sql("${Order_.line}, COUNT(*)")
+sql("sub.line_id = ${Order_.line}")
 ```
 
 - The naming rule holds for single-column foreign keys, the overwhelmingly common case.
@@ -316,7 +316,7 @@ List<CitySummary> citySummaries = orm.entity(City.class)
     .getResultList();
 ```
 
-**Computed aggregates (COUNT, AVG, SUM, etc.) go in a SELECT template only.** When the SELECT clause needs expressions that QueryBuilder can't produce, use `select(ResultType.class, RAW."template")` for the SELECT only. Keep joins, groupBy, having, orderBy, and limit in code.
+**Computed aggregates (COUNT, AVG, SUM, etc.) go in a SELECT template only.** When the SELECT clause needs expressions that QueryBuilder can't produce, use `select(ResultType.class, sql("template"))` for the SELECT only. Keep joins, groupBy, having, orderBy, and limit in code.
 
 **`Data` means "represents a table".** Only types that map to a database table implement `Data` (or its subinterfaces `Entity`/`Projection`). Ad-hoc query result types, such as aggregation DTOs and computed shapes, are plain records with no marker. Storm maps result columns to any suitable record, including nested entity and `Ref<T>` components.
 - Implementing `Data` on a result type pulls it into Storm's type discovery, so schema validation (`validateSchema()` without arguments, or startup schema validation) fails with `TABLE_NOT_FOUND`, which then requires `@DbIgnore` to suppress.
@@ -335,7 +335,7 @@ List<CitySummary> citySummaries = orm.entity(City.class)
 public record SpeciesCount(Species species, long pets) {}
 ```
 
-**The `RAW."template"` provides the SELECT list only, not a full SQL query.** A full `SELECT ... FROM ... WHERE ...` inside it is wrapped as a scalar subquery and fails. For full custom SQL, use `orm.query(RAW."...").getResultList(T.class)` (see /storm-sql-java).
+**The `sql("template")` provides the SELECT list only, not a full SQL query.** A full `SELECT ... FROM ... WHERE ...` inside it is wrapped as a scalar subquery and fails. For full custom SQL, use `orm.query(sql("...")).getResultList(T.class)` (see /storm-sql-java).
 
 ```java
 /**
@@ -345,7 +345,7 @@ public record SpeciesCount(Species species, long pets) {}
 record CityUserCount(City city, long userCount) {}
 
 List<CityUserCount> cityCounts = orm.entity(City.class)
-    .select(CityUserCount.class, RAW."\{City.class}, COUNT(*)")
+    .select(CityUserCount.class, sql("${City.class}, COUNT(*)"))
     .leftJoin(User.class).on(City.class)
     .groupBy(City_.id)
     .getResultList();
@@ -355,31 +355,31 @@ record CityUserStats(String cityName, double averageAge, long userCount) {}
 
 int minUsers = 10;
 List<CityUserStats> topCities = orm.entity(City.class)
-    .select(CityUserStats.class, RAW."\{City_.name}, AVG(\{User_.age}), COUNT(*)")
+    .select(CityUserStats.class, sql("${City_.name}, AVG(${User_.age}), COUNT(*)"))
     .leftJoin(User.class).on(City.class)
     .groupBy(City_.name)
-    .having(RAW."COUNT(*) >= \{minUsers}")               // template form for aggregate expressions
-    .orderByDescending(RAW."AVG(\{User_.age})")
+    .having(sql("COUNT(*) >= ${minUsers}"))               // template form for aggregate expressions
+    .orderByDescending(sql("AVG(${User_.age})"))
     .getResultList();
 
 // Multi-field groupBy: always use the varargs metamodel form
 record CityPostalCodeCount(@FK Ref<City> city, String postalCode, long userCount) {}
 
 List<CityPostalCodeCount> counts = orm.entity(User.class)
-    .select(CityPostalCodeCount.class, RAW."\{User_.city}, \{User_.postalCode}, COUNT(*)")
+    .select(CityPostalCodeCount.class, sql("${User_.city}, ${User_.postalCode}, COUNT(*)"))
     .groupBy(User_.city, User_.postalCode)    // ✅ varargs metamodel form
     .getResultList();
 
 // ❌ Don't use template when metamodel fields work:
-//    .groupBy(RAW."\{User_.city}, \{User_.postalCode}")
+//    .groupBy(sql("${User_.city}, ${User_.postalCode}"))
 // ✅ Use varargs metamodel form, code-first and type-safe:
 //    .groupBy(User_.city, User_.postalCode)
 ```
 
-**Use `Ref<T>` for a foreign key in an aggregation result type.** When the SELECT clause references a FK field (`\{User_.city}`) rather than a full entity (`\{City.class}`), the component is `Ref<City>`, not the raw ID type and not the full entity; it maps to the FK column value. Use the full entity type only when the SELECT includes all its columns via `\{City.class}`.
+**Use `Ref<T>` for a foreign key in an aggregation result type.** When the SELECT clause references a FK field (`${User_.city}`) rather than a full entity (`${City.class}`), the component is `Ref<City>`, not the raw ID type and not the full entity; it maps to the FK column value. Use the full entity type only when the SELECT includes all its columns via `${City.class}`.
 
 **Always prefer code over templates.** Templates are for expressions QueryBuilder can't produce (e.g., `COUNT(*)`, `AVG()`).
-- `groupBy`, `having`, and `orderBy` accept template forms for computed expressions (e.g., `.having(RAW."COUNT(*) >= \{min}")`, `.orderByDescending(RAW."AVG(\{User_.age})")`).
+- `groupBy`, `having`, and `orderBy` accept template forms for computed expressions (e.g., `.having(sql("COUNT(*) >= ${min}"))`, `.orderByDescending(sql("AVG(${User_.age})"))`).
 - Otherwise **always use the varargs metamodel form for `groupBy`** and **the metamodel form for `orderBy`**.
 - Never write the entire query as a raw SQL string.
 
@@ -463,7 +463,7 @@ List<User> users = orm.entity(User.class).select()
 // Select a column from beyond the reference.
 record CountryName(String name) {}
 List<CountryName> names = orm.entity(User.class)
-    .select(CountryName.class, RAW."\{User_.city.country.name}")
+    .select(CountryName.class, sql("${User_.city.country.name}"))
     .where(User_.city.country.name, EQUALS, "United States")
     .getResultList();
 
@@ -637,18 +637,18 @@ List<City> citiesWithoutUsers = orm.entity(City.class)
 
 ```java
 // The owners with a pet, those whose pets were seen most recently first
-var lastVisit = orm.subquery(Visit.class, RAW."MAX(\{Visit_.visitDate})")
+var lastVisit = orm.subquery(Visit.class, sql("MAX(${Visit_.visitDate})"))
     .where(it -> it.where(Visit_.pet.owner.id, EQUALS, outer(Owner_.id)));
 
 List<Owner> owners = orm.entity(Owner.class)
     .select()
     .semiJoin(Pet.class).on(Owner.class)
-    .orderByDescending(RAW."(\{lastVisit})")
+    .orderByDescending(sql("(${lastVisit})"))
     .orderBy(Owner_.lastName, Owner_.id)
     .getResultList();
 ```
 
-- The same `(\{lastVisit})` in the select template carries the value into a result type: `select(OwnerLastVisit.class, RAW."\{Owner.class}, (\{lastVisit})")`.
+- The same `(${lastVisit})` in the select template carries the value into a result type: `select(OwnerLastVisit.class, sql("${Owner.class}, (${lastVisit})"))`.
 - A row without related rows sorts by NULL, which databases place at different ends: wrap the aggregate in `COALESCE` where such rows are listed.
 - A keyset `scroll` takes no computed key; page such a list with `limit`.
 
@@ -802,7 +802,7 @@ pets.update()
 
 // A value computed from the row: a template
 owners.update()
-    .set(Owner_.lastName, RAW."UPPER(\{Owner_.lastName})")
+    .set(Owner_.lastName, sql("UPPER(${Owner_.lastName})"))
     .where(Owner_.address.city, EQUALS, city)
     .executeUpdate();
 

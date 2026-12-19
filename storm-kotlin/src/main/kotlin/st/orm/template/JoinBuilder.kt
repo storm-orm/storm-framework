@@ -20,7 +20,7 @@ import st.orm.Data
 /**
  * A builder for specifying the ON condition of a JOIN clause using a custom template string expression.
  *
- * `JoinBuilder` is returned by the join methods on [QueryBuilder] that accept a [TemplateString] or a subquery.
+ * `JoinBuilder` is returned by the join methods on [QueryBuilder] that accept a [Template] or a subquery.
  * It provides [on] methods to specify the join condition.
  *
  * @param T the type of the table being queried.
@@ -44,5 +44,5 @@ public abstract class JoinBuilder<T : Data, R : Any, ID : Any> {
      * @param template the condition to join on.
      * @return the query builder.
      */
-    public abstract fun on(template: TemplateString): QueryBuilder<Data, R, ID>
+    public abstract fun on(template: Template): QueryBuilder<Data, R, ID>
 }

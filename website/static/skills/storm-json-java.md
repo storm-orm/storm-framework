@@ -42,7 +42,7 @@ record User(@PK Integer id,
 record RolesByUser(User user, @Json List<Role> roles) {}
 
 var results = orm.entity(User.class)
-    .select(RolesByUser.class, RAW."\{User.class}, JSON_OBJECTAGG(\{Role.class})")
+    .select(RolesByUser.class, sql("${User.class}, JSON_OBJECTAGG(${Role.class})"))
     .innerJoin(UserRole.class).on(User.class)
     .groupBy(User_.id)
     .getResultList();
@@ -64,7 +64,7 @@ Storm auto-detects Jackson at runtime. Just add the dependency.
 
 ### JSON aggregation functions
 
-**`JSON_OBJECTAGG(\{Role.class})` with the entity class as single argument is valid in a Storm template.** Storm expands `\{Role.class}` to the entity's projected columns, producing the dialect-appropriate key/value arguments.
+**`JSON_OBJECTAGG(${Role.class})` with the entity class as single argument is valid in a Storm template.** Storm expands `${Role.class}` to the entity's projected columns, producing the dialect-appropriate key/value arguments.
 
 **When writing the SQL by hand or debugging generated SQL, use the database's JSON object and array aggregate functions.** These are `JSON_OBJECTAGG` and `JSON_ARRAYAGG` in standard SQL, under the spelling the target database documents. A database without them builds the JSON with its own query syntax, written by hand.
 

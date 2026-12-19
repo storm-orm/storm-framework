@@ -22,12 +22,8 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
-import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.compile.JavaCompile;
-import org.gradle.api.tasks.javadoc.Javadoc;
-import org.gradle.api.tasks.testing.Test;
-import org.gradle.external.javadoc.CoreJavadocOptions;
 
 /**
  * Applies Storm ORM to a Kotlin or Java project.
@@ -35,10 +31,10 @@ import org.gradle.external.javadoc.CoreJavadocOptions;
  * <p>The plugin imports the Storm BOM and adds the core dependencies for the detected language path: Kotlin
  * projects (the {@code org.jetbrains.kotlin.jvm} plugin is applied) get {@code storm-kotlin}, the metamodel
  * processor on every source set's KSP configuration ({@code ksp}, {@code kspTest}, and so on), and the Storm
- * compiler-plugin variant matching the project's Kotlin version; Java projects get {@code storm-java21}, the
- * annotation processor on every source set's processor configuration, and the {@code --enable-preview} flags
- * its String Templates require on JDK 21. All Storm coordinates use the plugin's own version: the plugin and
- * the artifacts are released together.</p>
+ * compiler-plugin variant matching the project's Kotlin version; Java projects get {@code storm-java}, and the
+ * annotation processor and the Java compiler plugin on every source set's processor configuration, with the
+ * compiler options that plugin needs. All Storm coordinates use the plugin's own version: the plugin and the
+ * artifacts are released together.</p>
  *
  * <p>The plugin has no compile-time dependency on the Kotlin Gradle plugin or KSP: it reacts to plugin ids
  * and wires dependencies by configuration name. KSP ships bundled with the plugin (as a preferred version,
@@ -67,7 +63,6 @@ public class StormPlugin implements Plugin<Project> {
         var extension = project.getExtensions().create("storm", StormExtension.class);
         extension.getMetamodel().convention(true);
         extension.getCompilerPlugin().convention(true);
-        extension.getJavaPreview().convention(true);
         String version = StormVersion.get();
         var kotlin = new AtomicBoolean(false);
         var pluginManager = project.getPluginManager();
@@ -125,7 +120,7 @@ public class StormPlugin implements Plugin<Project> {
             configure(project, "implementation", dependencies -> {
                 dependencies.add(project.getDependencies().platform("st.orm:storm-bom:" + version));
                 dependencies.add(project.getDependencies().create(
-                        kotlin.get() ? "st.orm:storm-kotlin:" + version : "st.orm:storm-java21:" + version));
+                        kotlin.get() ? "st.orm:storm-kotlin:" + version : "st.orm:storm-java:" + version));
             });
             configure(project, "runtimeOnly", dependencies ->
                     dependencies.add(project.getDependencies().create("st.orm:storm-core:" + version)));
@@ -138,44 +133,23 @@ public class StormPlugin implements Plugin<Project> {
                             dependencies.add(project.getDependencies()
                                     .create("st.orm:storm-metamodel-processor:" + version));
                         }
-                    }));
-            Provider<Boolean> previewEnabled = extension.getJavaPreview().map(enabled -> enabled && !kotlin.get());
-            var previewArgs = new PreviewArgs(previewEnabled);
-            project.getTasks().withType(JavaCompile.class).configureEach(task ->
-                    task.getOptions().getCompilerArgumentProviders().add(previewArgs));
-            project.getTasks().withType(Test.class).configureEach(task ->
-                    task.getJvmArgumentProviders().add(previewArgs));
-            project.getTasks().withType(JavaExec.class).configureEach(task ->
-                    task.getJvmArgumentProviders().add(previewArgs));
-            project.afterEvaluate(evaluated -> {
-                // storm-java21 ships JDK 21 preview class files, which are version-locked: they only load
-                // on JDK 21. A different explicit toolchain is guaranteed breakage, so fail fast.
-                if (kotlin.get() || !extension.getJavaPreview().get()) {
-                    return;
-                }
-                var toolchain = evaluated.getExtensions()
-                        .getByType(JavaPluginExtension.class)
-                        .getToolchain()
-                        .getLanguageVersion();
-                if (toolchain.isPresent() && toolchain.get().asInt() != 21) {
-                    throw new GradleException(("""
-                            Storm: storm-java21 requires a JDK 21 toolchain: its String Templates are JDK 21 \
-                            preview class files, which are version-locked and only load on JDK 21. The \
-                            project's toolchain selects Java %s. Set:
-                                java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
-                            or opt out of the preview setup with storm { javaPreview.set(false) }.""")
-                            .formatted(toolchain.get().asInt()));
-                }
-                // Javadoc embeds the javac front end, which rejects storm-java21's preview class files
-                // unless --enable-preview is set; the flag itself requires an explicit source level.
-                evaluated.getTasks().withType(Javadoc.class).configureEach(task -> {
-                    if (task.getOptions() instanceof CoreJavadocOptions options) {
-                        options.addBooleanOption("-enable-preview", true);
-                        if (options.getSource() == null) {
-                            options.setSource("21");
+                        if (!kotlin.get() && extension.getCompilerPlugin().get()) {
+                            dependencies.add(project.getDependencies()
+                                    .create("st.orm:storm-java-compiler-plugin:" + version));
                         }
-                    }
-                });
+                    }));
+            // The Java compiler plugin rewrites sql(...) templates through the compiler's syntax tree, which
+            // the JVM that runs the compiler has to export to it. Only a compiler JVM of its own takes such
+            // options, so Java compilation is forked on the Java path.
+            Provider<Boolean> javaCompilerPlugin = extension.getCompilerPlugin().map(enabled -> enabled && !kotlin.get());
+            var compilerExports = new CompilerExports(javaCompilerPlugin);
+            project.getTasks().withType(JavaCompile.class).configureEach(task ->
+                    task.getOptions().getForkOptions().getJvmArgumentProviders().add(compilerExports));
+            project.afterEvaluate(evaluated -> {
+                if (javaCompilerPlugin.get()) {
+                    evaluated.getTasks().withType(JavaCompile.class).configureEach(task ->
+                            task.getOptions().setFork(true));
+                }
             });
         });
         pluginManager.withPlugin(KOTLIN_JVM_PLUGIN_ID, applied ->

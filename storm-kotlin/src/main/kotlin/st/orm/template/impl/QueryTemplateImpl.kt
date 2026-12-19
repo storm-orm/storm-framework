@@ -36,7 +36,7 @@ internal open class QueryTemplateImpl(private val core: st.orm.core.template.Que
     override fun <T : Data, R : Any> selectFrom(
         fromType: KClass<T>,
         selectType: KClass<R>,
-        template: TemplateString,
+        template: Template,
     ): QueryBuilder<T, R, *> = QueryBuilderImpl(core.selectFrom(fromType.java, selectType.java, template.unwrap))
 
     override fun <T : Data> deleteFrom(fromType: KClass<T>): QueryBuilder<T, *, *> = QueryBuilderImpl(core.deleteFrom<T>(fromType.java))
@@ -45,7 +45,7 @@ internal open class QueryTemplateImpl(private val core: st.orm.core.template.Que
 
     override fun query(query: String): Query = QueryImpl(core.query(query))
 
-    override fun query(template: TemplateString): Query = QueryImpl(core.query(template.unwrap))
+    override fun query(template: Template): Query = QueryImpl(core.query(template.unwrap))
 
     override fun <T : Data> subquery(fromType: KClass<T>): QueryBuilder<T, *, *> = QueryBuilderImpl(core.subquery(fromType.java))
 
@@ -54,5 +54,5 @@ internal open class QueryTemplateImpl(private val core: st.orm.core.template.Que
         selectType: KClass<R>,
     ): QueryBuilder<T, *, *> = QueryBuilderImpl(core.subquery(fromType.java, selectType.java))
 
-    override fun <T : Data> subquery(fromType: KClass<T>, template: TemplateString): QueryBuilder<T, *, *> = QueryBuilderImpl(core.subquery<T>(fromType.java, template.unwrap))
+    override fun <T : Data> subquery(fromType: KClass<T>, template: Template): QueryBuilder<T, *, *> = QueryBuilderImpl(core.subquery<T>(fromType.java, template.unwrap))
 }

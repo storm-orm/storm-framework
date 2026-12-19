@@ -117,10 +117,10 @@ List<User> users = orm.entity(User.class)
 ### SQL Templates (Java)
 
 ```java
-Optional<User> user = orm.query(RAW."""
-        SELECT \{User.class}
-        FROM \{User.class}
-        WHERE \{User_.email} = \{email}""")
+Optional<User> user = orm.query(sql("""
+        SELECT ${User.class}
+        FROM ${User.class}
+        WHERE ${User_.email} = ${email}"""))
     .getOptionalResult(User.class);
 ```
 

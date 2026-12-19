@@ -68,7 +68,6 @@
                     <source>${java.version}</source>
                     <target>${java.version}</target>
                     <release>${java.version}</release>
-                    <compilerArgs>--enable-preview</compilerArgs>
                 </configuration>
             </plugin>
             <plugin>
@@ -79,7 +78,6 @@
                         @{argLine}
                         -XX:+EnableDynamicAgentLoading
                         -Xshare:off
-                        --enable-preview
                         --add-opens java.base/java.lang=ALL-UNNAMED
                     </argLine>
                 </configuration>

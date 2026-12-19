@@ -26,8 +26,6 @@ implementation("st.orm:storm-kotlin:@@STORM_VERSION@@")
 </dependency>
 ```
 
-The Kotlin API does not depend on any preview features. All APIs are stable and production-ready.
-
 ### storm-kotlin-spring
 
 Spring Framework integration for Kotlin. Provides `RepositoryBeanFactoryPostProcessor` for repository auto-discovery and injection, and `springOrmTemplate` for composing a template that bridges Storm's programmatic transactions with Spring's `@Transactional`. Add this module when you use Spring Framework without Spring Boot.
