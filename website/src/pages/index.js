@@ -53,7 +53,16 @@ const CSS = `
   .storm-home .nav{display:flex;align-items:center;justify-content:space-between;height:58px}
   .storm-home .brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-size:22px;font-weight:900;letter-spacing:.02em}
   .storm-home .logo{height:26px;width:auto;display:block;position:relative;top:-1px}
-  .storm-home .tech-tag{font-family:var(--mono);font-size:11px;font-weight:400;color:var(--faint);letter-spacing:.02em;border-left:1px solid var(--border);padding-left:12px}
+  /* The language of the examples, next to the wordmark: a pair of buttons, one
+     pressed. Until the visitor has chosen, an accent outline and marker show
+     that there is a choice to make. */
+  .storm-home .lang{position:relative;display:inline-flex;margin-left:4px;border:1px solid var(--border);font-family:var(--mono);font-size:11px;font-weight:400;letter-spacing:.02em;text-transform:none}
+  .storm-home .lang .lg{font:inherit;color:var(--faint);background:transparent;border:0;border-radius:0;padding:5px 9px;cursor:pointer;transition:color .12s,background-color .12s}
+  .storm-home .lang .lg + .lg{border-left:1px solid var(--border)}
+  .storm-home .lang .lg:hover{color:var(--accent)}
+  .storm-home .lang .lg[aria-pressed="true"]{color:var(--text);background:var(--panel)}
+  .storm-home .lang.undecided{border-color:var(--accent)}
+  .storm-home .lang.undecided::after{content:"";position:absolute;top:-4px;right:-4px;width:7px;height:7px;background:var(--accent)}
   .storm-home .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:500;color:var(--muted)}
   .storm-home .nav-links a{white-space:nowrap}
   .storm-home .nav-links a:hover{color:var(--text)}
@@ -442,7 +451,7 @@ const CSS = `
      repeats no navigation: the bar at the top stays in view. */
   .storm-home footer::before{content:"";display:block;height:1px;margin:0 3.8vw;background:var(--border)}
   .storm-home footer .bigmark{margin-top:52px}
-  @media(max-width:1100px){.storm-home .tech-tag{display:none}}
+  @media(max-width:1100px){.storm-home .lang .ver{display:none}}
   /* Narrow screens: the row of links gives way to the hamburger menu where it
      stops fitting beside the brand, which is well above the phone breakpoint. */
   @media(max-width:1000px){
@@ -527,7 +536,19 @@ const SCENES = [
       P("    + .mcp.json"),C("  local, read-only, schema only\n"),
       A("  Updated:\n"),
       P("    ~ CLAUDE.md"),C("  Storm block added, your own content kept\n\n"),
-      S("  You're all set!") ] },
+      S("  You're all set!") ],
+    java:{ code:[
+      A("$ "),P(CLI_INIT+"\n"),
+      S("✔ "),P("Which AI tools do you use? "),A("Claude Code\n"),
+      S("✔ "),P("Which language(s) does this project use? "),A("Java\n"),
+      S("✔ "),P("Connect to a local database? "),A("Yes"),C(" · PostgreSQL\n"),
+      S("✔ "),P("Allow AI tools to query data? (read-only SELECT) "),A("No\n\n"),
+      A("  Created:\n"),
+      P("    + .claude/skills/storm-entity-java/SKILL.md"),C("  + 11 more skills\n"),
+      P("    + .mcp.json"),C("  local, read-only, schema only\n"),
+      A("  Updated:\n"),
+      P("    ~ CLAUDE.md"),C("  Storm block added, your own content kept\n\n"),
+      S("  You're all set!") ] } },
   { name:'Entities', file:'Entities.kt',
     caption:"the most concise way to define your entities",
     code:[ C("// Entities are immutable, and the only place you describe your schema.\n"),
@@ -543,7 +564,21 @@ const SCENES = [
       P("    "),K("val "),P("firstName: "),T("String"),P(",\n"),
       P("    "),K("val "),P("lastName: "),T("String"),P(",\n"),
       P("    "),A("@FK"),P(" "),K("val "),P("city: "),T("City"),P("   "),C("// foreign entities are available in queries and results\n"),
-      P(") : "),T("Entity"),P("<"),T("Int"),P(">") ] },
+      P(") : "),T("Entity"),P("<"),T("Int"),P(">") ],
+    java:{ file:'Entities.java', code:[ C("// Entities are immutable, and the only place you describe your schema.\n"),
+      K("record "),T("Country"),P("("),A("@PK"),P(" "),T("Integer"),P(" id, "),T("String"),P(" name) "),K("implements "),T("Entity"),P("<"),T("Integer"),P("> {}\n\n"),
+      K("record "),T("City"),P("(\n"),
+      P("    "),A("@PK"),P(" "),T("Integer"),P(" id,\n"),
+      P("    "),T("String"),P(" name,\n"),
+      P("    "),K("int"),P(" population,\n"),
+      P("    "),A("@FK"),P(" "),T("Country"),P(" country\n"),
+      P(") "),K("implements "),T("Entity"),P("<"),T("Integer"),P("> {}\n\n"),
+      K("record "),T("Owner"),P("(\n"),
+      P("    "),A("@PK"),P(" "),T("Integer"),P(" id,\n"),
+      P("    "),T("String"),P(" firstName,\n"),
+      P("    "),T("String"),P(" lastName,\n"),
+      P("    "),A("@FK"),P(" "),T("City"),P(" city   "),C("// foreign entities are available in queries and results\n"),
+      P(") "),K("implements "),T("Entity"),P("<"),T("Integer"),P("> {}") ] } },
 
   { name:'Query', file:'OwnerService.kt',
     caption:"one-line queries to get all the data you need · no N+1",
@@ -551,7 +586,12 @@ const SCENES = [
       K("val "),P("owner = owners."),F("getById"),P("("),N("1"),P(")\n"),
       K("val "),P("cityName = owner.city.name"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
       C("// Filter across the graph with the generated metamodel.\n"),
-      K("val "),P("sunnyvale = owners."),F("findAll"),P("(Owner_.city.name "),K("eq "),S('"Sunnyvale"'),P(")") ] },
+      K("val "),P("sunnyvale = owners."),F("findAll"),P("(Owner_.city.name "),K("eq "),S('"Sunnyvale"'),P(")") ],
+    java:{ file:'OwnerService.java', code:[ C("// Queries are type-safe, and load an entity with its relations in one statement.\n"),
+      K("var "),P("owner = owners."),F("getById"),P("("),N("1"),P(");\n"),
+      K("var "),P("cityName = owner."),F("city"),P("()."),F("name"),P("();"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
+      C("// Filter across the graph with the generated metamodel.\n"),
+      K("var "),P("sunnyvale = owners."),F("findAllBy"),P("(Owner_.city.name, "),S('"Sunnyvale"'),P(");") ] } },
 
   { name:'Repository', file:'OwnerRepository.kt',
     caption:"your own type-safe queries · CRUD inherited",
@@ -566,7 +606,22 @@ const SCENES = [
       P("            ."),F("orderBy"),P("(Owner_.lastName, Owner_.firstName)\n"),
       P("            ."),F("limit"),P("(limit)\n"),
       P("            .resultList\n"),
-      P("}") ] },
+      P("}") ],
+    java:{ file:'OwnerRepository.java', code:[ C("// Repositories are interfaces with CRUD built in, and your own queries are plain methods.\n"),
+      K("interface "),T("OwnerRepository"),P(" "),K("extends "),T("EntityRepository"),P("<"),T("Owner"),P(", "),T("Integer"),P("> {\n\n"),
+      P("    "),C("// Each Owner comes with its City loaded in the same query.\n"),
+      P("    "),K("default "),T("List"),P("<"),T("Owner"),P("> "),F("findByLastName"),P("("),T("String"),P(" lastName) {\n"),
+      P("        "),K("return "),F("findAllBy"),P("(Owner_.lastName, lastName);\n"),
+      P("    }\n\n"),
+      P("    "),C("// The owners of one country, ordered and limited. Pass the entity itself.\n"),
+      P("    "),K("default "),T("List"),P("<"),T("Owner"),P("> "),F("findByCountry"),P("("),T("Country"),P(" country, "),K("int"),P(" limit) {\n"),
+      P("        "),K("return "),F("select"),P("()\n"),
+      P("            ."),F("where"),P("(Owner_.city.country, "),T("EQUALS"),P(", country)\n"),
+      P("            ."),F("orderBy"),P("(Owner_.lastName, Owner_.firstName)\n"),
+      P("            ."),F("limit"),P("(limit)\n"),
+      P("            ."),F("getResultList"),P("();\n"),
+      P("    }\n"),
+      P("}") ] } },
 
   { name:'Transactions', file:'Transactions.kt',
     caption:"full control with programmatic tx · Spring's declarative tx also supported",
@@ -583,7 +638,25 @@ const SCENES = [
       P("    "),K("val "),P("owner = orm "),K("insert "),T("Owner"),P("(firstName = "),S('"Alice"'),P(", lastName = "),S('"Chen"'),P(", city = city)\n"),
       P("\n"),
       P("    "),F("onCommit"),P(" { events."),F("publish"),P("("),T("OwnerCreated"),P("(owner)) }"),P("   "),C("// runs only after successful commit\n"),
-      P("}") ] },
+      P("}") ],
+    java:{ file:'Transactions.java', code:[ C("// Transactions are ordinary blocks of code, and every read and write inside one is explicit.\n"),
+      F("transaction"),P("(tx -> {\n"),
+      P("    "),K("var "),P("usa = countries."),F("getBy"),P("(Country_.name, "),S('"United States"'),P(");\n"),
+      P("    "),K("var "),P("city = cities."),F("insertAndFetch"),P("("),K("new "),T("City"),P("("),K("null"),P(", "),S('"Sunnyvale"'),P(", "),N("161_884"),P(", usa));\n"),
+      P("    "),K("return "),P("owners."),F("insertAndFetchId"),P("("),K("new "),T("Owner"),P("("),K("null"),P(", "),S('"Bob"'),P(", "),S('"Lee"'),P(", city));\n"),
+      P("});\n"),
+      P("\n"),
+      C("// Full control when you need it: propagation, isolation, timeout, plus post-tx hooks.\n"),
+      K("var "),P("options = "),T("TransactionOptions"),P("."),F("defaults"),P("()\n"),
+      P("    ."),F("withPropagation"),P("("),T("REQUIRES_NEW"),P(")."),F("withIsolation"),P("("),T("REPEATABLE_READ"),P(")."),F("withTimeoutSeconds"),P("("),N("5"),P(");\n"),
+      F("transaction"),P("(options, tx -> {\n"),
+      P("    "),K("var "),P("city = cities."),F("getBy"),P("(City_.name, "),S('"Sunnyvale"'),P(");\n"),
+      P("    "),K("var "),P("ownerId = owners."),F("insertAndFetchId"),P("("),K("new "),T("Owner"),P("("),K("null"),P(", "),S('"Alice"'),P(", "),S('"Chen"'),P(", city));\n"),
+      P("\n"),
+      P("    "),C("// runs only after successful commit\n"),
+      P("    tx."),F("onCommit"),P("(() -> events."),F("publish"),P("("),K("new "),T("OwnerCreated"),P("(ownerId)));\n"),
+      P("    "),K("return "),P("ownerId;\n"),
+      P("});") ] } },
 
   { name:'SQL', file:'CityService.kt',
     caption:"full SQL when you want it, never locked in",
@@ -593,14 +666,21 @@ const SCENES = [
       P("    "),K("SELECT "),T("${City_.name}"),P(", RANK() "),K("OVER"),P(" ("),K("ORDER BY "),T("${City_.population}"),P(" "),K("DESC"),P(")\n"),
       P("    "),K("FROM "),T("${City::class}"),P("\n"),
       P("    "),K("WHERE "),T("${City_.population}"),P(" > "),T("$minimum"),P("   "),C("-- typed columns · bound value\n"),
-      S('"""'),P(" }."),F("resultList"),P("<"),T("RankedCity"),P(">()") ] },
+      S('"""'),P(" }."),F("resultList"),P("<"),T("RankedCity"),P(">()") ],
+    java:{ file:'CityService.java', code:[ C("// SQL templates are full SQL, and stay type-safe: tables and columns come from your model.\n"),
+      K("record "),T("RankedCity"),P("("),T("String"),P(" name, "),K("long"),P(" rank) {}\n\n"),
+      K("var "),P("ranked = orm."),F("query"),P("("),F("sql"),P("("),S('"""'),P("\n"),
+      P("        "),K("SELECT "),T("${City_.name}"),P(", RANK() "),K("OVER"),P(" ("),K("ORDER BY "),T("${City_.population}"),P(" "),K("DESC"),P(")\n"),
+      P("        "),K("FROM "),T("${City.class}"),P("\n"),
+      P("        "),K("WHERE "),T("${City_.population}"),P(" > "),T("${minimum}"),S('"""'),P("))   "),C("// typed columns · bound value\n"),
+      P("    ."),F("getResultList"),P("("),T("RankedCity"),P("."),K("class"),P(");") ] } },
 
   { name:'Principles', file:'Core Principles',
     caption:"the core principles",
     grid:[
       { t:"Enjoyable", d:"Write code that's a pleasure to read and maintain." },
       { t:"Minimalist", d:"Concise entities and one-line queries. No ceremony." },
-      { t:"Modern", d:"Keeps pace with modern language features, e.g. coroutine-aware tx." },
+      { t:"Modern", d:"Keeps pace with modern language features, e.g. coroutine-aware tx.", java:"Keeps pace with modern language features, e.g. records and sealed types." },
       { t:"Predictable", d:"All database calls are explicit. No surprises like hidden N+1 queries." },
       { t:"Type-Safe", d:"Columns and types verified at compile time." },
       { t:"Secure", d:"Interpolated values become bind variables, preventing SQL injection." },
@@ -893,7 +973,7 @@ function buildBody(version) {
 
   return `
 <nav><div class="wrap nav">
-  <div class="brand"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span><span class="tech-tag">Kotlin 2.0–2.5</span></div>
+  <div class="brand"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span><div class="lang" id="lang" role="group" aria-label="Language of the examples"><button type="button" class="lg" data-lang="kotlin" aria-pressed="true">Kotlin<span class="ver"> 2.0+</span></button><button type="button" class="lg" data-lang="java" aria-pressed="false">Java<span class="ver"> 21+</span></button></div></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
@@ -1009,7 +1089,7 @@ ${stormFieldHtml('home')}
   <div class="wrap strip">
     <div class="db-label">Integrates with</div>
     <div class="dbs">
-      <span>Ktor</span><span>Spring&nbsp;Boot</span><span>GraalVM</span>
+      <span>Spring&nbsp;Boot</span><span>Ktor</span><span>GraalVM</span>
     </div>
   </div>
 </div>
@@ -1032,9 +1112,14 @@ ${stormFieldHtml('home')}
       <a class="flink" href="${GH}/blob/main/LICENSE.txt" target="_blank" rel="noopener">Read the license →</a>
     </div>
     <div class="fact">
-      <div class="flabel">Runtime</div>
-      <div class="fval">JDK 21+</div>
-      <div class="fnote">Kotlin 2.0 through 2.5. Runs on any JVM 21 or later.</div>
+      <div class="flabel">Java</div>
+      <div class="fval">21+</div>
+      <div class="fnote">Entities are records. Runs on JDK 21 or later.</div>
+    </div>
+    <div class="fact">
+      <div class="flabel">Kotlin</div>
+      <div class="fval">2.0+</div>
+      <div class="fnote">Kotlin 2.0 through 2.5, on any JVM 21 or later.</div>
     </div>
   </div>
 
@@ -1174,7 +1259,43 @@ export default function Home() {
           sqlBtnText=document.getElementById('sqlbtntext'), sqlPanel=document.getElementById('sqlpanel');
     const SQL_SHOW='Show the SQL this runs', SQL_HIDE='Hide the SQL';
     let showSql=false, curIdx=0;
-    function renderSql(){ sqlPanel.innerHTML=SQL[curIdx]||'<span class="sqlc">-- no query</span>'; sqlPanel.scrollLeft=0; }
+
+    // ---- the language of the snippets ----
+    // Kotlin unless the visitor chose Java. The choice is kept under the key the
+    // documentation's Kotlin/Java tabs use, so both follow one choice, and a link
+    // can set it with ?lang=java or ?lang=kotlin.
+    const LANG_KEY='docusaurus.tab.language';
+    const langButtons=[...document.querySelectorAll('.storm-home #lang .lg')];
+    const knownLang=(value)=>value==='java'||value==='kotlin'?value:null;
+    const langEl=document.querySelector('.storm-home #lang');
+    // `decided` is whether the visitor has chosen. Until then the switch is marked.
+    let lang='kotlin', decided=false;
+    try{
+      const asked=knownLang(new URLSearchParams(window.location.search).get('lang'));
+      if(asked) window.localStorage.setItem(LANG_KEY,asked);
+      const chosen=asked||knownLang(window.localStorage.getItem(LANG_KEY));
+      decided=chosen!==null;
+      lang=chosen||'kotlin';
+    }catch(e){ /* storage is unavailable: Kotlin for this visit */ }
+    const showLang=()=>{
+      langButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang?'true':'false'));
+      if(langEl) langEl.classList.toggle('undecided',!decided);
+    };
+    showLang();
+    // A scene in the chosen language: its Java form where it has one.
+    const sceneOf=(idx)=>{ const sc=SCENES[idx]; return lang==='java'&&sc.java?{...sc,...sc.java}:sc; };
+    // The comments in the SQL panel quote the snippet, so they follow its language.
+    const SQL_JAVA=[
+      ['findAll(Owner_.city.name eq "Sunnyvale")','findAllBy(Owner_.city.name, "Sunnyvale")'],
+      ['transaction(REQUIRES_NEW, REPEATABLE_READ, timeoutSeconds = 5)','transaction(options, ...) with REQUIRES_NEW, REPEATABLE_READ and a timeout of 5 seconds'],
+      ['$minimum becomes ?','${minimum} becomes ?'],
+    ];
+    const sqlOf=(idx)=>{
+      let sql=SQL[idx];
+      if(sql&&lang==='java') for(const [kotlin,java] of SQL_JAVA) sql=sql.replace(kotlin,java);
+      return sql;
+    };
+    function renderSql(){ sqlPanel.innerHTML=sqlOf(curIdx)||'<span class="sqlc">-- no query</span>'; sqlPanel.scrollLeft=0; }
     function onSqlClick(){
       showSql=!showSql;
       editorEl.classList.toggle('show-sql',showSql);
@@ -1225,7 +1346,7 @@ export default function Home() {
     async function play(idx,{fast=false, animate=true}={}){
       const myGen=++gen;
       clearTimeout(timer);
-      const sc=SCENES[idx];
+      const sc=sceneOf(idx);
       curIdx=idx;
       const hasSql=!!SQL[idx];
       sqlBtn.style.display=hasSql?'':'none';
@@ -1247,7 +1368,7 @@ export default function Home() {
       // Principles scene: render the grid of tiles instead of typed code.
       if(sc.grid){
         codeareaEl.classList.add('show-benefits');
-        benefitsEl.innerHTML=sc.grid.map(b=>'<div class="bcell"><span class="bt">'+esc(b.t)+'</span><span class="bd">'+esc(b.d)+'</span></div>').join('');
+        benefitsEl.innerHTML=sc.grid.map(b=>'<div class="bcell"><span class="bt">'+esc(b.t)+'</span><span class="bd">'+esc(lang==='java'&&b.java?b.java:b.d)+'</span></div>').join('');
         const cells=[...benefitsEl.children];
         if(reduce||!animate){
           cells.forEach(c=>c.classList.add('in'));
@@ -1318,6 +1439,19 @@ export default function Home() {
       play(i,{fast:true});
       if(focus) tabs[i].focus();
     }
+    const langHandlers = langButtons.map((button) => {
+      const onClick = () => {
+        // Pressing the language that is already shown is a choice too.
+        const changed = button.dataset.lang !== lang;
+        lang = button.dataset.lang;
+        decided = true;
+        try { window.localStorage.setItem(LANG_KEY, lang); } catch (e) { /* the choice lasts for this visit */ }
+        showLang();
+        if (changed) play(curIdx, {fast: true});
+      };
+      button.addEventListener('click', onClick);
+      return [button, onClick];
+    });
     const tabHandlers = tabs.map((tab, i) => {
       const onClick = () => selectTab(i);
       const onKey = (e) => {
@@ -1351,6 +1485,8 @@ export default function Home() {
         tab.removeEventListener('click', onClick);
         tab.removeEventListener('keydown', onKey);
       });
+      langHandlers.forEach(([button, onClick]) => button.removeEventListener('click', onClick));
+      if(langEl) langEl.classList.remove('undecided');
       if(sqlBtn) sqlBtn.removeEventListener('click',onSqlClick);
     };
   }, []);

@@ -305,7 +305,7 @@ const BOARDS = {tutorials: 2, examples: 3, templates: 4, comparison: 4, benchmar
 
 export const navHtml = (active) => `
 <nav data-board="${BOARDS[active] ?? 1}"><div class="wrap nav">
-  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span></a><span class="tech-tag">Kotlin 2.0–2.5</span></div>
+  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span></a><span class="tech-tag">Java 21+ · Kotlin 2.0+</span></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
