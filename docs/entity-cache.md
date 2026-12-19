@@ -83,7 +83,7 @@ transaction {
 This applies to:
 - `findById()` / `getById()`
 - `findByRef()` / `getByRef()`
-- `selectById()` / `selectByRef()`
+- `findAllById()` / `findAllByRef()`
 
 ### Ref Resolution
 

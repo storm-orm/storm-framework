@@ -622,9 +622,8 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      * Streams entities by id in batches, materializing each batch without the fetch-size hint.
      *
      * <p>Backs {@link #findAllById(Iterable)}, which buffers the full result anyway. Cursor-based fetching would only
-     * add overhead here, wrapping each batch in a transaction on dialects where cursors require one. Unlike
-     * {@link #selectById(Stream)} this does not stream rows within a batch, so it is kept private rather than exposed
-     * as a lazy API.</p>
+     * add overhead here, wrapping each batch in a transaction on dialects where cursors require one. It does not
+     * stream rows within a batch, so it is kept out of the repository's API.</p>
      *
      * @param ids a stream of entity IDs to retrieve from the repository.
      * @return a stream of entities, materialized one batch at a time.
@@ -646,128 +645,6 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
     }
 
     // Stream based methods. These methods operate in multiple batches.
-
-    /**
-     * Retrieves a stream of entities based on their primary keys.
-     *
-     * <p>This method executes queries in batches, depending on the number of primary keys in the specified ids stream.
-     * This optimization aims to reduce the overhead of executing multiple queries and efficiently retrieve entities.
-     * The batching strategy enhances performance, particularly when dealing with large sets of primary keys.</p>
-     *
-     * <p>The resulting stream is lazily loaded, meaning that the entities are only retrieved from the database as they
-     * are consumed by the stream. This approach is efficient and minimizes the memory footprint, especially when
-     * dealing with large volumes of entities.</p>
-     *
-     * <p><strong>Note:</strong> No query runs until the stream is consumed: each batch's query runs as the stream
-     * reaches it, and a stream that is never consumed runs none. Since the stream holds resources open while in use, it
-     * must be closed after usage to prevent resource leaks. As the stream is {@code AutoCloseable}, it is recommended to use it
-     * within a {@code try-with-resources} block.</p>
-     *
-     * @param ids a stream of entity IDs to retrieve from the repository.
-     * @return a stream of entities corresponding to the provided primary keys. The order of entities in the stream is
-     *         not guaranteed to match the order of ids in the input stream. If an id does not correspond to any entity
-     *         in the database, it will simply be skipped, and no corresponding entity will be included in the returned
-     *         stream. If the same entity is requested multiple times, it may be included in the stream multiple times
-     *         if it is part of a separate batch.
-     * @throws PersistenceException if the selection operation fails due to underlying database issues, such as
-     *                              connectivity.
-     */
-    public Stream<E> selectById(Stream<ID> ids) {
-        return selectById(ids, getDefaultChunkSize());
-    }
-
-    /**
-     * Retrieves a stream of entities based on their primary keys.
-     *
-     * <p>This method executes queries in batches, depending on the number of primary keys in the specified ids stream.
-     * This optimization aims to reduce the overhead of executing multiple queries and efficiently retrieve entities.
-     * The batching strategy enhances performance, particularly when dealing with large sets of primary keys.</p>
-     *
-     * <p>The resulting stream is lazily loaded, meaning that the entities are only retrieved from the database as they
-     * are consumed by the stream. This approach is efficient and minimizes the memory footprint, especially when
-     * dealing with large volumes of entities.</p>
-     *
-     * <p><strong>Note:</strong> No query runs until the stream is consumed: each batch's query runs as the stream
-     * reaches it, and a stream that is never consumed runs none. Since the stream holds resources open while in use, it
-     * must be closed after usage to prevent resource leaks. As the stream is {@code AutoCloseable}, it is recommended to use it
-     * within a {@code try-with-resources} block.</p>
-     *
-     * @param refs a stream of refs to retrieve from the repository.
-     * @return a stream of entities corresponding to the provided primary keys. The order of entities in the stream is
-     *         not guaranteed to match the order of ids in the input stream. If an id does not correspond to any entity
-     *         in the database, it will simply be skipped, and no corresponding entity will be included in the returned
-     *         stream. If the same entity is requested multiple times, it may be included in the stream multiple times
-     *         if it is part of a separate batch.
-     * @throws PersistenceException if the selection operation fails due to underlying database issues, such as
-     *                              connectivity.
-     */
-    public Stream<E> selectByRef(Stream<Ref<E>> refs) {
-        return selectByRef(refs, getDefaultChunkSize());
-    }
-
-    /**
-     * Retrieves a stream of entities based on their primary keys.
-     *
-     * <p>This method executes queries in batches, with the batch size determined by the provided parameter. This
-     * optimization aims to reduce the overhead of executing multiple queries and efficiently retrieve entities. The
-     * batching strategy enhances performance, particularly when dealing with large sets of primary keys.</p>
-     *
-     * <p>The resulting stream is lazily loaded, meaning that the entities are only retrieved from the database as they
-     * are consumed by the stream. This approach is efficient and minimizes the memory footprint, especially when
-     * dealing with large volumes of entities.</p>
-     *
-     * <p><strong>Note:</strong> No query runs until the stream is consumed: each batch's query runs as the stream
-     * reaches it, and a stream that is never consumed runs none. Since the stream holds resources open while in use, it
-     * must be closed after usage to prevent resource leaks. As the stream is {@code AutoCloseable}, it is recommended to use it
-     * within a {@code try-with-resources} block.</p>
-     *
-     * @param ids a stream of entity IDs to retrieve from the repository.
-     * @param chunkSize the number of primary keys to include in each batch. This parameter determines the size of the
-     *                  batches used to execute the selection operation. A larger batch size can improve performance,
-     *                  especially when dealing with large sets of primary keys.
-     * @return a stream of entities corresponding to the provided primary keys. The order of entities in the stream is
-     * not guaranteed to match the order of ids in the input stream. If an id does not correspond to any entity in the
-     * database, it will simply be skipped, and no corresponding entity will be included in the returned stream. If the
-     * same entity is requested multiple times, it may be included in the stream multiple times if it is part of a
-     * separate batch.
-     * @throws PersistenceException if the selection operation fails due to underlying database issues, such as
-     *                              connectivity.
-     */
-    public Stream<E> selectById(Stream<ID> ids, int chunkSize) {
-        return chunked(ids, chunkSize, batch -> select().whereId(batch).getResultStream()); // Stream returned by getResultStream is closed by the batch operation.
-    }
-
-    /**
-     * Retrieves a stream of entities based on their primary keys.
-     *
-     * <p>This method executes queries in batches, with the batch size determined by the provided parameter. This
-     * optimization aims to reduce the overhead of executing multiple queries and efficiently retrieve entities. The
-     * batching strategy enhances performance, particularly when dealing with large sets of primary keys.</p>
-     *
-     * <p>The resulting stream is lazily loaded, meaning that the entities are only retrieved from the database as they
-     * are consumed by the stream. This approach is efficient and minimizes the memory footprint, especially when
-     * dealing with large volumes of entities.</p>
-     *
-     * <p><strong>Note:</strong> No query runs until the stream is consumed: each batch's query runs as the stream
-     * reaches it, and a stream that is never consumed runs none. Since the stream holds resources open while in use, it
-     * must be closed after usage to prevent resource leaks. As the stream is {@code AutoCloseable}, it is recommended to use it
-     * within a {@code try-with-resources} block.</p>
-     *
-     * @param refs a stream of refs to retrieve from the repository.
-     * @param chunkSize the number of primary keys to include in each batch. This parameter determines the size of the
-     *                  batches used to execute the selection operation. A larger batch size can improve performance,
-     *                  especially when dealing with large sets of primary keys.
-     * @return a stream of entities corresponding to the provided primary keys. The order of entities in the stream is
-     * not guaranteed to match the order of ids in the input stream. If an id does not correspond to any entity in the
-     * database, it will simply be skipped, and no corresponding entity will be included in the returned stream. If the
-     * same entity is requested multiple times, it may be included in the stream multiple times if it is part of a
-     * separate batch.
-     * @throws PersistenceException if the selection operation fails due to underlying database issues, such as
-     *                              connectivity.
-     */
-    public Stream<E> selectByRef(Stream<Ref<E>> refs, int chunkSize) {
-        return chunked(refs, chunkSize, batch -> select().whereRef(batch).getResultStream()); // Stream returned by getResultStream is closed by the batch operation.
-    }
 
     /**
      * Counts the number of entities identified by the provided stream of IDs using the default batch size.
