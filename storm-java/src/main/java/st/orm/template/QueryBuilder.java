@@ -682,6 +682,24 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     public abstract QueryBuilder<T, R, ID> where(Function<WhereBuilder<T, R, ID>, PredicateBuilder<T, ?, ?>> predicate);
 
     /**
+     * Adds a WHERE clause to the query from a predicate that was built as a value, with {@link Predicates}.
+     *
+     * <pre>{@code
+     * var active = where(User_.active, EQUALS, true);
+     * users.select().where(active).getResultList();
+     * }</pre>
+     *
+     * @param predicate the predicate to add.
+     * @return the query builder.
+     * @since 1.17
+     */
+    @SuppressWarnings("unchecked")
+    public final QueryBuilder<T, R, ID> where(PredicateBuilder<? extends T, ?, ?> predicate) {
+        // A predicate carries only its condition, so one built for a subtype of the root reads as one for the root.
+        return where(ignore -> (PredicateBuilder<T, ?, ?>) predicate);
+    }
+
+    /**
      * Adds a WHERE clause that keeps the rows for which the specified subquery returns at least one row.
      *
      * <p>Use {@link #where(Function)} with {@link WhereBuilder#exists} to combine the condition with others in a
@@ -784,6 +802,16 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @since 1.2
      */
     public abstract QueryBuilder<T, R, ID> having(Template template);
+
+    /**
+     * Adds a HAVING clause to the query from a predicate that was built as a value, with {@link Predicates}. The
+     * predicate can combine conditions with {@code and} and {@code or}.
+     *
+     * @param predicate the predicate to add.
+     * @return the query builder.
+     * @since 1.17
+     */
+    public abstract QueryBuilder<T, R, ID> having(PredicateBuilder<? extends T, ?, ?> predicate);
 
     /**
      * Adds a HAVING clause that keeps the groups for which the specified subquery returns at least one row.
@@ -903,6 +931,16 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @since 1.16
      */
     public abstract QueryBuilder<T, R, ID> orderFirst(Function<WhereBuilder<T, R, ID>, PredicateBuilder<T, ?, ?>> predicate);
+
+    /**
+     * Orders the rows that match the predicate before the rows that do not, as {@link #orderFirst(Function)} does,
+     * from a predicate that was built as a value, with {@link Predicates}.
+     *
+     * @param predicate the predicate that the first rows match.
+     * @return the query builder.
+     * @since 1.17
+     */
+    public abstract QueryBuilder<T, R, ID> orderFirst(PredicateBuilder<? extends T, ?, ?> predicate);
 
     /**
      * Returns {@code true} if any ORDER BY columns have been added to this query builder.

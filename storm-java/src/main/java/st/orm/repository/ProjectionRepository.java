@@ -34,6 +34,8 @@ import st.orm.Scrollable;
 import st.orm.Slice;
 import st.orm.Window;
 import st.orm.template.Model;
+import st.orm.template.PredicateBuilder;
+import st.orm.template.Predicates;
 import st.orm.template.QueryBuilder;
 import st.orm.template.Template;
 
@@ -996,4 +998,130 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @throws PersistenceException if there is an error during the counting operation, such as connectivity issues.
      */
     long countByRef(Stream<Ref<P>> refs, int chunkSize);
+
+    // Predicates built as values.
+
+    /**
+     * Returns a query builder that selects the projections matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the query builder.
+     * @since 1.17
+     */
+    default QueryBuilder<P, P, ID> select(PredicateBuilder<P, ?, ?> predicate) {
+        return select().where(predicate);
+    }
+
+    /**
+     * Returns a query builder that selects refs to the projections matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the query builder.
+     * @since 1.17
+     */
+    default QueryBuilder<P, Ref<P>, ID> selectRef(PredicateBuilder<P, ?, ?> predicate) {
+        return selectRef().where(predicate);
+    }
+
+    /**
+     * Returns the projections matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the matching projections.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default List<P> findAll(PredicateBuilder<P, ?, ?> predicate) {
+        return select().where(predicate).getResultList();
+    }
+
+    /**
+     * Returns refs to the projections matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return refs to the matching projections.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default List<Ref<P>> findAllRef(PredicateBuilder<P, ?, ?> predicate) {
+        return selectRef().where(predicate).getResultList();
+    }
+
+    /**
+     * Returns the projection matching the predicate, if there is one.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the matching projection, or empty if none matches.
+     * @throws NonUniqueResultException if more than one projection matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default Optional<P> find(PredicateBuilder<P, ?, ?> predicate) {
+        return select().where(predicate).getOptionalResult();
+    }
+
+    /**
+     * Returns a ref to the projection matching the predicate, if there is one.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return a ref to the matching projection, or empty if none matches.
+     * @throws NonUniqueResultException if more than one projection matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default Optional<Ref<P>> findRef(PredicateBuilder<P, ?, ?> predicate) {
+        return selectRef().where(predicate).getOptionalResult();
+    }
+
+    /**
+     * Returns the projection matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the matching projection.
+     * @throws NoResultException if no projection matches.
+     * @throws NonUniqueResultException if more than one projection matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default P get(PredicateBuilder<P, ?, ?> predicate) {
+        return select().where(predicate).getSingleResult();
+    }
+
+    /**
+     * Returns a ref to the projection matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return a ref to the matching projection.
+     * @throws NoResultException if no projection matches.
+     * @throws NonUniqueResultException if more than one projection matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default Ref<P> getRef(PredicateBuilder<P, ?, ?> predicate) {
+        return selectRef().where(predicate).getSingleResult();
+    }
+
+    /**
+     * Counts the projections matching the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return the number of matching projections.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default long count(PredicateBuilder<P, ?, ?> predicate) {
+        return selectCount().where(predicate).getSingleResult();
+    }
+
+    /**
+     * Returns whether any projection matches the predicate.
+     *
+     * @param predicate the predicate, built with {@link Predicates}.
+     * @return true if at least one projection matches.
+     * @throws PersistenceException if the query fails.
+     * @since 1.17
+     */
+    default boolean exists(PredicateBuilder<P, ?, ?> predicate) {
+        return select().where(predicate).exists();
+    }
 }

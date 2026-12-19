@@ -224,6 +224,40 @@ List<User> users = orm.entity(User.class)
     .getResultList();
 ```
 
+### Predicates as Values
+
+`Predicates.where(...)` builds the same conditions outside a query, as a value. A predicate is stored, reused and combined with `.and()` and `.or()`, and passed to `where`, `having` and `orderFirst` on a query builder and to the repository methods.
+
+```java
+import static st.orm.template.Predicates.where;
+
+var adults = where(User_.city, EQUALS, city)
+        .and(where(User_.role, EQUALS, adminRole)
+                .or(where(User_.birthDate, LESS_THAN_OR_EQUAL, LocalDate.of(1990, 1, 1))));
+
+List<User> found = users.findAll(adults);
+long count = users.count(adults);
+boolean any = users.exists(adults);
+
+// On a query builder, next to other clauses.
+List<User> page = users.select()
+    .where(adults)
+    .orderBy(User_.name)
+    .limit(20)
+    .getResultList();
+```
+
+The repository methods that take a predicate are `find`, `findRef`, `get`, `getRef`, `findAll`, `findAllRef`, `count`, `exists`, `select` and `selectRef`, and on an entity repository `delete` and `removeAll`. `find` returns an `Optional`, and `get` throws when no row matches.
+
+`having` takes a predicate too, which gives a `HAVING` clause with `OR`:
+
+```java
+List<Long> counts = users.selectCount()
+    .groupBy(User_.city)
+    .having(where(User_.city, EQUALS, amsterdam).or(where(User_.city, EQUALS, rotterdam)))
+    .getResultList();
+```
+
 ### Filtering (SQL Templates)
 
 SQL Templates let you write SQL directly while retaining type safety. Entity references and metamodel fields are interpolated into the template, and parameter values are bound safely. This approach is well suited for queries that use database-specific syntax, CTEs, or window functions that the DSL does not cover.
