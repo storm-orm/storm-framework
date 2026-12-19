@@ -106,7 +106,7 @@ This projection reads from a `visit_summary` view, following the default class n
 
 ### The ID Type Parameter
 
-`Projection<ID>` declares the projection's row identity type: the type the id-based operations work with, such as `findById`, `ref(id)`, and `selectById`. When the primary key component is a foreign key, the row identity is the referenced table's key rather than the component value. A projection with `@PK @FK val basket: Basket` is identified by the basket's `Int` key, so it declares `Projection<Int>`.
+`Projection<ID>` declares the projection's row identity type: the type the id-based operations work with, such as `findById`, `ref(id)`, and `findAllById`. When the primary key component is a foreign key, the row identity is the referenced table's key rather than the component value. A projection with `@PK @FK val basket: Basket` is identified by the basket's `Int` key, so it declares `Projection<Int>`.
 
 Unlike entities, projections expose no `id()` accessor: a projection's row identity is not always derivable from its components. It may differ in type from the primary key component, as above, or it may not be among the mapped columns at all. Operations that need the id of a projection instance take it explicitly, as in `Ref.of(projection, id)`.
 
@@ -352,8 +352,8 @@ ownerViews.select()
 List<Integer> ids = List.of(1, 2, 3);
 List<OwnerView> owners = ownerViews.findAllById(ids);
 
-// Stream-based batch fetching (must close)
-try (Stream<OwnerView> stream = ownerViews.selectById(ids.stream())) {
+// A stream of the rows instead of a list (must close)
+try (Stream<OwnerView> stream = ownerViews.select().whereId(ids).getResultStream()) {
     stream.forEach(owner -> {
         // Process each owner
     });
@@ -519,7 +519,7 @@ Use `@DbColumn` to map fields to columns with different names.
 | `findAllById(ids)` | Fetch multiple by IDs |
 | `select().resultFlow` | Lazy Flow of all projections (Kotlin) |
 | `select().getResultStream()` | Lazy Stream of all projections (Java) |
-| `selectById(ids)` | Lazy Stream by IDs (Java) |
+| `select().whereId(ids)` | Query builder for the rows with these IDs |
 | `select()` | Query builder for filtering |
 | `selectCount()` | Query builder for counting |
 

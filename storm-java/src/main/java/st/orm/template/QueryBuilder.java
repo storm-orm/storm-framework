@@ -725,6 +725,34 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     }
 
     /**
+     * Adds a WHERE clause that keeps the rows for which the subquery built by the function returns at least one row.
+     *
+     * <pre>{@code
+     * pets.select()
+     *         .whereExists(it -> it.subquery(Visit.class).where(Visit_.pet.id, EQUALS, outer(Pet_.id)))
+     *         .getResultList();
+     * }</pre>
+     *
+     * @param builder builds the subquery to test for existence.
+     * @return the query builder.
+     * @since 1.17
+     */
+    public final QueryBuilder<T, R, ID> whereExists(Function<SubqueryTemplate, QueryBuilder<?, ?, ?>> builder) {
+        return where(predicate -> predicate.exists(builder.apply(predicate)));
+    }
+
+    /**
+     * Adds a WHERE clause that keeps the rows for which the subquery built by the function returns no rows.
+     *
+     * @param builder builds the subquery to test for absence.
+     * @return the query builder.
+     * @since 1.17
+     */
+    public final QueryBuilder<T, R, ID> whereNotExists(Function<SubqueryTemplate, QueryBuilder<?, ?, ?>> builder) {
+        return where(predicate -> predicate.notExists(builder.apply(predicate)));
+    }
+
+    /**
      * Adds a GROUP BY clause to the query for field at the specified path in the table graph. The metamodel can refer
      * to manually added joins.
      *
@@ -830,6 +858,41 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @since 1.13
      */
     public abstract QueryBuilder<T, R, ID> havingNotExists(QueryBuilder<?, ?, ?> subquery);
+
+    /**
+     * Adds a HAVING clause that keeps the groups for which the subquery built by the function returns at least one
+     * row.
+     *
+     * @param builder builds the subquery to test for existence, from this query's subquery factory.
+     * @return the query builder.
+     * @since 1.17
+     */
+    public final QueryBuilder<T, R, ID> havingExists(Function<SubqueryTemplate, QueryBuilder<?, ?, ?>> builder) {
+        return havingExists(builder.apply(subqueryTemplate()));
+    }
+
+    /**
+     * Adds a HAVING clause that keeps the groups for which the subquery built by the function returns no rows.
+     *
+     * @param builder builds the subquery to test for absence, from this query's subquery factory.
+     * @return the query builder.
+     * @since 1.17
+     */
+    public final QueryBuilder<T, R, ID> havingNotExists(Function<SubqueryTemplate, QueryBuilder<?, ?, ?>> builder) {
+        return havingNotExists(builder.apply(subqueryTemplate()));
+    }
+
+    /**
+     * Returns the factory this query builds its subqueries with.
+     *
+     * <p>The factory belongs to the query and not to a clause: a subquery correlates through how it is embedded, not
+     * through where it was created, so a clause that takes a subquery can obtain one here without a
+     * {@link WhereBuilder}.</p>
+     *
+     * @return the subquery factory for this query.
+     * @since 1.17
+     */
+    public abstract SubqueryTemplate subqueryTemplate();
 
     /**
      * Adds an ORDER BY clause to the query for the field at the specified path in the table graph.

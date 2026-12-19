@@ -679,6 +679,33 @@ public class QueryBuilderTest {
     }
 
     @Test
+    public void testExistsFromASubqueryBuiltByAFunction() {
+        // data.sql: 13 pets, of which pets 1 to 8 have visits. The function receives the query's subquery factory.
+        var pets = orm.entity(Pet.class);
+        assertEquals(8, pets.select()
+                .whereExists(it -> it.subquery(Visit.class).where(Visit_.pet.id, EQUALS, outer(Pet_.id)))
+                .getResultList().size());
+        assertEquals(5, pets.select()
+                .whereNotExists(it -> it.subquery(Visit.class).where(Visit_.pet.id, EQUALS, outer(Pet_.id)))
+                .getResultList().size());
+        assertEquals(8, pets.selectCount()
+                .groupBy(Pet_.id)
+                .havingExists(it -> it.subquery(Visit.class).where(Visit_.pet.id, EQUALS, outer(Pet_.id)))
+                .getResultList().size());
+        assertEquals(5, pets.selectCount()
+                .groupBy(Pet_.id)
+                .havingNotExists(it -> it.subquery(Visit.class).where(Visit_.pet.id, EQUALS, outer(Pet_.id)))
+                .getResultList().size());
+    }
+
+    @Test
+    public void testSubqueryFromTheFactoryOfTheQuery() {
+        var query = orm.entity(Pet.class).select();
+        var visits = query.subqueryTemplate().subquery(Visit.class).where(Visit_.pet.id, EQUALS, outer(Pet_.id));
+        assertEquals(8, query.whereExists(visits).getResultList().size());
+    }
+
+    @Test
     public void testAntiJoinOnATableTheQueryJoins() {
         // The owners with their pets, leaving out the owners who keep a pet named Rosy: Eduardo keeps Rosy and Jewel.
         List<Owner> owners = orm.entity(Owner.class).select()

@@ -568,26 +568,29 @@ Refs are lightweight identifiers that carry only the record type and primary key
 
 ```kotlin
 // Select refs (lightweight identifiers)
-val refs: Flow<Ref<User>> = userRepository.selectRef().resultFlow
+val refs: List<Ref<User>> = userRepository.selectRef().resultList
 
-// Select by refs
-val users: Flow<User> = userRepository.selectByRef(refs)
+// Load the records of refs
+val users: List<User> = userRepository.findAllByRef(refs)
+
+// Or read them as a flow of rows
+val flow: Flow<User> = userRepository.select().whereRef(refs).resultFlow
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
-Ref operations in Java return `Stream` objects that must be closed. Refs carry only the primary key and record type, making them suitable for batch operations where loading full records would be wasteful.
+Refs carry only the primary key and record type, making them suitable for batch operations where loading full records would be wasteful. A result stream must be closed.
 
 ```java
 // Select refs (lightweight identifiers)
-try (Stream<Ref<User>> refs = userRepository.selectRef().getResultStream()) {
-    // Process refs
-}
+List<Ref<User>> refs = userRepository.selectRef().getResultList();
 
-// Select by refs
-List<Ref<User>> refList = ...;
-try (Stream<User> users = userRepository.selectByRef(refList.stream())) {
+// Load the records of refs
+List<User> users = userRepository.findAllByRef(refs);
+
+// Or read them as a stream of rows
+try (Stream<User> stream = userRepository.select().whereRef(refs).getResultStream()) {
     // Process users
 }
 ```

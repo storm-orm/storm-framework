@@ -624,33 +624,12 @@ public class ORMTemplateTest {
     }
 
     @Test
-    public void testProjectionSelectById() {
+    public void testProjectionStreamOfRowsByIdOrRef() {
         ProjectionRepository<OwnerView, Integer> views = orm.projection(OwnerView.class);
-        try (Stream<OwnerView> stream = views.selectById(Stream.of(1, 2))) {
+        try (Stream<OwnerView> stream = views.select().whereId(List.of(1, 2)).getResultStream()) {
             assertEquals(2, stream.count());
         }
-    }
-
-    @Test
-    public void testProjectionSelectByIdWithBatchSize() {
-        ProjectionRepository<OwnerView, Integer> views = orm.projection(OwnerView.class);
-        try (Stream<OwnerView> stream = views.selectById(Stream.of(1, 2, 3), 2)) {
-            assertEquals(3, stream.count());
-        }
-    }
-
-    @Test
-    public void testProjectionSelectByRef() {
-        ProjectionRepository<OwnerView, Integer> views = orm.projection(OwnerView.class);
-        try (Stream<OwnerView> stream = views.selectByRef(Stream.of(views.ref(1)))) {
-            assertEquals(1, stream.count());
-        }
-    }
-
-    @Test
-    public void testProjectionSelectByRefWithBatchSize() {
-        ProjectionRepository<OwnerView, Integer> views = orm.projection(OwnerView.class);
-        try (Stream<OwnerView> stream = views.selectByRef(Stream.of(views.ref(1), views.ref(2)), 1)) {
+        try (Stream<OwnerView> stream = views.select().whereRef(List.of(views.ref(1), views.ref(2))).getResultStream()) {
             assertEquals(2, stream.count());
         }
     }

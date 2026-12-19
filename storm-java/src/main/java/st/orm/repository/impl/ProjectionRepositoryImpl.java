@@ -214,26 +214,6 @@ public final class ProjectionRepositoryImpl<P extends Projection<ID>, ID> implem
     }
 
     @Override
-    public Stream<P> selectById(Stream<ID> ids) {
-        return core.selectById(ids);
-    }
-
-    @Override
-    public Stream<P> selectByRef(Stream<Ref<P>> refs) {
-        return core.selectByRef(refs);
-    }
-
-    @Override
-    public Stream<P> selectById(Stream<ID> ids, int batchSize) {
-        return core.selectById(ids, batchSize);
-    }
-
-    @Override
-    public Stream<P> selectByRef(Stream<Ref<P>> refs, int batchSize) {
-        return core.selectByRef(refs, batchSize);
-    }
-
-    @Override
     public long countById(Stream<ID> ids) {
         return core.countById(ids);
     }

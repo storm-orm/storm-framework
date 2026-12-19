@@ -192,6 +192,11 @@ public class BaseQueryBuilderTest {
         }
 
         @Override
+        public SubqueryTemplate subqueryTemplate() {
+            return delegate.subqueryTemplate();
+        }
+
+        @Override
         public QueryBuilder<T, R, ID> orderFirst(PredicateBuilder<? extends T, ?, ?> predicate) {
             return delegate.orderFirst(predicate);
         }

@@ -44,6 +44,7 @@ import st.orm.template.JoinBuilder;
 import st.orm.template.PredicateBuilder;
 import st.orm.template.Query;
 import st.orm.template.QueryBuilder;
+import st.orm.template.SubqueryTemplate;
 import st.orm.template.Template;
 import st.orm.template.Templates;
 import st.orm.template.TypedJoinBuilder;
@@ -228,6 +229,16 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
     @Override
     public QueryBuilder<T, R, ID> havingNotExists(QueryBuilder<?, ?, ?> subquery) {
         return new QueryBuilderImpl<>(core.havingNotExists(((QueryBuilderImpl<?, ?, ?>) subquery).core));
+    }
+
+    @Override
+    public SubqueryTemplate subqueryTemplate() {
+        return new SubqueryTemplate() {
+            @Override
+            public <X extends Data> QueryBuilder<X, ?, ?> subquery(Class<X> fromType, Template template) {
+                return new QueryBuilderImpl<>(core.subqueryTemplate().subquery(fromType, convert(template)));
+            }
+        };
     }
 
     /**
