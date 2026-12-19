@@ -20,7 +20,7 @@ The main Java API module. It provides the `ORMTemplate` entry point, repository 
 </dependency>
 ```
 
-**SQL templates:** A template is written inside `Templates.sql(...)`, with `${expression}` holes or `+` for its values. The Storm compiler plugin, `storm-java-compiler-plugin`, rewrites each call at compile time so that no value is concatenated into the SQL. See [String Templates](string-templates.md#java) for the rules and the setup.
+**SQL templates:** A template is written inside `Templates.sql(...)`, with `${expression}` holes or `+` for its values. The Storm compiler plugin, `storm-java-compiler-plugin`, rewrites each call at compile time so that no value is concatenated into the SQL. The template model is that of Java's string templates, so Storm takes the language feature as it is once Java delivers it; see [Built for Java String Templates](string-templates.md#built-for-java-string-templates). See [String Templates](string-templates.md#java) for the rules and the setup.
 
 ### storm-spring
 

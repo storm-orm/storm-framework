@@ -255,6 +255,10 @@ orm.query(sql("SELECT * FROM user WHERE email = ${email}"))
 
 Interpolated values like `email` are automatically converted to bind variables (`?`) in the generated SQL, preventing SQL injection.
 
+### What happens to `sql(...)` when Java gets string templates?
+
+Nothing has to change, and a template can move whenever you like. Storm's template model is the one of Java's string templates: a template is a value with fragments and values, and the library that receives it decides what happens to each value. When Java delivers the feature, Storm accepts the language's template value wherever it accepts a `sql(...)` template, with the same template elements and the same generated SQL. `sql(...)` keeps working next to it. The `${` of `sql(...)` is not a preference over the `\{` of string templates; it is the form that compiles on current Java versions. See [Built for Java String Templates](string-templates.md#built-for-java-string-templates).
+
 ### How do I handle pagination?
 
 Storm supports two strategies. **Offset-based pagination** uses `offset()` and `limit()` on the query builder, which translates directly to SQL `OFFSET` and `LIMIT`. This works well for small tables or when users need to jump to arbitrary page numbers.

@@ -36,6 +36,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -241,6 +243,233 @@ class StormTemplatePluginTest {
                 sql("SELECT * FROM ${sql(\\"SELECT ${name}\\")} x")""");
         assertEquals(List.of("SELECT * FROM ", " x"), template.fragments());
         assertEquals(List.of(List.of(List.of("SELECT ", ""), List.of("Alice"))), template.values());
+    }
+
+    @Test
+    void holesAtTheEdgesLeaveEmptyFragments() {
+        Template template = template("""
+                sql("${name} = ${age}")""");
+        assertEquals(List.of("", " = ", ""), template.fragments());
+        assertEquals(List.of("Alice", 18), template.values());
+    }
+
+    @Test
+    void adjacentValuesHaveAnEmptyFragmentBetweenThem() {
+        Template template = template("""
+                sql("${name}${age}" + name + age)""");
+        assertEquals(List.of("", "", "", "", ""), template.fragments());
+        assertEquals(List.of("Alice", 18, "Alice", 18), template.values());
+    }
+
+    @Test
+    void literalThatIsNotAStringIsAValue() {
+        Template template = template("""
+                sql("a " + 1 + " b " + 'c' + " d " + true + " e " + 1.5 + " f " + 2L + " g ${3} h ${'i'} j ${null}")""");
+        assertEquals(List.of("a ", " b ", " d ", " e ", " f ", " g ", " h ", " j ", ""), template.fragments());
+        assertEquals(Arrays.asList(1, 'c', true, 1.5, 2L, 3, 'i', null), template.values());
+    }
+
+    @Test
+    void stringLiteralInParenthesesOrInAHoleIsAValue() {
+        Template template = template("""
+                sql("name = " + ("Alice") + " OR name = ${\\"Bob\\"}")""");
+        assertEquals(List.of("name = ", " OR name = ", ""), template.fragments());
+        assertEquals(List.of("Alice", "Bob"), template.values());
+    }
+
+    @Test
+    void plusAlwaysJoinsPartsOfTheTemplate() {
+        Template trailing = template("""
+                sql("LIMIT " + age + 1 + " OFFSET " + (age + 1))""");
+        assertEquals(List.of("LIMIT ", "", " OFFSET ", ""), trailing.fragments());
+        assertEquals(List.of(18, 1, 19), trailing.values());
+        Template leading = template("""
+                sql(age + age + " = total")""");
+        assertEquals(List.of("", "", " = total"), leading.fragments());
+        assertEquals(List.of(18, 18), leading.values());
+    }
+
+    @Test
+    void operandKeepsOperatorsThatBindTighterThanPlus() {
+        Template template = template("""
+                sql("a " + age * 2 + " b " + -age + " c " + (Object) name + " d " + (age > 1 ? name : ACTIVE))""");
+        assertEquals(List.of("a ", " b ", " c ", " d ", ""), template.fragments());
+        assertEquals(List.of(36, -18, "Alice", "Alice"), template.values());
+    }
+
+    @Test
+    void textBlocksAndLiteralsConcatenate() {
+        Template template = template("""
+                sql(\"""
+                        SELECT *
+                        FROM user
+                        \""" + "WHERE name = " + name + \"""
+
+                        AND age = ${age}\""")""");
+        assertEquals(List.of("SELECT *\nFROM user\nWHERE name = ", "\nAND age = ", ""), template.fragments());
+        assertEquals(List.of("Alice", 18), template.values());
+    }
+
+    @Test
+    void escapeSequencesAreSqlText() {
+        Template literal = template("""
+                sql("a\\tb\\n'c' \\"d\\" \\\\ e\\u00e9 ${name}")""");
+        assertEquals(List.of("a\tb\n'c' \"d\" \\ eé ", ""), literal.fragments());
+        assertEquals(List.of("Alice"), literal.values());
+        Template textBlock = template("""
+                sql(\"""
+                        SELECT ${name} \\
+                        FROM x\\s
+                        \""")""");
+        assertEquals(List.of("SELECT ", " FROM x \n"), textBlock.fragments());
+        assertEquals(List.of("Alice"), textBlock.values());
+    }
+
+    @Test
+    void dollarAndBracesOutsideAHoleAreText() {
+        Template template = template("""
+                sql("$1 a$b $ {x} } { $$ ${name} $")""");
+        assertEquals(List.of("$1 a$b $ {x} } { $$ ", " $"), template.fragments());
+        assertEquals(List.of("Alice"), template.values());
+    }
+
+    @Test
+    void holeSpansLinesAndTakesEveryExpressionForm() {
+        Template template = template("""
+                sql(\"""
+                        a ${
+                            name
+                                .toUpperCase()
+                        } b ${(Object) age} c ${new int[] {1, 2}.length} d ${List.<String>of(name)}
+                        e ${switch (age) { case 18 -> "adult"; default -> "other"; }}
+                        f ${name instanceof String text ? text.length() : 0} g ${"%" + name + "%"}
+                        h ${String.valueOf(new char[] {'{', '}'})}\""")""");
+        assertEquals(List.of("a ", " b ", " c ", " d ", "\ne ", "\nf ", " g ", "\nh ", ""), template.fragments());
+        assertEquals(List.of("ALICE", 18, 2, List.of("Alice"), "adult", 5, "%Alice%", "{}"), template.values());
+    }
+
+    @Test
+    void commentsAndLineBreaksBetweenOperandsAreNotPartOfTheTemplate() {
+        Template template = template("""
+                sql("a " // The name.
+                        + name /* and the age */ + " b "
+                        + age)""");
+        assertEquals(List.of("a ", " b ", ""), template.fragments());
+        assertEquals(List.of("Alice", 18), template.values());
+    }
+
+    @Test
+    void templateWithManyValuesKeepsTheirOrder() {
+        List<Integer> numbers = IntStream.range(0, 500).boxed().toList();
+        String holes = numbers.stream().map(number -> "${" + number + "},").collect(Collectors.joining());
+        Template template = template("sql(\"" + holes + "\")");
+        assertEquals(501, template.fragments().size());
+        assertEquals(numbers, template.values());
+    }
+
+    @Test
+    void valuesAreEvaluatedOnceInTheOrderTheyAreWritten() {
+        Result result = compile(new Source("app/Sample.java", """
+                package app;
+
+                import static st.orm.template.Templates.sql;
+
+                public class Sample {
+                    private static int count;
+
+                    private static int next() {
+                        return ++count;
+                    }
+
+                    public static Object template() {
+                        return sql("a ${next()} b " + next() + " c ${next()} d " + (next() + 10) + sql("e ${next()}"));
+                    }
+                }
+                """));
+        Template template = result.template("app.Sample");
+        assertEquals(List.of("a ", " b ", " c ", " d ", "", ""), template.fragments());
+        assertEquals(List.of(1, 2, 3, 14, List.of(List.of("e ", ""), List.of(5))), template.values());
+    }
+
+    @Test
+    void templateIsRewrittenWhereverAnExpressionIsWritten() {
+        Result result = compile(new Source("app/Sample.java", """
+                package app;
+
+                import static st.orm.template.Templates.sql;
+
+                import java.util.List;
+                import java.util.function.Supplier;
+
+                public class Sample {
+                    static final Object CONSTANT = sql("constant ${1}");
+
+                    final Object field = sql("field ${2}");
+                    final Object assigned;
+
+                    {
+                        assigned = sql("initializer ${3}");
+                    }
+
+                    record Holder(int id) {
+                        Object template() {
+                            return sql("record ${4}");
+                        }
+                    }
+
+                    enum Kind {
+                        FIRST(sql("enum ${5}"));
+
+                        final Object value;
+
+                        Kind(Object value) {
+                            this.value = value;
+                        }
+                    }
+
+                    interface Origin {
+                        default Object template() {
+                            return sql("interface ${6}");
+                        }
+                    }
+
+                    public static Object template() {
+                        Sample sample = new Sample();
+                        Supplier<Object> lambda = () -> sql("lambda ${7}");
+                        Supplier<Object> anonymous = new Supplier<>() {
+                            @Override
+                            public Object get() {
+                                return sql("anonymous ${8}");
+                            }
+                        };
+                        class Local {
+                            Object template() {
+                                return sql("local ${9}");
+                            }
+                        }
+                        int choice = 1;
+                        Object switched = switch (choice) {
+                            case 1 -> sql("switch ${10}");
+                            default -> sql("default ${0}");
+                        };
+                        Object conditional = choice == 1 ? sql("conditional ${11}") : sql("other ${0}");
+                        Object[] array = {sql("array ${12}")};
+                        Object argument = List.of(sql("argument ${13}")).get(0);
+                        var inferred = sql("var ${14}");
+                        return sql("all " + List.of(
+                                CONSTANT, sample.field, sample.assigned, new Holder(1).template(), Kind.FIRST.value,
+                                new Origin() {}.template(), lambda.get(), anonymous.get(), new Local().template(),
+                                switched, conditional, array[0], argument, inferred));
+                    }
+                }
+                """));
+        List<String> places = List.of("constant", "field", "initializer", "record", "enum", "interface", "lambda",
+                "anonymous", "local", "switch", "conditional", "array", "argument", "var");
+        List<Object> expected = new ArrayList<>();
+        for (String place : places) {
+            expected.add(List.of(List.of(place + " ", ""), List.of(expected.size() + 1)));
+        }
+        assertEquals(List.of(expected), result.template("app.Sample").values());
     }
 
     // Recognizing the call.
@@ -507,6 +736,25 @@ class StormTemplatePluginTest {
         assertEquals("sql(...) has no string literal. SQL text is written as string literals; everything else is "
                 + "bound as a value.", error.getMessage(null));
         assertPosition(source, "name)", error);
+    }
+
+    @Test
+    void conditionalBetweenLiteralsIsAnError() {
+        Diagnostic<? extends JavaFileObject> error = onlyError(compile(sample("""
+                sql(age > 1 ? "a ${name}" : "b")""")));
+        assertTrue(error.getMessage(null).startsWith("sql(...) has no string literal."));
+    }
+
+    @Test
+    void methodCallThatBuildsTheTextIsAnError() {
+        for (String expression : List.of(
+                "sql(\"a %s\".formatted(name))",
+                "sql(String.format(\"a %s\", name))",
+                "sql(\"a \".concat(name))",
+                "sql(new StringBuilder(\"a \").append(name).toString())")) {
+            Diagnostic<? extends JavaFileObject> error = onlyError(compile(sample(expression)));
+            assertTrue(error.getMessage(null).startsWith("sql(...) has no string literal."), expression);
+        }
     }
 
     @Test

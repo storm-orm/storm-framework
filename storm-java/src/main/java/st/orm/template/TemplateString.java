@@ -30,6 +30,10 @@ import st.orm.core.template.TemplateBuilder;
  * <p>The template engine never concatenates a value into the SQL. A type expands to its columns, a metamodel field
  * resolves to its column and everything else becomes a bind variable.
  *
+ * <p>This is the model of Java's string templates (JEP 430): a template is not a string but a value that keeps its
+ * text and its values apart, and the library that receives it decides what happens to each value. Storm is designed
+ * to accept the template value of the language, with the same fragments and values, once Java delivers the feature.
+ *
  * <p>Application code does not create a template itself; it writes one with {@link Templates#sql(String)}:
  *
  * <pre>{@code

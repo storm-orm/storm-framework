@@ -13,6 +13,8 @@ Storm's SQL template engine accepts a template consisting of **fragments** (the 
 
 Kotlin has string interpolation built in and Java does not. Storm gives both languages the same template model through a compiler plugin per language.
 
+This is the model of Java's own string templates: a template is a value that keeps its text and its values apart, and the library that receives it decides what to do with each value. Storm is designed to take the language feature as it is once Java delivers it. See [Built for Java String Templates](#built-for-java-string-templates).
+
 | | Kotlin | Java |
 |---|---|---|
 | **Syntax** | `$variable` or `${expression}` in a template lambda | `${expression}` or `+` inside `sql(...)` |
@@ -228,6 +230,34 @@ UserRepository.java:42: error: cannot find symbol
                                  ^
   symbol:   variable emial
 ```
+
+### Built for Java String Templates
+
+Java previewed string templates in JDK 21 and 22 ([JEP 430](https://openjdk.org/jeps/430), [JEP 459](https://openjdk.org/jeps/459)) and withdrew the feature to redesign it. Storm's template engine was written for that feature and follows its design philosophy point by point. `sql(...)` is how a template is written until the language has a syntax for it.
+
+| String templates | Storm |
+|---|---|
+| A template is not a string. It is a value that holds the literal text as fragments and the results of the embedded expressions as values. | A `TemplateString` holds exactly that: `fragments()` and `values()`, with one more fragment than values. |
+| Nothing is interpolated implicitly. The library that receives the template combines the two, and it can validate and transform every value on the way. | The template engine receives fragments and values apart. A type expands to its columns, a metamodel field resolves to its column, and every other value becomes a bind variable. |
+| The result does not have to be a string. | A template becomes a prepared statement with bind variables, never a concatenated SQL string. |
+| An embedded expression is an ordinary Java expression that the compiler resolves and type-checks. Expressions are evaluated once, from left to right. | A hole and an operand of `+` are compiled as ordinary Java expressions and are evaluated once, in the order they are written. |
+| Safety follows from the structure of the template and not from the care of the developer. | There is no way to write a value into the SQL text of `sql(...)`. Text that should bypass this is marked with `unsafe(...)`. |
+
+**Why `${` and not `\{`.** The Java language designers chose `\{expression}` for string templates, and Storm fully supports that choice. `\{` is not valid in a string today, so it can never change the meaning of an existing string, and it shows at a glance that the text is a template. `${`, on the other hand, is ordinary text that existing strings already contain. Storm's `${` is not a preference over `\{`. It follows from having to compile on the Java versions that exist: without string templates, the compiler rejects `\{` as an illegal escape sequence before a compiler plugin gets to see the file, so `${` is the form that works on every supported Java version. The cost of that is visible in `sql(...)` itself, which needs `\\${` to write a literal `${`.
+
+String templates are the feature Storm's Java API is ultimately meant for. `sql(...)` is the closest form that today's Java allows, not a replacement for it.
+
+Because the model is the same, the language feature needs no new concepts in Storm. When Java delivers string templates, Storm accepts the language's template value wherever it accepts a `TemplateString` today, and passes its fragments and values to the same engine. Template elements such as `from(...)`, `table(...)` and `unsafe(...)`, the SQL that is generated and the values that are bound stay as they are. A template then moves from `sql(...)` to the language syntax by rewriting how it is written, and nothing else:
+
+```java
+// Today.
+orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE ${User_.email} = ${email}"));
+
+// With the syntax of the JDK 21 preview. The final syntax can differ; the fragments and values do not.
+orm.query(RAW."SELECT \{User.class} FROM \{User.class} WHERE \{User_.email} = \{email}");
+```
+
+`sql(...)` and the compiler plugin keep working next to the language feature, so a code base can move one template at a time.
 
 ### Holes and Concatenation
 

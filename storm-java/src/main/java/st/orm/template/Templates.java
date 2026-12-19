@@ -1502,6 +1502,10 @@ public interface Templates {
      * users.select().where(sql(User_.name + " = " + name));
      * }</pre>
      *
+     * <p>The template follows the model of Java's string templates (JEP 430): fragments and values are kept apart,
+     * each expression is evaluated once in the order it is written, and nothing is interpolated into the text. A
+     * template written here holds the same fragments and values as its counterpart in the language syntax.
+     *
      * <p>The top-level {@code +} always joins parts of the template, so arithmetic on a value is parenthesized:
      * {@code sql("... LIMIT " + (limit + 1))}. A backslash keeps <code>${</code> text: <code>\\${</code> in the
      * source stands for the two characters <code>${</code>.
