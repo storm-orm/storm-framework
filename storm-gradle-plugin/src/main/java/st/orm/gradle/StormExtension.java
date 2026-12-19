@@ -23,9 +23,8 @@ import org.gradle.api.provider.Property;
  * <pre>{@code
  * storm {
  *     metamodel.set(true)               // generate the compile-time metamodel (default true)
- *     compilerPlugin.set(true)          // Kotlin only: apply the Storm compiler plugin (default true)
- *     compilerPluginVariant.set("2.4")  // override the auto-detected Kotlin variant
- *     javaPreview.set(true)             // Java only: --enable-preview flags (default true)
+ *     compilerPlugin.set(true)          // apply the Storm compiler plugin (default true)
+ *     compilerPluginVariant.set("2.4")  // Kotlin only: override the auto-detected Kotlin variant
  * }
  * }</pre>
  */
@@ -49,10 +48,13 @@ public abstract class StormExtension {
     public abstract Property<Boolean> getMetamodel();
 
     /**
-     * Whether to add the Storm Kotlin compiler plugin, which makes string interpolations inside SQL template
-     * lambdas injection-safe automatically. Kotlin projects only. Default {@code true}.
+     * Whether to add the Storm compiler plugin, which keeps the values of a SQL template out of its SQL text.
+     * Kotlin projects get the compiler-plugin variant for their Kotlin version. Java projects get
+     * {@code storm-java-compiler-plugin} on every source set's processor configuration, and their Java
+     * compilation runs in a JVM of its own with the {@code --add-exports} options the plugin needs. Default
+     * {@code true}.
      *
-     * @return whether the Kotlin compiler plugin is added.
+     * @return whether the compiler plugin is added.
      */
     public abstract Property<Boolean> getCompilerPlugin();
 
@@ -63,12 +65,4 @@ public abstract class StormExtension {
      * @return the compiler-plugin variant to use instead of the auto-detected one.
      */
     public abstract Property<String> getCompilerPluginVariant();
-
-    /**
-     * Whether to add {@code --enable-preview} to Java compilation, tests, execution, and javadoc generation,
-     * required by storm-java21's String Templates on JDK 21. Java projects only. Default {@code true}.
-     *
-     * @return whether preview features are enabled for Java compilation, tests, execution, and javadoc.
-     */
-    public abstract Property<Boolean> getJavaPreview();
 }

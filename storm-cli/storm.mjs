@@ -2673,8 +2673,8 @@ async function setup() {
   const languages = await checkbox({
     message: 'Which language(s) does this project use?',
     choices: [
-      { name: 'Kotlin',                                  value: 'kotlin', checked: true },
-      { name: 'Java (requires --enable-preview on JDK 21)', value: 'java' },
+      { name: 'Kotlin', value: 'kotlin', checked: true },
+      { name: 'Java',   value: 'java' },
     ],
   });
 

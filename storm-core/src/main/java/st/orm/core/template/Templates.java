@@ -90,9 +90,9 @@ import st.orm.core.template.impl.Subqueryable;
  * {@link BindVars}.</p>
  * <pre>{@code
  * User user = ...;
- * ORM(dataSource).query(RAW."""
- *         INSERT INTO \{User.class}
- *         VALUES \{user}""");
+ * ORM(dataSource).query(sql("""
+ *         INSERT INTO ${User.class}
+ *         VALUES ${user}"""));
  * }</pre>
  *
  * <h3>Read</h3>
@@ -101,10 +101,10 @@ import st.orm.core.template.impl.Subqueryable;
  * underling JDBC or JPA system as variable. The results can also be retrieved as a stream of objects by using
  * {@link Query#getResultStream(Class)}.</p>
  * <pre>{@code
- * List<User> users = ORM(dataSource).query(RAW."""
- *         SELECT \{User.class}
- *         FROM \{User.class}
- *         WHERE \{User.class}.city_id = \{1}""")
+ * List<User> users = ORM(dataSource).query(sql("""
+ *         SELECT ${User.class}
+ *         FROM ${User.class}
+ *         WHERE ${User.class}.city_id = ${1}"""))
  *     .getResultList(User.class);
  * }</pre>
  *
@@ -114,10 +114,10 @@ import st.orm.core.template.impl.Subqueryable;
  * array or list of objects. Alternatively, updates can be executed in batch mode by using {@link BindVars}.</p>
  * <pre>{@code
  * User user = ...;
- * ORM(dataSource).query(RAW."""
- *         UPDATE \{User.class}
- *         SET \{user}
- *         WHERE \{user}""");
+ * ORM(dataSource).query(sql("""
+ *         UPDATE ${User.class}
+ *         SET ${user}
+ *         WHERE ${user}"""));
  * }</pre>
  *
  * <h3>Delete</h3>
@@ -127,9 +127,9 @@ import st.orm.core.template.impl.Subqueryable;
  * {@link BindVars}.</p>
  * <pre>{@code
  * User user = ...;
- * ORM(dataSource).query(RAW."""
- *         DELETE FROM \{User.class}
- *         WHERE \{user}""");
+ * ORM(dataSource).query(sql("""
+ *         DELETE FROM ${User.class}
+ *         WHERE ${user}"""));
  * }</pre>
  **
  * <h2>Howto start</h2>
@@ -173,15 +173,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT \{select(MyTable.class)}
-     * FROM \{from(MyTable.class)}
+     * SELECT ${select(MyTable.class)}
+     * FROM ${from(MyTable.class)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine
      * automatically detects that a SELECT element is required based on its placement in the query:
      * <pre>{@code
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
      * }</pre>
      *
      * @param table the {@link Class} object representing the table record.
@@ -201,15 +201,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT \{select(MyTable.class, NESTED)}
-     * FROM \{from(MyTable.class)}
+     * SELECT ${select(MyTable.class, NESTED)}
+     * FROM ${from(MyTable.class)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine
      * automatically detects that a SELECT element is required based on its placement in the query:
      * <pre>{@code
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
      * }</pre>
      *
      * @param table the {@link Class} object representing the table record.
@@ -231,16 +231,16 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT \{select(MyTable.class)}
-     * FROM \{from(MyTable.class, true)}
+     * SELECT ${select(MyTable.class)}
+     * FROM ${from(MyTable.class, true)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. In this case, {@code autoJoin}
      * defaults to {@code false}. The SQL template engine automatically detects that a FROM element is required
      * based on its placement in the query:
      * <pre>{@code
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
      * }</pre>
      *
      * @param table the {@link Class} object representing the table record.
@@ -261,8 +261,8 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT \{select(Table.class)}
-     * FROM \{from(MyTable.class, "t", true)}
+     * SELECT ${select(Table.class)}
+     * FROM ${from(MyTable.class, "t", true)}
      * }</pre>
      *
      * @param table the {@link Class} object representing the table record.
@@ -283,8 +283,8 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT \{select(Table.class)}
-     * FROM \{from(RAW."SELECT column_a, column_b FROM table", "t")}
+     * SELECT ${select(Table.class)}
+     * FROM ${from(sql("SELECT column_a, column_b FROM table"), "t")}
      * }</pre>
      *
      * <p>In this context, the alias is mandatory and auto-joining of foreign keys is not applicable.</p>
@@ -305,15 +305,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * INSERT INTO \{insert(MyTable.class)}
-     * VALUES \{values(entity)}
+     * INSERT INTO ${insert(MyTable.class)}
+     * VALUES ${values(entity)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects that
      * an INSERT element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{entity}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${entity}
      * }</pre>
      *
      * <p>Here, {@code entity} is an instance of the {@code Table} class containing the values to be inserted.
@@ -332,15 +332,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * INSERT INTO \{insert(MyTable.class)}
-     * VALUES \{values(entity)}
+     * INSERT INTO ${insert(MyTable.class)}
+     * VALUES ${values(entity)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects that
      * an INSERT element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{entity}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${entity}
      * }</pre>
      *
      * <p>Here, {@code entity} is an instance of the {@code Table} class containing the values to be inserted.
@@ -364,15 +364,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{values(entity1, entity2)}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${values(entity1, entity2)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically
      * detects that a VALUES element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{new Data[] {entity1, entity2}}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${new Data[] {entity1, entity2}}
      * }</pre>
      *
      * <p>Here, {@code entity1}, {@code entity2}, etc., are instances of the {@code Data} class containing
@@ -397,15 +397,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{values(entity1, entity2)}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${values(entity1, entity2)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically
      * detects that a VALUES element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{new Data[] {entity1, entity2}}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${new Data[] {entity1, entity2}}
      * }</pre>
      *
      * <p>Here, {@code entity1}, {@code entity2}, etc., are instances of the {@code Data} class containing
@@ -427,15 +427,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{values(records)}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${values(records)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically
      * detects that a VALUES element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{records}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${records}
      * }</pre>
      *
      * <p>Here, {@code records} is an {@link Iterable} of {@code Data} instances containing
@@ -457,15 +457,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{values(records)}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${values(records)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically
      * detects that a VALUES element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{records}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${records}
      * }</pre>
      *
      * <p>Here, {@code records} is an {@link Iterable} of {@code Data} instances containing
@@ -491,9 +491,9 @@ public interface Templates {
      * <p>Example usage in a batch insertion scenario:
      * <pre>{@code
      * var bindVars = orm.createBindVars();
-     * try (var query = orm.query(RAW."""
-     *         INSERT INTO \{MyTable.class}
-     *         VALUES \{values(bindVars)}""").prepare()) {
+     * try (var query = orm.query(sql("""
+     *         INSERT INTO ${MyTable.class}
+     *         VALUES ${values(bindVars)}""")).prepare()) {
      *     records.forEach(query::addBatch);
      *     query.executeBatch();
      * }
@@ -502,8 +502,8 @@ public interface Templates {
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically
      * detects that a VALUES element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{bindVars}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${bindVars}
      * }</pre>
      *
      * <p>In this example, {@code bindVars} is a {@link BindVars} instance created by the ORM. The {@code records} are
@@ -526,9 +526,9 @@ public interface Templates {
      * <p>Example usage in a batch insertion scenario:
      * <pre>{@code
      * var bindVars = orm.createBindVars();
-     * try (var query = orm.query(RAW."""
-     *         INSERT INTO \{MyTable.class}
-     *         VALUES \{values(bindVars)}""").prepare()) {
+     * try (var query = orm.query(sql("""
+     *         INSERT INTO ${MyTable.class}
+     *         VALUES ${values(bindVars)}""")).prepare()) {
      *     records.forEach(query::addBatch);
      *     query.executeBatch();
      * }
@@ -537,8 +537,8 @@ public interface Templates {
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically
      * detects that a VALUES element is required based on its placement in the query:
      * <pre>{@code
-     * INSERT INTO \{MyTable.class}
-     * VALUES \{bindVars}
+     * INSERT INTO ${MyTable.class}
+     * VALUES ${bindVars}
      * }</pre>
      *
      * <p>In this example, {@code bindVars} is a {@link BindVars} instance created by the ORM. The {@code records} are
@@ -562,17 +562,17 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * UPDATE \{update(MyTable.class)}
-     * SET \{set(record)}
-     * WHERE \{where(record)}
+     * UPDATE ${update(MyTable.class)}
+     * SET ${set(record)}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects that
      * an UPDATE element is required based on its placement in the query:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{record}
-     * WHERE \{record}
+     * UPDATE ${MyTable.class}
+     * SET ${record}
+     * WHERE ${record}
      * }</pre>
      *
      * <p>Here, {@code record} is an instance of the {@code Data} class containing the values to be updated.
@@ -593,9 +593,9 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * UPDATE \{update(MyTable.class, "t")}
-     * SET \{set(record)}
-     * WHERE \{where(record)}
+     * UPDATE ${update(MyTable.class, "t")}
+     * SET ${set(record)}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * <p>Here, {@code record} is an instance of the {@code Data} class containing the values to be updated.
@@ -616,17 +616,17 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{set(record)}
-     * WHERE \{where(record)}
+     * UPDATE ${MyTable.class}
+     * SET ${set(record)}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects
      * that a SET element is required based on its placement in the query:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{record}
-     * WHERE \{record}
+     * UPDATE ${MyTable.class}
+     * SET ${record}
+     * WHERE ${record}
      * }</pre>
      *
      * <p>Here, {@code record} is an instance of the {@code Data} class containing the values to be set.
@@ -646,17 +646,17 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{set(record)}
-     * WHERE \{where(record)}
+     * UPDATE ${MyTable.class}
+     * SET ${set(record)}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects
      * that a SET element is required based on its placement in the query:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{record}
-     * WHERE \{record}
+     * UPDATE ${MyTable.class}
+     * SET ${record}
+     * WHERE ${record}
      * }</pre>
      *
      * <p>Here, {@code record} is an instance of the {@code Data} class containing the values to be set.
@@ -680,10 +680,10 @@ public interface Templates {
      * <p>Example usage in a batch update scenario:
      * <pre>{@code
      * var bindVars = orm.createBindVars();
-     * try (var query = orm.query(RAW."""
-     *         UPDATE \{MyTable.class}
-     *         SET \{set(bindVars)}
-     *         WHERE \{where(bindVars)}""").prepare()) {
+     * try (var query = orm.query(sql("""
+     *         UPDATE ${MyTable.class}
+     *         SET ${set(bindVars)}
+     *         WHERE ${where(bindVars)}""")).prepare()) {
      *     records.forEach(query::addBatch);
      *     query.executeBatch();
      * }
@@ -692,9 +692,9 @@ public interface Templates {
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects that
      * an UPDATE element is required based on its placement in the query:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{record}
-     * WHERE \{record}
+     * UPDATE ${MyTable.class}
+     * SET ${record}
+     * WHERE ${record}
      * }</pre>
      *
      * <p>In this example, {@code bindVars} is a {@link BindVars} instance created by the ORM. The {@code records} are
@@ -717,10 +717,10 @@ public interface Templates {
      * <p>Example usage in a batch update scenario:
      * <pre>{@code
      * var bindVars = orm.createBindVars();
-     * try (var query = orm.query(RAW."""
-     *         UPDATE \{MyTable.class}
-     *         SET \{set(bindVars)}
-     *         WHERE \{where(bindVars)}""").prepare()) {
+     * try (var query = orm.query(sql("""
+     *         UPDATE ${MyTable.class}
+     *         SET ${set(bindVars)}
+     *         WHERE ${where(bindVars)}""")).prepare()) {
      *     records.forEach(query::addBatch);
      *     query.executeBatch();
      * }
@@ -729,9 +729,9 @@ public interface Templates {
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects that
      * an UPDATE element is required based on its placement in the query:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{record}
-     * WHERE \{record}
+     * UPDATE ${MyTable.class}
+     * SET ${record}
+     * WHERE ${record}
      * }</pre>
      *
      * <p>In this example, {@code bindVars} is a {@link BindVars} instance created by the ORM. The {@code records} are
@@ -764,17 +764,17 @@ public interface Templates {
      *
      * <p>Example usage with primary key values:
      * <pre>{@code
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{where(listOfIds)}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(listOfIds)}
      * }</pre>
      *
      * <p>Example usage with records:
      * <pre>{@code
      * List<Table> entities = List.of(entity1, entity2);
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{where(entities)}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(entities)}
      * }</pre>
      *
      * <p>In this example, the query selects all entries in {@code Table} that are linked to any of the otherTables in the
@@ -785,18 +785,18 @@ public interface Templates {
      * a WHERE element is required based on its placement in the query:
      * <pre>{@code
      * List<Table> entities = List.of(entity1, entity2);
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{entities}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${entities}
      * }</pre>
      *
      * <p>As per the resolution rules:
      * <ul>
-     *   <li>If {@code \{entities}}, or any other primitive or object, is placed after WHERE the SQL template engine
+     *   <li>If {@code ${entities}}, or any other primitive or object, is placed after WHERE the SQL template engine
      *   resolves it into a WHERE element.</li>
-     *   <li>If {@code \{entities}}, or any other primitive or object, is placed after keywords like VALUES, SET, the SQL
+     *   <li>If {@code ${entities}}, or any other primitive or object, is placed after keywords like VALUES, SET, the SQL
      *   template engine resolves it into the appropriate element (e.g., VALUES element, SET element).</li>
-     *   <li>If {@code \{entities}} is not in such a placement, it is resolved into a param element.</li>
+     *   <li>If {@code ${entities}} is not in such a placement, it is resolved into a param element.</li>
      * </ul>
      *
      * @param it an {@link Iterable} of values or records to match against the primary key(s) or foreign keys.
@@ -824,17 +824,17 @@ public interface Templates {
      *
      * <p>Example usage with a primary key value:
      * <pre>{@code
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{where(id)}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(id)}
      * }</pre>
      *
      * <p>Example usage with a record:
      * <pre>{@code
      * Table entity = ...;
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{where(otherTable)}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(otherTable)}
      * }</pre>
      *
      * <p>In this example, the query selects all entries in {@code Table} that are linked to the specified {@code otherTable}.
@@ -843,18 +843,18 @@ public interface Templates {
      * a WHERE element is required based on its placement in the query:
      * <pre>{@code
      * Table entity = ...;
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{entity}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${entity}
      * }</pre>
      *
      * <p>As per the resolution rules:
      * <ul>
-     *   <li>If {@code \{entity}}, or any other primitive or object, is placed after WHERE the SQL template engine
+     *   <li>If {@code ${entity}}, or any other primitive or object, is placed after WHERE the SQL template engine
      *   resolves it into a WHERE element.</li>
-     *   <li>If {@code \{entity}}, or any other primitive or object, is placed after keywords like VALUES, SET, the SQL
+     *   <li>If {@code ${entity}}, or any other primitive or object, is placed after keywords like VALUES, SET, the SQL
      *   template engine resolves it into the appropriate element (e.g., VALUES element, SET element).</li>
-     *   <li>If {@code \{entity}} is not in such a placement, it is resolved into a param element.</li>
+     *   <li>If {@code ${entity}} is not in such a placement, it is resolved into a param element.</li>
      * </ul>
      *
      * @param o the value or record to match against the primary key or foreign key.
@@ -876,9 +876,9 @@ public interface Templates {
      *
      * <p>Example usage with primary keys:
      * <pre>{@code
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{where(MyTable_.otherTable.id, Operator.IN, listOfIds)}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(MyTable_.otherTable.id, Operator.IN, listOfIds)}
      * }</pre>
      *
      * <p>In this example, {@code listOfIds} contains the primary key values of the {@code MyTable} records,
@@ -887,9 +887,9 @@ public interface Templates {
      * <p>Example usage with records:
      * <pre>{@code
      * List<MyTable> entities = ...;
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{where(MyTable_.otherTable, Operator.IN, entities)}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(MyTable_.otherTable, Operator.IN, entities)}
      * }</pre>
      *
      * <p>In this example, {@code entities} is a list of {@code MyTable} records. The query matches entries in
@@ -916,9 +916,9 @@ public interface Templates {
      *
      * <p>Example usage with primary keys:
      * <pre>{@code
-     * SELECT \{MyTable.class}
-     * FROM \{MyTable.class}
-     * WHERE \{where(MyTable_.otherTable.id, Operator.BETWEEN, 1, 10)}
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(MyTable_.otherTable.id, Operator.BETWEEN, 1, 10)}
      * }</pre>
      *
      * <p>In this example, the query selects all entries in {@code Table} where the associated {@code MyTable}
@@ -944,10 +944,10 @@ public interface Templates {
      * <p>Example usage in a batch operation:
      * <pre>{@code
      * var bindVars = orm.createBindVars();
-     * try (var query = orm.query(RAW."""
-     *         UPDATE \{MyTable.class}
-     *         SET \{bindVars}
-     *         WHERE \{where(bindVars)}""").prepare()) {
+     * try (var query = orm.query(sql("""
+     *         UPDATE ${MyTable.class}
+     *         SET ${bindVars}
+     *         WHERE ${where(bindVars)}""")).prepare()) {
      *     records.forEach(query::addBatch);
      *     query.executeBatch();
      * }
@@ -959,9 +959,9 @@ public interface Templates {
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects that
      * a WHERE element is required based on its placement in the query:
      * <pre>{@code
-     * UPDATE \{MyTable.class}
-     * SET \{bindVars}
-     * WHERE \{bindVars}
+     * UPDATE ${MyTable.class}
+     * SET ${bindVars}
+     * WHERE ${bindVars}
      * }</pre>
      *
      * @param bindVars the {@link BindVars} instance used for binding variables in the WHERE clause; must not be
@@ -996,15 +996,15 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * DELETE \{delete(MyTable.class)} FROM \{from(MyTable.class)}
-     * WHERE \{where(record)}
+     * DELETE ${delete(MyTable.class)} FROM ${from(MyTable.class)}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. The SQL template engine automatically detects that
      * a DELETE element is required based on its placement in the query:
      * <pre>{@code
-     * DELETE \{MyTable.class} FROM \{MyTable.class}
-     * WHERE \{record}
+     * DELETE ${MyTable.class} FROM ${MyTable.class}
+     * WHERE ${record}
      * }</pre>
      *
      * <p>Here, {@code record} is an instance of the {@link Data} class containing the criteria for deletion.
@@ -1013,8 +1013,8 @@ public interface Templates {
      * necessary, or even disallowed; the DELETE statement is usually constructed with only a FROM clause:</p>
      *
      * <pre>{@code
-     * DELETE FROM \{from(MyTable.class)}
-     * WHERE \{where(record)}
+     * DELETE FROM ${from(MyTable.class)}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * @param table the {@link Class} object representing the table record.
@@ -1033,8 +1033,8 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * DELETE \{delete(MyTable.class, "t")} FROM \{from(MyTable.class, "t")}
-     * WHERE \{where(record)}
+     * DELETE ${delete(MyTable.class, "t")} FROM ${from(MyTable.class, "t")}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * <p>Here, {@code record} is an instance of the {@link Data} class containing the criteria for deletion.
@@ -1043,8 +1043,8 @@ public interface Templates {
      * is not necessary; the DELETE statement can be constructed with only a FROM clause and an alias:</p>
      *
      * <pre>{@code
-     * DELETE FROM \{from(MyTable.class, "t")}
-     * WHERE \{where(record)}
+     * DELETE FROM ${from(MyTable.class, "t")}
+     * WHERE ${where(record)}
      * }</pre>
      *
      * @param table the {@link Class} object representing the table record.
@@ -1064,29 +1064,29 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT * FROM \{table(MyTable.class)}
+     * SELECT * FROM ${table(MyTable.class)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation. If the SQL template engine cannot resolve
-     * {@code \{MyTable.class}} into a specific element based on its placement in the query (e.g., after SELECT, FROM, etc.),
+     * {@code ${MyTable.class}} into a specific element based on its placement in the query (e.g., after SELECT, FROM, etc.),
      * it will default to creating a Table element:
      * <pre>{@code
-     * ... \{MyTable.class} ...
+     * ... ${MyTable.class} ...
      * }</pre>
      *
-     * <p>However, if {@code \{MyTable.class}} is followed by a dot {@code '.'}, the SQL template engine will resolve it into an
+     * <p>However, if {@code ${MyTable.class}} is followed by a dot {@code '.'}, the SQL template engine will resolve it into an
      * alias element, representing the alias of the table in the query:
      * <pre>{@code
-     * SELECT \{MyTable.class}.column_name FROM \{MyTable.class}
+     * SELECT ${MyTable.class}.column_name FROM ${MyTable.class}
      * }</pre>
      *
      * <p>As per the resolution rules:
      * <ul>
-     *   <li>If {@code \{MyTable.class}} is placed after keywords like SELECT, FROM, INSERT INTO, UPDATE, or DELETE,
+     *   <li>If {@code ${MyTable.class}} is placed after keywords like SELECT, FROM, INSERT INTO, UPDATE, or DELETE,
      *       the SQL template engine resolves it into the appropriate element (e.g., SELECT element, FROM element).</li>
-     *   <li>If {@code \{MyTable.class}} is not in such a placement and is not followed by a dot {@code '.'},
+     *   <li>If {@code ${MyTable.class}} is not in such a placement and is not followed by a dot {@code '.'},
      *       it is resolved into a table element.</li>
-     *   <li>If {@code \{MyTable.class}} is followed by a dot {@code '.'}, it is resolved into an alias element.</li>
+     *   <li>If {@code ${MyTable.class}} is followed by a dot {@code '.'}, it is resolved into an alias element.</li>
      * </ul>
      *
      * @param table the {@link Class} object representing the table record.
@@ -1105,12 +1105,12 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT * FROM \{table(MyTable.class, "t")}
+     * SELECT * FROM ${table(MyTable.class, "t")}
      * }</pre>
      *
      * <p>You can refer to the table alias in your query as follows:
      * <pre>{@code
-     * SELECT \{alias(MyTable.class)}.column_name FROM \{table(MyTable.class, "t")}
+     * SELECT ${alias(MyTable.class)}.column_name FROM ${table(MyTable.class, "t")}
      * }</pre>
      *
      * @param table the {@link Class} object representing the table record.
@@ -1130,22 +1130,22 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT \{alias(MyTable.class)}.column_name FROM \{table(MyTable.class, "t")}
+     * SELECT ${alias(MyTable.class)}.column_name FROM ${table(MyTable.class, "t")}
      * }</pre>
      *
-     * <p>According to the resolution rules, if {@code \{MyTable.class}} is followed by a dot {@code '.'}, the SQL template engine
+     * <p>According to the resolution rules, if {@code ${MyTable.class}} is followed by a dot {@code '.'}, the SQL template engine
      * automatically resolves it into an alias element:
      * <pre>{@code
-     * SELECT \{MyTable.class}.column_name FROM \{MyTable.class}
+     * SELECT ${MyTable.class}.column_name FROM ${MyTable.class}
      * }</pre>
      *
      * <p>As per the resolution rules:
      * <ul>
-     *   <li>If {@code \{MyTable.class}} is placed after keywords like SELECT, FROM, INSERT INTO, UPDATE, or DELETE,
+     *   <li>If {@code ${MyTable.class}} is placed after keywords like SELECT, FROM, INSERT INTO, UPDATE, or DELETE,
      *       the SQL template engine resolves it into the appropriate element (e.g., SELECT element, FROM element).</li>
-     *   <li>If {@code \{MyTable.class}} is not in such a placement and is not followed by a dot {@code '.'},
+     *   <li>If {@code ${MyTable.class}} is not in such a placement and is not followed by a dot {@code '.'},
      *       it is resolved into a table element.</li>
-     *   <li>If {@code \{MyTable.class}} is followed by a dot {@code '.'}, it is resolved into an alias element.</li>
+     *   <li>If {@code ${MyTable.class}} is followed by a dot {@code '.'}, it is resolved into an alias element.</li>
      * </ul>
      *
      * @param table the {@link Class} object representing the table record.
@@ -1164,22 +1164,22 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT \{alias(MyTable.class)}.column_name FROM \{table(MyTable.class, "t")}
+     * SELECT ${alias(MyTable.class)}.column_name FROM ${table(MyTable.class, "t")}
      * }</pre>
      *
-     * <p>According to the resolution rules, if {@code \{MyTable.class}} is followed by a dot {@code '.'}, the SQL template engine
+     * <p>According to the resolution rules, if {@code ${MyTable.class}} is followed by a dot {@code '.'}, the SQL template engine
      * automatically resolves it into an alias element:
      * <pre>{@code
-     * SELECT \{MyTable.class}.column_name FROM \{MyTable.class}
+     * SELECT ${MyTable.class}.column_name FROM ${MyTable.class}
      * }</pre>
      *
      * <p>As per the resolution rules:
      * <ul>
-     *   <li>If {@code \{MyTable.class}} is placed after keywords like SELECT, FROM, INSERT INTO, UPDATE, or DELETE,
+     *   <li>If {@code ${MyTable.class}} is placed after keywords like SELECT, FROM, INSERT INTO, UPDATE, or DELETE,
      *       the SQL template engine resolves it into the appropriate element (e.g., SELECT element, FROM element).</li>
-     *   <li>If {@code \{MyTable.class}} is not in such a placement and is not followed by a dot {@code '.'},
+     *   <li>If {@code ${MyTable.class}} is not in such a placement and is not followed by a dot {@code '.'},
      *       it is resolved into a table element.</li>
-     *   <li>If {@code \{MyTable.class}} is followed by a dot {@code '.'}, it is resolved into an alias element.</li>
+     *   <li>If {@code ${MyTable.class}} is followed by a dot {@code '.'}, it is resolved into an alias element.</li>
      * </ul>
      *
      * @param table the {@link Class} object representing the table record.
@@ -1200,7 +1200,7 @@ public interface Templates {
      * record Table(int id, MyTable child, MyTable parent) {}
      *
      * // In the SQL template
-     * SELECT \{column(MyTable_.child.name)} FROM \{MyTable.class}
+     * SELECT ${column(MyTable_.child.name)} FROM ${MyTable.class}
      * }</pre>
      *
      * <p>In this example, the path "child" specifies that we are referring to the {@code child} field of the
@@ -1224,7 +1224,7 @@ public interface Templates {
      * record Table(int id, MyTable child, MyTable parent) {}
      *
      * // In the SQL template
-     * SELECT \{column(MyTable_.child.name)} FROM \{MyTable.class}
+     * SELECT ${column(MyTable_.child.name)} FROM ${MyTable.class}
      * }</pre>
      *
      * <p>In this example, the path "child" specifies that we are referring to the {@code child} field of the
@@ -1251,23 +1251,23 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE status = \{param(1)}
+     * FROM ${MyTable.class}
+     * WHERE status = ${param(1)}
      * }</pre>
      *
      * <p>For convenience, you can also use the shorthand notation, where the SQL template engine
      * automatically detects that a parameter is required:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE status = \{1}
+     * FROM ${MyTable.class}
+     * WHERE status = ${1}
      * }</pre>
      *
      * <p>As per the resolution rules:
      * <ul>
-     *   <li>If {@code \{1}}, or any other primitive or object, is placed after keywords like VALUES, SET or WHERE,
+     *   <li>If {@code ${1}}, or any other primitive or object, is placed after keywords like VALUES, SET or WHERE,
      *       the SQL template engine resolves it into the appropriate element (e.g., VALUES element, SET element).</li>
-     *   <li>If {@code \{1}} is not in such a placement, it is resolved into a param element.</li>
+     *   <li>If {@code ${1}} is not in such a placement, it is resolved into a param element.</li>
      * </ul>
      *
      * @param value the value to be used as a parameter in the SQL query; may be {@code null}.
@@ -1287,8 +1287,8 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE status = \{param("status", 1)}
+     * FROM ${MyTable.class}
+     * WHERE status = ${param("status", 1)}
      * }</pre>
      *
      * <p>In the query, the parameter will be referred to by its name {@code status}.
@@ -1311,8 +1311,8 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE created_at = \{param(dateValue, date -> new java.sql.Date(date.getTime()))}
+     * FROM ${MyTable.class}
+     * WHERE created_at = ${param(dateValue, date -> new java.sql.Date(date.getTime()))}
      * }</pre>
      *
      * @param <P> the type of the value to be converted.
@@ -1336,8 +1336,8 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE created_at = \{param("createdAt", dateValue, date -> new java.sql.Date(date.getTime()))}
+     * FROM ${MyTable.class}
+     * WHERE created_at = ${param("createdAt", dateValue, date -> new java.sql.Date(date.getTime()))}
      * }</pre>
      *
      * @param <P> the type of the value to be converted.
@@ -1362,8 +1362,8 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE event_date = \{param(dateValue, TemporalType.DATE)}
+     * FROM ${MyTable.class}
+     * WHERE event_date = ${param(dateValue, TemporalType.DATE)}
      * }</pre>
      *
      * @param value the {@link Date} value to be used as a parameter; must not be {@code null}.
@@ -1388,8 +1388,8 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE event_date = \{param("eventDate", dateValue, TemporalType.DATE)}
+     * FROM ${MyTable.class}
+     * WHERE event_date = ${param("eventDate", dateValue, TemporalType.DATE)}
      * }</pre>
      *
      * @param name the name of the parameter; must not be {@code null}.
@@ -1415,8 +1415,8 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE event_time = \{param(calendarValue, TemporalType.TIMESTAMP)}
+     * FROM ${MyTable.class}
+     * WHERE event_time = ${param(calendarValue, TemporalType.TIMESTAMP)}
      * }</pre>
      *
      * @param value the {@link Calendar} value to be used as a parameter; must not be {@code null}.
@@ -1442,8 +1442,8 @@ public interface Templates {
      * <p>Example usage in a string template:
      * <pre>{@code
      * SELECT *
-     * FROM \{MyTable.class}
-     * WHERE event_time = \{param("eventTime", calendarValue, TemporalType.TIMESTAMP)}
+     * FROM ${MyTable.class}
+     * WHERE event_time = ${param("eventTime", calendarValue, TemporalType.TIMESTAMP)}
      * }</pre>
      *
      * @param name the name of the parameter; must not be {@code null}.
@@ -1509,7 +1509,7 @@ public interface Templates {
      *
      * <p>Example usage in a string template:
      * <pre>{@code
-     * SELECT * FROM \{User.class} WHERE \{unsafe("city = 'Sunnyvale'")}
+     * SELECT * FROM ${User.class} WHERE ${unsafe("city = 'Sunnyvale'")}
      * }</pre>
      *
      * <p>In this example, the SQL fragment <code>"city = 'Sunnyvale'"</code> is injected directly into the query.

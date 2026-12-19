@@ -1,6 +1,6 @@
 ---
 name: storm-sql-java
-description: Write Storm SQL templates in Java with RAW string templates, for queries the QueryBuilder cannot express. Use only when no QueryBuilder equivalent exists.
+description: Write Storm SQL templates in Java with sql(...), for queries the QueryBuilder cannot express. Use only when no QueryBuilder equivalent exists.
 ---
 
 Help the user write Storm SQL Templates using Java.
@@ -16,7 +16,7 @@ SQL Templates exist for two scenarios:
 ```java
 // Prefer code over templates: use templates only for expressions QueryBuilder can't produce
 List<CityUserCount> cityCounts = orm.entity(City.class)
-        .select(CityUserCount.class, RAW."\{City.class}, COUNT(*)")
+        .select(CityUserCount.class, sql("${City.class}, COUNT(*)"))
         .leftJoin(User.class).on(City.class)
         .groupBy(City_.id)
         .getResultList();
@@ -28,7 +28,7 @@ List<CityUserCount> cityCounts = orm.entity(City.class)
 - Window functions (`ROW_NUMBER`, `RANK`, `LAG`, `LEAD`)
 - Database-specific syntax
 
-Full SQL templates still get bind variables (`\{value}`) and metamodel references (`\{Entity_.field}`).
+Full SQL templates still get bind variables (`${value}`) and metamodel references (`${Entity_.field}`).
 
 **Do NOT use SQL Templates for:**
 - Regular joins: use `innerJoin()`, `leftJoin()`, etc. on QueryBuilder
@@ -43,31 +43,31 @@ Full SQL templates still get bind variables (`\{value}`) and metamodel reference
 - To keep later comparisons truthful, a template mutation whose entity type is known invalidates the observed state of that type. A raw SQL string without type information clears all observed state in the transaction.
 - Repository updates after such a mutation fall back to full-row writes.
 
-**Inside SQL templates, always use metamodel references** (`\{User_.email}`, `\{City_.id}`) instead of hardcoding column names. This keeps queries type-safe and refactor-proof. Use `\{unsafe("raw sql")}` only when there is truly no metamodel equivalent.
+**Inside SQL templates, always use metamodel references** (`${User_.email}`, `${City_.id}`) instead of hardcoding column names. This keeps queries type-safe and refactor-proof. Use `${unsafe("raw sql")}` only when there is truly no metamodel equivalent.
 
-**FK path references: prefer `\{User_.city.country}`.** It resolves to the FK column (e.g., `country_id`) and needs no join. `\{User_.city.country.id}` resolves to the PK column on the joined table.
+**FK path references: prefer `${User_.city.country}`.** It resolves to the FK column (e.g., `country_id`) and needs no join. `${User_.city.country.id}` resolves to the PK column on the joined table.
 
-**Write templates as RAW string templates with `\{}` syntax.** This requires `--enable-preview`:
+**Write templates inside `sql(...)`** (`import static st.orm.template.Templates.sql`). A string literal is SQL text; a `${}` hole in it, and any other operand of `+`, is a value. A parenthesized operand is one value. The Storm compiler plugin rewrites the call at compile time; without it the call throws. Only in a build that cannot run the plugin, write `template("... WHERE id = \0", id)` with a `\0` for each value. The plugin form:
 
 ```java
-List<User> users = orm.query(RAW."""
-        SELECT \{User.class}
-        FROM \{User.class}
-        WHERE \{User_.email} = \{email}
-          AND \{User_.city.country.code} = \{countryCode}""")
+List<User> users = orm.query(sql("""
+        SELECT ${User.class}
+        FROM ${User.class}
+        WHERE ${User_.email} = ${email}
+          AND ${User_.city.country.code} = ${countryCode}"""))
     .getResultList(User.class);
 ```
 
 Template elements:
-- `\{User.class}` in SELECT: full column list with aliases
-- `\{User.class}` in FROM: table + auto-JOINs for all @FK fields
-- `\{User_.email}`: column reference with correct alias
-- `\{email}`: parameterized bind variable (SQL injection safe)
-- `\{from(User.class, false)}`: FROM without auto-joins
-- `\{table(User.class)}`: table name only (for subqueries)
-- `\{select(User.class, SelectMode.PK)}`: only PK columns
-- `\{column(User_.email)}`: explicit column with alias
-- `\{unsafe("raw sql")}`: raw SQL (use with caution)
+- `${User.class}` in SELECT: full column list with aliases
+- `${User.class}` in FROM: table + auto-JOINs for all @FK fields
+- `${User_.email}`: column reference with correct alias
+- `${email}`: parameterized bind variable (SQL injection safe)
+- `${from(User.class, false)}`: FROM without auto-joins
+- `${table(User.class)}`: table name only (for subqueries)
+- `${select(User.class, SelectMode.PK)}`: only PK columns
+- `${column(User_.email)}`: explicit column with alias
+- `${unsafe("raw sql")}`: raw SQL (use with caution)
 
 ## Aggregate example: the primary use case
 
@@ -82,7 +82,7 @@ record CityUserCount(City city, long userCount) {}
 
 // Use select() with custom return type + minimal SQL template for the aggregate only
 List<CityUserCount> cityCounts = orm.entity(City.class)
-        .select(CityUserCount.class, RAW."\{City.class}, COUNT(*)")
+        .select(CityUserCount.class, sql("${City.class}, COUNT(*)"))
         .leftJoin(User.class).on(City.class)
         .groupBy(City_.id)
         .getResultList();
@@ -92,7 +92,7 @@ List<CityUserCount> cityCounts = orm.entity(City.class)
 
 **Do not implement `Data` on result types.** Storm maps the result columns positionally onto the result type's components; entity components, `Ref<T>` components, and scalars all work without a marker interface. `Data` is reserved for table-backed types, and a `Data` result type would be picked up by schema validation (requiring `@DbIgnore` to suppress).
 
-**`Ref<T>` in result types:** when a SELECT clause references a FK field (`\{User_.city}`) rather than a full entity (`\{City.class}`), use `Ref<T>` in the result type, not the raw ID type and not the full entity. `Ref<City>` maps correctly to the FK column value. Use the full entity type only when selecting all its columns via `\{City.class}`.
+**`Ref<T>` in result types:** when a SELECT clause references a FK field (`${User_.city}`) rather than a full entity (`${City.class}`), use `Ref<T>` in the result type, not the raw ID type and not the full entity. `Ref<City>` maps correctly to the FK column value. Use the full entity type only when selecting all its columns via `${City.class}`.
 
 All interpolated values become bind parameters, so templates are SQL injection safe by design.
 
@@ -122,11 +122,11 @@ class CityCountQueryTest {
     @Test
     void citiesWithUserCounts(ORMTemplate orm, SqlCapture capture) {
         List<CityCount> results = capture.execute(() ->
-            orm.query(RAW."""
-                SELECT \{City.class}, COUNT(*)
-                FROM \{City.class}
-                LEFT JOIN \{User.class} ON \{User_.city} = \{City_.id}
-                GROUP BY \{City_.id}""")
+            orm.query(sql("""
+                SELECT ${City.class}, COUNT(*)
+                FROM ${City.class}
+                LEFT JOIN ${User.class} ON ${User_.city} = ${City_.id}
+                GROUP BY ${City_.id}"""))
             .getResultList(CityCount.class));
         // Verify intent: one row per city, each with a user count.
         assertFalse(results.isEmpty());

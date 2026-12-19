@@ -13,7 +13,7 @@
     <packaging>pom</packaging>
     <name>Storm Coverage</name>
     <description>Aggregates the JaCoCo execution data of every module into one report. Storm's tests are spread over
-        the modules that own the API surface (storm-java21, storm-kotlin, the dialect modules, the Spring and Ktor
+        the modules that own the API surface (storm-java, storm-kotlin, the dialect modules, the Spring and Ktor
         integrations) while most of the code they exercise lives in storm-core and storm-foundation; a per-module
         report attributes none of that, so this module is what the coverage number is read from. Not published.
     </description>
@@ -108,7 +108,12 @@
         </dependency>
         <dependency>
             <groupId>st.orm</groupId>
-            <artifactId>storm-java21</artifactId>
+            <artifactId>storm-java</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>st.orm</groupId>
+            <artifactId>storm-java-compiler-plugin</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

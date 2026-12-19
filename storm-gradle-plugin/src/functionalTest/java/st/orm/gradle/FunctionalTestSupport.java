@@ -22,11 +22,9 @@ import java.nio.file.Path;
 /**
  * Helpers for TestKit projects. The generated build script registers a {@code stormDump} task that queries
  * the declared dependencies (triggering the plugin's dependency callbacks without resolving artifacts) and
- * prints the compiler argument providers and javadoc options, so assertions run offline and fast. The
- * javadoc options added through {@code addBooleanOption} have no public read accessor, so the dump reads the
- * task's option file reflectively; {@code JavadocOptionFile.getOptions()} has had this shape since well
- * before the plugin's minimum Gradle version. The dump is captured at configuration time and the task action
- * only replays the captured lines, so the task itself is configuration-cache compatible and the same
+ * prints the compiler argument providers, and whether each Java compilation forks and with which JVM
+ * arguments, so assertions run offline and fast. The dump is captured at configuration time and the task
+ * action only replays the captured lines, so the task itself is configuration-cache compatible and the same
  * assertions hold on a cache-reusing run.
  */
 final class FunctionalTestSupport {
@@ -80,14 +78,8 @@ final class FunctionalTestSupport {
                     tasks.withType(JavaCompile::class).forEach { t ->
                         add("ARGS ${t.name} " + t.options.compilerArgumentProviders.flatMap { it.asArguments() })
                     }
-                    tasks.withType(Javadoc::class).forEach { t ->
-                        val options = t.options as CoreJavadocOptions
-                        val optionFileField = CoreJavadocOptions::class.java.getDeclaredField("optionFile")
-                        optionFileField.isAccessible = true
-                        val optionFile = optionFileField.get(options)
-                        @Suppress("UNCHECKED_CAST")
-                        val names = (optionFile.javaClass.getMethod("getOptions").invoke(optionFile) as Map<String, *>).keys
-                        add("JAVADOC ${t.name} source=${options.source} preview=${names.contains("-enable-preview")}")
+                    tasks.withType(JavaCompile::class).forEach { t ->
+                        add("FORK ${t.name} ${t.options.isFork} " + t.options.forkOptions.jvmArgumentProviders.flatMap { it.asArguments() })
                     }
                 }
                 doLast {

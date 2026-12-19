@@ -54,7 +54,7 @@ runs:
       run: |
         # Publish only the public Java API:
         #   storm-foundation -> st.orm, st.orm.mapping (Entity, Ref, annotations)
-        #   storm-java21     -> st.orm.repository, st.orm.template (ORMTemplate,
+        #   storm-java       -> st.orm.repository, st.orm.template (ORMTemplate,
         #                       query builder, repositories)
         # Everything else is excluded on purpose:
         #   - Kotlin modules (Ktor, kotlin-test, compiler-plugin variants) have no
@@ -64,16 +64,17 @@ runs:
         # published unless it is listed here. An added module without a descriptor
         # fails this step until it is.
         #   - storm-core is the internal engine (st.orm.core.*).
-        #   - dialect SPIs, storm-test and storm-metamodel-processor are not
-        #     part of the user-facing API; Spring/Jackson/Micrometer are integrations.
+        #   - dialect SPIs, storm-test, storm-metamodel-processor and
+        #     storm-java-compiler-plugin are not part of the user-facing API;
+        #     Spring/Jackson/Micrometer are integrations.
+        #   - storm-java21 is the relocation POM of storm-java and holds no code.
         # Keep >= 2 named modules so javadoc stays in module mode and pages keep
         # their <module>/<package> paths (the docs link to storm.foundation/...).
         mvn javadoc:aggregate -q \
           -Drevision=${{ steps.version.outputs.value }} \
           -Dmaven.javadoc.failOnError=false \
-          -DadditionalJOption=--enable-preview \
           -Ddoclint=none \
-          -pl '!:storm-kotlin,!:storm-kotlin-spring,!:storm-kotlin-spring-boot-starter,!:storm-kotlinx-serialization,!:storm-metamodel-ksp,!:storm-spring-boot-starter,!:storm-spring-boot-test-autoconfigure,!:storm-jackson3,!:storm-micrometer,!:storm-ktor,!:storm-ktor-test,!:storm-kotlin-test,!:storm-compiler-plugin-2.0,!:storm-compiler-plugin-2.1,!:storm-compiler-plugin-2.2,!:storm-compiler-plugin-2.3,!:storm-compiler-plugin-2.4,!:storm-compiler-plugin-2.5,!:storm-metamodel-processor,!:storm-core,!:storm-test,!:storm-jackson2,!:storm-oracle,!:storm-mssqlserver,!:storm-postgresql,!:storm-mysql,!:storm-mariadb,!:storm-sqlite,!:storm-h2,!:storm-spring'
+          -pl '!:storm-kotlin,!:storm-kotlin-spring,!:storm-kotlin-spring-boot-starter,!:storm-kotlinx-serialization,!:storm-metamodel-ksp,!:storm-spring-boot-starter,!:storm-spring-boot-test-autoconfigure,!:storm-jackson3,!:storm-micrometer,!:storm-ktor,!:storm-ktor-test,!:storm-kotlin-test,!:storm-compiler-plugin-2.0,!:storm-compiler-plugin-2.1,!:storm-compiler-plugin-2.2,!:storm-compiler-plugin-2.3,!:storm-compiler-plugin-2.4,!:storm-compiler-plugin-2.5,!:storm-metamodel-processor,!:storm-java-compiler-plugin,!:storm-java21,!:storm-core,!:storm-test,!:storm-jackson2,!:storm-oracle,!:storm-mssqlserver,!:storm-postgresql,!:storm-mysql,!:storm-mariadb,!:storm-sqlite,!:storm-h2,!:storm-spring'
 
     - name: Copy Javadoc to website/static/api/java
       shell: bash

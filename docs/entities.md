@@ -612,7 +612,7 @@ products.update {
 ```java
 // Not: read the product, subtract one in code, update(product).
 products.update()
-    .set(Product_.stock, RAW."\{Product_.stock} - 1")
+    .set(Product_.stock, sql("${Product_.stock} - 1"))
     .where(Product_.id, EQUALS, productId)
     .executeUpdate();
 ```

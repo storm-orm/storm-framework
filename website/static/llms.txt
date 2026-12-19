@@ -289,7 +289,7 @@ Java (Maven):
 <dependencies>
     <dependency>
         <groupId>st.orm</groupId>
-        <artifactId>storm-java21</artifactId>
+        <artifactId>storm-java</artifactId>
     </dependency>
     <dependency>
         <groupId>st.orm</groupId>
@@ -337,7 +337,7 @@ dependencies {
 
 ### Available Modules
 
-Core: storm-core, storm-kotlin, storm-java21
+Core: storm-core, storm-kotlin, storm-java
 Spring: storm-spring, storm-kotlin-spring, storm-spring-boot-starter, storm-kotlin-spring-boot-starter
 Ktor: storm-ktor, storm-ktor-test
 JSON: storm-jackson2, storm-jackson3, storm-kotlinx-serialization

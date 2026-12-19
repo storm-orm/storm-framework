@@ -9,19 +9,16 @@ This page covers everything you need to add Storm to your project: prerequisites
 
 | Requirement | Version |
 |-------------|---------|
-| JDK (Kotlin path) | 21 or later |
-| JDK (Java path) | 21 exactly; preview class files are version-locked |
+| JDK | 21 or later |
 | Kotlin (if using Kotlin) | 2.0 or later |
 | Build tool | Maven 3.9+ or Gradle 8+ |
 | Database | Any JDBC-compatible database |
 
-Kotlin users do not need any preview flags. Java users must enable `--enable-preview` on compilation, tests, and execution because the Java API uses String Templates (JEP 430), and must build and run on a JDK 21 toolchain: preview class files only load on the JDK that compiled them.
-
-The pin is a property of the platform rather than of Storm, and it is not permanent. When the JDK ships a stable successor to String Templates, the Java API drops both the preview flags and the version pin and stands alongside Kotlin as a first-class path. Only `storm-java21` depends on the preview feature; the core framework and the Kotlin API are unaffected. See [String Templates](string-templates.md#status) for the current state.
+Both languages write SQL templates through a Storm compiler plugin; see [String Templates](string-templates.md).
 
 ## Gradle Plugin (Recommended)
 
-The Storm Gradle plugin collapses the whole setup into one plugin application. It imports the BOM, adds the core dependencies for your language, wires the metamodel processor, selects the Kotlin compiler-plugin variant matching your Kotlin version, and configures the Java preview flags. Requires Gradle 8.5+.
+The Storm Gradle plugin collapses the whole setup into one plugin application. It imports the BOM, adds the core dependencies for your language, wires the metamodel processor, and adds the Storm compiler plugin for your language. Requires Gradle 8.5+.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -65,7 +62,7 @@ plugins {
 }
 ```
 
-That is the entire Storm setup, including the `--enable-preview` flags on compilation, tests, execution, and javadoc generation that storm-java21's String Templates (JEP 430) require. Use a JDK 21 toolchain: preview class files are version-locked, so storm-java21 runs on JDK 21 exactly.
+That is the entire Storm setup, including the compiler plugin that rewrites `sql(...)` templates and the compiler options it needs.
 
 </TabItem>
 </Tabs>
@@ -75,11 +72,11 @@ The plugin configures, per language path:
 | | Kotlin | Java |
 |---|--------|------|
 | BOM | `storm-bom` imported as a platform | `storm-bom` imported as a platform |
-| API | `storm-kotlin` | `storm-java21` |
+| API | `storm-kotlin` | `storm-java` |
 | Engine | `storm-core` (runtime only) | `storm-core` (runtime only) |
 | Metamodel | `storm-metamodel-ksp` on every source set's KSP configuration (`ksp`, `kspTest`, ...) | `storm-metamodel-processor` on every source set's processor configuration (`annotationProcessor`, `testAnnotationProcessor`, ...) |
-| Compiler plugin | `storm-compiler-plugin-<variant>` matching the Kotlin version | — |
-| Compiler flags | — | `--enable-preview` on compile, test, exec, and javadoc tasks |
+| Compiler plugin | `storm-compiler-plugin-<variant>` matching the Kotlin version | `storm-java-compiler-plugin` on every source set's processor configuration |
+| Compiler options | None | Java compilation runs in its own JVM, with the `--add-exports` options the compiler plugin needs |
 
 All Storm coordinates use the plugin's own version; the plugin and the artifacts are released together. Because the BOM is imported, optional modules stay version-less: `runtimeOnly("st.orm:storm-postgresql")` just works.
 
@@ -88,9 +85,8 @@ The `storm { }` extension covers the cases where the defaults do not fit:
 ```kotlin
 storm {
     metamodel.set(true)               // metamodel generation (default true)
-    compilerPlugin.set(true)          // Kotlin: Storm compiler plugin (default true)
-    compilerPluginVariant.set("2.5")  // pin the variant, e.g. for a newer Kotlin than the plugin knows
-    javaPreview.set(true)             // Java: --enable-preview flags (default true)
+    compilerPlugin.set(true)          // Storm compiler plugin (default true)
+    compilerPluginVariant.set("2.5")  // Kotlin: pin the variant, e.g. for a newer Kotlin than the plugin knows
 }
 ```
 
@@ -233,17 +229,17 @@ As in the Gradle setup, the compiler-plugin suffix follows your Kotlin major.min
 dependencies {
     implementation(platform("st.orm:storm-bom:@@STORM_VERSION@@"))
 
-    implementation("st.orm:storm-java21")
+    implementation("st.orm:storm-java")
     runtimeOnly("st.orm:storm-core")
     annotationProcessor("st.orm:storm-metamodel-processor")
+    annotationProcessor("st.orm:storm-java-compiler-plugin")
 }
 
-tasks.withType<JavaCompile> {
-    options.compilerArgs.add("--enable-preview")
-}
-
-tasks.withType<Test> {
-    jvmArgs("--enable-preview")
+tasks.withType<JavaCompile>().configureEach {
+    options.isFork = true
+    options.forkOptions.jvmArgs = (options.forkOptions.jvmArgs ?: emptyList()) +
+        listOf("api", "code", "parser", "tree", "util")
+            .map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" }
 }
 ```
 
@@ -253,7 +249,7 @@ tasks.withType<Test> {
 <dependencies>
     <dependency>
         <groupId>st.orm</groupId>
-        <artifactId>storm-java21</artifactId>
+        <artifactId>storm-java</artifactId>
     </dependency>
     <dependency>
         <groupId>st.orm</groupId>
@@ -265,10 +261,15 @@ tasks.withType<Test> {
         <artifactId>storm-metamodel-processor</artifactId>
         <scope>provided</scope>
     </dependency>
+    <dependency>
+        <groupId>st.orm</groupId>
+        <artifactId>storm-java-compiler-plugin</artifactId>
+        <scope>provided</scope>
+    </dependency>
 </dependencies>
 ```
 
-Enable preview features for String Templates (JEP 430):
+`storm-java-compiler-plugin` rewrites SQL templates written with `sql(...)`. It works through the compiler's syntax tree, so the compiler runs in its own JVM with five `--add-exports` options:
 
 ```xml
 <plugin>
@@ -276,24 +277,19 @@ Enable preview features for String Templates (JEP 430):
     <artifactId>maven-compiler-plugin</artifactId>
     <configuration>
         <release>21</release>
+        <fork>true</fork>
         <compilerArgs>
-            <arg>--enable-preview</arg>
+            <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
+            <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED</arg>
+            <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED</arg>
+            <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED</arg>
+            <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED</arg>
         </compilerArgs>
     </configuration>
 </plugin>
 ```
 
-Tests run in a forked JVM that needs the flag as well; without it, every test run fails at class load. Add it to surefire (and to failsafe, if you run integration tests):
-
-```xml
-<plugin>
-    <groupId>org.apache.maven.plugins</groupId>
-    <artifactId>maven-surefire-plugin</artifactId>
-    <configuration>
-        <argLine>--enable-preview</argLine>
-    </configuration>
-</plugin>
-```
+The exports are for the compiler only; tests and the application run without extra flags. See [String Templates](string-templates.md#java-setup) for details.
 
 </TabItem>
 </Tabs>
@@ -398,7 +394,7 @@ Four module pairs ship the same classes under the same fully qualified names, on
 
 | Pick one of | Shared classes | Choose by |
 |-------------|----------------|-----------|
-| `storm-java21` / `storm-kotlin` | `st.orm.template`, `st.orm.repository` | Project language |
+| `storm-java` / `storm-kotlin` | `st.orm.template`, `st.orm.repository` | Project language |
 | `storm-spring-boot-starter` / `storm-kotlin-spring-boot-starter` | `st.orm.spring.boot.autoconfigure` | Project language |
 | `storm-jackson2` / `storm-jackson3` | `st.orm.jackson` | Jackson major version |
 | `storm-metamodel-processor` / `storm-metamodel-ksp` | `st.orm.metamodel` and the generated metamodel | Annotation processing toolchain: javac or KSP |
@@ -413,7 +409,7 @@ The following diagram shows how Storm's modules relate to each other. You only n
 
 ```
 storm-foundation (base interfaces)
-└── storm-kotlin / storm-java21 (your primary dependency)
+└── storm-kotlin / storm-java (your primary dependency)
     ├── storm-kotlin-spring / storm-spring (Spring Framework)
     │   └── storm-kotlin-spring-boot-starter / storm-spring-boot-starter
     ├── storm-ktor (Ktor)

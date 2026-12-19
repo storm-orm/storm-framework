@@ -151,11 +151,11 @@ orm.query { """
 <TabItem value="java" label="Java">
 
 ```java
-orm.query(RAW."""
-    INSERT INTO \{User.class}
-    VALUES \{user}
+orm.query(sql("""
+    INSERT INTO ${User.class}
+    VALUES ${user}
     ON CONFLICT (email) DO UPDATE
-    SET birth_date = EXCLUDED.birth_date, city_id = EXCLUDED.city_id""").executeUpdate();
+    SET birth_date = EXCLUDED.birth_date, city_id = EXCLUDED.city_id""")).executeUpdate();
 ```
 
 </TabItem>

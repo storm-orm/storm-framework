@@ -67,12 +67,13 @@ public class KotlinPathFunctionalTest {
         assertTrue(output.contains("DEP ksp st.orm:storm-metamodel-ksp:"));
         assertTrue(output.contains("DEP kotlinCompilerPluginClasspath st.orm:storm-compiler-plugin-" + variant + ":"),
                 "Expected compiler-plugin variant " + variant + " for Kotlin " + kotlinVersion + ":\n" + output);
-        assertFalse(output.contains("storm-java21:"), "The Kotlin path must not add storm-java21.");
+        assertFalse(output.contains("storm-java:"), "The Kotlin path must not add storm-java.");
         assertFalse(output.contains("storm-metamodel-processor"),
                 "The Kotlin path must not add the Java annotation processor.");
-        assertFalse(output.contains("-enable-preview"), "Preview flags are Java-path only.");
-        assertTrue(output.contains("JAVADOC javadoc source=null preview=false"),
-                "The Kotlin path must leave the javadoc options alone:\n" + output);
+        assertFalse(output.contains("storm-java-compiler-plugin"),
+                "The Kotlin path must not add the Java compiler plugin.");
+        assertTrue(output.contains("FORK compileJava false []"),
+                "The Kotlin path must leave the Java compiler options alone:\n" + output);
     }
 
     @Test

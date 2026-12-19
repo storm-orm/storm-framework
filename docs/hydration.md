@@ -110,10 +110,10 @@ record MonthlySales(
     BigDecimal revenue
 ) {}
 
-List<MonthlySales> sales = orm.query(RAW."""
+List<MonthlySales> sales = orm.query(sql("""
         SELECT DATE_TRUNC('month', order_date), COUNT(*), SUM(amount)
         FROM orders
-        GROUP BY DATE_TRUNC('month', order_date)""")
+        GROUP BY DATE_TRUNC('month', order_date)"""))
     .getResultList(MonthlySales.class);
 ```
 

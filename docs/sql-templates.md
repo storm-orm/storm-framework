@@ -35,16 +35,16 @@ The compiler plugin wraps each interpolated expression in `t()`, which is the si
 </TabItem>
 <TabItem value="java" label="Java">
 
-Java uses string templates with `\{}` syntax:
+Java writes the same template inside `sql(...)`, where a `${}` hole is a value:
 
 ```java
-orm.query(RAW."""
-    SELECT \{User.class}
-    FROM \{User.class}
-    WHERE \{User_.email} = \{email}""")
+orm.query(sql("""
+    SELECT ${User.class}
+    FROM ${User.class}
+    WHERE ${User_.email} = ${email}"""))
 ```
 
-> **Note:** Java string templates are a preview feature. Storm for Java requires JDK 21 exactly with preview mode enabled (`--enable-preview`); preview class files are version-locked. Storm's Java API will adapt to whatever shape the platform ultimately gives the feature.
+> **Note:** Storm's Java compiler plugin rewrites each `sql(...)` call at compile time, and a call compiled without it throws. See [String Templates](string-templates.md#java) for the rules and the setup.
 
 </TabItem>
 </Tabs>
@@ -88,10 +88,10 @@ record PetWithOwner(
 ) implements Data {}
 
 // SQL template generates SELECT columns and joins
-List<PetWithOwner> pets = orm.query(RAW."""
-        SELECT \{PetWithOwner.class}
-        FROM \{PetWithOwner.class}
-        WHERE \{Owner_.address.city} = \{city}""")
+List<PetWithOwner> pets = orm.query(sql("""
+        SELECT ${PetWithOwner.class}
+        FROM ${PetWithOwner.class}
+        WHERE ${Owner_.address.city} = ${city}"""))
     .getResultList(PetWithOwner.class);
 ```
 
@@ -195,9 +195,9 @@ record Owner(@PK Integer id,
 This query:
 
 ```java
-orm.query(RAW."""
-    SELECT \{Owner.class}
-    FROM \{Owner.class}""")
+orm.query(sql("""
+    SELECT ${Owner.class}
+    FROM ${Owner.class}"""))
 ```
 
 </TabItem>
@@ -289,10 +289,10 @@ orm.query { """
 <TabItem value="java" label="Java">
 
 ```java
-orm.query(RAW."""
-    SELECT \{User.class}
-    FROM \{User.class}
-    WHERE \{User_.email} = \{email}""")
+orm.query(sql("""
+    SELECT ${User.class}
+    FROM ${User.class}
+    WHERE ${User_.email} = ${email}"""))
 ```
 
 </TabItem>
@@ -318,10 +318,10 @@ orm.query { """
 <TabItem value="java" label="Java">
 
 ```java
-orm.query(RAW."""
-    SELECT \{User.class}
-    FROM \{User.class}
-    WHERE \{User_.city.country.code} = \{"US"}""")
+orm.query(sql("""
+    SELECT ${User.class}
+    FROM ${User.class}
+    WHERE ${User_.city.country.code} = ${"US"}"""))
 ```
 
 </TabItem>
@@ -380,7 +380,7 @@ val pets = orm.entity(Pet::class)
 var pets = orm.entity(Pet.class).select()
         .where(wb -> wb.exists(
                 wb.subquery(Visit.class)
-                        .where(RAW."\{column(Visit_.pet, INNER)} = \{column(Pet_.id, OUTER)}")))
+                        .where(sql("${column(Visit_.pet, INNER)} = ${column(Pet_.id, OUTER)}"))))
         .getResultList();
 ```
 
@@ -434,11 +434,11 @@ val users = orm.query { """
 <TabItem value="java" label="Java">
 
 ```java
-List<User> users = orm.query(RAW."""
-        SELECT \{User.class}
-        FROM \{User.class}
-        WHERE \{User_.city.country.code} = \{"US"}
-          AND \{User_.email} LIKE \{"%@example.com"}""")
+List<User> users = orm.query(sql("""
+        SELECT ${User.class}
+        FROM ${User.class}
+        WHERE ${User_.city.country.code} = ${"US"}
+          AND ${User_.email} LIKE ${"%@example.com"}"""))
     .getResultList(User.class);
 ```
 

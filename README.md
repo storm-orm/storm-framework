@@ -8,7 +8,7 @@
 [![Kotlin 2.0+](https://img.shields.io/badge/Kotlin-2.0%2B-purple)](https://kotlinlang.org/)
 [![Java 21](https://img.shields.io/badge/Java-21-blue)](https://openjdk.org/projects/jdk/21/)
 
-**Storm is the type-safe, SQL-first ORM for Kotlin 2.0+ and Java 21, built for agentic coding and performance.** Immutable data-class entities, one-line queries checked at compile time, and none of the machinery you fight in traditional ORMs: no proxies, no N+1, no persistence context.
+**Storm is the type-safe, SQL-first ORM for Kotlin 2.0+ and Java 21+, built for agentic coding and performance.** Immutable data-class entities, one-line queries checked at compile time, and none of the machinery you fight in traditional ORMs: no proxies, no N+1, no persistence context.
 
 ```kotlin
 // An entity is a data class. This is the whole mapping.
@@ -67,9 +67,9 @@ transaction {
 }
 ```
 
-Prefer Java? The same model works with records and Java string templates. See the [Java + Spring Boot example](https://github.com/storm-orm/storm-example-java-spring-boot-4) and the [String Templates](docs/string-templates.md) guide.
+Prefer Java? The same model works with records and `sql(...)` templates. See the [Java + Spring Boot example](https://github.com/storm-orm/storm-example-java-spring-boot-4) and the [String Templates](docs/string-templates.md) guide.
 
-> **String Templates:** Kotlin uses a compiler plugin that wraps interpolations at compile time; Java uses String Templates, a preview feature. See [String Templates](docs/string-templates.md) for setup in both languages.
+> **String Templates:** Kotlin and Java each use a Storm compiler plugin that separates SQL text from values at compile time. See [String Templates](docs/string-templates.md) for setup in both languages.
 
 ## Quick Start
 
@@ -77,7 +77,7 @@ New to Storm? The fastest path is the **5-minute [Quickstart](https://orm.st/qui
 
 ### Gradle (recommended)
 
-The Storm Gradle plugin is the whole setup in one block: it imports the BOM, adds the core dependencies, wires the metamodel processor, selects the compiler-plugin variant for your Kotlin version, and sets the Java preview flags. Requires Gradle 8.5+.
+The Storm Gradle plugin is the whole setup in one block: it imports the BOM, adds the core dependencies, wires the metamodel processor, and adds the Storm compiler plugin for your language. Requires Gradle 8.5+.
 
 ```kotlin
 plugins {
@@ -115,7 +115,7 @@ Storm is modular; you add only what your stack uses. Versions come from the BOM,
 | **Kotlin** (any)        | `storm-kotlin` + `storm-core` (runtime) + `storm-metamodel-ksp` (ksp) + `storm-compiler-plugin-2.x` |
 | **Kotlin + Spring Boot** | `storm-kotlin-spring-boot-starter` |
 | **Kotlin + Ktor**       | `storm-kotlin` + `storm-ktor` |
-| **Java 21**             | `storm-java21` + `storm-core` (runtime) + `storm-metamodel-processor` |
+| **Java 21**             | `storm-java` + `storm-core` (runtime) + `storm-metamodel-processor` |
 | **Java + Spring Boot**  | `storm-spring-boot-starter` |
 | **+ your database**     | one dialect (runtime): `storm-postgresql`, `storm-mysql`, `storm-mariadb`, `storm-oracle`, `storm-mssqlserver`, `storm-sqlite`, `storm-h2` |
 | **+ JSON columns**      | `storm-jackson2`, `storm-jackson3`, or `storm-kotlinx-serialization` |
@@ -161,21 +161,21 @@ dependencies {
 ```kotlin
 dependencies {
     implementation(platform("st.orm:storm-bom:1.16.1"))
-    implementation("st.orm:storm-java21")
+    implementation("st.orm:storm-java")
     runtimeOnly("st.orm:storm-core")
     annotationProcessor("st.orm:storm-metamodel-processor")
+    annotationProcessor("st.orm:storm-java-compiler-plugin")
 }
 
-tasks.withType<JavaCompile> {
-    options.compilerArgs.add("--enable-preview")
-}
-
-tasks.withType<Test> {
-    jvmArgs("--enable-preview")
+tasks.withType<JavaCompile>().configureEach {
+    options.isFork = true
+    options.forkOptions.jvmArgs = (options.forkOptions.jvmArgs ?: emptyList()) +
+        listOf("api", "code", "parser", "tree", "util")
+            .map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" }
 }
 ```
 
-Both paths add the metamodel processor, which generates the `User_` and `City_` classes queries are written against, and the Java path sets the preview flags that Storm's string templates require. The Gradle plugin does all of that for you.
+Both paths add the metamodel processor, which generates the `User_` and `City_` classes queries are written against, and the Java path adds the compiler plugin that rewrites `sql(...)` templates, with the [compiler options](docs/string-templates.md#java-setup) it needs. The Gradle plugin does all of that for you.
 
 With the BOM imported, add Storm modules without specifying versions.
 
@@ -249,7 +249,7 @@ Deep dives into Storm's internals. You don't need these to be productive, but th
 
 | Topic | Description |
 |-------|-------------|
-| [String Templates](docs/string-templates.md) | Kotlin compiler plugin and Java string templates (5 min) |
+| [String Templates](docs/string-templates.md) | Compiler plugins for Kotlin and Java templates (5 min) |
 | [SQL Templates](docs/sql-templates.md) | Template parameters and query generation (10 min) |
 | [Hydration](docs/hydration.md) | Result mapping to records (16 min) |
 | [Dirty Checking](docs/dirty-checking.md) | Update modes and change detection (19 min) |
@@ -283,9 +283,9 @@ Storm works with any JDBC-compatible database. Dialect packages provide optimize
 ## Requirements
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org/)
 
-Storm targets Kotlin 2.0+ as its minimum supported Kotlin version; the Kotlin path runs on JDK 21 or later. The Java API uses String Templates, a preview feature, and preview class files are version-locked: the Java path compiles and runs on JDK 21 exactly until the platform reintroduces string templates as a stable feature. See [String Templates](https://orm.st/docs/string-templates#status) for the full story.
+Storm targets Kotlin 2.0+ and Java 21+, and runs on JDK 21 or later. See [String Templates](https://orm.st/docs/string-templates) for how SQL templates work in both languages.
 
 ## Contributing
 

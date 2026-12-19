@@ -127,7 +127,7 @@ orm.entity(User::class)
 ```java
 // Selects a column two hops past the reference, joining city and country for this query alone.
 orm.entity(User.class)
-    .select(UsersPerCountry.class, RAW."\{User_.city.country.name}, COUNT(*)")
+    .select(UsersPerCountry.class, sql("${User_.city.country.name}, COUNT(*)"))
     .groupBy(User_.city.country.name)
     .getResultList();
 ```

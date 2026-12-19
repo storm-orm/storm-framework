@@ -91,7 +91,7 @@ implementation("st.orm:storm-spring:@@STORM_VERSION@@")
 </TabItem>
 </Tabs>
 
-The Spring integration modules provide transaction integration and repository auto-discovery. They are in addition to the base `storm-kotlin` or `storm-java21` dependency.
+The Spring integration modules provide transaction integration and repository auto-discovery. They are in addition to the base `storm-kotlin` or `storm-java` dependency.
 
 ---
 

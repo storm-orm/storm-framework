@@ -106,7 +106,7 @@ Key rules:
 7. Pagination: `page(0, 20)` for offset-based. `scroll(scrollable)` for keyset on large tables.
 8. **Prefer entity/metamodel-based methods over templates.** Use `.innerJoin(Entity.class).on(OtherEntity.class)` for joins unless entity classes cannot express the join. Fall back to template lambdas only when QueryBuilder cannot express the query.
    - **Auto-join types follow FK nullability.** A `@FK` record component is non-null by default, so its auto-join is an INNER JOIN. Mark the component `@Nullable` (JSpecify `org.jspecify.annotations.Nullable` or `jakarta.annotation.Nullable`) when the FK column allows NULL; that produces a LEFT JOIN. An INNER JOIN where you expect a LEFT JOIN means the FK component is missing `@Nullable`.
-   - **Template joins are a code smell.** A template ON clause (`.innerJoin(T.class).on(RAW."...")`) or a full `orm.query(RAW."...")` for a join that follows a database FK constraint means the entity is missing an `@FK` annotation. Fix the entity first: add `@FK` (`Ref<T>` for PK fields, the full entity for non-PK fields), and the join becomes `.innerJoin(Entity.class).on(OtherEntity.class)`, pure code with no templates. Template joins are justified only when the database genuinely has no FK constraint.
+   - **Template joins are a code smell.** A template ON clause (`.innerJoin(T.class).on(sql("..."))`) or a full `orm.query(sql("..."))` for a join that follows a database FK constraint means the entity is missing an `@FK` annotation. Fix the entity first: add `@FK` (`Ref<T>` for PK fields, the full entity for non-PK fields), and the join becomes `.innerJoin(Entity.class).on(OtherEntity.class)`, pure code with no templates. Template joins are justified only when the database genuinely has no FK constraint.
    - **Projections join like entities.** `.on(ProjectionType.class)` resolves the foreign key by matching the referenced entity's table against the projection's table. When multiple foreign keys reference that table, the join is ambiguous: Storm fails with an error naming the candidate fields. Disambiguate with a template ON clause.
 9. **Use `Ref`, never a raw id, to refer to a row.** Map keys, set members, identity lookups, and every reference passed between services as a parameter or return value are `Ref<Entity>`: `Ref.of(entity)`, or `Ref.of(Entity.class, id)` where an id enters the program. A `Ref` is type-safe where an id is not, and its `equals`/`hashCode` are on the type and primary key. When a projection already returns `Ref<T>`, use it directly.
 10. **Prefer typed parameters over raw IDs, full entities by default.**
@@ -180,7 +180,7 @@ visits.update()
 
 // a value computed from the row
 owners.update()
-    .set(Owner_.lastName, RAW."UPPER(\{Owner_.lastName})")
+    .set(Owner_.lastName, sql("UPPER(${Owner_.lastName})"))
     .where(Owner_.address.city, EQUALS, city)
     .executeUpdate();
 ```
@@ -198,7 +198,7 @@ owners.update()
 
 ```java
 products.update()
-    .set(Product_.stock, RAW."\{Product_.stock} - 1")
+    .set(Product_.stock, sql("${Product_.stock} - 1"))
     .where(Product_.id, EQUALS, productId)
     .executeUpdate();
 ```
@@ -240,7 +240,7 @@ var perCity = users.findAll().stream()
 // ✅ grouped by the database: one row per city
 record UsersPerCity(Ref<City> city, long userCount) {}
 
-List<UsersPerCity> perCity = users.select(UsersPerCity.class, RAW."\{User_.city}, COUNT(*)")
+List<UsersPerCity> perCity = users.select(UsersPerCity.class, sql("${User_.city}, COUNT(*)"))
     .groupBy(User_.city)
     .getResultList();
 ```

@@ -8,7 +8,7 @@ import TabItem from '@theme/TabItem';
 
 # Storm
 
-**Storm** is an ORM for Kotlin 2.0+ and Java 21, built for agentic coding and performance on a SQL template engine. Entities are plain immutable data classes and records, queries are checked at compile time, and every database call is explicit: no proxies, no persistence context, no accidental N+1 queries.
+**Storm** is an ORM for Kotlin 2.0+ and Java 21+, built for agentic coding and performance on a SQL template engine. Entities are plain immutable data classes and records, queries are checked at compile time, and every database call is explicit: no proxies, no persistence context, no accidental N+1 queries.
 
 ## Start Here
 
@@ -184,7 +184,7 @@ See [Database Dialects](dialects.md) for installation and configuration details.
 
 ## Requirements
 
-- Kotlin 2.0+ (JDK 21 or later), or Java on JDK 21 exactly (the Java API uses preview class files, which are version-locked)
+- Kotlin 2.0+ or Java 21+, on JDK 21 or later
 - Maven 3.9+ or Gradle 8+
 
 ## Agentic Coding

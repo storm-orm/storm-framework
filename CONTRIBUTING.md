@@ -60,7 +60,8 @@ storm-framework/
 ├── storm-compiler-plugin/             # Kotlin compiler plugin
 │
 ├── storm-kotlin/                      # Kotlin API
-├── storm-java21/                      # Java 21+ API (uses String Templates)
+├── storm-java/                        # Java API
+├── storm-java-compiler-plugin/        # Java compiler plugin
 │
 ├── storm-kotlin-spring/               # Spring integration (Kotlin)
 ├── storm-spring/                      # Spring integration (Java)

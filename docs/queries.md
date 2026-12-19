@@ -229,11 +229,11 @@ List<User> users = orm.entity(User.class)
 SQL Templates let you write SQL directly while retaining type safety. Entity references and metamodel fields are interpolated into the template, and parameter values are bound safely. This approach is well suited for queries that use database-specific syntax, CTEs, or window functions that the DSL does not cover.
 
 ```java
-List<User> users = orm.query(RAW."""
-        SELECT \{User.class}
-        FROM \{User.class}
-        WHERE \{city}
-          AND \{User_.birthDate} < \{LocalDate.of(2000, 1, 1)}""")
+List<User> users = orm.query(sql("""
+        SELECT ${User.class}
+        FROM ${User.class}
+        WHERE ${city}
+          AND ${User_.birthDate} < ${LocalDate.of(2000, 1, 1)}"""))
     .getResultList(User.class);
 ```
 
@@ -627,7 +627,7 @@ For full control over the ORDER BY clause, use the template overload:
 // Mixed sort directions (template)
 List<User> users = orm.entity(User.class)
     .select()
-    .orderBy(RAW."\{User_.lastName}, \{User_.firstName} DESC")
+    .orderBy(sql("${User_.lastName}, ${User_.firstName} DESC"))
     .getResultList();
 ```
 
@@ -670,13 +670,13 @@ val owners = orm.entity(Owner::class)
 <TabItem value="java" label="Java">
 
 ```java
-var lastVisit = orm.subquery(Visit.class, RAW."MAX(\{Visit_.visitDate})")
+var lastVisit = orm.subquery(Visit.class, sql("MAX(${Visit_.visitDate})"))
     .where(it -> it.where(Visit_.pet.owner.id, EQUALS, outer(Owner_.id)));
 
 List<Owner> owners = orm.entity(Owner.class)
     .select()
     .semiJoin(Pet.class).on(Owner.class)
-    .orderByDescending(RAW."(\{lastVisit})")
+    .orderByDescending(sql("(${lastVisit})"))
     .orderBy(Owner_.lastName, Owner_.id)
     .getResultList();
 ```
@@ -693,7 +693,7 @@ ORDER BY (SELECT MAX(v.visit_date) FROM visit v INNER JOIN pet p ON v.pet_id = p
 ```
 
 - The subquery only orders the rows. The semi-join, and every condition of the query, keeps deciding which rows come back, which a join grouped by the owner does not: a condition on the joined table then holds per joined row.
-- The same subquery carries the value into a result type through the select template, so a list can show the date it is ordered by: `select(OwnerLastVisit::class) { "${Owner::class}, ($lastVisit)" }` in Kotlin, `select(OwnerLastVisit.class, RAW."\{Owner.class}, (\{lastVisit})")` in Java.
+- The same subquery carries the value into a result type through the select template, so a list can show the date it is ordered by: `select(OwnerLastVisit::class) { "${Owner::class}, ($lastVisit)" }` in Kotlin, `select(OwnerLastVisit.class, sql("${Owner.class}, (${lastVisit})"))` in Java.
 - A row without related rows sorts by NULL, and databases place NULL at different ends of an ordering. Where such rows are part of the result, give them a value with `COALESCE` around the aggregate, so they sort alike on every database.
 - The database runs the subquery for every row the query finds, so it wants an index on the key it is correlated on, here `visit.pet_id`.
 - A keyset `scroll` orders by columns a row holds, so it does not take a computed key; read such a list with `limit`.
@@ -723,7 +723,7 @@ Define a result record with the desired columns and pass a custom SELECT express
 record CityCount(City city, long count) {}
 
 List<CityCount> counts = orm.entity(User.class)
-    .select(CityCount.class, RAW."\{City.class}, COUNT(*)")
+    .select(CityCount.class, sql("${City.class}, COUNT(*)"))
     .groupBy(User_.city)
     .getResultList();
 ```
@@ -733,10 +733,10 @@ List<CityCount> counts = orm.entity(User.class)
 For aggregation queries that involve multiple tables or CTEs, SQL Templates give you full control over the query structure while still mapping results to typed records. A template renders the clause as written, so the grouping names every table the select list carries; see [Grouping in a template](#grouping-in-a-template).
 
 ```java
-List<CityCount> counts = orm.query(RAW."""
-        SELECT \{City.class}, COUNT(*)
-        FROM \{User.class}
-        GROUP BY \{City_.id}""")
+List<CityCount> counts = orm.query(sql("""
+        SELECT ${City.class}, COUNT(*)
+        FROM ${User.class}
+        GROUP BY ${City_.id}"""))
     .getResultList(CityCount.class);
 ```
 
@@ -792,10 +792,10 @@ Writing the second form by hand is what portability used to cost: a column list 
 A template is the SQL you wrote, so a metamodel interpolated into one resolves to its column and nothing is added:
 
 ```java
-orm.query(RAW."""
-        SELECT \{City.class}, COUNT(*)
-        FROM \{User.class}
-        GROUP BY \{City_.id}""")
+orm.query(sql("""
+        SELECT ${City.class}, COUNT(*)
+        FROM ${User.class}
+        GROUP BY ${City_.id}"""))
     .getResultList(CityCount.class);
 ```
 
@@ -840,9 +840,9 @@ List<Long> counts = orm.entity(User.class)
 
 // Aggregate, or any condition combining groups with OR
 List<CityCount> busy = orm.entity(User.class)
-    .select(CityCount.class, RAW."\{City.class}, COUNT(*)")
+    .select(CityCount.class, sql("${City.class}, COUNT(*)"))
     .groupBy(User_.city)
-    .having(RAW."COUNT(*) > \{minimum}")
+    .having(sql("COUNT(*) > ${minimum}"))
     .getResultList();
 ```
 
@@ -1129,11 +1129,11 @@ The widening trades the compile-time root check for query-time resolution: a pat
 SQL Templates let you write JOIN clauses directly, which is useful when the join condition is not a simple foreign key match or when you need to join on computed expressions.
 
 ```java
-List<Role> roles = orm.query(RAW."""
-        SELECT \{Role.class}
-        FROM \{Role.class}
-        INNER JOIN \{UserRole.class} ON \{UserRole_.role} = \{Role_.id}
-        WHERE \{UserRole_.user} = \{user.id()}""")
+List<Role> roles = orm.query(sql("""
+        SELECT ${Role.class}
+        FROM ${Role.class}
+        INNER JOIN ${UserRole.class} ON ${UserRole_.role} = ${Role_.id}
+        WHERE ${UserRole_.user} = ${user.id()}"""))
     .getResultList(Role.class);
 ```
 
@@ -1382,7 +1382,7 @@ List<Owner> owners = orm.entity(Owner.class)
     .whereExists(orm.subquery(Visit.class)
         .where(it -> it.where(Visit_.pet.owner.id, EQUALS, outer(Owner_.id)))
         .groupBy(Visit_.pet)
-        .having(RAW."COUNT(*) >= \{minimum}"))
+        .having(sql("COUNT(*) >= ${minimum}")))
     .getResultList();
 ```
 
@@ -1647,7 +1647,7 @@ visits.update()
 
 // A value computed from the row.
 owners.update()
-    .set(Owner_.lastName, RAW."UPPER(\{Owner_.lastName})")
+    .set(Owner_.lastName, sql("UPPER(${Owner_.lastName})"))
     .where(Owner_.address.city, EQUALS, city)
     .executeUpdate();
 ```

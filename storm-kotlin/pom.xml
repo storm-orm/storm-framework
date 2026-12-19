@@ -45,9 +45,9 @@
                             <rules>
                                 <bannedDependencies>
                                     <excludes>
-                                        <exclude>st.orm:storm-java21</exclude>
+                                        <exclude>st.orm:storm-java</exclude>
                                     </excludes>
-                                    <message>storm-kotlin and storm-java21 ship the same st.orm.template and st.orm.repository classes, one per language stack; a classpath carries exactly one of the two. Exclude storm-java21 from the dependency that introduces it.</message>
+                                    <message>storm-kotlin and storm-java ship the same st.orm.template and st.orm.repository classes, one per language stack; a classpath carries exactly one of the two. Exclude storm-java from the dependency that introduces it.</message>
                                 </bannedDependencies>
                             </rules>
                         </configuration>

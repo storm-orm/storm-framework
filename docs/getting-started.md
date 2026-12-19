@@ -19,16 +19,13 @@ The **[Quickstart](/quickstart)** takes about five minutes, with your coding age
 
 | Requirement | Version |
 |-------------|---------|
-| JDK (Kotlin path) | 21 or later |
-| JDK (Java path) | 21 exactly; preview class files are version-locked |
+| JDK | 21 or later |
 | Kotlin (if using Kotlin) | 2.0 or later |
 | Build tool | Maven 3.9+ or Gradle 8+ (Gradle 8.5+ for the Storm plugin) |
 | Database | Any JDBC-compatible database |
 | Node.js (Storm CLI, coding-agent route only) | 18 or later |
 
-Kotlin users need no preview flags. Java users must enable `--enable-preview` on compilation, tests, and execution, and must build and run on a JDK 21 toolchain. [Installation](installation.md) covers both in full, including the exact Maven and Gradle configuration.
-
-The JDK 21 pin is a property of the platform, not of Storm: the Java API is built on String Templates (JEP 430), a preview feature, and preview class files only load on the JDK that compiled them. When the JDK ships a stable successor, the Java API drops the preview flags and the version pin and stands alongside Kotlin as a first-class path. [String Templates](string-templates.md#status) covers where that stands today, and which modules are affected (only `storm-java21`; the core framework and the Kotlin API are not).
+[Installation](installation.md) covers the exact Maven and Gradle configuration for Kotlin and for Java.
 
 ## Choose a Setup Route
 
@@ -64,7 +61,7 @@ See [Agentic Coding](ai.md) for the full workflow and [Database Connections & MC
 
 ### Gradle plugin (recommended for Kotlin)
 
-One plugin application imports the BOM, adds the core dependencies, wires the metamodel processor through KSP, selects the compiler-plugin variant matching your Kotlin version, and sets the Java preview flags.
+One plugin application imports the BOM, adds the core dependencies, wires the metamodel processor through KSP, and adds the Storm compiler plugin for your language.
 
 ```kotlin
 plugins {
@@ -80,7 +77,7 @@ On Kotlin 2.2 and newer the plugin applies KSP itself; on Kotlin 2.0 and 2.1, ad
 
 ### Maven BOM
 
-Import the BOM once, then declare Storm modules without version numbers. The metamodel annotation processor is added to the compiler plugin's `annotationProcessorPaths`, and the Java path needs `--enable-preview`.
+Import the BOM once, then declare Storm modules without version numbers. The Java path adds the metamodel annotation processor and the Storm compiler plugin to the compiler configuration.
 
 ```xml
 <dependencyManagement>
@@ -96,7 +93,7 @@ Import the BOM once, then declare Storm modules without version numbers. The met
 </dependencyManagement>
 ```
 
-See [Installation](installation.md) for the full `pom.xml`, including the processor and preview-flag configuration.
+See [Installation](installation.md) for the full `pom.xml`, including the processor and compiler-plugin configuration.
 
 </TabItem>
 <TabItem value="template" label="Template repository">

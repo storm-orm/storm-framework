@@ -54,9 +54,9 @@
                                 </bannedDependencies>
                                 <bannedDependencies>
                                     <excludes>
-                                        <exclude>st.orm:storm-java21</exclude>
+                                        <exclude>st.orm:storm-java</exclude>
                                     </excludes>
-                                    <message>storm-java21 ships the same st.orm.template and st.orm.repository classes as storm-kotlin; it reaches this starter only through storm-spring, whose storm-java21 dependency storm-kotlin-spring excludes. Exclude storm-java21 from the dependency that introduces it.</message>
+                                    <message>storm-java ships the same st.orm.template and st.orm.repository classes as storm-kotlin; it reaches this starter only through storm-spring, whose storm-java dependency storm-kotlin-spring excludes. Exclude storm-java from the dependency that introduces it.</message>
                                 </bannedDependencies>
                             </rules>
                         </configuration>

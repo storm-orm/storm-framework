@@ -57,6 +57,7 @@
     <modules>
         <module>storm-bom</module>
         <module>storm-metamodel-processor</module>
+        <module>storm-java-compiler-plugin</module>
         <module>storm-metamodel-ksp</module>
         <module>storm-compiler-plugin</module>
         <module>storm-foundation</module>
@@ -76,6 +77,7 @@
         <module>storm-sqlite</module>
         <module>storm-h2</module>
         <module>storm-spring</module>
+        <module>storm-java</module>
         <module>storm-java21</module>
         <module>storm-kotlin</module>
         <module>storm-kotlin-spring</module>
@@ -154,7 +156,6 @@
                                 <failOnError>true</failOnError>
                                 <doclint>none</doclint>
                                 <source>${java.version}</source>
-                                <additionalJOption>--enable-preview</additionalJOption>
                             </configuration>
                         </execution>
                     </executions>
@@ -293,12 +294,9 @@
                         </goals>
                         <configuration>
                             <rules>
-                                <!-- storm-java21 compiles with the enable-preview flag, and preview compilation
-                                     only works on the matching JDK release; any other default JDK fails with a
-                                     confusing compiler error instead of this sentence. -->
                                 <requireJavaVersion>
-                                    <version>[21,22)</version>
-                                    <message>Storm builds on JDK 21 exactly: storm-java21 uses preview features, and preview compilation requires the matching JDK release.</message>
+                                    <version>[21,)</version>
+                                    <message>Storm builds on JDK 21 or later.</message>
                                 </requireJavaVersion>
                             </rules>
                         </configuration>

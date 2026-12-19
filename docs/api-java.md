@@ -8,33 +8,19 @@ Storm's Java API is organized into a set of focused modules. Each module has a s
 
 ## Module Overview
 
-### storm-java21
+### storm-java
 
-The main Java API module. It provides the `ORMTemplate` entry point, repository interfaces, SQL Templates using Java's String Templates (preview feature), and the type-safe query DSL. This is the primary dependency for Java applications.
+The main Java API module. It provides the `ORMTemplate` entry point, repository interfaces, SQL templates written with `sql(...)`, and the type-safe query DSL. This is the primary dependency for Java applications.
 
 ```xml
 <dependency>
     <groupId>st.orm</groupId>
-    <artifactId>storm-java21</artifactId>
+    <artifactId>storm-java</artifactId>
     <version>@@STORM_VERSION@@</version>
 </dependency>
 ```
 
-**String Templates (Preview Feature):** The Java API uses JDK String Templates for SQL construction. String Templates are a preview feature, which means you must compile and run with `--enable-preview`, on JDK 21 exactly: preview class files are version-locked to the JDK that compiled them. The preview status means the syntax may change in future JDK releases, and Storm's Java API surface will adapt accordingly. The Kotlin API does not depend on any preview features and is fully stable.
-
-To enable preview features in Maven:
-
-```xml
-<plugin>
-    <groupId>org.apache.maven.plugins</groupId>
-    <artifactId>maven-compiler-plugin</artifactId>
-    <configuration>
-        <compilerArgs>
-            <arg>--enable-preview</arg>
-        </compilerArgs>
-    </configuration>
-</plugin>
-```
+**SQL templates:** A template is written inside `Templates.sql(...)`, with `${expression}` holes or `+` for its values. The Storm compiler plugin, `storm-java-compiler-plugin`, rewrites each call at compile time so that no value is concatenated into the SQL. See [String Templates](string-templates.md#java) for the rules and the setup.
 
 ### storm-spring
 

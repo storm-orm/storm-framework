@@ -12,6 +12,17 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 ## [Unreleased]
 
+### Added
+
+- Added `storm-java-compiler-plugin` (#972): a `javac` plugin, on the annotation processor path, that rewrites each `Templates.sql(...)` call at compile time into its SQL text and its values. The compiler resolves and type-checks every value, and a template that cannot be read is a compile error at its own line. The Gradle plugin adds it to Java builds, with the `javac` exports it needs; a Maven build adds both itself.
+- Added `Templates.template(text, values...)` to the Java API (#972): a template from SQL text with a `\0` for each value, for a build that cannot run the compiler plugin.
+
+### Changed
+
+- **Breaking:** the Java API writes SQL templates as `Templates.sql(...)` (#972). A string literal is SQL text; a `${expression}` hole in it, and every other operand of `+`, is a value: `orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE ${User_.email} = ${email}"))`. The methods that took a `StringTemplate` take Storm's own `TemplateString`, and `RAW."..."` templates are rewritten as `sql("...")`. A `sql(...)` call compiled without the compiler plugin throws when it is reached.
+- **Breaking:** `storm-java21` is published as `storm-java` (#972). The old coordinate relocates to the new one, so a build that still names it resolves `storm-java` with a warning.
+- The Java API builds and runs on JDK 21 or later, without `--enable-preview` (#972). The `javaPreview` option of the Gradle plugin is removed.
+
 ## [1.16.1] - 2026-12-17
 
 A patch release around sealed entities and statement advice. A transaction at `REPEATABLE_READ` or higher reads a sealed entity as it was last written, a Single-Table entity is dirty-checked, a foreign key to a subtype refuses a row of another subtype, and a query caches entities as its template is configured. `@AcceptAdvice` is decided at the call site the log line names, the advice log reports a statement that runs outside the Spring transaction around it, and Kotlin 2.5 has a compiler plugin variant.

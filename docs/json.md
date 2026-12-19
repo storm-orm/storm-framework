@@ -208,7 +208,7 @@ record RolesByUser(User user, @Json List<String> roles) {}
 interface UserRepository extends EntityRepository<User, Integer> {
 
     default List<RolesByUser> getUserRoles() {
-        return select(RolesByUser.class, RAW."\{User.class}, JSON_ARRAYAGG(\{Role.class}.name) AS roles")
+        return select(RolesByUser.class, sql("${User.class}, JSON_ARRAYAGG(${Role.class}.name) AS roles"))
             .innerJoin(UserRole.class).on(User.class)
             .innerJoin(Role.class).on(UserRole.class)
             .groupBy(User_.id)

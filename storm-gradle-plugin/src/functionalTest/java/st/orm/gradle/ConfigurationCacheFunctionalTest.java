@@ -59,15 +59,16 @@ public class ConfigurationCacheFunctionalTest {
         var first = runner().build();
         assertTrue(first.getOutput().contains("Configuration cache entry stored."), first.getOutput());
         assertTrue(first.getOutput().contains("DEP implementation st.orm:storm-bom:"));
-        assertTrue(first.getOutput().contains("DEP implementation st.orm:storm-java21:"));
+        assertTrue(first.getOutput().contains("DEP implementation st.orm:storm-java:"));
         assertTrue(first.getOutput().contains("DEP annotationProcessor st.orm:storm-metamodel-processor:"));
-        assertTrue(first.getOutput().contains("--enable-preview"), "Expected --enable-preview on the Java path.");
+        assertTrue(first.getOutput().contains("FORK compileJava true [--add-exports"),
+                "Expected the compiler exports on the Java path.");
         var second = runner().build();
         assertTrue(second.getOutput().contains("Reusing configuration cache."), second.getOutput());
-        assertTrue(second.getOutput().contains("DEP implementation st.orm:storm-java21:"),
+        assertTrue(second.getOutput().contains("DEP implementation st.orm:storm-java:"),
                 "The cached run must replay the dependencies captured at configuration time.");
-        assertTrue(second.getOutput().contains("--enable-preview"),
-                "The cached run must replay the preview flags captured at configuration time.");
+        assertTrue(second.getOutput().contains("FORK compileJava true [--add-exports"),
+                "The cached run must replay the compiler exports captured at configuration time.");
     }
 
     @Test

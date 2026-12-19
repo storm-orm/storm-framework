@@ -486,7 +486,7 @@ val next = window.next()?.let {
 record OrderSummary(Ref<City> city, long orderCount) implements Data {}
 
 Window<OrderSummary> window = orm.selectFrom(Order.class, OrderSummary.class,
-    RAW."""SELECT \{Order_.city.id}, COUNT(*)""")
+    sql("SELECT ${Order_.city.id}, COUNT(*)"))
     .groupBy(Order_.city)
     .scroll(Scrollable.of(Metamodel.key(Order_.city), 20));
 

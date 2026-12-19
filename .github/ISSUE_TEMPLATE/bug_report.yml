@@ -20,7 +20,7 @@ body:
       multiple: true
       options:
         - storm-core
-        - storm-java21
+        - storm-java
         - storm-kotlin
         - storm-spring
         - storm-kotlin-spring
@@ -34,6 +34,7 @@ body:
         - storm-kotlinx-serialization
         - storm-kotlin-validator
         - storm-metamodel-processor
+        - storm-java-compiler-plugin
         - storm-metamodel-ksp
         - storm-foundation
         - Other
