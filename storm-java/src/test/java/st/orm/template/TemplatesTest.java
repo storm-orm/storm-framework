@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.template.impl.TemplateStrings;
 import st.orm.template.model.City;
 import st.orm.template.model.Owner;
 
@@ -393,6 +394,19 @@ public class TemplatesTest {
         Function<String, TemplateString> unprocessed = Templates::sql;
         var exception = assertThrows(IllegalStateException.class, () -> unprocessed.apply("SELECT 1"));
         assertTrue(exception.getMessage().contains("Templates.template("));
+    }
+
+    @Test
+    public void testTemplateConversionIsInstalledOnce() {
+        Templates.template("SELECT 1");
+        var exception = assertThrows(IllegalStateException.class,
+                () -> TemplateStrings.install(template -> null));
+        assertEquals("The template conversion is installed already.", exception.getMessage());
+    }
+
+    @Test
+    public void testTemplateConversionRejectsNull() {
+        assertThrows(NullPointerException.class, () -> TemplateStrings.convert(null));
     }
 
     @Test

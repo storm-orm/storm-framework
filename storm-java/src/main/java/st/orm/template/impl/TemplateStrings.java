@@ -15,14 +15,35 @@
  */
 package st.orm.template.impl;
 
+import static java.util.Objects.requireNonNull;
+
+import java.util.function.Function;
 import st.orm.template.TemplateString;
 
 /**
  * Hands the templates of the Java API to the template engine.
+ *
+ * <p>A template does not expose its fragments and values. {@link TemplateString} installs the conversion when it
+ * loads, so the engine's form is reachable from here and from nowhere else.
  */
 public final class TemplateStrings {
 
+    private static volatile Function<TemplateString, st.orm.core.template.TemplateString> conversion;
+
     private TemplateStrings() {
+    }
+
+    /**
+     * Installs the conversion to the template engine's form. {@link TemplateString} calls this once, when it loads.
+     *
+     * @param conversion the conversion.
+     * @throws IllegalStateException if a conversion is installed already.
+     */
+    public static synchronized void install(Function<TemplateString, st.orm.core.template.TemplateString> conversion) {
+        if (TemplateStrings.conversion != null) {
+            throw new IllegalStateException("The template conversion is installed already.");
+        }
+        TemplateStrings.conversion = requireNonNull(conversion, "conversion");
     }
 
     /**
@@ -32,6 +53,8 @@ public final class TemplateStrings {
      * @return the same fragments and values as the template engine reads them.
      */
     public static st.orm.core.template.TemplateString convert(TemplateString template) {
-        return st.orm.core.template.TemplateString.of(template.fragments(), template.values());
+        // A caller that holds a template has loaded its class, which installed the conversion.
+        requireNonNull(template, "template");
+        return conversion.apply(template);
     }
 }

@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import st.orm.core.template.TemplateBuilder;
+import st.orm.template.impl.TemplateStrings;
 
 /**
  * A SQL template: the SQL text, split into fragments, and the values that go between the fragments.
@@ -47,6 +48,11 @@ import st.orm.core.template.TemplateBuilder;
  */
 public final class TemplateString {
 
+    static {
+        TemplateStrings.install(template ->
+                st.orm.core.template.TemplateString.of(template.fragments, template.values));
+    }
+
     private final List<String> fragments;
     private final List<@Nullable Object> values;
 
@@ -59,21 +65,13 @@ public final class TemplateString {
         this.values = unmodifiableList(new ArrayList<>(values));
     }
 
-    /**
-     * Returns the SQL text around the values.
-     *
-     * @return the fragments; one more than there are values.
-     */
-    public List<String> fragments() {
+    /** The SQL text around the values; one more than there are values. */
+    List<String> fragments() {
         return fragments;
     }
 
-    /**
-     * Returns the values of the template.
-     *
-     * @return the values, in order.
-     */
-    public List<@Nullable Object> values() {
+    /** The values of the template, in order. */
+    List<@Nullable Object> values() {
         return values;
     }
 

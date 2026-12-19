@@ -237,7 +237,7 @@ Java previewed string templates in JDK 21 and 22 ([JEP 430](https://openjdk.org/
 
 | String templates | Storm |
 |---|---|
-| A template is not a string. It is a value that holds the literal text as fragments and the results of the embedded expressions as values. | A `TemplateString` holds exactly that: `fragments()` and `values()`, with one more fragment than values. |
+| A template is not a string. It is a value that holds the literal text as fragments and the results of the embedded expressions as values. | A `TemplateString` holds exactly that, with one more fragment than values. Both stay inside Storm; application code passes the template on and does not take it apart. |
 | Nothing is interpolated implicitly. The library that receives the template combines the two, and it can validate and transform every value on the way. | The template engine receives fragments and values apart. A type expands to its columns, a metamodel field resolves to its column, and every other value becomes a bind variable. |
 | The result does not have to be a string. | A template becomes a prepared statement with bind variables, never a concatenated SQL string. |
 | An embedded expression is an ordinary Java expression that the compiler resolves and type-checks. Expressions are evaluated once, from left to right. | A hole and an operand of `+` are compiled as ordinary Java expressions and are evaluated once, in the order they are written. |
