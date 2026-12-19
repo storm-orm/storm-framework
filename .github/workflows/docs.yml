@@ -25,12 +25,6 @@ on:
           Empty deploys the released site as it is.
         required: false
         default: ''
-      staged-ref:
-        description: >-
-          The branch to publish under /preview/. The next push to main puts
-          main back.
-        required: false
-        default: main
 
 permissions:
   contents: read
@@ -115,7 +109,7 @@ jobs:
             ref: live
             base-url: /
           - site: staged
-            ref: ${{ inputs.staged-ref || 'main' }}
+            ref: main
             base-url: /preview/
     steps:
       - name: Checkout
