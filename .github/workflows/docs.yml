@@ -1,14 +1,39 @@
 name: Deploy Documentation
 
+# orm.st carries two sites in one Pages deployment:
+#
+#   /           the released site, built from the `live` branch
+#   /preview/   the staged site, built from `main`
+#
+# `live` moves when a version is released (release.yml sets it to the docs
+# snapshot commit), so nothing on orm.st describes a version that is not on
+# Maven Central yet: not the skills the CLI fetches, not the Javadoc, not the
+# landing page. Everything merged since then is on /preview/.
+#
+# A site change that should not wait for a release is promoted by running this
+# workflow by hand with `promote` set.
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      promote:
+        description: >-
+          Move the released site forward before deploying: `main` for
+          everything on main, or the commits on main to copy (space separated).
+          Empty deploys the released site as it is.
+        required: false
+        default: ''
+      staged-ref:
+        description: >-
+          The branch to publish under /preview/. The next push to main puts
+          main back.
+        required: false
+        default: main
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # GitHub's recommended settings for Pages deployments: serialize on the "pages"
 # group and let an in-progress deployment finish (cancelling it mid-flight is
@@ -19,117 +44,133 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The release token, as in release.yml: `live` takes on the workflow files
+      # of the commits it moves to, and the token of the run may not push those.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN }}
+
+      # Without a `live` branch the released site is main.
+      - name: Start live at main
+        run: |
+          set -euo pipefail
+          status=0
+          git ls-remote --exit-code --heads origin live > /dev/null || status=$?
+          if [ "$status" -eq 2 ]; then
+            git push origin origin/main:refs/heads/live
+          else
+            exit "$status"
+          fi
+
+      - name: Move live
+        if: github.event_name == 'workflow_dispatch' && inputs.promote != ''
+        env:
+          PROMOTE: ${{ inputs.promote }}
+        run: |
+          set -euo pipefail
+          set -f
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          if [ "$PROMOTE" = "main" ]; then
+            # `live` is replaced by main, so a commit on it that did not come
+            # from main would be lost. Every commit a promotion copies names its
+            # origin; anything else on `live` was put there by hand.
+            for commit in $(git rev-list origin/main..origin/live); do
+              origin=$(git log -1 --format=%B "$commit" | sed -n 's/^(cherry picked from commit \([0-9a-f]\{40\}\))$/\1/p' | tail -1)
+              if [ -z "$origin" ] || ! git merge-base --is-ancestor "$origin" origin/main; then
+                echo "::error::live carries $commit, which is not a copy of a commit on main. Merge it to main first."
+                exit 1
+              fi
+            done
+            git push --force origin origin/main:refs/heads/live
+            exit 0
+          fi
+
+          git checkout -B live origin/live
+          for commit in $PROMOTE; do
+            if ! git merge-base --is-ancestor "$commit" origin/main; then
+              echo "::error::$commit is not on main. Only commits on main are promoted."
+              exit 1
+            fi
+            git cherry-pick -x "$commit"
+          done
+          git push origin live
+
   build:
+    needs: promote
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - site: released
+            ref: live
+            base-url: /
+          - site: staged
+            ref: ${{ inputs.staged-ref || 'main' }}
+            base-url: /preview/
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
-      - name: Set up JDK 21 and 25
-        uses: actions/setup-java@v6
         with:
-          # JDK 25 compiles and tests the multi-release part of storm-core (the repository class writer, Java 24
-          # and up) through a Maven toolchain; JDK 21 stays the default.
-          java-version: |
-            25
-            21
-          distribution: temurin
+          ref: ${{ matrix.ref }}
 
-      - name: Restore the Maven repository
-        uses: ./.github/actions/maven-repository
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      # The action of the commit that was checked out, not of this workflow's.
+      - name: Build the site
+        uses: ./.github/actions/build-site
         with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: website/package-lock.json
+          base-url: ${{ matrix.base-url }}
 
-      - name: Install website dependencies
-        run: npm ci
-        working-directory: website
+      - name: Upload the site
+        uses: actions/upload-artifact@v7
+        with:
+          name: site-${{ matrix.site }}
+          path: website/build
+          retention-days: 1
 
-      - name: Resolve released version
-        id: version
-        run: echo "value=$(node -p 'require("./website/versions.json")[0]')" >> "$GITHUB_OUTPUT"
+  assemble:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download the released site
+        uses: actions/download-artifact@v8
+        with:
+          name: site-released
+          path: site
 
-      - name: Build project (skip tests)
-        run: mvn install -DskipTests -q -Drevision=${{ steps.version.outputs.value }}
+      - name: Download the staged site
+        uses: actions/download-artifact@v8
+        with:
+          name: site-staged
+          path: site/preview
 
-      - name: Generate Javadoc (aggregate)
-        run: |
-          # Publish only the public Java API:
-          #   storm-foundation -> st.orm, st.orm.mapping (Entity, Ref, annotations)
-          #   storm-java21     -> st.orm.repository, st.orm.template (ORMTemplate,
-          #                       query builder, repositories)
-          # Everything else is excluded on purpose:
-          #   - Kotlin modules (Ktor, kotlin-test, compiler-plugin variants) have no
-          #     module descriptor and break aggregation ("named and unnamed modules");
-          #     they are published separately as KDoc under /api/kotlin.
-          # Modules are selected by exclusion, so a module added to the reactor is
-          # published unless it is listed here. An added module without a descriptor
-          # fails this step until it is.
-          #   - storm-core is the internal engine (st.orm.core.*).
-          #   - dialect SPIs, storm-test and storm-metamodel-processor are not
-          #     part of the user-facing API; Spring/Jackson/Micrometer are integrations.
-          # Keep >= 2 named modules so javadoc stays in module mode and pages keep
-          # their <module>/<package> paths (the docs link to storm.foundation/...).
-          mvn javadoc:aggregate -q \
-            -Drevision=${{ steps.version.outputs.value }} \
-            -Dmaven.javadoc.failOnError=false \
-            -DadditionalJOption=--enable-preview \
-            -Ddoclint=none \
-            -pl '!:storm-kotlin,!:storm-kotlin-spring,!:storm-kotlin-spring-boot-starter,!:storm-kotlinx-serialization,!:storm-metamodel-ksp,!:storm-spring-boot-starter,!:storm-spring-boot-test-autoconfigure,!:storm-jackson3,!:storm-micrometer,!:storm-ktor,!:storm-ktor-test,!:storm-kotlin-test,!:storm-compiler-plugin-2.0,!:storm-compiler-plugin-2.1,!:storm-compiler-plugin-2.2,!:storm-compiler-plugin-2.3,!:storm-compiler-plugin-2.4,!:storm-compiler-plugin-2.5,!:storm-metamodel-processor,!:storm-core,!:storm-test,!:storm-jackson2,!:storm-oracle,!:storm-mssqlserver,!:storm-postgresql,!:storm-mysql,!:storm-mariadb,!:storm-sqlite,!:storm-h2,!:storm-spring'
-
-      - name: Copy Javadoc to website/static/api/java
-        run: |
-          mkdir -p website/static/api/java
-          # The aggregate report goal writes under the reporting output dir:
-          # target/site/apidocs on Maven 3.x, target/reports/apidocs on Maven 4.x.
-          copied=""
-          # Require index.html specifically: a failed aggregate can still leave
-          # an empty apidocs dir, and a plain -d check would treat that as success
-          # and deploy an empty /api/java.
-          for src in target/site/apidocs target/reports/apidocs; do
-            if [ -f "$src/index.html" ]; then
-              cp -r "$src"/* website/static/api/java/
-              copied="$src"
-              break
-            fi
-          done
-          if [ -z "$copied" ]; then
-            echo "::error::Aggregate Javadoc not found (checked target/site/apidocs and target/reports/apidocs); /api/java/index.html would 404"
-            exit 1
-          fi
-          echo "Copied aggregate Javadoc from $copied"
-
-      - name: Copy KDoc to website/static/api/kotlin
-        run: |
-          for module in storm-kotlin storm-kotlin-spring storm-kotlin-spring-boot-starter storm-metamodel-ksp storm-kotlinx-serialization; do
-            if [ -d "$module/target/dokka" ]; then
-              mkdir -p "website/static/api/kotlin/$module"
-              cp -r "$module/target/dokka/"* "website/static/api/kotlin/$module/"
-            fi
-          done
-
-      # llms-full.txt is regenerated by the prebuild script that npm runs ahead of
-      # the build, so it needs no step of its own here.
-      - name: Build Docusaurus
-        run: npm run build
-        working-directory: website
+      # The custom domain belongs to the deployment, not to a directory in it.
+      - name: Drop the staged copy of the domain file
+        run: rm -f site/preview/CNAME
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: ./website/build
+          path: ./site
 
   # Deploy the artifact with the official Pages action instead of pushing to a
   # gh-pages branch and relying on GitHub's flaky legacy branch builder.
   deploy:
-    needs: build
+    needs: assemble
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy-retry.outputs.page_url }}

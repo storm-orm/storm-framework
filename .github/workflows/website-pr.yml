@@ -1,7 +1,8 @@
 name: Website PR Build
 
-# docs.yml deploys on push to main only, so a change that breaks the Docusaurus
-# build used to surface after merge. This build-only job catches it on the PR.
+# docs.yml builds the site after the merge, so without this job a change that
+# breaks the Docusaurus build would surface there. This build-only job catches
+# it on the PR.
 on:
   pull_request:
     paths:
@@ -38,4 +39,18 @@ jobs:
       # validates the Docusaurus compile and the link check, not /api content.
       - name: Build Docusaurus
         run: npm run build
+        working-directory: website
+
+      # main is also published under /preview/ (docs.yml). That build prefixes
+      # the root-absolute links of the hand-built pages, and the link check
+      # fails on one it missed, so such a link is caught here and not after
+      # the merge.
+      - name: Build Docusaurus for the staged site
+        run: npm run build
+        working-directory: website
+        env:
+          STORM_SITE_BASE_URL: /preview/
+
+      - name: Check that no link leaves the base path
+        run: node scripts/check-links.mjs --base /preview/
         working-directory: website

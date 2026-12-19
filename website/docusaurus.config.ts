@@ -7,6 +7,13 @@ const remarkStormVersion = require('./plugins/remark-storm-version');
 const staticVersionReplace = require('./plugins/static-version-replace');
 const exampleReadmes = require('./plugins/example-readmes');
 const versionedDocsCanonical = require('./plugins/versioned-docs-canonical');
+const baseUrlPlugin = require('./plugins/base-url');
+
+// The path the site is served under: `/` for the released site, `/next/` for
+// the staged build of `main` that is published beside it.
+const baseUrl = process.env.STORM_SITE_BASE_URL ?? '/';
+const staged = baseUrl !== '/';
+const latestVersion = require('./versions.json')[0];
 
 // The canonical repository. Every "GitHub" affordance on the site points here
 // (see also src/components/tutorial/tutorialTheme.js); the organization's
@@ -52,7 +59,7 @@ const config: Config = {
   // tab bars alike.
   favicon: 'img/storm-icon.png',
   headTags: [
-    {tagName: 'link', attributes: {rel: 'apple-touch-icon', href: '/img/storm-icon.png'}},
+    {tagName: 'link', attributes: {rel: 'apple-touch-icon', href: `${baseUrl}img/storm-icon.png`}},
   ],
 
   // Load the site's type pair (IBM Plex Sans + JetBrains Mono) on the docs
@@ -63,7 +70,9 @@ const config: Config = {
   ],
 
   url: 'https://orm.st',
-  baseUrl: '/',
+  baseUrl,
+  // The staged site is for review, not for search engines.
+  noIndex: staged,
 
   organizationName: 'storm-orm',
   projectName: 'storm-framework',
@@ -84,6 +93,7 @@ const config: Config = {
   },
 
   plugins: [
+    baseUrlPlugin,
     [staticVersionReplace, { version: stormVersion }],
     // Documentation search. The index is built from the docs at build time and
     // shipped as a static asset, so search works offline and sends nothing to a
@@ -153,6 +163,8 @@ const config: Config = {
       return {
         name: 'plausible-analytics',
         injectHtmlTags() {
+          // A visit to the staged site is not a visit to orm.st.
+          if (staged) return {};
           return {
             headTags: [
               {
@@ -188,6 +200,9 @@ const config: Config = {
           // is safe across doc generation.
           routeBasePath: '/docs',
           sidebarPath: './sidebars.ts',
+          // The staged site carries the unreleased docs and the latest release
+          // to compare them with; the older snapshots are on the released site.
+          ...(staged && {onlyIncludeVersions: ['current', latestVersion]}),
           versions: {
             current: {
               label: 'Next',

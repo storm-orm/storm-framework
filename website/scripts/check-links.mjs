@@ -10,8 +10,14 @@
 // link on every page regardless of how it got there.
 //
 // Usage:
-//   node scripts/check-links.mjs              # internal links + fragments
-//   node scripts/check-links.mjs --external   # also probe external URLs
+//   node scripts/check-links.mjs                   # internal links + fragments
+//   node scripts/check-links.mjs --external        # also probe external URLs
+//   node scripts/check-links.mjs --base /preview/  # a build served under a base path
+//
+// With --base, the build is one that Docusaurus made for that base path
+// (STORM_SITE_BASE_URL). Every root-absolute link must then stay under the base
+// path: one that does not would take the reader out of the staged site and into
+// the released one, so it is reported as broken.
 //
 // Exits non-zero when anything is broken.
 
@@ -20,6 +26,28 @@ import {join, resolve, dirname, posix} from 'node:path';
 
 const BUILD = resolve(process.cwd(), 'build');
 const CHECK_EXTERNAL = process.argv.includes('--external');
+const BASE = basePath(process.argv);
+
+/** The base path the build is served under, with both slashes: `/` or `/preview/`. */
+function basePath(argv) {
+  const index = argv.indexOf('--base');
+  if (index < 0) return '/';
+  const value = argv[index + 1];
+  if (!value || !value.startsWith('/')) {
+    console.error('--base takes a path that starts with a slash, such as /preview/.');
+    process.exit(1);
+  }
+  return value.endsWith('/') ? value : value + '/';
+}
+
+/**
+ * The path within the build of a root-absolute site path, or null when the
+ * site path lies outside the base path.
+ */
+function withinBase(pathname) {
+  if (pathname + '/' === BASE) return '/';
+  return pathname.startsWith(BASE) ? pathname.slice(BASE.length - 1) : null;
+}
 
 if (!existsSync(BUILD)) {
   console.error('No build/ directory. Run `npm run build` first.');
@@ -123,7 +151,10 @@ for (const page of pages) {
       const self = url.match(/^https?:\/\/orm\.st(\/.*)?$/i);
       if (self) {
         const [p, frag] = (self[1] || '/').split('#');
-        checkInternal(page, p, frag, raw);
+        // A full orm.st URL outside the base path names the released site on
+        // purpose (a canonical, a URL to copy), and that site is not this build.
+        const within = withinBase(p);
+        if (within !== null) checkInternal(page, within, frag, raw);
       } else {
         if (!externals.has(url)) externals.set(url, new Set());
         externals.get(url).add(page);
@@ -133,10 +164,29 @@ for (const page of pages) {
 
     // Root-relative or document-relative.
     const [pathPart, frag] = raw.split('#');
-    const pathname = pathPart.startsWith('/')
-      ? pathPart
-      : posix.normalize(posix.join(pageDir, pathPart || '.'));
-    checkInternal(page, pathname, frag, raw);
+    if (pathPart.startsWith('/')) {
+      const within = withinBase(pathPart.split('?')[0]);
+      if (within === null) {
+        broken.push(`${page}  ->  ${raw}  (leaves the base path ${BASE})`);
+        continue;
+      }
+      checkInternal(page, within, frag, raw);
+      continue;
+    }
+    checkInternal(page, posix.normalize(posix.join(pageDir, pathPart || '.')), frag, raw);
+  }
+
+  // Images named from CSS in the page (a style attribute or a <style> block).
+  for (const m of html.matchAll(/\burl\((?:&quot;|&#x27;|["'])?(\/[^/][^)"'&]*)/g)) {
+    const raw = m[1];
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    const within = withinBase(raw.split(/[?#]/)[0]);
+    if (within === null) {
+      broken.push(`${page}  ->  url(${raw})  (leaves the base path ${BASE})`);
+    } else {
+      checkInternal(page, within, undefined, `url(${raw})`);
+    }
   }
 }
 

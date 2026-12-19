@@ -253,7 +253,12 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .
           git commit -m "docs: snapshot version ${{ steps.version.outputs.VERSION }}"
-          git push
+          # The released site (docs.yml) is built from `live`, so the release
+          # moves it to this commit. Both branches go in one push: the deployment
+          # that the push to main starts must find `live` already there. `live`
+          # is forced because promotions between releases put copies of main's
+          # commits on it.
+          git push --atomic origin HEAD:refs/heads/main +HEAD:refs/heads/live
 
   # The storm-template-* starter templates and the storm-example-* applications are
   # GitHub template repositories. Keep the Storm version they pin current, so that

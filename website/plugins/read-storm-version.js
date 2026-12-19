@@ -28,8 +28,9 @@ if (revisionMatch) {
 
 // The published documentation must never render a development/snapshot version
 // (e.g. `0.0.0-SNAPSHOT`, which is the pom <revision> between releases). The repo
-// itself is allowed to carry a SNAPSHOT revision, but the docs site is deployed
-// from `main` on every push — so when the resolved version is a snapshot or the
+// itself is allowed to carry a SNAPSHOT revision, but the site is built from
+// commits between releases (the released site and the staged one alike), so
+// when the resolved version is a snapshot or the
 // `0.0.0` placeholder, fall back to the latest RELEASED docs version from
 // versions.json. That keeps install snippets like
 // `st.orm:storm-bom:<version>` showing a real, installable version on the site.
