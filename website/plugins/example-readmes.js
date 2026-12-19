@@ -147,7 +147,7 @@ const SETS = [
   {base: 'templates', projects: TEMPLATES},
 ];
 
-module.exports = function exampleReadmesPlugin() {
+module.exports = function exampleReadmesPlugin(context) {
   return {
     name: 'example-readmes',
 
@@ -174,7 +174,7 @@ module.exports = function exampleReadmesPlugin() {
           JSON.stringify(project)
         );
         actions.addRoute({
-          path: `/${project.base}/${project.slug}`,
+          path: `${context.baseUrl}${project.base}/${project.slug}`,
           component: '@site/src/components/examples/ExampleReadmePage.js',
           modules: {example: dataPath},
           exact: true,

@@ -1,0 +1,128 @@
+name: Build site
+description: Builds the website of the checked-out commit, with its Javadoc and KDoc, into website/build.
+
+# The deployment publishes two commits: the released site and, under a base path, the staged site of `main`.
+# Each is built by the copy of this action in its own commit, so the recipe always matches the sources it
+# builds: a module added to the reactor, or a changed compiler flag, applies to a commit exactly when that
+# commit carries it.
+
+inputs:
+  base-url:
+    description: The path the site is served under. `/` for the released site.
+    required: false
+    default: /
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK 21 and 25
+      uses: actions/setup-java@v6
+      with:
+        # JDK 25 compiles and tests the multi-release part of storm-core (the repository class writer, Java 24
+        # and up) through a Maven toolchain; JDK 21 stays the default.
+        java-version: |
+          25
+          21
+        distribution: temurin
+
+    - name: Restore the Maven repository
+      uses: ./.github/actions/maven-repository
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: website/package-lock.json
+
+    - name: Install website dependencies
+      shell: bash
+      run: npm ci
+      working-directory: website
+
+    - name: Resolve released version
+      id: version
+      shell: bash
+      run: echo "value=$(node -p 'require("./website/versions.json")[0]')" >> "$GITHUB_OUTPUT"
+
+    - name: Build project (skip tests)
+      shell: bash
+      run: mvn install -DskipTests -q -Drevision=${{ steps.version.outputs.value }}
+
+    - name: Generate Javadoc (aggregate)
+      shell: bash
+      run: |
+        # Publish only the public Java API:
+        #   storm-foundation -> st.orm, st.orm.mapping (Entity, Ref, annotations)
+        #   storm-java21     -> st.orm.repository, st.orm.template (ORMTemplate,
+        #                       query builder, repositories)
+        # Everything else is excluded on purpose:
+        #   - Kotlin modules (Ktor, kotlin-test, compiler-plugin variants) have no
+        #     module descriptor and break aggregation ("named and unnamed modules");
+        #     they are published separately as KDoc under /api/kotlin.
+        # Modules are selected by exclusion, so a module added to the reactor is
+        # published unless it is listed here. An added module without a descriptor
+        # fails this step until it is.
+        #   - storm-core is the internal engine (st.orm.core.*).
+        #   - dialect SPIs, storm-test and storm-metamodel-processor are not
+        #     part of the user-facing API; Spring/Jackson/Micrometer are integrations.
+        # Keep >= 2 named modules so javadoc stays in module mode and pages keep
+        # their <module>/<package> paths (the docs link to storm.foundation/...).
+        mvn javadoc:aggregate -q \
+          -Drevision=${{ steps.version.outputs.value }} \
+          -Dmaven.javadoc.failOnError=false \
+          -DadditionalJOption=--enable-preview \
+          -Ddoclint=none \
+          -pl '!:storm-kotlin,!:storm-kotlin-spring,!:storm-kotlin-spring-boot-starter,!:storm-kotlinx-serialization,!:storm-metamodel-ksp,!:storm-spring-boot-starter,!:storm-spring-boot-test-autoconfigure,!:storm-jackson3,!:storm-micrometer,!:storm-ktor,!:storm-ktor-test,!:storm-kotlin-test,!:storm-compiler-plugin-2.0,!:storm-compiler-plugin-2.1,!:storm-compiler-plugin-2.2,!:storm-compiler-plugin-2.3,!:storm-compiler-plugin-2.4,!:storm-compiler-plugin-2.5,!:storm-metamodel-processor,!:storm-core,!:storm-test,!:storm-jackson2,!:storm-oracle,!:storm-mssqlserver,!:storm-postgresql,!:storm-mysql,!:storm-mariadb,!:storm-sqlite,!:storm-h2,!:storm-spring'
+
+    - name: Copy Javadoc to website/static/api/java
+      shell: bash
+      run: |
+        mkdir -p website/static/api/java
+        # The aggregate report goal writes under the reporting output dir:
+        # target/site/apidocs on Maven 3.x, target/reports/apidocs on Maven 4.x.
+        copied=""
+        # Require index.html specifically: a failed aggregate can still leave
+        # an empty apidocs dir, and a plain -d check would treat that as success
+        # and deploy an empty /api/java.
+        for src in target/site/apidocs target/reports/apidocs; do
+          if [ -f "$src/index.html" ]; then
+            cp -r "$src"/* website/static/api/java/
+            copied="$src"
+            break
+          fi
+        done
+        if [ -z "$copied" ]; then
+          echo "::error::Aggregate Javadoc not found (checked target/site/apidocs and target/reports/apidocs); /api/java/index.html would 404"
+          exit 1
+        fi
+        echo "Copied aggregate Javadoc from $copied"
+
+    - name: Copy KDoc to website/static/api/kotlin
+      shell: bash
+      run: |
+        for module in storm-kotlin storm-kotlin-spring storm-kotlin-spring-boot-starter storm-metamodel-ksp storm-kotlinx-serialization; do
+          if [ -d "$module/target/dokka" ]; then
+            mkdir -p "website/static/api/kotlin/$module"
+            cp -r "$module/target/dokka/"* "website/static/api/kotlin/$module/"
+          fi
+        done
+
+    # llms-full.txt is regenerated by the prebuild script that npm runs ahead of
+    # the build, so it needs no step of its own here.
+    - name: Build Docusaurus
+      shell: bash
+      run: npm run build
+      working-directory: website
+      env:
+        STORM_SITE_BASE_URL: ${{ inputs.base-url }}
+
+    # Under a base path, a root-absolute link that the build did not prefix would
+    # take the reader from the staged site into the released one.
+    - name: Check that no link leaves the base path
+      if: inputs.base-url != '/'
+      shell: bash
+      run: node scripts/check-links.mjs --base "$STORM_SITE_BASE_URL"
+      working-directory: website
+      env:
+        STORM_SITE_BASE_URL: ${{ inputs.base-url }}

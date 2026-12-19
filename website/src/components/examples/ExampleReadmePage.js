@@ -13,7 +13,7 @@ import {TUT_CSS, navHtml, FOOT_HTML, clonebar, wireSqlToggles} from '../tutorial
 const HOSTS = {
   freepod: {
     name: 'Freepod',
-    logo: '/img/partners/freepod.svg',
+    logo: 'freepod.svg',
     url: 'https://freepod.eu/dev',
     tagline: 'agentic and artisanal hosting in the EU',
   },
@@ -77,7 +77,7 @@ ${navHtml(base)}
     ${clonebar(`git clone ${githubUrl}.git`)}
     <a class="btn" href="${githubUrl}">View on GitHub →</a>
   </div>
-  ${host ? `<div class="hosted"><img src="${host.logo}" alt="${host.name} logo" width="22" height="22" /><span>Running live at <a href="${live.url}">${live.url.replace('https://', '')}</a>, hosted on <a href="${host.url}">${host.name}</a>, ${host.tagline}.</span></div>` : ''}
+  ${host ? `<div class="hosted"><img src="/img/partners/${host.logo}" alt="${host.name} logo" width="22" height="22" /><span>Running live at <a href="${live.url}">${live.url.replace('https://', '')}</a>, hosted on <a href="${host.url}">${host.name}</a>, ${host.tagline}.</span></div>` : ''}
 </div>
 
 <div class="readme">${html}</div>
