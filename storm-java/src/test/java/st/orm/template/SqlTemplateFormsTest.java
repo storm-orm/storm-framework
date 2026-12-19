@@ -249,6 +249,8 @@ public class SqlTemplateFormsTest {
         assertEquals(4, count(sql("SELECT COUNT(*) FROM city WHERE ${filter}")));
         assertEquals(4, count(sql("SELECT COUNT(*) FROM city WHERE " + filter)));
         assertEquals(3, count(sql("SELECT COUNT(*) FROM city WHERE " + filter + " AND " + sql("id < ${6}"))));
+        // A template and a plain value side by side: the template joins the text, the value is bound.
+        assertEquals(3, count(sql("SELECT COUNT(*) FROM city WHERE ${filter} AND id < ${6}")));
     }
 
     // Where a template is passed.
