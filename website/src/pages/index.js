@@ -893,7 +893,7 @@ function buildBody(version) {
 
   return `
 <nav><div class="wrap nav">
-  <div class="brand"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span><span class="tech-tag">Kotlin 2.0–2.5</span></div>
+  <div class="brand"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span><span class="tech-tag">Java 21+ · Kotlin 2.0+</span></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
@@ -1009,7 +1009,7 @@ ${stormFieldHtml('home')}
   <div class="wrap strip">
     <div class="db-label">Integrates with</div>
     <div class="dbs">
-      <span>Ktor</span><span>Spring&nbsp;Boot</span><span>GraalVM</span>
+      <span>Spring&nbsp;Boot</span><span>Ktor</span><span>GraalVM</span>
     </div>
   </div>
 </div>
@@ -1032,9 +1032,14 @@ ${stormFieldHtml('home')}
       <a class="flink" href="${GH}/blob/main/LICENSE.txt" target="_blank" rel="noopener">Read the license →</a>
     </div>
     <div class="fact">
-      <div class="flabel">Runtime</div>
-      <div class="fval">JDK 21+</div>
-      <div class="fnote">Kotlin 2.0 through 2.5. Runs on any JVM 21 or later.</div>
+      <div class="flabel">Java</div>
+      <div class="fval">21+</div>
+      <div class="fnote">Entities are records. Runs on JDK 21 or later.</div>
+    </div>
+    <div class="fact">
+      <div class="flabel">Kotlin</div>
+      <div class="fval">2.0+</div>
+      <div class="fnote">Kotlin 2.0 through 2.5, on any JVM 21 or later.</div>
     </div>
   </div>
 
