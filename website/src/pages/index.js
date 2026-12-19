@@ -51,18 +51,25 @@ const CSS = `
 
   .storm-home nav{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border)}
   .storm-home .nav{display:flex;align-items:center;justify-content:space-between;height:58px}
-  .storm-home .brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-size:22px;font-weight:900;letter-spacing:.02em}
+  .storm-home .brand{flex:none;white-space:nowrap;display:flex;align-items:center;gap:10px;font-family:var(--display);font-size:22px;font-weight:900;letter-spacing:.02em}
   .storm-home .logo{height:26px;width:auto;display:block;position:relative;top:-1px}
   /* The language of the examples, next to the wordmark: a pair of buttons, one
      pressed. Until the visitor has chosen, an accent outline and marker show
      that there is a choice to make. */
   .storm-home .lang{position:relative;display:inline-flex;margin-left:4px;border:1px solid var(--border);font-family:var(--mono);font-size:11px;font-weight:400;letter-spacing:.02em;text-transform:none}
-  .storm-home .lang .lg{font:inherit;color:var(--faint);background:transparent;border:0;border-radius:0;padding:5px 9px;cursor:pointer;transition:color .12s,background-color .12s}
+  .storm-home .lang .lg{white-space:nowrap;font:inherit;color:var(--faint);background:transparent;border:0;border-radius:0;padding:5px 9px;cursor:pointer;transition:color .12s,background-color .12s}
   .storm-home .lang .lg + .lg{border-left:1px solid var(--border)}
   .storm-home .lang .lg:hover{color:var(--accent)}
-  .storm-home .lang .lg[aria-pressed="true"]{color:var(--text);background:var(--panel)}
+  .storm-home .lang .lg[aria-pressed="true"]{color:var(--bg);background:var(--accent)}
+  .storm-home .lang .lg[aria-pressed="true"]:hover{color:var(--bg)}
+  /* Before the choice: no language is filled in, and the switch asks for one. */
   .storm-home .lang.undecided{border-color:var(--accent)}
+  .storm-home .lang.undecided .lg[aria-pressed="true"]{color:var(--text);background:transparent}
   .storm-home .lang.undecided::after{content:"";position:absolute;top:-4px;right:-4px;width:7px;height:7px;background:var(--accent)}
+  .storm-home .lang.undecided::before{content:"↑ choose your language";position:absolute;top:calc(100% + 9px);left:-1px;white-space:nowrap;padding:3px 8px;font-weight:500;color:var(--bg);background:var(--accent)}
+  /* Content written for one language. Kotlin is what the page holds until Java is chosen. */
+  .storm-home:not(.lang-java) .only-java{display:none}
+  .storm-home.lang-java .only-kotlin{display:none}
   .storm-home .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:500;color:var(--muted)}
   .storm-home .nav-links a{white-space:nowrap}
   .storm-home .nav-links a:hover{color:var(--text)}
@@ -451,7 +458,6 @@ const CSS = `
      repeats no navigation: the bar at the top stays in view. */
   .storm-home footer::before{content:"";display:block;height:1px;margin:0 3.8vw;background:var(--border)}
   .storm-home footer .bigmark{margin-top:52px}
-  @media(max-width:1100px){.storm-home .lang .ver{display:none}}
   /* Narrow screens: the row of links gives way to the hamburger menu where it
      stops fitting beside the brand, which is well above the phone breakpoint. */
   @media(max-width:1000px){
@@ -973,7 +979,7 @@ function buildBody(version) {
 
   return `
 <nav><div class="wrap nav">
-  <div class="brand"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span><div class="lang" id="lang" role="group" aria-label="Language of the examples"><button type="button" class="lg" data-lang="kotlin" aria-pressed="true">Kotlin<span class="ver"> 2.0+</span></button><button type="button" class="lg" data-lang="java" aria-pressed="false">Java<span class="ver"> 21+</span></button></div></div>
+  <div class="brand"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span><div class="lang undecided" id="lang" role="group" aria-label="Language of this page"><button type="button" class="lg" data-lang="kotlin" aria-pressed="true">Kotlin</button><button type="button" class="lg" data-lang="java" aria-pressed="false">Java</button></div></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
@@ -994,10 +1000,10 @@ ${stormFieldHtml('home')}
 <div class="wrap">
   <h1>
     <span class="hline">Radically Simple. Fast.</span>
-    <span class="hline">ST<span class="mark-slash mark-slash--wood">/</span>ORM</span>
+    <span class="hline">ST<span class="mark-slash mark-slash--wood">/</span>ORM <span class="ol only-kotlin">for Kotlin.</span><span class="ol only-java">for Java.</span></span>
   </h1>
   <p class="sub sub-lead">A modern alternative to Hibernate, built for agentic coding and performance.</p>
-  <p class="sub" style="max-width:700px">Your data class is the type-safe model. Your agent gets the exact details it needs to act on, and your queries generally run faster than with any other ORM.</p>
+  <p class="sub" style="max-width:700px">Your <span class="only-kotlin">data class</span><span class="only-java">record</span> is the type-safe model. Your agent gets the exact details it needs to act on, and your queries generally run faster than with any other ORM.</p>
   <div class="cta hero-cta">
     <a href="/quickstart" class="btn primary go">Try it in 5 minutes →</a>
     <a href="/comparison" class="btn">Compare with your ORM</a>
@@ -1040,7 +1046,7 @@ ${stormFieldHtml('home')}
   <div class="split">
   <div class="split-head">
   <h2><span class="hline">Good for your agent.</span> <span class="hline ol">Good for you.</span></h2>
-  <p class="lede">A coding agent is only as right as what it can read. In Storm every detail lives in the model: your data classes define the tables, keys and relations, and the queries follow from them. Underneath is a thin layer over JDBC, so nothing sits between the model and the database. The agent reads the model and has everything it needs, and the code it reads is exactly what runs.</p>
+  <p class="lede">A coding agent is only as right as what it can read. In Storm every detail lives in the model: your <span class="only-kotlin">data classes</span><span class="only-java">records</span> define the tables, keys and relations, and the queries follow from them. Underneath is a thin layer over JDBC, so nothing sits between the model and the database. The agent reads the model and has everything it needs, and the code it reads is exactly what runs.</p>
   </div>
   <div class="points">
     <div class="point">
@@ -1049,7 +1055,7 @@ ${stormFieldHtml('home')}
     </div>
     <div class="point">
       <h3>All in one place</h3>
-      <p>One data class is the table, its keys and its relations. No second table definition beside it, and no session state deciding at runtime what a field holds. The agent reads one file and has the full picture.</p>
+      <p>One <span class="only-kotlin">data class</span><span class="only-java">record</span> is the table, its keys and its relations. No second table definition beside it, and no session state deciding at runtime what a field holds. The agent reads one file and has the full picture.</p>
     </div>
     <div class="point">
       <h3>Queries come from the domain</h3>
@@ -1089,7 +1095,7 @@ ${stormFieldHtml('home')}
   <div class="wrap strip">
     <div class="db-label">Integrates with</div>
     <div class="dbs">
-      <span>Spring&nbsp;Boot</span><span>Ktor</span><span>GraalVM</span>
+      <span class="only-kotlin">Ktor</span><span>Spring&nbsp;Boot</span><span>GraalVM</span>
     </div>
   </div>
 </div>
@@ -1119,7 +1125,7 @@ ${stormFieldHtml('home')}
     <div class="fact">
       <div class="flabel">Kotlin</div>
       <div class="fval">2.0+</div>
-      <div class="fnote">Kotlin 2.0 through 2.5, on any JVM 21 or later.</div>
+      <div class="fnote">Entities are data classes. Runs on any JVM 21 or later.</div>
     </div>
   </div>
 
@@ -1131,9 +1137,10 @@ ${stormFieldHtml('home')}
     </div>
     <div class="srow">
       <h3>Integrations</h3>
-      <p>Spring Boot 3 and 4 (starter, auto-configuration, repository scanning, test slices), Ktor (plugin, coroutine-native transactions), GraalVM native images, Micrometer metrics, Jackson and kotlinx.serialization.</p>
+      <p class="only-kotlin">Ktor (plugin, coroutine-native transactions), Spring Boot 3 and 4 (starter, auto-configuration, repository scanning, test slices), GraalVM native images, Micrometer metrics, Jackson and kotlinx.serialization.</p>
+      <p class="only-java">Spring Boot 3 and 4 (starter, auto-configuration, repository scanning, test slices), GraalVM native images, Micrometer metrics and Jackson.</p>
+      <a class="only-kotlin" href="/docs/ktor-integration">Ktor integration →</a>
       <a href="/docs/spring-integration">Spring integration →</a>
-      <a href="/docs/ktor-integration">Ktor integration →</a>
     </div>
     <div class="srow">
       <h3>Questions and feedback</h3>
@@ -1277,9 +1284,12 @@ export default function Home() {
       decided=chosen!==null;
       lang=chosen||'kotlin';
     }catch(e){ /* storage is unavailable: Kotlin for this visit */ }
+    const homeEl=document.querySelector('.storm-home');
     const showLang=()=>{
       langButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang?'true':'false'));
       if(langEl) langEl.classList.toggle('undecided',!decided);
+      // The text written for one language follows the choice (.only-kotlin, .only-java).
+      if(homeEl) homeEl.classList.toggle('lang-java',lang==='java');
     };
     showLang();
     // A scene in the chosen language: its Java form where it has one.
@@ -1486,7 +1496,8 @@ export default function Home() {
         tab.removeEventListener('keydown', onKey);
       });
       langHandlers.forEach(([button, onClick]) => button.removeEventListener('click', onClick));
-      if(langEl) langEl.classList.remove('undecided');
+      if(langEl) langEl.classList.add('undecided');
+      if(homeEl) homeEl.classList.remove('lang-java');
       if(sqlBtn) sqlBtn.removeEventListener('click',onSqlClick);
     };
   }, []);
