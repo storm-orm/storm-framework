@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/streaming/Streaming.java?raw';
 
 // Tutorial: streaming large result sets. Storm-way how-to; content verified
 // against docs/batch-streaming.md (resultFlow, the consume-only rule while a
@@ -67,31 +68,36 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Streaming</div>
   <h1>Streaming <span class="grad">large result sets</span></h1>
-  <p class="dek">A nightly job reads five million rows. As a list they do not fit in the heap. Storm streams them through a Flow in bounded memory, reads them in windows when the loop writes back, and batches the writes.</p>
-  <div class="meta"><span>Series · The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+  <p class="dek">A nightly job reads five million rows. As a list they do not fit in the heap. Storm streams them through a <span class="only-kotlin">Flow</span><span class="only-java">Stream</span> in bounded memory, reads them in windows when the loop writes back, and batches the writes.</p>
+  <div class="meta"><span>Series · The Storm way</span><span>4 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Export, migrate or reprocess a table that does not fit in memory: filter in the database, write changes back inside a transaction where needed, and keep the writes efficient.</p>
 
-  <h2><span class="hno">02</span>Read as a Flow</h2>
-  <p>Every query builder has <code>resultFlow</code>. The Flow is cold: building it runs nothing, and the query executes when you collect it. Rows hydrate as they arrive, and the statement closes when the collection completes or the coroutine is cancelled, so there is no close call to forget:</p>
-  ${editor({file: 'ExportJob.kt', tag: 'Kotlin · Storm', code: CODE_FLOW})}
-  <p>Memory stays bounded because Storm's per-query interner holds an entity only while your code still holds it, so the rows you are done with are garbage-collected as usual. Each collection runs the query again.</p>
+  <h2><span class="hno">02</span>Read as a <span class="only-kotlin">Flow</span><span class="only-java">Stream</span></h2>
+  <p><span class="only-kotlin">Every query builder has <code>resultFlow</code>. The Flow is cold: building it runs nothing, and the query executes when you collect it. Rows hydrate as they arrive, and the statement closes when the collection completes or the coroutine is cancelled, so there is no close call to forget:</span><span class="only-java">Every query builder has <code>getResultStream()</code>. Rows hydrate as the stream is read, and the statement stays open until the stream is closed, so read it in a try-with-resources block:</span></p>
+  ${editor({file: 'ExportJob.kt', tag: 'Kotlin · Storm', code: CODE_FLOW,
+    java: {file: 'ExportJob.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'stream')}})}
+  <p>Memory stays bounded because Storm's per-query interner holds an entity only while your code still holds it, so the rows you are done with are garbage-collected as usual. <span class="only-kotlin">Each collection runs the query again.</span><span class="only-java">Each call to <code>getResultStream()</code> runs the query again.</span></p>
 
   <h2><span class="hno">03</span>Filter in the database</h2>
   <p>A stream is a query like any other, so the <code>where</code> runs in the database and only the matching rows travel:</p>
-  ${editor({file: 'ResidentsJob.kt', tag: 'Kotlin · Storm', code: CODE_FILTERED})}
+  ${editor({file: 'ResidentsJob.kt', tag: 'Kotlin · Storm', code: CODE_FILTERED,
+    java: {file: 'ResidentsJob.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'filtered')}})}
 
   <h2><span class="hno">04</span>Write back in windows</h2>
   <p>While a stream has unread rows, its connection belongs to the stream. JDBC drivers differ in what they do with a second statement on that connection: some run it, one rejects it, and others first read the rest of the result into memory. Storm applies one rule on every database: a statement on a connection with an open stream is refused. Inside a transaction every statement uses the transaction's connection, so a loop that writes while it streams fails:</p>
-  ${editor({file: 'ReprocessJob.kt', tag: 'Kotlin · Storm', code: CODE_STREAM_REFUSED})}
+  ${editor({file: 'ReprocessJob.kt', tag: 'Kotlin · Storm', code: CODE_STREAM_REFUSED,
+    java: {file: 'ReprocessJob.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'refused')}})}
   <p>For a loop that needs the database, use <code>windows(size)</code>. Each window of rows is read by its own statement, ordered by the primary key, and that statement has closed before the window reaches your code. Between windows the connection is free, and one batched update per window replaces one statement per row:</p>
-  ${editor({file: 'ReprocessJob.kt', tag: 'Kotlin · Storm', code: CODE_WINDOWS})}
-  <p>Each window resumes from the last key it saw, so a long job can store <code>window.nextCursor()</code> and continue from it after a restart. Windows sort by a unique key, so the query takes no <code>orderBy</code> of its own. Use <code>resultFlow</code> to consume a result and <code>windows</code> when the loop reads, fetches or writes.</p>
+  ${editor({file: 'ReprocessJob.kt', tag: 'Kotlin · Storm', code: CODE_WINDOWS,
+    java: {file: 'ReprocessJob.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'windows')}})}
+  <p>Each window resumes from the last key it saw, so a long job can store <code>window.nextCursor()</code> and continue from it after a restart. Windows sort by a unique key, so the query takes no <code>orderBy</code> of its own. Use <code><span class="only-kotlin">resultFlow</span><span class="only-java">getResultStream()</span></code> to consume a result and <code>windows</code> when the loop reads, fetches or writes.</p>
 
   <h2><span class="hno">05</span>The write direction</h2>
-  <p>Batch writes take a list or a Flow and write in batches of 1000 rows by default. The Flow forms take a batch size:</p>
-  ${editor({file: 'ImportJob.kt', tag: 'Kotlin · Storm', code: CODE_BATCH})}
+  <p>Batch writes take a list or a <span class="only-kotlin">Flow</span><span class="only-java">Stream</span> and write in batches of 1000 rows by default. The <span class="only-kotlin">Flow</span><span class="only-java">Stream</span> forms take a batch size:</p>
+  ${editor({file: 'ImportJob.kt', tag: 'Kotlin · Storm', code: CODE_BATCH,
+    java: {file: 'ImportJob.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'batch')}})}
 
   <h2><span class="hno">06</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>

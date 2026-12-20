@@ -78,6 +78,7 @@ ${navHtml('tutorials')}
   <h1>Upserts and <span class="grad">batching</span></h1>
   <p class="dek">Both libraries write the database's own upsert statement, per dialect, in one round trip. Most of this page maps one API onto the other. The differences are the conflict target and what a call returns.</p>
   <div class="meta"><span>Series · Exposed to Storm</span><span>4 min read</span><span>Kotlin</span></div>
+  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. The <a class="tlink" href="/tutorials/">JPA to Storm series</a> covers the same Storm features with Java examples.</div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>A nightly import of cities from a reference dataset, keyed by the code the dataset assigns. Insert a new code, update a known one, in one statement, for one row and for the whole file.</p>

@@ -208,6 +208,7 @@ ${navHtml('tutorials')}
   <h1>Build a REST API<br><span class="grad ol">from scratch.</span></h1>
   <p class="dek">Start with an empty project and finish with a running, tested REST API: two entities, their relationship loaded in one query, CRUD routes on Ktor, and a test that asserts on the SQL. It takes about twenty minutes.</p>
   <div class="meta"><span>Kotlin</span><span>Ktor 3</span><span>~20 min</span></div>
+  <div class="note only-java">This tutorial builds the API with Ktor, a Kotlin framework, so it is in Kotlin. For Java, the <a class="tlink" href="/templates/">Spring Boot starter template</a> is a working API on Storm to start from.</div>
 
   <div class="note">New to Storm? The <a href="/quickstart">five-minute quickstart</a> covers just install, entity, and query. This tutorial builds the whole app around them.</div>
 

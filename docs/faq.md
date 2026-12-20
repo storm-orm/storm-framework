@@ -87,20 +87,16 @@ Storm entities are pure data carriers. They never need to intercept method calls
 
 ### How do I modify a Java record entity?
 
-Since Java records are immutable, you need to create a new instance with the changed values. There are several approaches:
+Since Java records are immutable, you need to create a new instance with the changed values. Storm does not care how the instance is made, so the approach is yours to choose. Common ones:
 
-**Lombok `@Builder(toBuilder = true)` (recommended):** Generates a builder that copies all fields from an existing instance. This is the most ergonomic option and is used throughout Storm's own test suite. See [Modifying Entities](entities.md#modifying-entities) for the annotation setup.
+**Lombok `@Builder(toBuilder = true)`:** Generates a builder that copies all fields from an existing instance. It is the most concise option and the one the examples in these docs use. See [Modifying Entities](entities.md#modifying-entities) for the annotation setup.
 
 ```java
 var updated = user.toBuilder().email("new@example.com").build();
 orm.entity(User.class).update(updated);
 ```
 
-**Canonical constructor:** Call the record constructor directly. This works but becomes unwieldy as the number of fields grows.
-
-```java
-var updated = new User(user.id(), "new@example.com", user.name(), user.city());
-```
+The canonical constructor works too, but it repeats every field of the record for each change, which is why the examples use the builder.
 
 **Future: JEP 468 (Derived Record Creation):** Java has proposed language-level support through [JEP 468](https://openjdk.org/jeps/468), which would allow concise copy-with-modification syntax without any external tooling:
 
@@ -109,7 +105,7 @@ var updated = new User(user.id(), "new@example.com", user.name(), user.city());
 var updated = user with { email = "new@example.com"; }
 ```
 
-Until this feature is finalized, `@Builder(toBuilder = true)` remains the recommended approach.
+The examples in these docs use Lombok's builder until then. Once derived record creation is available in a released JDK, the examples move to it, and an entity needs no annotation to be copied. Which approach an application uses remains its own choice.
 
 :::note
 Kotlin data classes have a built-in `copy()` method that handles this naturally: `user.copy(email = "new@example.com")`.

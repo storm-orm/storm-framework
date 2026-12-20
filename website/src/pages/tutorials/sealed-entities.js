@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/sealed/SealedEntities.java?raw';
 
 // Tutorial: sealed entity hierarchies (single-table inheritance). Storm-way
 // how-to; content verified against docs/polymorphism.md (sealed interface +
@@ -73,24 +74,27 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Sealed entities</div>
   <h1>Sealed entity <span class="grad">hierarchies</span></h1>
   <p class="dek">Kotlin models a closed set of types as a sealed interface, and the compiler checks that a <code>when</code> over it handles every subtype. Storm maps a sealed interface onto one table, so that check covers the rows you read.</p>
-  <div class="meta"><span>Series · The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · The Storm way</span><span>4 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>A <code>pet</code> table holds cats and dogs, with some shared columns and some per kind. The code should work with <code>Cat</code> and <code>Dog</code> types rather than one <code>Pet</code> with every field nullable, and a new kind should not compile until every place that handles pets handles it.</p>
 
   <h2><span class="hno">02</span>The model</h2>
-  <p>The sealed interface is the entity and the data classes are the subtypes. <code>@Discriminator</code> declares the column that tells the rows apart, <code>dtype</code> by default, holding the subtype name:</p>
-  ${editor({file: 'Pet.kt', tag: 'Kotlin · Storm', code: CODE_SEALED})}
+  <p>The sealed interface is the entity and the <span class="only-kotlin">data classes</span><span class="only-java">records</span> are the subtypes. <code>@Discriminator</code> declares the column that tells the rows apart, <code>dtype</code> by default, holding the subtype name:</p>
+  ${editor({file: 'Pet.kt', tag: 'Kotlin · Storm', code: CODE_SEALED,
+    java: {file: 'Pet.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'sealed')}})}
   <p>All subtypes share the <code>pet</code> table. A shared field like <code>name</code> is one column; <code>indoor</code> and <code>weight</code> are NULL in the rows of the other subtype. A field the sealed interface declares is part of the <code>Pet_</code> metamodel; a field only a subtype declares is part of that subtype's metamodel, such as <code>Cat_.indoor</code>.</p>
 
   <h2><span class="hno">03</span>Reads and writes</h2>
-  <p>The repository works on the sealed interface, and results come back as concrete subtypes. A <code>when</code> over a result is exhaustive, so adding a <code>Bird</code> turns every <code>when</code> that does not handle it into a compile error:</p>
-  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_CRUD, sql: SQL_CRUD})}
+  <p>The repository works on the sealed interface, and results come back as concrete subtypes. A <code><span class="only-kotlin">when</span><span class="only-java">switch</span></code> over a result is exhaustive, so adding a <code>Bird</code> turns every <code><span class="only-kotlin">when</span><span class="only-java">switch</span></code> that does not handle it into a compile error:</p>
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_CRUD, sql: SQL_CRUD,
+    java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'crud')}})}
   <p>On insert and update Storm reads the runtime class: an insert writes the discriminator and that subtype's columns. On select it reads the discriminator and constructs the matching type. There is no casting and no type column in your code.</p>
 
   <h2><span class="hno">04</span>Querying the hierarchy</h2>
-  <p>Query the sealed type for all pets, or a subtype for one kind. A subtype of a single-table hierarchy is an entity of its own: <code>orm.entity(Cat::class)</code>, or an <code>EntityRepository&lt;Cat, Int&gt;</code>, reads and writes the shared table, and every statement it runs selects the cats by the discriminator:</p>
-  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_FILTER})}
+  <p>Query the sealed type for all pets, or a subtype for one kind. A subtype of a single-table hierarchy is an entity of its own: <code><span class="only-kotlin">orm.entity(Cat::class)</span><span class="only-java">orm.entity(Cat.class)</span></code>, or an <code>EntityRepository&lt;Cat, <span class="only-kotlin">Int</span><span class="only-java">Integer</span>&gt;</code>, reads and writes the shared table, and every statement it runs selects the cats by the discriminator:</p>
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_FILTER,
+    java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'filter')}})}
   <p>Subtypes may declare foreign keys as any entity does. A foreign key every subtype declares is joined with an inner join; one that only some subtypes declare is joined with a left join, since the other rows hold NULL.</p>
   <p>This page covers the single-table strategy, the default. When subtypes have many fields of their own, the joined-table strategy (<code>@Polymorphic(JOINED)</code>) puts each subtype's columns in a table of its own; there, a subtype is not a repository or a FROM table of its own, so you query through the sealed type. See <a class="tlink" href="/docs/polymorphism">Polymorphism</a> for the decision guide, discriminator options and polymorphic foreign keys.</p>
 

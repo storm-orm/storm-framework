@@ -59,6 +59,7 @@ ${navHtml('tutorials')}
   <h1>Who owns <span class="grad">the schema</span></h1>
   <p class="dek">Exposed can create the schema from code, which helps on the first day of a project. Storm leaves the schema to the database and your migrations, and checks that the entities still match it.</p>
   <div class="meta"><span>Series · Exposed to Storm</span><span>4 min read</span><span>Kotlin</span></div>
+  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. The <a class="tlink" href="/tutorials/">JPA to Storm series</a> covers the same Storm features with Java examples.</div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Two moments in a project. On day one you want the tables to exist. In year two the schema holds production data, migrations change it, and the risk is that the code and the database disagree about a column.</p>

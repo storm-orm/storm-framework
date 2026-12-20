@@ -568,6 +568,7 @@ data class Visit(
 Use `@Version` for optimistic locking:
 
 ```java
+@Builder(toBuilder = true)
 record Owner(@PK Integer id,
              String firstName,
              String lastName,
@@ -641,7 +642,7 @@ owners.update(owner.copy(lastName = form.lastName, version = form.version))
 Owner owner = owners.getById(ownerId);
 
 // PUT: the version comes back with the edit, and a stale one fails.
-owners.update(new Owner(owner.id(), owner.firstName(), form.lastName(), form.version()));
+owners.update(owner.toBuilder().lastName(form.lastName()).version(form.version()).build());
 ```
 
 </TabItem>
@@ -769,7 +770,11 @@ record User(@PK Integer id,
 ) implements Entity<Integer> {}
 ```
 
-This enables `user.toBuilder().email("new@example.com").build()` to create a modified copy. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity) for alternative approaches and upcoming Java language features.
+This enables `user.toBuilder().email("new@example.com").build()` to create a modified copy.
+
+:::note Your choice
+Storm reads and writes records however they are created, so how you copy one is up to you: Lombok's builder, the canonical constructor, or your own approach. The Java examples in these docs use Lombok because it is concise. Java has also proposed derived record creation ([JEP 468](https://openjdk.org/jeps/468)), `user with { email = "new@example.com"; }`, which copies a record without a library; once it is available in a released JDK, the examples move to it. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity).
+:::
 
 ---
 

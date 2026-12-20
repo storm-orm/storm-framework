@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, M, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, M, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/advice/Advice.java?raw';
 
 // Tutorial: statement advice in the logs. Storm-way how-to; content verified
 // against docs/advice.md and docs/sql-logging.md (advice log, slow statement
@@ -142,7 +143,7 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Statement advice</div>
   <h1>Statement advice: <span class="grad">what to change, and why</span></h1>
   <p class="dek">Schema validation checks that your entities match the database. Statement advice checks how the application uses them. Storm builds every statement, so it knows the shape, the entity graph, the indexes and what each transaction repeated, and the log says what to change, with the fix and a link to the trade-off.</p>
-  <div class="meta"><span>Series · The Storm way</span><span>8 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · The Storm way</span><span>8 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>A pet clinic application passes its tests on a small database. In production, page two of the owner list shows an owner who was already on page one, the reminder job takes minutes, deleting an owner takes seconds, and the connection pool runs dry when the front desk opens. Each problem is visible in the code, on one specific line. You want to find those lines while you write the code, and have production point at the rest.</p>
@@ -164,16 +165,19 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">04</span>Advice on a statement</h2>
   <p>The clinic mails a reminder about cat flu to every owner with a cat. The owner of two cats should get one letter, not two, so a join plus <code>distinct</code> is the usual way to write it:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_DISTINCT})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_DISTINCT,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'distinct')}})}
   <p>In development, the advice log reports it the first time the statement runs:</p>
   ${editor({file: 'console', tag: 'st.orm.sql.advice', code: LOG_DISTINCT})}
   <p>The join returns an owner once per cat, and <code>DISTINCT</code> sorts or hashes the whole result to remove the copies. A semi-join keeps each owner that has a cat, once. The path to the pet type is joined inside the subquery:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_SEMI, sql: SQL_SEMI})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_SEMI, sql: SQL_SEMI,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'semi')}})}
   <p>Every line has the same layout: what the statement costs, a <code>fix:</code>, and a <code>see:</code> link to a section that explains the trade-off. The links stay valid as long as Storm gives the advice. The same mechanism catches a <code>limit</code> without an <code>orderBy</code> (correctness), an offset of a thousand rows or more (use <code>scroll</code>), and an <code>IN</code> list that runs in many lengths and fills the database's plan cache.</p>
 
   <h2><span class="hno">05</span>What a transaction repeated</h2>
   <p>No single statement shows an N+1 loop. Every lookup is fast; there are just forty of them. Storm counts the statements on each transaction's connection and reports the repeats when the transaction completes:</p>
-  ${editor({file: 'VisitReminderService.kt', tag: 'Kotlin · Storm', code: CODE_REPEAT})}
+  ${editor({file: 'VisitReminderService.kt', tag: 'Kotlin · Storm', code: CODE_REPEAT,
+    java: {file: 'VisitReminderService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'repeat')}})}
   ${editor({file: 'console', tag: 'st.orm.sql.advice', code: LOG_REPEAT})}
   <p>The block is headed by the line that began the transaction, and <code>at:</code> names the loop and the repository method it called, in the direction of the call. The fix names the list form of the call. The same block reports a <code>Ref</code> fetched once per row, and a single-row insert or update run in a loop instead of as one batch. A repeat that cost less than 50 ms in total carries no advice, because most short repeats are correct and would bury the ones worth changing. Loops that open a transaction per item show up in the <a class="tlink" href="/tutorials/observability">performance log</a> summary instead.</p>
 
@@ -184,10 +188,12 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">07</span>A transaction that holds its connection</h2>
   <p>This one has its own threshold and runs in production. A transaction whose statements are all fast can still hold its connection, and the row locks of its writes, for seconds:</p>
-  ${editor({file: 'VisitService.kt', tag: 'Kotlin · Storm', code: CODE_IDLE})}
+  ${editor({file: 'VisitService.kt', tag: 'Kotlin · Storm', code: CODE_IDLE,
+    java: {file: 'VisitService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'idle')}})}
   ${editor({file: 'console', tag: 'st.orm.sql.slow', code: LOG_IDLE})}
   <p>Storm times when the transaction took its connection and when it returned it, and subtracts what the statements spent. The advice says where the idle time went, before, between or after the statements, and the remedy follows from that. Here the mail goes after the commit:</p>
-  ${editor({file: 'VisitService.kt', tag: 'Kotlin · Storm', code: CODE_IDLE_FIX})}
+  ${editor({file: 'VisitService.kt', tag: 'Kotlin · Storm', code: CODE_IDLE_FIX,
+    java: {file: 'VisitService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'idle-fix')}})}
   <p>A transaction may hold its connection idle for one second by default; <code>storm.sql-log.slow.transaction</code> changes that.</p>
 
   <h2><span class="hno">08</span>Design advice</h2>
@@ -197,7 +203,8 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">09</span>Accepting advice</h2>
   <p>Advice is a suggestion. Where the code is as intended, accept it by its anchor, the part of the link after <code>#</code>:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_ACCEPT})}
+  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_ACCEPT,
+    java: {file: 'OwnerRepository.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'accept')}})}
   <p><code>@AcceptAdvice</code> works on an entity, a repository, a class or a method, including a service method whose lambdas and <code>transaction { }</code> blocks issue the statements. Whether a shape's advice is accepted is decided once per shape. The slow statement log still prints accepted advice, since a slow statement is a reason to look again. To turn one piece of advice off everywhere, set its logger to <code>OFF</code>, such as <code>st.orm.sql.advice.deep-offset</code>.</p>
 
   <h2><span class="hno">10</span>Where each piece of advice shows</h2>

@@ -165,7 +165,7 @@ users.delete().where(User_.postalCode, IS_NULL).executeUpdate();
 **The same split holds for updates.** `update(entity)` writes an entity you hold. The `update()` builder sets columns on the rows its conditions select, in one statement, without reading them. `set` names each column through the metamodel, so the table's own entity serves the write:
 ```java
 // update(entity): you read the entity in this transaction, write it back
-users.update(new User(user.id(), user.email(), "Alice Johnson", user.birthDate(), user.city()));
+users.update(user.toBuilder().name("Alice Johnson").build());
 
 // update builder: set columns on rows you did not read
 pets.update()
@@ -267,8 +267,8 @@ Optional<User> found = users.findByRef(userRef);          // by Ref
 User fetched = users.getByRef(userRef);                   // throws if not found
 
 // Update
-users.update(new User(user.id(), user.email(), "Alice Johnson", user.city()));
-User updated = users.updateAndFetch(new User(user.id(), user.email(), "Alice Johnson", user.city()));
+users.update(user.toBuilder().name("Alice Johnson").build());
+User updated = users.updateAndFetch(user.toBuilder().name("Alice Johnson").build());
 
 // Upsert (insert or update), resolved on the primary key on every dialect; MySQL/MariaDB also on any unique key.
 // Generated key: null id inserts, a set id updates. A row identified by another unique column needs a SQL template.
@@ -284,7 +284,7 @@ users.removeById(List.of(1, 2, 3));     // bulk, an id without a row is skipped
 users.removeAll();
 ```
 
-Java records are immutable. For copy-with-modification, use Lombok `@Builder(toBuilder = true)` or the canonical constructor; do not add hand-written `with` methods to an entity.
+Java records are immutable. Copy a record the way the project already does: Lombok `@Builder(toBuilder = true)`, the canonical constructor, or derived record creation (JEP 468) once a released JDK has it. Without an established approach, prefer Lombok when it is on the build over repeating every field through the constructor, and do not add hand-written `with` methods to an entity.
 
 ## Integrity Violations and Validation
 
@@ -454,7 +454,7 @@ public class PostAuditCallback implements EntityCallback<Post> {
     @Override
     public Post beforeInsert(Post entity) {
         // Entities are records: return the copy to persist.
-        return new Post(entity.id(), entity.title(), entity.author(), Instant.now());
+        return entity.toBuilder().createdAt(Instant.now()).build();
     }
 }
 ```
@@ -463,6 +463,7 @@ public class PostAuditCallback implements EntityCallback<Post> {
 
 ```java
 @EntityCallbacks(PostAuditCallback.class)
+@Builder(toBuilder = true)
 public record Post(@PK Integer id, String title, String author, Instant createdAt) implements Entity<Integer> {}
 ```
 
