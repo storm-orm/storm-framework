@@ -1057,7 +1057,11 @@ class MetamodelProcessorTest {
 
             class Clinic {
                 data class Pet(@PK val id: Int, val name: String) : Entity<Int>
+
+                private data class Hidden(@PK val id: Int) : Entity<Int>
             }
+
+            private data class FileLocal(@PK val id: Int) : Entity<Int>
             """.trimIndent(),
         )
         compilation.symbolProcessorProviders.add(TypeIndexProcessorProvider())
@@ -1065,5 +1069,7 @@ class MetamodelProcessorTest {
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val index = compilation.kspSourcesDir.walkTopDown().first { it.isFile && it.name == "st.orm.Data.idx" }.readText()
         assertTrue("com.example.Clinic\$Pet" in index.lines()) { "expected the binary name of the nested entity:\n$index" }
+        assertFalse("Hidden" in index) { "a private nested class is left out:\n$index" }
+        assertTrue("com.example.FileLocal" in index.lines()) { "a private top-level class is listed:\n$index" }
     }
 }

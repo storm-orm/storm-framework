@@ -38,7 +38,7 @@ class TypeIndexProcessor(
         resolver.getAllFiles().forEach { file ->
             file.declarations
                 .filterIsInstance<KSClassDeclaration>()
-                .flatMap { it.withNestedClasses() }
+                .flatMap { sequenceOf(it) + it.nestedClasses() }
                 .forEach { clazz ->
                     val fqName = clazz.binaryName() ?: return@forEach
                     INDEXED_SUPERTYPES.forEach supertypes@{ typeFqName ->
@@ -72,14 +72,13 @@ class TypeIndexProcessor(
     }
 
     /**
-     * The class and the classes nested in it, at any depth. A private or protected class, and the classes nested in
-     * it, are left out, as the metamodel processor leaves them out.
+     * The classes nested in the class, at any depth. A private or protected nested class, and the classes nested in
+     * it, are left out, as the metamodel processor leaves them out. A top-level class is listed whatever its
+     * visibility.
      */
-    private fun KSClassDeclaration.withNestedClasses(): Sequence<KSClassDeclaration> = if (Modifier.PRIVATE in modifiers || Modifier.PROTECTED in modifiers) {
-        emptySequence()
-    } else {
-        sequenceOf(this) + declarations.filterIsInstance<KSClassDeclaration>().flatMap { it.withNestedClasses() }
-    }
+    private fun KSClassDeclaration.nestedClasses(): Sequence<KSClassDeclaration> = declarations.filterIsInstance<KSClassDeclaration>()
+        .filterNot { Modifier.PRIVATE in it.modifiers || Modifier.PROTECTED in it.modifiers }
+        .flatMap { sequenceOf(it) + it.nestedClasses() }
 
     /** The name the runtime loads the class by: the nested names joined by `$` (`Outer$Inner`). */
     private fun KSClassDeclaration.binaryName(): String? {
