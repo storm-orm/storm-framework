@@ -102,15 +102,6 @@ orm.entity(User.class).update(updated);
 var updated = new User(user.id(), "new@example.com", user.name(), user.city());
 ```
 
-**Custom wither methods:** Define `with*` methods on the record that return a new instance with a single field changed. Clean API but requires a method per field.
-
-```java
-record User(@PK Integer id, String email, String name, @FK City city
-) implements Entity<Integer> {
-    User withEmail(String email) { return new User(id, email, name, city); }
-}
-```
-
 **Future: JEP 468 (Derived Record Creation):** Java has proposed language-level support through [JEP 468](https://openjdk.org/jeps/468), which would allow concise copy-with-modification syntax without any external tooling:
 
 ```java

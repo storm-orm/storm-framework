@@ -284,7 +284,7 @@ users.removeById(List.of(1, 2, 3));     // bulk, an id without a row is skipped
 users.removeAll();
 ```
 
-Java records are immutable. For copy-with-modification, consider Lombok `@Builder(toBuilder = true)` or define a `with` method.
+Java records are immutable. For copy-with-modification, use Lombok `@Builder(toBuilder = true)` or the canonical constructor; do not add hand-written `with` methods to an entity.
 
 ## Integrity Violations and Validation
 

@@ -69,16 +69,37 @@ The primary benefit of the entity cache is avoiding redundant database round-tri
 
 Repository methods that fetch by primary key check the cache first:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
-transaction {
-    val user = userRepository.findById(1)    // Database query, result cached
+transaction(isolation = REPEATABLE_READ) {
+    val user = userRepository.getById(1)      // Database query, result cached
 
     // ... other operations ...
 
-    val sameUser = userRepository.findById(1) // Cache hit, no query
-    // user === sameUser (same instance at REPEATABLE_READ+)
+    val sameUser = userRepository.getById(1)  // Cache hit, no query
+    // user === sameUser
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    var user = userRepository.getById(1);      // Database query, result cached
+
+    // ... other operations ...
+
+    var sameUser = userRepository.getById(1);  // Cache hit, no query
+    // user == sameUser: the same instance
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 This applies to:
 - `findById()` / `getById()`
@@ -89,9 +110,12 @@ This applies to:
 
 When you call `fetch()` on a `Ref`, Storm checks the cache before querying:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
-transaction {
-    val order = orderRepository.findById(orderId)
+transaction(isolation = REPEATABLE_READ) {
+    val order = orderRepository.getById(orderId)
 
     // If the customer was already loaded in this transaction,
     // this returns the cached instance without a query
@@ -99,23 +123,62 @@ transaction {
 }
 ```
 
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    var order = orderRepository.getById(orderId);
+
+    // If the customer was already loaded in this transaction,
+    // this returns the cached instance without a query
+    var customer = order.customer().fetch();
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
+
 This is particularly useful when navigating entity graphs where the same entity might be referenced multiple times.
 
 ### Select Operations
 
 Batch select operations benefit from cache-aware splitting. When you request multiple entities by ID, Storm partitions the IDs into cache hits and cache misses, queries the database only for the misses, and merges the results. This is transparent to the caller and reduces query size when some entities have already been loaded.
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
-transaction {
+transaction(isolation = REPEATABLE_READ) {
     // Load some users
-    val user1 = userRepository.findById(1)  // Cached
-    val user2 = userRepository.findById(2)  // Cached
+    val user1 = userRepository.getById(1)  // Cached
+    val user2 = userRepository.getById(2)  // Cached
 
     // Select users 1, 2, 3, 4, 5
-    val users = userRepository.select(listOf(1, 2, 3, 4, 5))
+    val users = userRepository.findAllById(listOf(1, 2, 3, 4, 5))
     // Only queries for IDs 3, 4, 5 - returns cached instances for 1, 2
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    // Load some users
+    var user1 = userRepository.getById(1);  // Cached
+    var user2 = userRepository.getById(2);  // Cached
+
+    // Select users 1, 2, 3, 4, 5
+    var users = userRepository.findAllById(List.of(1, 2, 3, 4, 5));
+    // Only queries for IDs 3, 4, 5 - returns cached instances for 1, 2
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 ---
 
@@ -123,25 +186,53 @@ transaction {
 
 At `REPEATABLE_READ` and above, the cache ensures consistent entity identity within a transaction:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 transaction(isolation = REPEATABLE_READ) {
-    val user1 = userRepository.findById(1)
-    val user2 = userRepository.findById(1)
+    val user1 = userRepository.getById(1)
+    val user2 = userRepository.getById(1)
 
     // Same instance
     check(user1 === user2)
 
     // Also applies to entities loaded via relationships
-    val order = orderRepository.findById(orderId)
+    val order = orderRepository.getById(orderId)
     val orderUser = order.user.fetch()
 
-    if (order.userId == 1) {
+    if (order.user.id() == 1) {
         check(orderUser === user1)  // Same instance
     }
 }
 ```
 
-This identity guarantee simplifies application logic: you can use reference equality (`===`) to check if two variables refer to the same database row.
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    var user1 = userRepository.getById(1);
+    var user2 = userRepository.getById(1);
+
+    // Same instance
+    assert user1 == user2;
+
+    // Also applies to entities loaded via relationships
+    var order = orderRepository.getById(orderId);
+    var orderUser = order.user().fetch();
+
+    if (order.user().id() == 1) {
+        assert orderUser == user1;  // Same instance
+    }
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
+
+This identity guarantee simplifies application logic: you can use reference equality (`===` in Kotlin, `==` in Java) to check if two variables refer to the same database row.
 
 The subtypes of a [sealed entity](polymorphism.md) share one cache, kept for the sealed type: a row read through the repository of the sealed type and through the repository of a subtype is the same instance, and a write through either invalidates it for both.
 
@@ -155,17 +246,39 @@ The cache must stay consistent with the database. Rather than trying to predict 
 
 Insert, update, upsert, and delete operations invalidate the cache entry for the affected entity:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 transaction {
-    val user = userRepository.findById(1)     // Cached
+    val user = userRepository.getById(1)     // Cached
 
     userRepository.update(user.copy(name = "New Name"))
     // Cache entry invalidated
 
-    val freshUser = userRepository.findById(1) // Database query
+    val freshUser = userRepository.getById(1) // Database query
     // freshUser has the database state (including any trigger modifications)
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(tx -> {
+    var user = userRepository.getById(1);     // Cached
+
+    userRepository.update(user.toBuilder().name("New Name").build());
+    // Cache entry invalidated
+
+    var freshUser = userRepository.getById(1); // Database query
+    // freshUser has the database state (including any trigger modifications)
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 Why invalidate rather than update? The database may modify data in ways not visible to the application:
 - Triggers can change values after INSERT/UPDATE
@@ -181,18 +294,41 @@ The [`update()`](queries.md#updating-rows-by-condition) and [`delete()`](queries
 
 When you execute raw SQL mutations, Storm cannot determine which entities were affected:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 transaction {
-    val user = userRepository.findById(1)   // Cached
-    val city = cityRepository.findById(42)  // Cached
+    val user = userRepository.getById(1)   // Cached
+    val city = cityRepository.getById(42)  // Cached
 
     // Raw SQL - Storm doesn't know what was affected
-    orm.execute("UPDATE user SET status = 'inactive' WHERE last_login < ?", cutoffDate)
+    orm.query("UPDATE user SET status = 'inactive' WHERE last_login < DATE '2025-01-01'").executeUpdate()
 
     // All caches cleared for safety
-    val freshUser = userRepository.findById(1)  // Database query
+    val freshUser = userRepository.getById(1)  // Database query
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(tx -> {
+    var user = userRepository.getById(1);   // Cached
+    var city = cityRepository.getById(42);  // Cached
+
+    // Raw SQL - Storm doesn't know what was affected
+    orm.query("UPDATE user SET status = 'inactive' WHERE last_login < DATE '2025-01-01'").executeUpdate();
+
+    // All caches cleared for safety
+    var freshUser = userRepository.getById(1);  // Database query
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 To preserve cache efficiency, prefer repository methods, and for a change to many rows the [`update()` builder](queries.md#updating-rows-by-condition): it names its type, so only the entities of that type are evicted.
 
@@ -216,10 +352,24 @@ The `default` mode retains entities for the duration of the transaction, which p
 
 Configure retention behavior via `StormConfig` or system property:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 val config = StormConfig.of(mapOf(ENTITY_CACHE_RETENTION to "light"))
 val orm = ORMTemplate.of(dataSource, config)
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+var config = StormConfig.of(Map.of(ENTITY_CACHE_RETENTION, "light"));
+var orm = ORMTemplate.of(dataSource, config);
+```
+
+</TabItem>
+</Tabs>
 
 ```bash
 -Dstorm.entity_cache.retention=default   # Default
@@ -245,9 +395,12 @@ If an entity's cache entry is cleaned up before you call `update()`, Storm falls
 
 The entity cache serves a dual purpose beyond query optimization: it stores the original state of entities at the time they were read. This original state is the baseline for dirty checking. When you update an entity, Storm compares the new values against the cached original to determine which fields changed, producing a minimal UPDATE statement. Without the cache, Storm falls back to updating all columns.
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 transaction {
-    val user = userRepository.findById(1)  // State observed and cached
+    val user = userRepository.getById(1)  // State observed and cached
 
     // Modify the entity
     val updated = user.copy(name = "New Name")
@@ -258,6 +411,27 @@ transaction {
     // With ENTITY mode: Full row update, but skipped if unchanged
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(tx -> {
+    var user = userRepository.getById(1);  // State observed and cached
+
+    // Modify the entity
+    var updated = user.toBuilder().name("New Name").build();
+
+    // Storm compares against cached state
+    userRepository.update(updated);
+    // With FIELD mode: UPDATE user SET name = ? WHERE id = ?
+    // With ENTITY mode: Full row update, but skipped if unchanged
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 Cache writes for dirty checking occur at all isolation levels when dirty checking is enabled for the entity type. See [Dirty Checking & Update Modes](dirty-checking.md) for details on configuring update behavior.
 
@@ -278,21 +452,49 @@ Cache behavior with nested transactions follows from the underlying transaction 
 | `REQUIRES_NEW` | Fresh cache (separate transaction) |
 | `NOT_SUPPORTED`, `NEVER` | Fresh cache (no transaction) |
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 transaction(isolation = REPEATABLE_READ) {
-    val user = userRepository.findById(1)  // Cached in outer transaction
+    val user = userRepository.getById(1)  // Cached in outer transaction
 
     transaction(propagation = NESTED) {
-        val sameUser = userRepository.findById(1)  // Cache hit from outer, at the outer's REPEATABLE_READ
+        val sameUser = userRepository.getById(1)  // Cache hit from outer, at the outer's REPEATABLE_READ
         // sameUser === user
     }
 
     transaction(propagation = REQUIRES_NEW) {
-        val differentUser = userRepository.findById(1)  // Fresh query, new cache
+        val differentUser = userRepository.getById(1)  // Fresh query, new cache
         // differentUser !== user (different transaction, different instance)
     }
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    var user = userRepository.getById(1);  // Cached in outer transaction
+
+    transaction(NESTED, nested -> {
+        var sameUser = userRepository.getById(1);  // Cache hit from outer, at the outer's REPEATABLE_READ
+        // sameUser == user
+        return null;
+    });
+
+    transaction(REQUIRES_NEW, inner -> {
+        var differentUser = userRepository.getById(1);  // Fresh query, new cache
+        // differentUser != user (different transaction, different instance)
+        return null;
+    });
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 ---
 
@@ -308,18 +510,36 @@ transaction(isolation = REPEATABLE_READ) {
 
 Even without transaction-level caching, Storm preserves entity identity within a single query result. When the same entity appears multiple times in one query (e.g., through joins), Storm interns these to the same object instance. This happens automatically during result set hydration.
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 // Even at READ_COMMITTED in a read-write transaction:
 val orders = orderRepository.findAll(Order_.status eq "pending")
 
 // If order1 and order2 have the same customer, they share the instance
-val customer1 = orders[0].customer.fetch()
-val customer2 = orders[1].customer.fetch()  // Same instance if same customer
+val customer1 = orders[0].customer
+val customer2 = orders[1].customer  // Same instance if same customer
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+// Even at READ_COMMITTED in a read-write transaction:
+var orders = orderRepository.findAllBy(Order_.status, "pending");
+
+// If order1 and order2 have the same customer, they share the instance
+var customer1 = orders.get(0).customer();
+var customer2 = orders.get(1).customer();  // Same instance if same customer
+```
+
+</TabItem>
+</Tabs>
 
 **Why this matters:**
 - **Memory efficiency:** Duplicate entities in a result set share one instance
-- **Consistent identity:** Within a query, `===` works as expected for same-row entities
+- **Consistent identity:** Within a query, reference equality (`===` in Kotlin, `==` in Java) works as expected for same-row entities
 
 **Relationship with transaction-level caching:**
 - At `READ_COMMITTED` or lower: Identity preserved within each query, but separate queries may return different instances
@@ -335,20 +555,46 @@ For details on how the query interner works during hydration, see [Hydration](hy
 
 When no isolation level is explicitly set, Storm uses the database default (typically `READ_COMMITTED` for most databases). Use higher isolation levels only when you have a specific consistency requirement:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 // Database default: Fresh data on each read
 transaction {
-    val user = userRepository.findById(1)
+    val user = userRepository.getById(1)
     // ... later ...
-    val freshUser = userRepository.findById(1)  // Fresh database query
+    val freshUser = userRepository.getById(1)  // Fresh database query
 }
 
 // REPEATABLE_READ: Consistent snapshot, cached instances, more locking
 transaction(isolation = REPEATABLE_READ) {
-    val user = userRepository.findById(1)
-    val sameUser = userRepository.findById(1)  // Cache hit, same instance
+    val user = userRepository.getById(1)
+    val sameUser = userRepository.getById(1)  // Cache hit, same instance
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+// Database default: Fresh data on each read
+transaction(tx -> {
+    var user = userRepository.getById(1);
+    // ... later ...
+    var freshUser = userRepository.getById(1);  // Fresh database query
+    return null;
+});
+
+// REPEATABLE_READ: Consistent snapshot, cached instances, more locking
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    var user = userRepository.getById(1);
+    var sameUser = userRepository.getById(1);  // Cache hit, same instance
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 See [Transactions](transactions.md#isolation-levels) for guidance on choosing isolation levels.
 
@@ -356,8 +602,11 @@ See [Transactions](transactions.md#isolation-levels) for guidance on choosing is
 
 When navigating relationships, `Ref.fetch()` automatically uses the cache:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
-transaction {
+transaction(isolation = REPEATABLE_READ) {
     // Load orders with their users
     val orders = orderRepository.findAll(Order_.status eq "pending")
 
@@ -369,19 +618,59 @@ transaction {
 }
 ```
 
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    // Load orders with their users
+    var orders = orderRepository.findAllBy(Order_.status, "pending");
+
+    // If multiple orders share the same user, only one query per unique user
+    for (var order : orders) {
+        var user = order.user().fetch();  // Cached after first fetch per user
+        System.out.println(order.id() + " belongs to " + user.name());
+    }
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
+
 ### 3. Batch Lookups for Cache Efficiency
 
 When you need multiple entities, use batch lookups to optimize cache interaction:
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
-transaction {
+transaction(isolation = REPEATABLE_READ) {
     // Efficient: single query for cache misses
-    val users = userRepository.select(userIds)
+    val users = userRepository.findAllById(userIds)
 
     // Less efficient: N queries (though cached results help)
-    val users = userIds.map { userRepository.findById(it) }
+    val usersOneByOne = userIds.map { userRepository.getById(it) }
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> {
+    // Efficient: single query for cache misses
+    var users = userRepository.findAllById(userIds);
+
+    // Less efficient: N queries (though cached results help)
+    var usersOneByOne = userIds.stream().map(userRepository::getById).toList();
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 ### 4. Keep Transactions Focused
 
