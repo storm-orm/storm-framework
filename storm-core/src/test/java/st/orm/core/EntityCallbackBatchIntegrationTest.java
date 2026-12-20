@@ -17,11 +17,14 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.EntityCallback;
 import st.orm.Ref;
-import st.orm.core.model.Address;
+import st.orm.core.model.Address_;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -49,7 +52,7 @@ public class EntityCallbackBatchIntegrationTest {
     }
 
     private static City city(String name) {
-        return City.builder().name(name).build();
+        return City_.builder().name(name).build();
     }
 
     @Test
@@ -111,7 +114,7 @@ public class EntityCallbackBatchIntegrationTest {
         });
         var cities = orm.entity(City.class);
         var inserted = cities.insertAndFetch(List.of(city("Update one"), city("Update two")));
-        cities.update(inserted.stream().map(c -> c.toBuilder().name(c.name() + " updated").build()).toList());
+        cities.update(inserted.stream().map(c -> City_.builder(c).name(c.name() + " updated").build()).toList());
         assertEquals(1, batches.size());
         assertTrue(batches.getFirst().stream().allMatch(c -> c.name().endsWith(" updated")));
     }
@@ -188,19 +191,19 @@ public class EntityCallbackBatchIntegrationTest {
     }
 
     private Owner newOwner(String firstName) {
-        return Owner.builder()
+        return Owner_.builder()
                 .firstName(firstName)
                 .lastName("Batch")
-                .address(Address.builder()
+                .address(Address_.builder()
                         .address("110 W. Liberty St.")
-                        .city(City.builder().id(1).name("Sun Paririe").build())
+                        .city(City_.builder().id(1).name("Sun Paririe").build())
                         .build())
                 .telephone("6085551023")
                 .build();
     }
 
     private Pet newPet(String name, Owner owner) {
-        return Pet.builder()
+        return Pet_.builder()
                 .name(name)
                 .birthDate(LocalDate.of(2023, 5, 5))
                 .type(Ref.of(PetType.class, 1))

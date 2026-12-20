@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,20 +55,17 @@ public class MSSQLServerEntityRepositoryTest {
         this.dataSource = dataSource;
     }
 
-    @Builder(toBuilder = true)
     public record Vet(
             @PK Integer id,
             String firstName,
             String lastName
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Address(
             String address,
             String city
     ) {}
 
-    @Builder(toBuilder = true)
     public record Owner(
             @PK Integer id,
             String firstName,
@@ -79,26 +75,22 @@ public class MSSQLServerEntityRepositoryTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record PetType(
             @PK Integer id,
             String name,
             @Nullable String description
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Specialty(
             @PK(generation = NONE) Integer id,
             String name
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialtyPK(
             int vetId,
             int specialtyId
     ) {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialty(
             @PK(generation = NONE) VetSpecialtyPK id,  // Implicitly @Inlined
             @Persist(insertable = false, updatable = false) @FK Vet vet,
@@ -109,7 +101,6 @@ public class MSSQLServerEntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record Pet(
             @PK(generation = SEQUENCE, sequence = "pet_id_seq") Integer id,
@@ -119,7 +110,6 @@ public class MSSQLServerEntityRepositoryTest {
             @Nullable @FK Owner owner
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetSequenceEmpty(
             @PK(generation = SEQUENCE) Integer id,
@@ -192,7 +182,6 @@ public class MSSQLServerEntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("version_long_entity")
     public record VersionLongEntity(
             @PK Integer id,
@@ -200,7 +189,6 @@ public class MSSQLServerEntityRepositoryTest {
             @Version long version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("version_instant_entity")
     public record VersionInstantEntity(
             @PK Integer id,
@@ -208,7 +196,6 @@ public class MSSQLServerEntityRepositoryTest {
             @Version @Nullable Instant version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("non_autogen_entity")
     public record NonAutoGenEntity(
             @PK(generation = NONE) Integer id,
@@ -216,14 +203,12 @@ public class MSSQLServerEntityRepositoryTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("seq_named_entity")
     public record SeqNamedEntity(
             @PK(generation = SEQUENCE, sequence = "seq_named_entity_id_seq") Integer id,
             String name
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("seq_empty_entity")
     public record SeqEmptyEntity(
             @PK(generation = SEQUENCE) Integer id,
@@ -241,7 +226,7 @@ public class MSSQLServerEntityRepositoryTest {
                 assertTrue(sql.versionAware());
             }
         }, () -> {
-            repo.upsert(NonAutoGenEntity.builder().id(1).name("First Updated").version(0).build());
+            repo.upsert(MSSQLServerEntityRepositoryTest_.NonAutoGenEntity_.builder().id(1).name("First Updated").version(0).build());
             var updated = repo.getById(1);
             assertEquals("First Updated", updated.name());
             assertEquals(1, updated.version());
@@ -251,14 +236,13 @@ public class MSSQLServerEntityRepositoryTest {
     @Test
     public void testUpsertNonAutoGenMergeInsert() {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(NonAutoGenEntity.class);
-        repo.upsert(NonAutoGenEntity.builder().id(3).name("Third").version(0).build());
+        repo.upsert(MSSQLServerEntityRepositoryTest_.NonAutoGenEntity_.builder().id(3).name("Third").version(0).build());
         var created = repo.getById(3);
         assertEquals("Third", created.name());
     }
 
     // UUID support
 
-    @Builder(toBuilder = true)
     @DbTable("api_key")
     public record ApiKey(
             @PK(generation = NONE) UUID id,
@@ -279,8 +263,8 @@ public class MSSQLServerEntityRepositoryTest {
         // has to run through the dialect's own path, because this driver cannot report generated keys for a JDBC
         // batch.
         var ids = repo.upsertAndFetchIds(List.of(
-                Vet.builder().firstName("Routed").lastName("one").build(),
-                Vet.builder().firstName("Routed").lastName("two").build()));
+                MSSQLServerEntityRepositoryTest_.Vet_.builder().firstName("Routed").lastName("one").build(),
+                MSSQLServerEntityRepositoryTest_.Vet_.builder().firstName("Routed").lastName("two").build()));
         assertEquals(2, ids.size());
         assertEquals("one", repo.getById(ids.get(0)).lastName());
         assertEquals("two", repo.getById(ids.get(1)).lastName());

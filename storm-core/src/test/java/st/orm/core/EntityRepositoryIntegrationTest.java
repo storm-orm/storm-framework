@@ -31,12 +31,15 @@ import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.UnexpectedRowCountException;
-import st.orm.core.model.Address;
+import st.orm.core.model.Address_;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
 import st.orm.core.model.OwnerPrimaryPet;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
 import st.orm.core.template.ORMTemplate;
@@ -65,7 +68,7 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         // Insert a new city so we can delete it without FK constraint issues.
-        var id = cities.insertAndFetchId(City.builder().name("ToDelete").build());
+        var id = cities.insertAndFetchId(City_.builder().name("ToDelete").build());
         long before = cities.count();
         cities.removeById(id);
         assertEquals(before - 1, cities.count());
@@ -84,7 +87,7 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByRef() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id = cities.insertAndFetchId(City.builder().name("RefDelete").build());
+        var id = cities.insertAndFetchId(City_.builder().name("RefDelete").build());
         long before = cities.count();
         Ref<City> ref = Ref.of(City.class, id);
         cities.removeByRef(ref);
@@ -214,7 +217,7 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         // City with id=1 exists. Since City has auto_increment PK and id=1 is non-default,
         // isUpsertUpdate returns true, which routes to update.
-        cities.upsert(City.builder().id(1).name("Upserted City").build());
+        cities.upsert(City_.builder().id(1).name("Upserted City").build());
         City fetched = cities.getById(1);
         assertEquals("Upserted City", fetched.name());
     }
@@ -225,7 +228,7 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         // City with null PK (default) will try the SQL upsert path, which throws for the default impl.
         assertThrows(PersistenceException.class,
-                () -> cities.upsert(City.builder().name("New City").build()));
+                () -> cities.upsert(City_.builder().name("New City").build()));
     }
 
     // upsertAndFetchId(E entity)
@@ -235,7 +238,7 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         // With non-default PK, routes to update and returns entity.id().
-        Integer id = cities.upsertAndFetchId(City.builder().id(3).name("UpsertFetchId City").build());
+        Integer id = cities.upsertAndFetchId(City_.builder().id(3).name("UpsertFetchId City").build());
         assertEquals(3, id);
         City fetched = cities.getById(3);
         assertEquals("UpsertFetchId City", fetched.name());
@@ -246,7 +249,7 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         assertThrows(PersistenceException.class,
-                () -> cities.upsertAndFetchId(City.builder().name("New City").build()));
+                () -> cities.upsertAndFetchId(City_.builder().name("New City").build()));
     }
 
     // upsertAndFetch(E entity)
@@ -255,7 +258,7 @@ public class EntityRepositoryIntegrationTest {
     public void testUpsertAndFetchRoutesToUpdateForExistingEntity() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        City result = cities.upsertAndFetch(City.builder().id(4).name("UpsertFetch City").build());
+        City result = cities.upsertAndFetch(City_.builder().id(4).name("UpsertFetch City").build());
         assertNotNull(result);
         assertEquals(4, result.id());
         assertEquals("UpsertFetch City", result.name());
@@ -269,9 +272,9 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         long before = cities.count();
         List<City> newCities = List.of(
-                City.builder().name("Batch City 1").build(),
-                City.builder().name("Batch City 2").build(),
-                City.builder().name("Batch City 3").build()
+                City_.builder().name("Batch City 1").build(),
+                City_.builder().name("Batch City 2").build(),
+                City_.builder().name("Batch City 3").build()
         );
         cities.insert(newCities);
         assertEquals(before + 3, cities.count());
@@ -285,8 +288,8 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         long before = cities.count();
         List<City> newCities = List.of(
-                City.builder().id(100).name("Explicit ID City 100").build(),
-                City.builder().id(101).name("Explicit ID City 101").build()
+                City_.builder().id(100).name("Explicit ID City 100").build(),
+                City_.builder().id(101).name("Explicit ID City 101").build()
         );
         cities.insert(newCities, true);
         assertEquals(before + 2, cities.count());
@@ -301,8 +304,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<City> newCities = List.of(
-                City.builder().name("FetchCity A").build(),
-                City.builder().name("FetchCity B").build()
+                City_.builder().name("FetchCity A").build(),
+                City_.builder().name("FetchCity B").build()
         );
         List<City> inserted = cities.insertAndFetch(newCities);
         assertEquals(2, inserted.size());
@@ -323,8 +326,8 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         long before = cities.count();
         Stream<City> cityStream = Stream.of(
-                City.builder().name("Stream City 1").build(),
-                City.builder().name("Stream City 2").build()
+                City_.builder().name("Stream City 1").build(),
+                City_.builder().name("Stream City 2").build()
         );
         cities.insert(cityStream, 2);
         assertEquals(before + 2, cities.count());
@@ -337,8 +340,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<City> toUpdate = List.of(
-                City.builder().id(1).name("Updated City 1").build(),
-                City.builder().id(2).name("Updated City 2").build()
+                City_.builder().id(1).name("Updated City 1").build(),
+                City_.builder().id(2).name("Updated City 2").build()
         );
         cities.update(toUpdate);
         assertEquals("Updated City 1", cities.getById(1).name());
@@ -354,8 +357,8 @@ public class EntityRepositoryIntegrationTest {
         // Fetch existing owners and modify them.
         Owner owner1 = owners.getById(1);
         Owner owner2 = owners.getById(2);
-        Owner updated1 = owner1.toBuilder().firstName("UpdatedFirst1").build();
-        Owner updated2 = owner2.toBuilder().firstName("UpdatedFirst2").build();
+        Owner updated1 = Owner_.builder(owner1).firstName("UpdatedFirst1").build();
+        Owner updated2 = Owner_.builder(owner2).firstName("UpdatedFirst2").build();
         List<Owner> result = owners.updateAndFetch(List.of(updated1, updated2));
         assertEquals(2, result.size());
         // Verify at least one of the returned entities has the updated name.
@@ -370,8 +373,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<City> toUpsert = List.of(
-                City.builder().id(5).name("Upserted Monona").build(),
-                City.builder().id(6).name("Upserted Waunakee").build()
+                City_.builder().id(5).name("Upserted Monona").build(),
+                City_.builder().id(6).name("Upserted Waunakee").build()
         );
         cities.upsert(toUpsert);
         assertEquals("Upserted Monona", cities.getById(5).name());
@@ -387,7 +390,7 @@ public class EntityRepositoryIntegrationTest {
             @Override
             public City beforeUpsert(City entity) {
                 log.add("beforeUpsert:" + entity.name());
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return City_.builder(entity).name(entity.name().toUpperCase()).build();
             }
         });
         var cities = orm.entity(City.class);
@@ -405,10 +408,10 @@ public class EntityRepositoryIntegrationTest {
             @Override
             public City beforeUpdate(City entity) {
                 updateLog.add("beforeUpdate:" + entity.name());
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return City_.builder(entity).name(entity.name().toUpperCase()).build();
             }
         });
-        orm2.entity(City.class).upsert(City.builder().id(1).name("callback test").build());
+        orm2.entity(City.class).upsert(City_.builder().id(1).name("callback test").build());
         assertEquals(1, updateLog.size());
         assertEquals("beforeUpdate:callback test", updateLog.getFirst());
         // Verify the uppercased name was persisted.
@@ -424,7 +427,7 @@ public class EntityRepositoryIntegrationTest {
                 log.add("afterUpdate:" + entity.name());
             }
         });
-        orm.entity(City.class).upsert(City.builder().id(2).name("after callback test").build());
+        orm.entity(City.class).upsert(City_.builder().id(2).name("after callback test").build());
         assertEquals(1, log.size());
         assertEquals("afterUpdate:after callback test", log.getFirst());
     }
@@ -444,8 +447,8 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByRefIterable() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("RefDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("RefDelB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("RefDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("RefDelB").build());
         long before = cities.count();
         List<Ref<City>> refs = List.of(
                 Ref.of(City.class, id1),
@@ -461,12 +464,12 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveIterable() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("DelIterA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("DelIterB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("DelIterA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("DelIterB").build());
         long before = cities.count();
         List<City> toDelete = List.of(
-                City.builder().id(id1).name("DelIterA").build(),
-                City.builder().id(id2).name("DelIterB").build()
+                City_.builder().id(id1).name("DelIterA").build(),
+                City_.builder().id(id2).name("DelIterB").build()
         );
         cities.remove(toDelete);
         assertEquals(before - 2, cities.count());
@@ -480,8 +483,8 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         long before = cities.count();
         cities.insert(Stream.of(
-                City.builder().name("StreamA").build(),
-                City.builder().name("StreamB").build()
+                City_.builder().name("StreamA").build(),
+                City_.builder().name("StreamB").build()
         ));
         assertEquals(before + 2, cities.count());
     }
@@ -493,8 +496,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         cities.update(Stream.of(
-                City.builder().id(5).name("Stream Updated Monona").build(),
-                City.builder().id(6).name("Stream Updated Waunakee").build()
+                City_.builder().id(5).name("Stream Updated Monona").build(),
+                City_.builder().id(6).name("Stream Updated Waunakee").build()
         ));
         assertEquals("Stream Updated Monona", cities.getById(5).name());
         assertEquals("Stream Updated Waunakee", cities.getById(6).name());
@@ -508,8 +511,8 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         // With non-default PKs, routes to update.
         cities.upsert(Stream.of(
-                City.builder().id(3).name("Stream Upserted McFarland").build(),
-                City.builder().id(4).name("Stream Upserted Windsor").build()
+                City_.builder().id(3).name("Stream Upserted McFarland").build(),
+                City_.builder().id(4).name("Stream Upserted Windsor").build()
         ));
         assertEquals("Stream Upserted McFarland", cities.getById(3).name());
         assertEquals("Stream Upserted Windsor", cities.getById(4).name());
@@ -524,8 +527,8 @@ public class EntityRepositoryIntegrationTest {
         long before = cities.count();
         cities.insert(
                 Stream.of(
-                        City.builder().id(200).name("ExplicitStream200").build(),
-                        City.builder().id(201).name("ExplicitStream201").build()
+                        City_.builder().id(200).name("ExplicitStream200").build(),
+                        City_.builder().id(201).name("ExplicitStream201").build()
                 ),
                 2,
                 true
@@ -543,8 +546,8 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         cities.update(
                 Stream.of(
-                        City.builder().id(1).name("Batch Updated 1").build(),
-                        City.builder().id(2).name("Batch Updated 2").build()
+                        City_.builder().id(1).name("Batch Updated 1").build(),
+                        City_.builder().id(2).name("Batch Updated 2").build()
                 ),
                 2
         );
@@ -560,8 +563,8 @@ public class EntityRepositoryIntegrationTest {
         var cities = orm.entity(City.class);
         cities.upsert(
                 Stream.of(
-                        City.builder().id(5).name("BatchUpsert Monona").build(),
-                        City.builder().id(6).name("BatchUpsert Waunakee").build()
+                        City_.builder().id(5).name("BatchUpsert Monona").build(),
+                        City_.builder().id(6).name("BatchUpsert Waunakee").build()
                 ),
                 2
         );
@@ -575,12 +578,12 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveStream() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("StreamDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("StreamDelB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("StreamDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("StreamDelB").build());
         long before = cities.count();
         cities.remove(Stream.of(
-                City.builder().id(id1).name("StreamDelA").build(),
-                City.builder().id(id2).name("StreamDelB").build()
+                City_.builder().id(id1).name("StreamDelA").build(),
+                City_.builder().id(id2).name("StreamDelB").build()
         ));
         assertEquals(before - 2, cities.count());
     }
@@ -591,13 +594,13 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveStreamWithBatchSize() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("BatchDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("BatchDelB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("BatchDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("BatchDelB").build());
         long before = cities.count();
         cities.remove(
                 Stream.of(
-                        City.builder().id(id1).name("BatchDelA").build(),
-                        City.builder().id(id2).name("BatchDelB").build()
+                        City_.builder().id(id1).name("BatchDelA").build(),
+                        City_.builder().id(id2).name("BatchDelB").build()
                 ),
                 2
         );
@@ -610,8 +613,8 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByRefStream() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("RefStreamDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("RefStreamDelB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("RefStreamDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("RefStreamDelB").build());
         long before = cities.count();
         cities.removeByRef(Stream.of(
                 Ref.of(City.class, id1),
@@ -626,8 +629,8 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByRefStreamWithBatchSize() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("RefBatchDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("RefBatchDelB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("RefBatchDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("RefBatchDelB").build());
         long before = cities.count();
         cities.removeByRef(
                 Stream.of(
@@ -645,8 +648,8 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByIdIterable() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("IdIterableDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("IdIterableDelB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("IdIterableDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("IdIterableDelB").build());
         long before = cities.count();
         cities.removeById(List.of(id1, id2));
         assertEquals(before - 2, cities.count());
@@ -667,7 +670,7 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByIdIterableExistingAndMissingIds() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id = cities.insertAndFetchId(City.builder().name("IdMixedDel").build());
+        var id = cities.insertAndFetchId(City_.builder().name("IdMixedDel").build());
         long before = cities.count();
         assertDoesNotThrow(() -> cities.removeById(List.of(id, 99999)));
         assertEquals(before - 1, cities.count());
@@ -679,8 +682,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         var ids = cities.insertAndFetchIds(List.of(
-                City.builder().name("IdTwiceDelA").build(),
-                City.builder().name("IdTwiceDelB").build()));
+                City_.builder().name("IdTwiceDelA").build(),
+                City_.builder().name("IdTwiceDelB").build()));
         long before = cities.count();
         cities.removeById(ids);
         assertDoesNotThrow(() -> cities.removeById(ids));
@@ -691,8 +694,8 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByIdStream() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("IdStreamDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("IdStreamDelB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("IdStreamDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("IdStreamDelB").build());
         long before = cities.count();
         cities.removeById(Stream.of(id1, 99999, id2));
         assertEquals(before - 2, cities.count());
@@ -702,9 +705,9 @@ public class EntityRepositoryIntegrationTest {
     public void testRemoveByIdStreamWithBatchSizeRemovesEachBatchWithOneStatement() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("IdBatchDelA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("IdBatchDelB").build());
-        var id3 = cities.insertAndFetchId(City.builder().name("IdBatchDelC").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("IdBatchDelA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("IdBatchDelB").build());
+        var id3 = cities.insertAndFetchId(City_.builder().name("IdBatchDelC").build());
         long before = cities.count();
         List<String> statements = new ArrayList<>();
         SqlInterceptor.intercept(sql -> {
@@ -735,10 +738,10 @@ public class EntityRepositoryIntegrationTest {
     public void testBatchRemoveOfMissingEntityThrows() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id = cities.insertAndFetchId(City.builder().name("StrictBatchDel").build());
+        var id = cities.insertAndFetchId(City_.builder().name("StrictBatchDel").build());
         assertThrows(UnexpectedRowCountException.class, () -> cities.remove(List.of(
-                City.builder().id(id).name("StrictBatchDel").build(),
-                City.builder().id(99999).name("Missing").build())));
+                City_.builder().id(id).name("StrictBatchDel").build(),
+                City_.builder().id(99999).name("Missing").build())));
     }
 
     // insertAndFetchIds(Iterable<E>)
@@ -748,8 +751,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<City> newCities = List.of(
-                City.builder().name("FetchIdA").build(),
-                City.builder().name("FetchIdB").build()
+                City_.builder().name("FetchIdA").build(),
+                City_.builder().name("FetchIdB").build()
         );
         List<Integer> ids = cities.insertAndFetchIds(newCities);
         assertEquals(2, ids.size());
@@ -766,8 +769,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<City> toUpsert = List.of(
-                City.builder().id(5).name("UpsertFetchIdMonona").build(),
-                City.builder().id(6).name("UpsertFetchIdWaunakee").build()
+                City_.builder().id(5).name("UpsertFetchIdMonona").build(),
+                City_.builder().id(6).name("UpsertFetchIdWaunakee").build()
         );
         List<Integer> ids = cities.upsertAndFetchIds(toUpsert);
         assertEquals(2, ids.size());
@@ -782,8 +785,8 @@ public class EntityRepositoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<City> toUpsert = List.of(
-                City.builder().id(5).name("UpsertFetchMonona").build(),
-                City.builder().id(6).name("UpsertFetchWaunakee").build()
+                City_.builder().id(5).name("UpsertFetchMonona").build(),
+                City_.builder().id(6).name("UpsertFetchWaunakee").build()
         );
         List<City> results = cities.upsertAndFetch(toUpsert);
         assertEquals(2, results.size());
@@ -885,7 +888,7 @@ public class EntityRepositoryIntegrationTest {
     public void testInsertSingleWithIgnoreAutoGenerate() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        cities.insert(City.builder().id(300).name("ExplicitSingle300").build(), true);
+        cities.insert(City_.builder().id(300).name("ExplicitSingle300").build(), true);
         assertEquals("ExplicitSingle300", cities.getById(300).name());
     }
 
@@ -898,8 +901,8 @@ public class EntityRepositoryIntegrationTest {
         long before = cities.count();
         cities.insert(
                 Stream.of(
-                        City.builder().id(400).name("StreamExplicit400").build(),
-                        City.builder().id(401).name("StreamExplicit401").build()
+                        City_.builder().id(400).name("StreamExplicit400").build(),
+                        City_.builder().id(401).name("StreamExplicit401").build()
                 ),
                 true
         );
@@ -1096,13 +1099,13 @@ public class EntityRepositoryIntegrationTest {
     @Test
     public void testFindAllByIdWithEntityTypedPkWhoseTableIsReachedTwice() {
         var orm = ORMTemplate.of(dataSource);
-        var owner = orm.entity(Owner.class).insertAndFetch(Owner.builder()
+        var owner = orm.entity(Owner.class).insertAndFetch(Owner_.builder()
                 .firstName("EntityPk")
                 .lastName("FindAllById")
-                .address(Address.builder().address("110 W. Liberty St.").city(City.builder().id(1).name("Sun Paririe").build()).build())
+                .address(Address_.builder().address("110 W. Liberty St.").city(City_.builder().id(1).name("Sun Paririe").build()).build())
                 .telephone("6085551023")
                 .build());
-        var pet = orm.entity(Pet.class).insertAndFetch(Pet.builder()
+        var pet = orm.entity(Pet.class).insertAndFetch(Pet_.builder()
                 .name("EntityPkFindPet")
                 .birthDate(LocalDate.of(2024, 1, 1))
                 .type(Ref.of(PetType.class, 1))

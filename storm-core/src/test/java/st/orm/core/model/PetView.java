@@ -16,7 +16,6 @@
 package st.orm.core.model;
 
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.FK;
 import st.orm.PK;
@@ -27,7 +26,6 @@ import st.orm.ProjectionQuery;
 /**
  * Simple business object representing a pet.
  */
-@Builder(toBuilder = true)
 @ProjectionQuery("SELECT * FROM pet")
 public record PetView(
         @PK Integer id,

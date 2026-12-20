@@ -16,7 +16,6 @@
 package st.orm.jackson.model;
 
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.DbColumn;
 import st.orm.Entity;
@@ -26,7 +25,6 @@ import st.orm.PK;
 /**
  * Simple domain object representing a visit.
  */
-@Builder(toBuilder = true)
 public record Visit(
         @PK Integer id,
         LocalDate visitDate,

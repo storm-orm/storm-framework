@@ -18,9 +18,12 @@ import st.orm.Ref;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -46,9 +49,8 @@ public class VersionedEntityIntegrationTest {
         Owner original = owners.getById(1);
         assertNotNull(original);
         int originalVersion = original.version();
-        Owner updated = original.toBuilder()
-                .firstName("UpdatedBetty")
-                .build();
+        Owner updated = Owner_.builder(original)
+                .firstName("UpdatedBetty").build();
         owners.update(updated);
         Owner fetched = owners.getById(1);
         assertEquals("UpdatedBetty", fetched.firstName());
@@ -65,8 +67,8 @@ public class VersionedEntityIntegrationTest {
         int version1Before = owner1.version();
         int version2Before = owner2.version();
         owners.update(List.of(
-                owner1.toBuilder().firstName("BatchBetty").build(),
-                owner2.toBuilder().firstName("BatchGeorge").build()
+                Owner_.builder(owner1).firstName("BatchBetty").build(),
+                Owner_.builder(owner2).firstName("BatchGeorge").build()
         ));
         Owner fetched1 = owners.getById(1);
         Owner fetched2 = owners.getById(2);
@@ -85,9 +87,8 @@ public class VersionedEntityIntegrationTest {
         Visit original = visits.getById(1);
         assertNotNull(original);
         Instant originalTimestamp = original.timestamp();
-        Visit updated = original.toBuilder()
-                .description("Updated rabies shot")
-                .build();
+        Visit updated = Visit_.builder(original)
+                .description("Updated rabies shot").build();
         visits.update(updated);
         Visit fetched = visits.getById(1);
         assertEquals("Updated rabies shot", fetched.description());
@@ -101,7 +102,7 @@ public class VersionedEntityIntegrationTest {
         var visits = orm.entity(Visit.class);
         long countBefore = visits.count();
         Pet pet = orm.entity(Pet.class).getById(1);
-        Visit newVisit = Visit.builder()
+        Visit newVisit = Visit_.builder()
                 .visitDate(LocalDate.of(2024, 1, 1))
                 .description("Checkup")
                 .pet(pet)
@@ -122,7 +123,7 @@ public class VersionedEntityIntegrationTest {
         var owners = orm.entity(Owner.class);
         City city = orm.entity(City.class).getById(1);
         long countBefore = owners.count();
-        Owner newOwner = Owner.builder()
+        Owner newOwner = Owner_.builder()
                 .firstName("TestFirst")
                 .lastName("TestLast")
                 .address(new Address("123 Test St.", city))
@@ -143,9 +144,8 @@ public class VersionedEntityIntegrationTest {
         var owners = orm.entity(Owner.class);
         Owner original = owners.getById(1);
         City newCity = orm.entity(City.class).getById(3);
-        Owner updated = original.toBuilder()
-                .address(new Address("999 New Ave.", newCity))
-                .build();
+        Owner updated = Owner_.builder(original)
+                .address(new Address("999 New Ave.", newCity)).build();
         owners.update(updated);
         Owner fetched = owners.getById(1);
         assertEquals("999 New Ave.", fetched.address().address());
@@ -160,10 +160,9 @@ public class VersionedEntityIntegrationTest {
         Pet original = pets.getById(1);
         assertNotNull(original);
         Owner newOwner = orm.entity(Owner.class).getById(2);
-        Pet updated = original.toBuilder()
+        Pet updated = Pet_.builder(original)
                 .name("UpdatedLeo")
-                .owner(newOwner)
-                .build();
+                .owner(newOwner).build();
         pets.update(updated);
         Pet fetched = pets.getById(1);
         assertEquals("UpdatedLeo", fetched.name());
@@ -174,7 +173,7 @@ public class VersionedEntityIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(Pet.class);
         long countBefore = pets.count();
-        Pet newPet = Pet.builder()
+        Pet newPet = Pet_.builder()
                 .name("Orphan")
                 .birthDate(LocalDate.of(2024, 6, 15))
                 .type(Ref.of(PetType.class, 0))
@@ -196,8 +195,8 @@ public class VersionedEntityIntegrationTest {
         City city = orm.entity(City.class).getById(1);
         long countBefore = owners.count();
         owners.insert(List.of(
-                Owner.builder().firstName("Batch1").lastName("Last1").address(new Address("addr1", city)).version(0).build(),
-                Owner.builder().firstName("Batch2").lastName("Last2").address(new Address("addr2", city)).version(0).build()
+                Owner_.builder().firstName("Batch1").lastName("Last1").address(new Address("addr1", city)).version(0).build(),
+                Owner_.builder().firstName("Batch2").lastName("Last2").address(new Address("addr2", city)).version(0).build()
         ));
         assertEquals(countBefore + 2, owners.count());
     }

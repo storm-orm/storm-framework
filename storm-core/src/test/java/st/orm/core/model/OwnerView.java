@@ -15,7 +15,6 @@
  */
 package st.orm.core.model;
 
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.PK;
 import st.orm.Projection;
@@ -26,7 +25,6 @@ import st.orm.Version;
  * Simple domain object representing an owner.
  *
  */
-@Builder(toBuilder = true)
 public record OwnerView(
         @PK Integer id,
         String firstName,

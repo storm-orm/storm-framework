@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,20 +33,17 @@ public class H2EntityRepositoryTest {
         this.dataSource = dataSource;
     }
 
-    @Builder(toBuilder = true)
     public record Vet(
             @PK Integer id,
             String firstName,
             String lastName
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Address(
             String address,
             String city
     ) {}
 
-    @Builder(toBuilder = true)
     public record Owner(
             @PK Integer id,
             String firstName,
@@ -57,13 +53,11 @@ public class H2EntityRepositoryTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Specialty(
             @PK(generation = NONE) Integer id,
             String name
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("specialty_note")
     public record SpecialtyNote(
             @PK(generation = NONE) @FK Specialty specialty,  // Dependent one-to-one: the PK is the FK.
@@ -71,13 +65,11 @@ public class H2EntityRepositoryTest {
             Instant updatedAt
     ) implements Entity<Specialty> {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialtyPK(
             int vetId,
             int specialtyId
     ) {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialty(
             @PK(generation = NONE) VetSpecialtyPK id,  // Implicitly @Inlined
             @Persist(insertable = false, updatable = false) @FK Vet vet,
@@ -88,31 +80,28 @@ public class H2EntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("vet_specialty_note")
     public record VetSpecialtyNote(
             @PK(generation = NONE) @FK VetSpecialty vetSpecialty,  // The PK is a compound FK spanning two columns.
             String note
     ) implements Entity<VetSpecialty> {}
 
-    @Builder(toBuilder = true)
     @DbTable("vet_specialty_note_audit")
     public record VetSpecialtyNoteAudit(
             @PK(generation = NONE) @FK VetSpecialtyNote note,  // The referenced key chain is two levels deep.
             String remark
     ) implements Entity<VetSpecialtyNote> {}
 
-    @Builder(toBuilder = true)
     @DbTable("specialty_note_history")
     public record SpecialtyNoteHistory(
             @PK(generation = NONE) @FK SpecialtyNote note,  // Single-column key chain, two levels deep.
             String remark
     ) implements Entity<SpecialtyNote> {}
 
-    public record CycleA(@PK(generation = NONE) @FK CycleB other) implements Entity<CycleB> {}
-    public record CycleB(@PK(generation = NONE) @FK CycleA other) implements Entity<CycleA> {}
+    // Private, so the metamodel processor, which refuses this model, leaves it to the runtime check.
+    private record CycleA(@PK(generation = NONE) @FK CycleB other) implements Entity<CycleB> {}
+    private record CycleB(@PK(generation = NONE) @FK CycleA other) implements Entity<CycleA> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record Pet(
             @PK(generation = SEQUENCE, sequence = "pet_id_seq") Integer id,
@@ -122,14 +111,12 @@ public class H2EntityRepositoryTest {
             @Nullable @FK Owner owner
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record PetType(
             @PK Integer id,
             String name,
             @Nullable String description
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetSequenceEmpty(
             @PK(generation = SEQUENCE) Integer id,
@@ -143,11 +130,11 @@ public class H2EntityRepositoryTest {
     public void testInsertAndFetchIdWithSequenceEmptyThrows() {
         // H2 does not support using sequence-based ID generation together with fetch mode.
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
-        assertThrows(PersistenceException.class, () -> repo.insertAndFetchId(PetSequenceEmpty.builder()
+        assertThrows(PersistenceException.class, () -> repo.insertAndFetchId(H2EntityRepositoryTest_.PetSequenceEmpty_.builder()
                 .name("Buddy")
                 .birthDate(LocalDate.of(2020, 1, 1))
-                .type(PetType.builder().id(1).build())
-                .owner(Owner.builder().id(1).build())
+                .type(H2EntityRepositoryTest_.PetType_.builder().id(1).name(null).build())
+                .owner(H2EntityRepositoryTest_.Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                 .build()));
     }
 
@@ -199,7 +186,6 @@ public class H2EntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("version_long_entity")
     public record VersionLongEntity(
             @PK Integer id,
@@ -207,7 +193,6 @@ public class H2EntityRepositoryTest {
             @Version long version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("version_instant_entity")
     public record VersionInstantEntity(
             @PK Integer id,
@@ -215,13 +200,11 @@ public class H2EntityRepositoryTest {
             @Version @Nullable Instant version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pk_only_entity")
     public record PkOnlyEntity(
             @PK(generation = NONE) Integer id
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("seq_entity")
     public record SeqEntity(
             @PK(generation = SEQUENCE, sequence = "seq_entity_id_seq") Integer id,
@@ -231,7 +214,6 @@ public class H2EntityRepositoryTest {
 
     // UUID support
 
-    @Builder(toBuilder = true)
     @DbTable("api_key")
     public record ApiKey(
             @PK(generation = NONE) UUID id,

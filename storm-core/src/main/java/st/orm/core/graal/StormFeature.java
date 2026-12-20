@@ -228,8 +228,10 @@ public final class StormFeature implements Feature {
         // The declared fields include the static Companion instance, which kotlinx.serialization
         // reads reflectively when it resolves a serializer at runtime.
         registrar.register(type.getDeclaredFields());
-        registerMetamodel(registrar, type.getName() + "Metamodel");
-        registerMetamodel(registrar, type.getName() + "NullableMetamodel");
+        // A nested type's metamodel joins the enclosing names with an underscore.
+        String metamodel = type.getName().replace('$', '_');
+        registerMetamodel(registrar, metamodel + "Metamodel");
+        registerMetamodel(registrar, metamodel + "NullableMetamodel");
         // kotlinx.serialization resolves serializers reflectively through the generated companions.
         registerCompanion(registrar, type.getName() + "$serializer");
         registerCompanion(registrar, type.getName() + "$Companion");

@@ -17,12 +17,15 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Metamodel;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.PetType_;
 import st.orm.core.model.Specialty;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
+import st.orm.core.model.VetSpecialtyPK_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
@@ -142,7 +145,7 @@ public class ModelImplIntegrationTest {
     public void testCityModelDeclaredValues() throws Exception {
         var orm = ORMTemplate.of(dataSource);
         var model = orm.entity(City.class).model();
-        City city = City.builder().id(42).name("TestCity").build();
+        City city = City_.builder().id(42).name("TestCity").build();
         var values = model.declaredValues(city);
         assertEquals(2, values.size());
         // Values should contain id=42 and name="TestCity"
@@ -155,7 +158,7 @@ public class ModelImplIntegrationTest {
     public void testCityModelAllValues() throws Exception {
         var orm = ORMTemplate.of(dataSource);
         var model = orm.entity(City.class).model();
-        City city = City.builder().id(1).name("Sun Paririe").build();
+        City city = City_.builder().id(1).name("Sun Paririe").build();
         var values = model.values(city);
         assertEquals(2, values.size());
     }
@@ -445,7 +448,7 @@ public class ModelImplIntegrationTest {
     public void testPetTypeModelDeclaredValues() throws Exception {
         var orm = ORMTemplate.of(dataSource);
         var model = orm.entity(PetType.class).model();
-        PetType petType = PetType.builder().id(0).name("cat").build();
+        PetType petType = PetType_.builder().id(0).name("cat").build();
         var values = model.declaredValues(petType);
         assertEquals(2, values.size());
         var valueList = values.values().stream().toList();
@@ -544,7 +547,7 @@ public class ModelImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var model = orm.entity(VetSpecialty.class).model();
         // VetSpecialty has @PK(generation = NONE), so default PK should be the zero-valued compound key.
-        VetSpecialtyPK zeroPk = VetSpecialtyPK.builder().vetId(0).specialtyId(0).build();
+        VetSpecialtyPK zeroPk = VetSpecialtyPK_.builder().vetId(0).specialtyId(0).build();
         assertTrue(model.isDefaultPrimaryKey(zeroPk));
     }
 
@@ -552,7 +555,7 @@ public class ModelImplIntegrationTest {
     public void testVetSpecialtyModelNonDefaultPk() {
         var orm = ORMTemplate.of(dataSource);
         var model = orm.entity(VetSpecialty.class).model();
-        VetSpecialtyPK nonZeroPk = VetSpecialtyPK.builder().vetId(2).specialtyId(1).build();
+        VetSpecialtyPK nonZeroPk = VetSpecialtyPK_.builder().vetId(2).specialtyId(1).build();
         assertFalse(model.isDefaultPrimaryKey(nonZeroPk));
     }
 

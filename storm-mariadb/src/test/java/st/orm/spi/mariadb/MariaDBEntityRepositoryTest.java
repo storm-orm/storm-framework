@@ -17,7 +17,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,20 +60,17 @@ public class MariaDBEntityRepositoryTest {
         this.dataSource = dataSource;
     }
 
-    @Builder(toBuilder = true)
     public record Vet(
             @PK Integer id,
             String firstName,
             String lastName
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Address(
             String address,
             String city
     ) {}
 
-    @Builder(toBuilder = true)
     public record Owner(
             @PK Integer id,
             String firstName,
@@ -84,26 +80,22 @@ public class MariaDBEntityRepositoryTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record PetType(
             @PK Integer id,
             String name,
             @Nullable String description
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Specialty(
             @PK(generation = NONE) Integer id,
             String name
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialtyPK(
             int vetId,
             int specialtyId
     ) {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialty(
             @PK(generation = NONE) VetSpecialtyPK id,  // Implicitly @Inlined
             @Persist(insertable = false, updatable = false) @FK Vet vet,
@@ -123,8 +115,8 @@ public class MariaDBEntityRepositoryTest {
                 DELETE FROM vet_specialty
                 WHERE vet_id = ? AND specialty_id = ?""";
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(VetSpecialty.class);
-        var pk = VetSpecialtyPK.builder().vetId(1).specialtyId(2).build();
-        repo.insert(VetSpecialty.builder().id(pk).build());
+        var pk = MariaDBEntityRepositoryTest_.VetSpecialtyPK_.builder().vetId(1).specialtyId(2).build();
+        repo.insert(MariaDBEntityRepositoryTest_.VetSpecialty_.builder().id(pk).vet(null).specialty(null).build());
         var observed = new AtomicBoolean(false);
         observe(sql -> {
             if (sql.statement().startsWith("DELETE") && !observed.getAndSet(true)) {
@@ -137,7 +129,6 @@ public class MariaDBEntityRepositoryTest {
         assertTrue(repo.findById(pk).isEmpty());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record Pet(
             @PK(generation = SEQUENCE, sequence = "pet_id_seq") Integer id,
@@ -147,7 +138,6 @@ public class MariaDBEntityRepositoryTest {
             @Nullable @FK Owner owner
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetSequenceEmpty(
             @PK(generation = SEQUENCE) Integer id,
@@ -203,7 +193,6 @@ public class MariaDBEntityRepositoryTest {
         jdbc.execute("INSERT INTO seq_entity (name) VALUES ('Beta')");
     }
 
-    @Builder(toBuilder = true)
     @DbTable("version_long_entity")
     public record VersionLongEntity(
             @PK Integer id,
@@ -211,7 +200,6 @@ public class MariaDBEntityRepositoryTest {
             @Version long version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("version_instant_entity")
     public record VersionInstantEntity(
             @PK Integer id,
@@ -219,7 +207,6 @@ public class MariaDBEntityRepositoryTest {
             @Version @Nullable Instant version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("non_autogen_entity")
     public record NonAutoGenEntity(
             @PK(generation = NONE) Integer id,
@@ -227,7 +214,6 @@ public class MariaDBEntityRepositoryTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("seq_entity")
     public record SeqEntity(
             @PK(generation = SEQUENCE, sequence = "seq_entity_id_seq") Integer id,
@@ -244,7 +230,7 @@ public class MariaDBEntityRepositoryTest {
                 assertTrue(sql.statement().contains("RETURNING id"));
             }
         }, () -> {
-            var id = repo.upsertAndFetchId(SeqEntity.builder().name("Zeta").version(0).build());
+            var id = repo.upsertAndFetchId(MariaDBEntityRepositoryTest_.SeqEntity_.builder().name("Zeta").version(0).build());
             assertNotNull(id);
             assertTrue(id > 0);
         });
@@ -258,10 +244,10 @@ public class MariaDBEntityRepositoryTest {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(PetType.class);
         var statements = new ArrayList<String>();
         var ids = observe(sql -> statements.add(sql.statement()), () -> repo.upsertAndFetchIds(List.of(
-                PetType.builder().name("dog").description("barks").build(),
-                PetType.builder().name("ferret").description("sleeps").build(),
-                PetType.builder().name("cat").description("purrs").build(),
-                PetType.builder().name("rabbit").description("hops").build())));
+                MariaDBEntityRepositoryTest_.PetType_.builder().name("dog").description("barks").build(),
+                MariaDBEntityRepositoryTest_.PetType_.builder().name("ferret").description("sleeps").build(),
+                MariaDBEntityRepositoryTest_.PetType_.builder().name("cat").description("purrs").build(),
+                MariaDBEntityRepositoryTest_.PetType_.builder().name("rabbit").description("hops").build())));
         assertEquals(1, statements.size());
         assertTrue(statements.getFirst().contains("ON DUPLICATE KEY UPDATE"));
         assertTrue(statements.getFirst().contains("RETURNING id"));
@@ -280,9 +266,9 @@ public class MariaDBEntityRepositoryTest {
     public void testUpsertAndFetchOnUniqueKeyReturnsTheRowsWritten() {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(PetType.class);
         var fetched = repo.upsertAndFetch(List.of(
-                PetType.builder().name("snake").description("hisses").build(),
-                PetType.builder().name("gecko").description("climbs").build(),
-                PetType.builder().name("bird").description("sings").build()));
+                MariaDBEntityRepositoryTest_.PetType_.builder().name("snake").description("hisses").build(),
+                MariaDBEntityRepositoryTest_.PetType_.builder().name("gecko").description("climbs").build(),
+                MariaDBEntityRepositoryTest_.PetType_.builder().name("bird").description("sings").build()));
         assertEquals(3, fetched.size());
         var byName = fetched.stream().collect(Collectors.toMap(PetType::name, Function.identity()));
         assertEquals(4, byName.get("snake").id());
@@ -294,7 +280,6 @@ public class MariaDBEntityRepositoryTest {
 
     // UUID support
 
-    @Builder(toBuilder = true)
     @DbTable("api_key")
     public record ApiKey(
             @PK(generation = NONE) UUID id,

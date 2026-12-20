@@ -15,7 +15,6 @@
  */
 package st.orm.core.model;
 
-import lombok.Builder;
 import st.orm.Entity;
 import st.orm.GenerationStrategy;
 import st.orm.PK;
@@ -23,7 +22,6 @@ import st.orm.PK;
 /**
  * Can be Cat, Dog, Hamster...
  */
-@Builder(toBuilder = true)
 public record PetType(
         @PK(generation = GenerationStrategy.NONE) Integer id,
         String name

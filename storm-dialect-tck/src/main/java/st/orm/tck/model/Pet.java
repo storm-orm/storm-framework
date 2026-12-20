@@ -3,7 +3,6 @@ package st.orm.tck.model;
 import static st.orm.GenerationStrategy.SEQUENCE;
 
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.DbTable;
 import st.orm.Entity;
@@ -11,7 +10,6 @@ import st.orm.FK;
 import st.orm.PK;
 
 /** Sequence-generated key, naming the sequence the schema defines. */
-@Builder(toBuilder = true)
 @DbTable("pet")
 public record Pet(
         @PK(generation = SEQUENCE, sequence = "pet_id_seq") Integer id,

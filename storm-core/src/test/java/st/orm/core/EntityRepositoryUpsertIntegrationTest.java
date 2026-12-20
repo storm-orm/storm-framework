@@ -16,6 +16,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.EntityCallback;
 import st.orm.PersistenceException;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -39,7 +40,7 @@ public class EntityRepositoryUpsertIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         assertThrows(PersistenceException.class,
-                () -> cities.upsert(City.builder().name("UpsertNew").build()));
+                () -> cities.upsert(City_.builder().name("UpsertNew").build()));
     }
 
     @Test
@@ -47,7 +48,7 @@ public class EntityRepositoryUpsertIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         assertThrows(PersistenceException.class,
-                () -> cities.upsertAndFetchId(City.builder().name("UpsertNew").build()));
+                () -> cities.upsertAndFetchId(City_.builder().name("UpsertNew").build()));
     }
 
     @Test
@@ -55,7 +56,7 @@ public class EntityRepositoryUpsertIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         assertThrows(PersistenceException.class,
-                () -> cities.upsert(List.of(City.builder().name("A").build())));
+                () -> cities.upsert(List.of(City_.builder().name("A").build())));
     }
 
     @Test
@@ -63,7 +64,7 @@ public class EntityRepositoryUpsertIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         assertThrows(PersistenceException.class,
-                () -> cities.upsertAndFetchIds(List.of(City.builder().name("A").build())));
+                () -> cities.upsertAndFetchIds(List.of(City_.builder().name("A").build())));
     }
 
     // withEntityCallbacks: adding callbacks to existing ORM template
@@ -99,7 +100,7 @@ public class EntityRepositoryUpsertIntegrationTest {
                         return entity;
                     }
                 });
-        orm.entity(City.class).insert(City.builder().name("multi").build());
+        orm.entity(City.class).insert(City_.builder().name("multi").build());
         assertEquals(1, log1.size());
         assertEquals(1, log2.size());
     }

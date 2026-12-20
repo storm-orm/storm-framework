@@ -8,6 +8,7 @@ import java.lang.reflect.Type;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import st.orm.Entity;
+import st.orm.PK;
 import st.orm.Projection;
 import st.orm.core.repository.EntityRepository;
 import st.orm.core.repository.ProjectionRepository;
@@ -18,7 +19,7 @@ import st.orm.core.repository.ProjectionRepository;
 public class ORMTemplateImplTest {
 
     interface TestEntityRepository extends EntityRepository<TestEntity, Integer> {}
-    record TestEntity(Integer id) implements Entity<Integer> {}
+    record TestEntity(@PK Integer id) implements Entity<Integer> {}
 
     interface SubRepository extends TestEntityRepository {}
 

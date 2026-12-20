@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import st.orm.Data;
 import st.orm.Entity;
+import st.orm.PK;
 import st.orm.core.template.impl.IndexUsage.Kind;
 import st.orm.spi.QueryContext.ExecutionKind;
 import st.orm.spi.SqlOperation;
@@ -45,7 +46,7 @@ import st.orm.spi.StatementOrigin;
  */
 class RepeatsTest {
 
-    record Owner(Integer id) implements Entity<Integer> {}
+    record Owner(@PK Integer id) implements Entity<Integer> {}
 
     @BeforeEach
     void noFloor() {

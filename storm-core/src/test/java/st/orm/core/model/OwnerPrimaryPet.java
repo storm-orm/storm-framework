@@ -2,7 +2,6 @@ package st.orm.core.model;
 
 import static st.orm.GenerationStrategy.NONE;
 
-import lombok.Builder;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
@@ -15,7 +14,6 @@ import st.orm.PK;
  * (e.g., a user-to-primary-session junction where the session also references the user). Id-based operations on
  * this entity must resolve against the primary-key path; type-based resolution is ambiguous.</p>
  */
-@Builder(toBuilder = true)
 public record OwnerPrimaryPet(
         @PK(generation = NONE) @FK("owner_id") Owner owner,
         @FK("pet_id") Pet pet

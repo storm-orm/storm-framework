@@ -18,6 +18,7 @@ import st.orm.EntityCallback;
 import st.orm.PersistenceException;
 import st.orm.StormConfig;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.template.ORMTemplate;
 import st.orm.mapping.ColumnNameResolver;
 import st.orm.mapping.ForeignKeyResolver;
@@ -194,7 +195,7 @@ public class ORMTemplateFactoryIntegrationTest {
         var orm = ORMTemplate.of(dataSource).withEntityCallback(new EntityCallback<City>() {
             @Override
             public City beforeInsert(City entity) {
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return City_.builder(entity).name(entity.name().toUpperCase()).build();
             }
         });
         // Verify query still works after adding callback.

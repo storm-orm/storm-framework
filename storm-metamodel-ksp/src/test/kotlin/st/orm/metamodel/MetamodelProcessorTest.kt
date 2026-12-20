@@ -34,8 +34,10 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCompilerApi::class)
 class MetamodelProcessorTest {
 
-    private fun compilation(source: String): KotlinCompilation = KotlinCompilation().apply {
-        sources = listOf(SourceFile.kotlin("CityStats.kt", source))
+    private fun compilation(source: String): KotlinCompilation = compilation(SourceFile.kotlin("CityStats.kt", source))
+
+    private fun compilation(vararg sourceFiles: SourceFile): KotlinCompilation = KotlinCompilation().apply {
+        sources = sourceFiles.toList()
         useKsp2()
         symbolProcessorProviders = mutableListOf(MetamodelProcessorProvider())
         inheritClassPath = true
@@ -802,5 +804,266 @@ class MetamodelProcessorTest {
         assertTrue("val listPrice: MoneyMetamodel<T>" in metamodel) {
             "disabled conversion keeps the data class inline:\n$metamodel"
         }
+    }
+
+    @Test
+    fun `nested entities get metamodels named after their enclosing classes`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.FK
+            import st.orm.Metamodel
+            import st.orm.Navigable
+            import st.orm.PK
+            import st.orm.Ref
+
+            class Clinic {
+                data class Owner(@PK val id: Int, val name: String) : Entity<Int>
+
+                data class Vet(@PK val id: Int, val name: String) : Entity<Int>
+
+                data class Pet(@PK val id: Int, val name: String, @FK val owner: Owner, @FK val vet: Ref<Vet>?) : Entity<Int>
+            }
+
+            val ownerName: Metamodel<Clinic.Pet, String> = Clinic_.Pet_.owner.name
+            val vetName: Navigable<Clinic.Pet, String> = Clinic_.Pet_.vet.name
+            """.trimIndent(),
+        )
+        val generated = compilation.generatedFileNames()
+        for (name in listOf(
+            "Clinic_.kt",
+            "Clinic_PetMetamodel.kt",
+            "Clinic_PetNullableMetamodel.kt",
+            "Clinic_PetInstantiator.kt",
+            "Clinic_OwnerMetamodel.kt",
+            "Clinic_VetRefMetamodel.kt",
+            "NavigableClinic_VetMetamodel.kt",
+        )) {
+            assertTrue(name in generated) { "expected $name, generated: $generated" }
+        }
+        assertFalse("Clinic_Pet_.kt" in generated) { "the nested metamodel is declared in Clinic_, generated: $generated" }
+        val metamodelInterface = compilation.generatedSource("Clinic_.kt")
+        assertTrue("    interface Pet_ : Metamodel<com.example.Clinic.Pet, com.example.Clinic.Pet>" in metamodelInterface) {
+            "the nested metamodel mirrors the nesting and names its type qualified:\n$metamodelInterface"
+        }
+        assertTrue("val owner: Clinic_OwnerMetamodel<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
+        assertTrue("val vet: Clinic_VetRefMetamodel<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
+        val instantiator = compilation.generatedSource("Clinic_PetInstantiator.kt")
+        assertTrue("st.orm.mapping.Instantiator<Clinic.Pet>" in instantiator) { instantiator }
+        val services = compilation.workingDir.walkTopDown().filter { it.isFile }
+        assertTrue(services.any { it.name == "st.orm.mapping.Instantiator" && "com.example.Clinic_PetInstantiator" in it.readText() }) {
+            "expected the nested instantiator registered as a service"
+        }
+    }
+
+    @Test
+    fun `nested entities in another package are referenced by their qualified generated names`() {
+        val compilation = compilation(
+            SourceFile.kotlin(
+                "Clinic.kt",
+                """
+                package com.example.clinic
+
+                import st.orm.Entity
+                import st.orm.PK
+
+                class Clinic {
+                    data class Owner(@PK val id: Int, val name: String) : Entity<Int>
+                }
+                """.trimIndent(),
+            ),
+            SourceFile.kotlin(
+                "Pet.kt",
+                """
+                package com.example
+
+                import com.example.clinic.Clinic
+                import st.orm.Entity
+                import st.orm.FK
+                import st.orm.PK
+
+                data class Pet(@PK val id: Int, @FK val owner: Clinic.Owner) : Entity<Int>
+                """.trimIndent(),
+            ),
+        )
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        val metamodelInterface = compilation.generatedSource("Pet_.kt")
+        assertTrue("val owner: com.example.clinic.Clinic_OwnerMetamodel<Pet>" in metamodelInterface) { metamodelInterface }
+    }
+
+    @Test
+    fun `nested classes with the same simple name in different enclosing classes do not clash`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.PK
+
+            class Clinic {
+                data class Pet(@PK val id: Int, val name: String) : Entity<Int>
+            }
+
+            class Shelter {
+                data class Pet(@PK val id: Int, val name: String) : Entity<Int>
+            }
+            """.trimIndent(),
+        )
+        val generated = compilation.generatedFileNames()
+        assertTrue("Clinic_PetMetamodel.kt" in generated) { "generated: $generated" }
+        assertTrue("Shelter_PetMetamodel.kt" in generated) { "generated: $generated" }
+        assertTrue("Clinic_PetInstantiator.kt" in generated) { "generated: $generated" }
+        assertTrue("Shelter_PetInstantiator.kt" in generated) { "generated: $generated" }
+    }
+
+    @Test
+    fun `classes generated code cannot reach get no metamodel`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.PK
+
+            class Clinic {
+                private data class Hidden(@PK val id: Int) : Entity<Int>
+
+                private class Private {
+                    data class Inner(@PK val id: Int) : Entity<Int>
+                }
+
+                data class Visible(@PK val id: Int) : Entity<Int>
+            }
+            """.trimIndent(),
+        )
+        val generated = compilation.generatedFileNames()
+        assertTrue("Clinic_VisibleMetamodel.kt" in generated) { "generated: $generated" }
+        assertFalse(generated.any { "Hidden" in it }) { "a private class gets no metamodel, generated: $generated" }
+        assertFalse(generated.any { "Inner" in it }) {
+            "a class nested in a private class gets no metamodel, generated: $generated"
+        }
+        val container = compilation.generatedSource("Clinic_.kt")
+        assertTrue("interface Visible_" in container) { container }
+        assertFalse("Hidden_" in container || "Private_" in container || "Inner_" in container) { container }
+    }
+
+    @Test
+    fun `sealed interface with nested data class subtypes`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Discriminator
+            import st.orm.Entity
+            import st.orm.Metamodel
+            import st.orm.PK
+
+            @Discriminator
+            sealed interface Pet : Entity<Int> {
+                val id: Int
+                val name: String
+
+                data class Cat(@PK override val id: Int, override val name: String, val indoor: Boolean) : Pet
+
+                data class Dog(@PK override val id: Int, override val name: String, val weight: Int) : Pet
+            }
+
+            val petName: Metamodel<Pet, String> = Pet_.name
+            val indoor: Metamodel<Pet.Cat, Boolean> = Pet_.Cat_.indoor
+            """.trimIndent(),
+        )
+        val generated = compilation.generatedFileNames()
+        for (name in listOf("Pet_.kt", "PetMetamodel.kt", "Pet_CatMetamodel.kt", "Pet_DogInstantiator.kt")) {
+            assertTrue(name in generated) { "expected $name, generated: $generated" }
+        }
+        assertFalse("Pet_Cat_.kt" in generated) { "the subtype metamodels are declared in Pet_, generated: $generated" }
+        val metamodelInterface = compilation.generatedSource("Pet_.kt")
+        assertTrue("    interface Cat_ : Metamodel<com.example.Pet.Cat, com.example.Pet.Cat>" in metamodelInterface) {
+            metamodelInterface
+        }
+        assertTrue("    interface Dog_ : Metamodel<com.example.Pet.Dog, com.example.Pet.Dog>" in metamodelInterface) {
+            metamodelInterface
+        }
+    }
+
+    @Test
+    fun `a plain class holding nested entities gets a container metamodel`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.Metamodel
+            import st.orm.PK
+
+            class Clinic {
+                data class Owner(@PK val id: Int, val name: String) : Entity<Int>
+            }
+
+            val ownerName: Metamodel<Clinic.Owner, String> = Clinic_.Owner_.name
+            """.trimIndent(),
+        )
+        val container = compilation.generatedSource("Clinic_.kt")
+        assertTrue(" * Metamodels of the types nested in Clinic.\n" in container) { container }
+        assertTrue("interface Clinic_ {\n    /**" in container) {
+            "a class without a metamodel of its own gets a container without supertypes:\n$container"
+        }
+        assertFalse("companion object : AbstractMetamodel<Clinic," in container) { container }
+    }
+
+    @Test
+    fun `metamodels nest as deep as their types`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.Metamodel
+            import st.orm.PK
+
+            class A {
+                data class B(@PK val id: Int, val label: String) : Entity<Int> {
+                    data class C(@PK val id: Int, val name: String, val b: B) : Entity<Int>
+                }
+            }
+
+            val label: Metamodel<A.B, String> = A_.B_.label
+            val name: Metamodel<A.B.C, String> = A_.B_.C_.name
+            val parentLabel: Metamodel<A.B.C, String> = A_.B_.C_.b.label
+            """.trimIndent(),
+        )
+        val generated = compilation.generatedFileNames()
+        for (name in listOf("A_.kt", "A_BMetamodel.kt", "A_B_CMetamodel.kt", "A_B_CInstantiator.kt")) {
+            assertTrue(name in generated) { "expected $name, generated: $generated" }
+        }
+        val metamodelInterface = compilation.generatedSource("A_.kt")
+        assertTrue("\n        interface C_ : Metamodel<com.example.A.B.C, com.example.A.B.C>" in metamodelInterface) {
+            metamodelInterface
+        }
+        assertTrue("val b: A_BMetamodel<com.example.A.B.C>" in metamodelInterface) { metamodelInterface }
+    }
+
+    @Test
+    fun `type index lists nested classes by binary name`() {
+        val compilation = compilation(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.PK
+
+            class Clinic {
+                data class Pet(@PK val id: Int, val name: String) : Entity<Int>
+            }
+            """.trimIndent(),
+        )
+        compilation.symbolProcessorProviders.add(TypeIndexProcessorProvider())
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        val index = compilation.kspSourcesDir.walkTopDown().first { it.isFile && it.name == "st.orm.Data.idx" }.readText()
+        assertTrue("com.example.Clinic\$Pet" in index.lines()) { "expected the binary name of the nested entity:\n$index" }
     }
 }

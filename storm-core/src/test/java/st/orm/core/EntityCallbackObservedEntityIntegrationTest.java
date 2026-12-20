@@ -17,11 +17,13 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.EntityCallback;
 import st.orm.Ref;
-import st.orm.core.model.Address;
+import st.orm.core.model.Address_;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
-import st.orm.core.model.Pet;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
 import st.orm.core.template.ORMTemplate;
 
@@ -49,12 +51,12 @@ public class EntityCallbackObservedEntityIntegrationTest {
     }
 
     private Owner newOwner(String firstName, String lastName) {
-        return Owner.builder()
+        return Owner_.builder()
                 .firstName(firstName)
                 .lastName(lastName)
-                .address(Address.builder()
+                .address(Address_.builder()
                         .address("110 W. Liberty St.")
-                        .city(City.builder().id(1).name("Sun Paririe").build())
+                        .city(City_.builder().id(1).name("Sun Paririe").build())
                         .build())
                 .telephone("6085551023")
                 .build();
@@ -67,7 +69,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
     @Test
     public void testInsertObservesEntityAsSent() {
         List<City> observed = new ArrayList<>();
-        ormObserving(observed).entity(City.class).insert(City.builder().name("Sent").build());
+        ormObserving(observed).entity(City.class).insert(City_.builder().name("Sent").build());
         assertEquals(1, observed.size());
         // The method reports nothing, so no key is read and none is reported to the callback.
         assertNull(observed.getFirst().id());
@@ -76,7 +78,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
     @Test
     public void testInsertAndFetchIdObservesGeneratedPrimaryKey() {
         List<City> observed = new ArrayList<>();
-        var id = ormObserving(observed).entity(City.class).insertAndFetchId(City.builder().name("Identified").build());
+        var id = ormObserving(observed).entity(City.class).insertAndFetchId(City_.builder().name("Identified").build());
         assertEquals(1, observed.size());
         assertEquals(id, observed.getFirst().id());
         assertEquals("Identified", observed.getFirst().name());
@@ -85,7 +87,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
     @Test
     public void testInsertAndFetchObservesFetchedEntity() {
         List<City> observed = new ArrayList<>();
-        var inserted = ormObserving(observed).entity(City.class).insertAndFetch(City.builder().name("Fetched").build());
+        var inserted = ormObserving(observed).entity(City.class).insertAndFetch(City_.builder().name("Fetched").build());
         assertEquals(1, observed.size());
         assertEquals(inserted, observed.getFirst());
         assertNotNull(observed.getFirst().id());
@@ -99,8 +101,8 @@ public class EntityCallbackObservedEntityIntegrationTest {
     public void testBatchInsertObservesEntitiesAsSent() {
         List<City> observed = new ArrayList<>();
         ormObserving(observed).entity(City.class).insert(List.of(
-                City.builder().name("Batch sent one").build(),
-                City.builder().name("Batch sent two").build()));
+                City_.builder().name("Batch sent one").build(),
+                City_.builder().name("Batch sent two").build()));
         assertEquals(2, observed.size());
         assertTrue(observed.stream().allMatch(city -> city.id() == null));
     }
@@ -109,8 +111,8 @@ public class EntityCallbackObservedEntityIntegrationTest {
     public void testBatchInsertAndFetchIdsObservesGeneratedPrimaryKeys() {
         List<City> observed = new ArrayList<>();
         var ids = ormObserving(observed).entity(City.class).insertAndFetchIds(List.of(
-                City.builder().name("Batch keyed one").build(),
-                City.builder().name("Batch keyed two").build()));
+                City_.builder().name("Batch keyed one").build(),
+                City_.builder().name("Batch keyed two").build()));
         assertEquals(2, observed.size());
         assertEquals(ids, observed.stream().map(City::id).toList());
     }
@@ -119,8 +121,8 @@ public class EntityCallbackObservedEntityIntegrationTest {
     public void testBatchInsertAndFetchObservesFetchedEntities() {
         List<City> observed = new ArrayList<>();
         var inserted = ormObserving(observed).entity(City.class).insertAndFetch(List.of(
-                City.builder().name("Batch fetched one").build(),
-                City.builder().name("Batch fetched two").build()));
+                City_.builder().name("Batch fetched one").build(),
+                City_.builder().name("Batch fetched two").build()));
         assertEquals(2, observed.size());
         assertEquals(
                 inserted.stream().map(City::id).sorted().toList(),
@@ -142,7 +144,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
         });
         var owners = orm.entity(Owner.class);
         var owner = owners.getById(1);
-        owners.update(owner.toBuilder().telephone("1111111111").build());
+        owners.update(Owner_.builder(owner).telephone("1111111111").build());
         assertEquals(1, observed.size());
         // The version column is incremented by the database; the entity as sent still carries the old value.
         assertEquals(owner.version(), observed.getFirst().version());
@@ -159,7 +161,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
         });
         var owners = orm.entity(Owner.class);
         var owner = owners.getById(1);
-        var updated = owners.updateAndFetch(owner.toBuilder().telephone("2222222222").build());
+        var updated = owners.updateAndFetch(Owner_.builder(owner).telephone("2222222222").build());
         assertEquals(1, observed.size());
         assertEquals(updated.version(), observed.getFirst().version());
         assertEquals(owner.version() + 1, observed.getFirst().version());
@@ -179,7 +181,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
             }
         });
         var owner = newOwner("Withheld", "Key");
-        var pet = Pet.builder()
+        var pet = Pet_.builder()
                 .name("Dependent")
                 .birthDate(LocalDate.of(2023, 1, 1))
                 .type(Ref.of(PetType.class, 1))
@@ -202,7 +204,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
             }
         });
         var owner = orm.entity(Owner.class).getById(1);
-        var updated = orm.writeSet().updateAndFetch(List.of(owner.toBuilder().telephone("4444444444").build()));
+        var updated = orm.writeSet().updateAndFetch(List.of(Owner_.builder(owner).telephone("4444444444").build()));
         assertEquals(1, observed.size());
         // The version column is incremented by the database, so only a row read back carries the new value.
         assertEquals(owner.version() + 1, observed.getFirst().version());
@@ -218,7 +220,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
                 observed.add(entity);
             }
         });
-        var pet = Pet.builder()
+        var pet = Pet_.builder()
                 .name("Fetched")
                 .birthDate(LocalDate.of(2023, 4, 4))
                 .type(Ref.of(PetType.class, 1))
@@ -240,7 +242,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
             }
         });
         var owner = newOwner("Discovered", "Fetched");
-        var pet = Pet.builder()
+        var pet = Pet_.builder()
                 .name("Discovering")
                 .birthDate(LocalDate.of(2023, 5, 5))
                 .type(Ref.of(PetType.class, 1))
@@ -263,7 +265,7 @@ public class EntityCallbackObservedEntityIntegrationTest {
                 observed.add(entity);
             }
         });
-        var pet = Pet.builder()
+        var pet = Pet_.builder()
                 .name("Reported")
                 .birthDate(LocalDate.of(2023, 2, 2))
                 .type(Ref.of(PetType.class, 1))

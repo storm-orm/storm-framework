@@ -16,7 +16,8 @@ public class RowIdentityTest {
 
     record Town(@PK Integer id, String name) implements Entity<Integer> {}
 
-    record TownBadge(@PK Town town, String label) implements Entity<Town> {}
+    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    private record TownBadge(@PK Town town, String label) implements Entity<Town> {}
 
     record ScalarKey(int high, int low) {}
 

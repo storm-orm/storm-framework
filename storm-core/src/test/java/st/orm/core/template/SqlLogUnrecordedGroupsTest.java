@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import st.orm.Data;
 import st.orm.Entity;
+import st.orm.PK;
 import st.orm.core.template.SqlLog.Unrecorded.Group;
 import st.orm.spi.QueryContext;
 import st.orm.spi.SqlOperation;
@@ -37,11 +38,11 @@ import st.orm.spi.SqlOperation;
  */
 class SqlLogUnrecordedGroupsTest {
 
-    record Owner(Integer id) implements Entity<Integer> {}
+    record Owner(@PK Integer id) implements Entity<Integer> {}
 
-    record Pet(Integer id) implements Entity<Integer> {}
+    record Pet(@PK Integer id) implements Entity<Integer> {}
 
-    record Visit(Integer id) implements Entity<Integer> {}
+    record Visit(@PK Integer id) implements Entity<Integer> {}
 
     @AfterEach
     void restore() {

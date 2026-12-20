@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import st.orm.Entity;
+import st.orm.PK;
 import st.orm.spi.QueryContext.ExecutionKind;
 import st.orm.spi.SqlOperation;
 import st.orm.spi.StatementOrigin;
@@ -41,7 +42,7 @@ import st.orm.spi.StatementOrigin;
  */
 class AdviceRecordBoundsTest {
 
-    record Owner(Integer id) implements Entity<Integer> {}
+    record Owner(@PK Integer id) implements Entity<Integer> {}
 
     private ch.qos.logback.classic.Logger logger;
     private ListAppender<ILoggingEvent> appender;

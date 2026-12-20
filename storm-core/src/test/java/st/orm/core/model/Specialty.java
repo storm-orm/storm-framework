@@ -15,14 +15,12 @@
  */
 package st.orm.core.model;
 
-import lombok.Builder;
 import st.orm.Data;
 import st.orm.PK;
 
 /**
  * Models a {@link Vet Vet's} specialty (for example, dentistry).
  */
-@Builder(toBuilder = true)
 public record Specialty(
         @PK Integer id,
         String name

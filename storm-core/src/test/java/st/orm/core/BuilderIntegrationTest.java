@@ -47,6 +47,7 @@ import st.orm.core.model.Specialty_;
 import st.orm.core.model.Vet;
 import st.orm.core.model.Vet_;
 import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.TemplateBuilder;
 import st.orm.core.template.TemplateString;
@@ -422,7 +423,7 @@ public class BuilderIntegrationTest {
                         new Address("2335 Independence La.", new City(6, "Waunakee")),
                         "6085555487", 0))
                 .getResultList()
-                .forEach(pet -> orm.entity(Pet.class).update(pet.toBuilder().owner(null).build()));
+                .forEach(pet -> orm.entity(Pet.class).update(Pet_.builder(pet).owner(null).build()));
 
         orm.entity(Owner.class).delete()
                 .where(Owner_.address.city.name, EQUALS, "Waunakee")
@@ -629,9 +630,8 @@ public class BuilderIntegrationTest {
         assertNotNull(visit);
         assertEquals(1, visit.id());
 
-        var updated = visit.toBuilder()
-                .description("updated rabies shot")
-                .build();
+        var updated = Visit_.builder(visit)
+                .description("updated rabies shot").build();
         orm.entity(Visit.class).update(updated);
 
         // Verify the update.
@@ -656,9 +656,8 @@ public class BuilderIntegrationTest {
         assertEquals(1, owner.id());
         assertEquals(0, owner.version());
 
-        var updated = owner.toBuilder()
-                .firstName("BettyUpdated")
-                .build();
+        var updated = Owner_.builder(owner)
+                .firstName("BettyUpdated").build();
         orm.entity(Owner.class).update(updated);
 
         // Verify the update and version increment.

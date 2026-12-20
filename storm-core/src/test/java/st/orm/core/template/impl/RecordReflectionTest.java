@@ -36,6 +36,9 @@ import st.orm.mapping.TableNameResolver;
  */
 class RecordReflectionTest {
 
+    // The models this test refuses are private: the type index leaves them out, so the runtime validates them
+    // only where a test asks for it.
+
     // Test model types
 
     public record SimpleEntity(
@@ -96,7 +99,7 @@ class RecordReflectionTest {
             @DbColumn("name_col") String name
     ) implements Entity<Integer> {}
 
-    public record EntityWithFkPk(
+    private record EntityWithFkPk(
             @PK @FK ReferencedEntity ref,
             String extra
     ) implements Entity<Integer> {}
@@ -593,8 +596,8 @@ class RecordReflectionTest {
 
     @DbTable(name = "table_a", value = "table_b")
     @Discriminator
-    sealed interface SealedMultiTableName extends Entity<Integer> permits SealedMultiTableSub {}
-    record SealedMultiTableSub(@PK Integer id) implements SealedMultiTableName {}
+    private sealed interface SealedMultiTableName extends Entity<Integer> permits SealedMultiTableSub {}
+    private record SealedMultiTableSub(@PK Integer id) implements SealedMultiTableName {}
 
     @Test
     void testGetTableNameSealedEntityMultipleNamesThrows() {
@@ -605,7 +608,7 @@ class RecordReflectionTest {
     // Multiple table names in @DbTable for non-sealed entity (L409)
 
     @DbTable(name = "table_x", value = "table_y")
-    public record MultiTableNameEntity(
+    private record MultiTableNameEntity(
             @PK Integer id,
             String name
     ) implements Entity<Integer> {}
@@ -642,7 +645,7 @@ class RecordReflectionTest {
 
     public record NoPkRecord(String value) implements Data {}
 
-    public record EntityWithRefToNoPkRecord(
+    private record EntityWithRefToNoPkRecord(
             @PK Integer id,
             @FK Ref<NoPkRecord> ref
     ) implements Entity<Integer> {}
@@ -664,12 +667,12 @@ class RecordReflectionTest {
 
     // getRefPkType for sealed Data with no @PK in permitted subclass (L306-308)
 
-    sealed interface SealedDataNoPk extends Data permits SealedDataNoPkSub {}
-    record SealedDataNoPkSub(Integer id, String title) implements SealedDataNoPk, Entity<Integer> {
+    private sealed interface SealedDataNoPk extends Data permits SealedDataNoPkSub {}
+    private record SealedDataNoPkSub(Integer id, String title) implements SealedDataNoPk, Entity<Integer> {
         // No @PK annotation on id field.
     }
 
-    public record EntityWithRefToSealedNoPk(
+    private record EntityWithRefToSealedNoPk(
             @PK Integer id,
             @FK Ref<SealedDataNoPk> item
     ) implements Entity<Integer> {}
@@ -683,7 +686,7 @@ class RecordReflectionTest {
     // getRefDataType for raw Ref type (L344)
 
     @SuppressWarnings("rawtypes")
-    public record EntityWithRawRef(
+    private record EntityWithRawRef(
             @PK Integer id,
             @FK Ref ref
     ) implements Entity<Integer> {}
@@ -833,8 +836,8 @@ class RecordReflectionTest {
 
     @Discriminator
     @DbTable("missing_pk_sealed")
-    sealed interface MissingPkSealed extends Entity<Integer> permits MissingPkSub {}
-    record MissingPkSub(String name) implements MissingPkSealed {
+    private sealed interface MissingPkSealed extends Entity<Integer> permits MissingPkSub {}
+    private record MissingPkSub(String name) implements MissingPkSealed {
         @Override public Integer id() { return 0; }
     }
 
@@ -861,9 +864,9 @@ class RecordReflectionTest {
 
     @Discriminator
     @DbTable("pk_type_mismatch")
-    sealed interface PkTypeMismatchSealed extends Entity<Object> permits PkTypeMismatchInt, PkTypeMismatchString {}
-    record PkTypeMismatchInt(@PK Integer id) implements PkTypeMismatchSealed {}
-    record PkTypeMismatchString(@PK String id) implements PkTypeMismatchSealed {}
+    private sealed interface PkTypeMismatchSealed extends Entity<Object> permits PkTypeMismatchInt, PkTypeMismatchString {}
+    private record PkTypeMismatchInt(@PK Integer id) implements PkTypeMismatchSealed {}
+    private record PkTypeMismatchString(@PK String id) implements PkTypeMismatchSealed {}
 
     @Test
     void testValidateSealedHierarchyMismatchedPkTypes() {
@@ -876,9 +879,9 @@ class RecordReflectionTest {
 
     @Discriminator
     @DbTable("gen_mismatch")
-    sealed interface GenMismatchSealed extends Entity<Integer> permits GenMismatchIdentity, GenMismatchNone {}
-    record GenMismatchIdentity(@PK(generation = GenerationStrategy.IDENTITY) Integer id) implements GenMismatchSealed {}
-    record GenMismatchNone(@PK(generation = GenerationStrategy.NONE) Integer id) implements GenMismatchSealed {}
+    private sealed interface GenMismatchSealed extends Entity<Integer> permits GenMismatchIdentity, GenMismatchNone {}
+    private record GenMismatchIdentity(@PK(generation = GenerationStrategy.IDENTITY) Integer id) implements GenMismatchSealed {}
+    private record GenMismatchNone(@PK(generation = GenerationStrategy.NONE) Integer id) implements GenMismatchSealed {}
 
     @Test
     void testValidateSealedHierarchyMismatchedGenStrategy() {
@@ -891,8 +894,8 @@ class RecordReflectionTest {
 
     @Discriminator(value = "bad_value")
     @DbTable("disc_with_value")
-    sealed interface DiscWithValueSealed extends Entity<Integer> permits DiscWithValueSub {}
-    record DiscWithValueSub(@PK Integer id) implements DiscWithValueSealed {}
+    private sealed interface DiscWithValueSealed extends Entity<Integer> permits DiscWithValueSub {}
+    private record DiscWithValueSub(@PK Integer id) implements DiscWithValueSealed {}
 
     @Test
     void testValidateSealedHierarchyDiscriminatorWithValue() {
@@ -905,8 +908,8 @@ class RecordReflectionTest {
 
     @Discriminator
     @DbTable("disc_col_sub")
-    sealed interface DiscColumnOnSubSealed extends Entity<Integer> permits DiscColumnOnSub {}
-    @Discriminator(column = "my_col") record DiscColumnOnSub(@PK Integer id) implements DiscColumnOnSubSealed {}
+    private sealed interface DiscColumnOnSubSealed extends Entity<Integer> permits DiscColumnOnSub {}
+    @Discriminator(column = "my_col") private record DiscColumnOnSub(@PK Integer id) implements DiscColumnOnSubSealed {}
 
     @Test
     void testValidateSealedHierarchyDiscriminatorColumnOnSubtype() {
@@ -919,8 +922,8 @@ class RecordReflectionTest {
 
     @Discriminator
     @DbTable("single_table_parent")
-    sealed interface SingleTableWithDbTableSub extends Entity<Integer> permits SingleTableSub {}
-    @DbTable("sub_table") record SingleTableSub(@PK Integer id) implements SingleTableWithDbTableSub {}
+    private sealed interface SingleTableWithDbTableSub extends Entity<Integer> permits SingleTableSub {}
+    @DbTable("sub_table") private record SingleTableSub(@PK Integer id) implements SingleTableWithDbTableSub {}
 
     @Test
     void testValidateSealedHierarchySingleTableSubWithDbTable() {
@@ -933,8 +936,8 @@ class RecordReflectionTest {
 
     @Discriminator
     @DbTable("dynamic_update_parent")
-    sealed interface SealedWithDynamicUpdateSub extends Entity<Integer> permits DynamicUpdateSub {}
-    @DynamicUpdate(FIELD) record DynamicUpdateSub(@PK Integer id) implements SealedWithDynamicUpdateSub {}
+    private sealed interface SealedWithDynamicUpdateSub extends Entity<Integer> permits DynamicUpdateSub {}
+    @DynamicUpdate(FIELD) private record DynamicUpdateSub(@PK Integer id) implements SealedWithDynamicUpdateSub {}
 
     @Test
     void testValidateSealedHierarchySubWithDynamicUpdate() {
@@ -946,9 +949,9 @@ class RecordReflectionTest {
 
     @Discriminator
     @DbTable("type_mismatch")
-    sealed interface TypeMismatchSealed extends Entity<Integer> permits TypeMismatchSub1, TypeMismatchSub2 {}
-    record TypeMismatchSub1(@PK Integer id, String shared) implements TypeMismatchSealed {}
-    record TypeMismatchSub2(@PK Integer id, int shared) implements TypeMismatchSealed {}
+    private sealed interface TypeMismatchSealed extends Entity<Integer> permits TypeMismatchSub1, TypeMismatchSub2 {}
+    private record TypeMismatchSub1(@PK Integer id, String shared) implements TypeMismatchSealed {}
+    private record TypeMismatchSub2(@PK Integer id, int shared) implements TypeMismatchSealed {}
 
     @Test
     void testValidateSealedHierarchyFieldTypeMismatch() {

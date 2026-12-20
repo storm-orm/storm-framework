@@ -11,7 +11,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,20 +53,17 @@ public class MySQLEntityRepositoryTest {
         this.dataSource = dataSource;
     }
 
-    @Builder(toBuilder = true)
     public record Vet(
             @PK Integer id,
             String firstName,
             String lastName
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Address(
             String address,
             String city
     ) {}
 
-    @Builder(toBuilder = true)
     public record Owner(
             @PK Integer id,
             String firstName,
@@ -77,26 +73,22 @@ public class MySQLEntityRepositoryTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record PetType(
             @PK Integer id,
             String name,
             @Nullable String description
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Specialty(
             @PK(generation = NONE) Integer id,
             String name
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialtyPK(
             int vetId,
             int specialtyId
     ) {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialty(
             @PK(generation = NONE) VetSpecialtyPK id,  // Implicitly @Inlined
             @Persist(insertable = false, updatable = false) @FK Vet vet,
@@ -107,7 +99,6 @@ public class MySQLEntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record Pet(
             @PK(generation = SEQUENCE, sequence = "pet_id_seq") Integer id,
@@ -117,7 +108,6 @@ public class MySQLEntityRepositoryTest {
             @Nullable @FK Owner owner
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetSequenceEmpty(
             @PK(generation = SEQUENCE) Integer id,
@@ -191,7 +181,6 @@ public class MySQLEntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("version_long_entity")
     public record VersionLongEntity(
             @PK Integer id,
@@ -199,7 +188,6 @@ public class MySQLEntityRepositoryTest {
             @Version long version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("version_instant_entity")
     public record VersionInstantEntity(
             @PK Integer id,
@@ -207,7 +195,6 @@ public class MySQLEntityRepositoryTest {
             @Version @Nullable Instant version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("non_autogen_entity")
     public record NonAutoGenEntity(
             @PK(generation = NONE) Integer id,
@@ -215,7 +202,6 @@ public class MySQLEntityRepositoryTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("seq_entity")
     public record SeqEntity(
             @PK(generation = SEQUENCE) Integer id,
@@ -225,14 +211,13 @@ public class MySQLEntityRepositoryTest {
     @Test
     public void testUpsertAndFetchIdNewEntityWithAutoIncrementPk() {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(VersionLongEntity.class);
-        var id = repo.upsertAndFetchId(VersionLongEntity.builder().name("New Fetch").version(0L).build());
+        var id = repo.upsertAndFetchId(MySQLEntityRepositoryTest_.VersionLongEntity_.builder().name("New Fetch").version(0L).build());
         assertNotNull(id);
         assertTrue(id > 0);
     }
 
     // UUID support
 
-    @Builder(toBuilder = true)
     @DbTable("api_key")
     public record ApiKey(
             @PK(generation = NONE) UUID id,

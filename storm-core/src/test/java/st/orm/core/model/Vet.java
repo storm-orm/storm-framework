@@ -15,14 +15,12 @@
  */
 package st.orm.core.model;
 
-import lombok.Builder;
 import st.orm.Entity;
 import st.orm.PK;
 
 /**
  * Simple domain object representing a veterinarian.
  */
-@Builder(toBuilder = true)
 public record Vet(
         @PK Integer id,
         String firstName,

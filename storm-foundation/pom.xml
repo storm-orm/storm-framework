@@ -41,11 +41,6 @@
                     <release>${java.version}</release>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>org.projectlombok</groupId>
-                            <artifactId>lombok</artifactId>
-                            <version>1.18.48</version>
-                        </path>
-                        <path>
                             <groupId>st.orm</groupId>
                             <artifactId>storm-metamodel-processor</artifactId>
                             <version>${project.version}</version>

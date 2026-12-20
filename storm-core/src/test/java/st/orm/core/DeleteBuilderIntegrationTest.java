@@ -95,7 +95,7 @@ public class DeleteBuilderIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         // Insert a city we can delete.
-        var insertedId = cities.insertAndFetchId(City.builder().name("DeleteMe").build());
+        var insertedId = cities.insertAndFetchId(City_.builder().name("DeleteMe").build());
         long countBefore = cities.count();
 
         orm.deleteFrom(City.class)
@@ -110,7 +110,7 @@ public class DeleteBuilderIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         // Insert a standalone city.
-        cities.insertAndFetchId(City.builder().name("UnsafeDelete").build());
+        cities.insertAndFetchId(City_.builder().name("UnsafeDelete").build());
 
         // Unsafe delete without WHERE should attempt to delete all.
         // This will fail due to FK constraints on existing cities, which is expected.

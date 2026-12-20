@@ -21,7 +21,6 @@ import static st.orm.GenerationStrategy.NONE;
 
 import java.util.Map;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,7 +70,6 @@ public class PostgreSQLJsonTest {
     // Note: @Json fields use Map types here — Jackson reflects on java.base types without requiring this
     // module to be opened to jackson-databind. Structured @Json records are covered by the jackson2/jackson3
     // module tests.
-    @Builder(toBuilder = true)
     @DbTable("user_profile")
     public record UserProfile(
             @PK Integer id,
@@ -80,7 +78,6 @@ public class PostgreSQLJsonTest {
             @Nullable @Json Map<String, String> address
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("document")
     public record Document(
             @PK(generation = NONE) String key,
@@ -90,7 +87,7 @@ public class PostgreSQLJsonTest {
     @Test
     public void testInsertAndReadJsonbColumns() {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(UserProfile.class);
-        var inserted = repo.insertAndFetch(UserProfile.builder()
+        var inserted = repo.insertAndFetch(PostgreSQLJsonTest_.UserProfile_.builder()
                 .name("Alice")
                 .attributes(Map.of("theme", "dark", "language", "en"))
                 .address(Map.of("address", "271 University Ave", "city", "Palo Alto"))
@@ -102,7 +99,7 @@ public class PostgreSQLJsonTest {
     @Test
     public void testInsertNullJsonbColumn() {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(UserProfile.class);
-        var inserted = repo.insertAndFetch(UserProfile.builder()
+        var inserted = repo.insertAndFetch(PostgreSQLJsonTest_.UserProfile_.builder()
                 .name("Bob")
                 .attributes(Map.of())
                 .address(null)
@@ -114,11 +111,11 @@ public class PostgreSQLJsonTest {
     @Test
     public void testUpdateJsonbColumn() {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(UserProfile.class);
-        var inserted = repo.insertAndFetch(UserProfile.builder()
+        var inserted = repo.insertAndFetch(PostgreSQLJsonTest_.UserProfile_.builder()
                 .name("Carol")
                 .attributes(Map.of("theme", "light"))
                 .build());
-        repo.update(inserted.toBuilder().attributes(Map.of("theme", "dark")).build());
+        repo.update(PostgreSQLJsonTest_.UserProfile_.builder(inserted).attributes(Map.of("theme", "dark")).build());
         assertEquals(Map.of("theme", "dark"), repo.getById(inserted.id()).attributes());
     }
 
@@ -126,9 +123,9 @@ public class PostgreSQLJsonTest {
     public void testUpsertJsonbColumn() {
         // Natural key: exercises PostgreSQL's INSERT ... ON CONFLICT upsert with a jsonb parameter.
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(Document.class);
-        repo.upsert(Document.builder().key("settings").payload(Map.of("volume", "20")).build());
+        repo.upsert(PostgreSQLJsonTest_.Document_.builder().key("settings").payload(Map.of("volume", "20")).build());
         assertEquals(Map.of("volume", "20"), repo.getById("settings").payload());
-        repo.upsert(Document.builder().key("settings").payload(Map.of("volume", "80")).build());
+        repo.upsert(PostgreSQLJsonTest_.Document_.builder().key("settings").payload(Map.of("volume", "80")).build());
         assertEquals(Map.of("volume", "80"), repo.getById("settings").payload());
     }
 
@@ -136,10 +133,10 @@ public class PostgreSQLJsonTest {
     public void testUpsertBatchJsonbColumn() {
         var repo = PreparedStatementTemplate.ORM(dataSource).entity(Document.class);
         var documents = java.util.List.of(
-                Document.builder().key("doc-1").payload(Map.of("state", "draft")).build(),
-                Document.builder().key("doc-2").payload(Map.of("state", "draft")).build());
+                PostgreSQLJsonTest_.Document_.builder().key("doc-1").payload(Map.of("state", "draft")).build(),
+                PostgreSQLJsonTest_.Document_.builder().key("doc-2").payload(Map.of("state", "draft")).build());
         repo.upsert(documents);
-        repo.upsert(documents.stream().map(d -> d.toBuilder().payload(Map.of("state", "final")).build()).toList());
+        repo.upsert(documents.stream().map(d -> PostgreSQLJsonTest_.Document_.builder(d).payload(Map.of("state", "final")).build()).toList());
         assertEquals(Map.of("state", "final"), repo.getById("doc-1").payload());
         assertEquals(Map.of("state", "final"), repo.getById("doc-2").payload());
     }

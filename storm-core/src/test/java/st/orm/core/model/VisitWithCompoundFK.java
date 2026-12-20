@@ -17,7 +17,6 @@ package st.orm.core.model;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.DbTable;
 import st.orm.Entity;
@@ -28,7 +27,6 @@ import st.orm.Version;
 /**
  * Simple domain object representing a visit.
  */
-@Builder(toBuilder = true)
 @DbTable("visit")
 public record VisitWithCompoundFK(
         @PK Integer id,

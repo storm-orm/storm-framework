@@ -10,7 +10,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,7 +36,6 @@ public class H2WriteSetTest {
         this.dataSource = dataSource;
     }
 
-    @Builder(toBuilder = true)
     public record Owner(
             @PK Integer id,
             String firstName,
@@ -46,13 +44,11 @@ public class H2WriteSetTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record PetType(
             @PK Integer id,
             String name
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record Pet(
             @PK(generation = SEQUENCE, sequence = "pet_id_seq") Integer id,
@@ -68,9 +64,9 @@ public class H2WriteSetTest {
         // mode, which H2 does not support for sequence-based keys. The identity-based owner and pet type keys are
         // consumed by the pet and are fetched and propagated.
         var orm = ORMTemplate.of(dataSource);
-        var owner = Owner.builder().firstName("Seq").lastName("Owner").build();
-        var type = PetType.builder().name("writeSetDog").build();
-        var pet = Pet.builder().name("SeqPet").birthDate(LocalDate.of(2024, 4, 4)).type(type).owner(owner).build();
+        var owner = H2WriteSetTest_.Owner_.builder().firstName("Seq").lastName("Owner").build();
+        var type = H2WriteSetTest_.PetType_.builder().name("writeSetDog").build();
+        var pet = H2WriteSetTest_.Pet_.builder().name("SeqPet").birthDate(LocalDate.of(2024, 4, 4)).type(type).owner(owner).build();
         orm.writeSet().insert(List.of(pet));
         var fetched = orm.entity(Pet.class).select().getResultList().stream()
                 .filter(candidate -> "SeqPet".equals(candidate.name()))
@@ -89,9 +85,9 @@ public class H2WriteSetTest {
         // bind-only, and it is written before the pet that references it, even though the pet appears first in
         // the list. Upsert preserves the member's key, so the ordering applies to auto-generated keys as well.
         var orm = ORMTemplate.of(dataSource);
-        var existingType = orm.entity(PetType.class).insertAndFetch(PetType.builder().name("orderedType").build());
-        var renamedType = existingType.toBuilder().name("orderedTypeRenamed").build();
-        var pet = Pet.builder().name("OrderedPet").birthDate(LocalDate.of(2022, 2, 2)).type(renamedType).build();
+        var existingType = orm.entity(PetType.class).insertAndFetch(H2WriteSetTest_.PetType_.builder().name("orderedType").build());
+        var renamedType = H2WriteSetTest_.PetType_.builder(existingType).name("orderedTypeRenamed").build();
+        var pet = H2WriteSetTest_.Pet_.builder().name("OrderedPet").birthDate(LocalDate.of(2022, 2, 2)).type(renamedType).build();
         List<String> statements = new ArrayList<>();
         SqlInterceptor.observe(
                 sql -> statements.add(sql.statement().toLowerCase()),
@@ -120,12 +116,12 @@ public class H2WriteSetTest {
     @Test
     public void testUpsertMixesInsertAndUpdateBranches() {
         var orm = ORMTemplate.of(dataSource);
-        var dogType = orm.entity(PetType.class).insertAndFetch(PetType.builder().name("writeSetDog").build());
-        var newOwner = Owner.builder().firstName("Upsert").lastName("Fresh").build();
-        var pet = Pet.builder().name("Upserted").birthDate(LocalDate.of(2019, 9, 9)).type(dogType).owner(newOwner).build();
+        var dogType = orm.entity(PetType.class).insertAndFetch(H2WriteSetTest_.PetType_.builder().name("writeSetDog").build());
+        var newOwner = H2WriteSetTest_.Owner_.builder().firstName("Upsert").lastName("Fresh").build();
+        var pet = H2WriteSetTest_.Pet_.builder().name("Upserted").birthDate(LocalDate.of(2019, 9, 9)).type(dogType).owner(newOwner).build();
         // One call: the keyed pet type takes the update branch, the pet takes the insert branch, and the unsaved
         // owner joins via insert discovery and is inserted first.
-        orm.writeSet().upsert(List.of(dogType.toBuilder().name("writeSetDoggo").build(), pet));
+        orm.writeSet().upsert(List.of(H2WriteSetTest_.PetType_.builder(dogType).name("writeSetDoggo").build(), pet));
         assertEquals("writeSetDoggo", orm.entity(PetType.class).getById(dogType.id()).name());
         var fetched = orm.entity(Pet.class).select().getResultList().stream()
                 .filter(candidate -> "Upserted".equals(candidate.name()))

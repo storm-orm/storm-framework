@@ -70,9 +70,11 @@
             <scope>compile</scope>
         </dependency>
         <dependency>
-            <groupId>org.projectlombok</groupId>
-            <artifactId>lombok</artifactId>
-            <version>1.18.48</version>
+            <!-- Generates the metamodel and the builders of the conformance model. -->
+            <groupId>st.orm</groupId>
+            <artifactId>storm-metamodel-processor</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 </project>

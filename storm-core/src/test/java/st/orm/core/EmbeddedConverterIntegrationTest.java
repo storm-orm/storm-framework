@@ -6,7 +6,6 @@ import static st.orm.Operator.EQUALS;
 
 import java.util.List;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +24,7 @@ import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Version;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -67,7 +67,6 @@ public class EmbeddedConverterIntegrationTest {
     /**
      * Embedded (inline) component holding a field whose value is mapped through {@link StreetConverter}.
      */
-    @Builder(toBuilder = true)
     public record AddressWithConverter(
             @Convert(converter = StreetConverter.class) @DbColumn("address") Street street,
             @FK City city
@@ -78,7 +77,6 @@ public class EmbeddedConverterIntegrationTest {
      * {@code street} field maps to the {@code address} column and the {@code @FK City} maps to the {@code city_id}
      * column.
      */
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithEmbeddedConverter(
             @PK Integer id,
@@ -92,12 +90,12 @@ public class EmbeddedConverterIntegrationTest {
     @Test
     void testInsertWithConverterOnEmbeddedComponentField() {
         var owners = ORMTemplate.of(dataSource).entity(OwnerWithEmbeddedConverter.class);
-        var owner = OwnerWithEmbeddedConverter.builder()
+        var owner = EmbeddedConverterIntegrationTest_.OwnerWithEmbeddedConverter_.builder()
                 .firstName("Ada")
                 .lastName("Lovelace")
-                .address(AddressWithConverter.builder()
+                .address(EmbeddedConverterIntegrationTest_.AddressWithConverter_.builder()
                         .street(new Street("42 Converter Lane"))
-                        .city(City.builder().id(1).build())
+                        .city(City_.builder().id(1).name(null).build())
                         .build())
                 .telephone("6085551749")
                 .version(0)
@@ -115,11 +113,11 @@ public class EmbeddedConverterIntegrationTest {
     @Test
     void testWhereOnConverterInEmbeddedComponentConvertsTheValue() {
         var owners = ORMTemplate.of(dataSource).entity(OwnerWithEmbeddedConverter.class);
-        var address = AddressWithConverter.builder()
+        var address = EmbeddedConverterIntegrationTest_.AddressWithConverter_.builder()
                 .street(new Street("42 Converter Lane"))
-                .city(City.builder().id(1).build())
+                .city(City_.builder().id(1).name(null).build())
                 .build();
-        var inserted = owners.insertAndFetch(OwnerWithEmbeddedConverter.builder()
+        var inserted = owners.insertAndFetch(EmbeddedConverterIntegrationTest_.OwnerWithEmbeddedConverter_.builder()
                 .firstName("Ada")
                 .lastName("Lovelace")
                 .address(address)

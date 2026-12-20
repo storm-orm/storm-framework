@@ -44,8 +44,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
-import lombok.Builder;
-import lombok.NonNull;
 import org.h2.jdbc.JdbcSQLSyntaxErrorException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -78,6 +76,7 @@ import st.orm.SelectMode;
 import st.orm.SqlTemplateException;
 import st.orm.Version;
 import st.orm.core.model.Address;
+import st.orm.core.model.Address_;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
 import st.orm.core.model.EntityWithNullableUK;
@@ -102,6 +101,7 @@ import st.orm.core.model.Vet;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
 import st.orm.core.model.VetSpecialty_;
+import st.orm.core.model.Vet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.VisitWithCompoundFK;
 import st.orm.core.model.VisitWithCompoundFK_;
@@ -159,13 +159,13 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectByFk() {
         // Owner 1 (Betty Davis) has exactly 1 pet: Leo (id=1).
-        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, Owner.builder().id(1).build()).getResultCount());
+        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).getResultCount());
     }
 
     @Test
     public void testSelectByFkNested() {
         // Owner 1 (Betty Davis) has 1 pet (Leo, id=1). Leo has 2 visits (ids 4, 8).
-        assertEquals(2, ORMTemplate.of(dataSource).entity(Visit.class).select().where(Visit_.pet.owner, Owner.builder().id(1).build()).getResultCount());
+        assertEquals(2, ORMTemplate.of(dataSource).entity(Visit.class).select().where(Visit_.pet.owner, Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).getResultCount());
     }
 
     @Test
@@ -232,13 +232,13 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectByColumnRecord() {
         // Owner 1 (Betty Davis) has exactly 1 pet: Leo (id=1).
-        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, EQUALS, Owner.builder().id(1).build()).getResultCount());
+        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, EQUALS, Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).getResultCount());
     }
 
     @Test
     public void testSelectByColumnRef() {
         // Owner 1 (Betty Davis) has exactly 1 pet: Leo (id=1).
-        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, Ref.of(Owner.builder().id(1).build())).getResultCount());
+        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, Ref.of(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())).getResultCount());
     }
 
     @Test
@@ -295,17 +295,17 @@ public class RepositoryPreparedStatementIntegrationTest {
                 }
 
                 @Override
-                public String getValue(@NonNull Visit record) {
+                public String getValue(Visit record) {
                     return record.pet().name();
                 }
 
                 @Override
-                public boolean isIdentical(@NonNull Visit a, Visit b) {
+                public boolean isIdentical(Visit a, Visit b) {
                     throw new UnsupportedOperationException();
                 }
 
                 @Override
-                public boolean isSame(@NonNull Visit a, Visit b) {
+                public boolean isSame(Visit a, Visit b) {
                     throw new UnsupportedOperationException();
                 }
             };
@@ -336,8 +336,8 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testInsert() {
         // data.sql inserts 6 vets. After inserting 2 more, expect 8 total.
         var repository = ORMTemplate.of(dataSource).entity(Vet.class);
-        Vet vet1 = Vet.builder().firstName("Noel").lastName("Fitzpatrick").build();
-        Vet vet2 = Vet.builder().firstName("Scarlett").lastName("Magda").build();
+        Vet vet1 = Vet_.builder().firstName("Noel").lastName("Fitzpatrick").build();
+        Vet vet2 = Vet_.builder().firstName("Scarlett").lastName("Magda").build();
         repository.insert(List.of(vet1, vet2));
         var list = repository.select().getResultList();
         assertEquals(8, list.size(), "6 original + 2 inserted = 8 vets");
@@ -349,8 +349,8 @@ public class RepositoryPreparedStatementIntegrationTest {
         // The concrete id values depend on the tests that ran before, because auto_increment state survives the
         // per-test rollback; the contract under test is that the generated ids are returned in input order.
         var repository = ORMTemplate.of(dataSource).entity(Vet.class);
-        Vet vet1 = Vet.builder().firstName("Noel").lastName("Fitzpatrick").build();
-        Vet vet2 = Vet.builder().firstName("Scarlett").lastName("Magda").build();
+        Vet vet1 = Vet_.builder().firstName("Noel").lastName("Fitzpatrick").build();
+        Vet vet2 = Vet_.builder().firstName("Scarlett").lastName("Magda").build();
         var ids = repository.insertAndFetchIds(List.of(vet1, vet2));
         assertEquals(2, ids.size());
         assertEquals("Noel", repository.findById(ids.get(0)).orElseThrow().firstName());
@@ -361,7 +361,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testInsertReturningIdsCompoundPk() {
         try {
             var repository = ORMTemplate.of(dataSource).entity(VetSpecialty.class);
-            VetSpecialty vetSpecialty = VetSpecialty.builder().id(new VetSpecialtyPK(1, 1)).build();
+            VetSpecialty vetSpecialty = VetSpecialty_.builder().id(new VetSpecialtyPK(1, 1)).vet(null).specialty(null).build();
             var id = repository.insertAndFetchId(vetSpecialty);
             assertEquals(1, id.vetId());
             assertEquals(1, id.specialtyId());
@@ -427,7 +427,7 @@ public class RepositoryPreparedStatementIntegrationTest {
 
     @Test
     public void testSelectWhereRef() {
-        var owners = ORMTemplate.of(dataSource).entity(Owner.class).select().where(Ref.of(Owner.builder().id(1).build())).getResultList();
+        var owners = ORMTemplate.of(dataSource).entity(Owner.class).select().where(Ref.of(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())).getResultList();
         assertEquals(1, owners.size());
         assertEquals(1, owners.getFirst().id());
     }
@@ -442,7 +442,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectWhereRefCompoundPk() {
         // data.sql: vet_specialty (2,1) = vet 2 (Helen Leary), specialty 1 (radiology).
-        var vetSpecialties = ORMTemplate.of(dataSource).entity(VetSpecialty.class).select().where(Ref.of(VetSpecialty.builder().id(new VetSpecialtyPK(2, 1)).build())).getResultList();
+        var vetSpecialties = ORMTemplate.of(dataSource).entity(VetSpecialty.class).select().where(Ref.of(VetSpecialty_.builder().id(new VetSpecialtyPK(2, 1)).vet(null).specialty(null).build())).getResultList();
         assertEquals(1, vetSpecialties.size());
         assertEquals(2, vetSpecialties.getFirst().vet().id());
         assertEquals(1, vetSpecialties.getFirst().specialty().id());
@@ -545,7 +545,6 @@ public class RepositoryPreparedStatementIntegrationTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithDefaultConverter(
             @PK Integer id,
@@ -555,7 +554,6 @@ public class RepositoryPreparedStatementIntegrationTest {
     ) implements Entity<Integer> {
     }
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithDisabledConverter(
             @PK Integer id,
@@ -565,7 +563,6 @@ public class RepositoryPreparedStatementIntegrationTest {
     ) implements Entity<Integer> {
     }
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithCustomConverter(
             @PK Integer id,
@@ -575,7 +572,6 @@ public class RepositoryPreparedStatementIntegrationTest {
     ) implements Entity<Integer> {
     }
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithoutConverter(
             @PK Integer id,
@@ -607,7 +603,6 @@ public class RepositoryPreparedStatementIntegrationTest {
         assertInstanceOf(JdbcSQLSyntaxErrorException.class, e.getCause());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithNonnullPetRef(
             @PK Integer id,
@@ -639,7 +634,6 @@ public class RepositoryPreparedStatementIntegrationTest {
         assertInstanceOf(IntegrityViolation.NotNull.class, e.violations().getFirst());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithNullablePetRef(
             @PK Integer id,
@@ -665,7 +659,7 @@ public class RepositoryPreparedStatementIntegrationTest {
         var e = assertThrows(PersistenceException.class, () -> {
             var repository = ORMTemplate.of(dataSource).entity(VisitWithNullablePetRef.class);
             var visit = repository.getById(1);
-            repository.update(visit.toBuilder().pet(null).build());
+            repository.update(RepositoryPreparedStatementIntegrationTest_.VisitWithNullablePetRef_.builder(visit).pet(null).build());
         });
         assertInstanceOf(SQLIntegrityConstraintViolationException.class, e.getCause());
     }
@@ -673,7 +667,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     void testInsertNullablePetRefWithNonnull() {
         var visitRepository = ORMTemplate.of(dataSource).entity(VisitWithNullablePetRef.class);
-        VisitWithNullablePetRef visit = new VisitWithNullablePetRef(0, LocalDate.now(), "test", Ref.of(Pet.builder().id(1).build()), Instant.now());
+        VisitWithNullablePetRef visit = new VisitWithNullablePetRef(0, LocalDate.now(), "test", Ref.of(Pet_.builder().id(1).name(null).birthDate(null).type(null).build()), Instant.now());
         var id = visitRepository.insertAndFetchId(visit);
         var visitFromDb = visitRepository.getById(id);
         assertEquals(id, visitFromDb.id());
@@ -857,7 +851,8 @@ public class RepositoryPreparedStatementIntegrationTest {
      * when the entity is used.
      */
     @DbTable("owner")
-    public record OwnerRecursion(
+    // Private, so the metamodel processor, which refuses this model, leaves it to the runtime check.
+    private record OwnerRecursion(
             @PK Integer id,
             String firstName,
             String lastName,
@@ -868,7 +863,8 @@ public class RepositoryPreparedStatementIntegrationTest {
     }
 
     @DbTable("pet")
-    public record PetOwnerRecursion(
+    // Private, so the metamodel processor, which refuses this model, leaves it to the runtime check.
+    private record PetOwnerRecursion(
             @PK Integer id,
             String name,
             LocalDate birthDate,
@@ -1144,7 +1140,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectWhere() {
         // Owner 1 (Betty Davis) has exactly 1 pet: Leo (id=1).
-        Owner owner = Owner.builder().id(1).build();
+        Owner owner = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
         var pets = ORMTemplate.of(dataSource).entity(Pet.class)
                 .select()
                 .where(Pet_.owner, EQUALS, owner)
@@ -1155,7 +1151,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectRefWhere() {
         // Owner 1 (Betty Davis) has exactly 1 pet: Leo (id=1).
-        Owner owner = Owner.builder().id(1).build();
+        Owner owner = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
         var pets = ORMTemplate.of(dataSource).entity(PetWithNullableOwnerRef.class)
                 .select()
                 .where(PetWithNullableOwnerRef_.owner, EQUALS, owner)
@@ -1166,7 +1162,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectRefWhereWithJoin() {
         var e = assertThrows(PersistenceException.class, () -> {
-            Owner owner = Owner.builder().id(1).build();
+            Owner owner = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
             ORMTemplate.of(dataSource).entity(PetWithNullableOwnerRef.class)
                     .select()
                     .innerJoin(Owner.class).on(PetWithNullableOwnerRef.class)
@@ -1178,7 +1174,7 @@ public class RepositoryPreparedStatementIntegrationTest {
 
     @Test
     public void testSelectRefWhereWithJoinAndPath() {
-        Owner owner = Owner.builder().id(1).build();
+        Owner owner = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
         var pets = ORMTemplate.of(dataSource).entity(PetWithNullableOwnerRef.class)
                 .select()
                 .innerJoin(Owner.class).on(PetWithNullableOwnerRef.class)
@@ -1247,7 +1243,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void delete() {
         // data.sql: 14 visits. After deleting visit 1, expect 13.
         var repo = ORMTemplate.of(dataSource).entity(Visit.class);
-        repo.remove(Visit.builder().id(1).build());
+        repo.remove(Visit_.builder().id(1).visitDate(null).pet(null).build());
         assertEquals(13, repo.select().getResultCount());
     }
 
@@ -1255,7 +1251,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void deleteByPet() {
         // data.sql: pet 1 (Leo) has 2 visits (ids 4, 8). After deleting, 14 - 2 = 12.
         var repo = ORMTemplate.of(dataSource).entity(Visit.class);
-        repo.delete().where(Visit_.pet, EQUALS, Pet.builder().id(1).build()).executeUpdate();
+        repo.delete().where(Visit_.pet, EQUALS, Pet_.builder().id(1).name(null).birthDate(null).type(null).build()).executeUpdate();
         assertEquals(12, repo.select().getResultCount());
     }
 
@@ -1263,7 +1259,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void deleteByOwner() {
         // data.sql: owner 1 (Betty Davis) has 1 pet (Leo, id=1). Leo has 2 visits. 14 - 2 = 12.
         var repo = ORMTemplate.of(dataSource).entity(Visit.class);
-        repo.delete().where(Visit_.pet.owner, EQUALS, Owner.builder().id(1).build()).executeUpdate();
+        repo.delete().where(Visit_.pet.owner, EQUALS, Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).executeUpdate();
         assertEquals(12, repo.select().getResultCount());
     }
 
@@ -1297,7 +1293,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testBuilder() {
         var list = ORMTemplate.of(dataSource).entity(Pet.class)
                 .select()
-                .where(wrap(Pet.builder().id(1).build()))
+                .where(wrap(Pet_.builder().id(1).name(null).birthDate(null).type(null).build()))
                 .getResultList();
         assertEquals(1, list.size());
     }
@@ -1322,13 +1318,13 @@ public class RepositoryPreparedStatementIntegrationTest {
                 .entity(Pet.class)
                 .select()
                 .innerJoin(Visit.class).on(Pet.class)
-                .where(it -> it.where(Visit.builder().id(1).build()))
+                .where(it -> it.where(Visit_.builder().id(1).visitDate(null).pet(null).build()))
                 .getResultList();
         var list2 = ORMTemplate.of(dataSource)
                 .entity(Pet.class)
                 .select()
                 .innerJoin(Visit.class).on(Pet.class)
-                .where(it -> it.where(Visit.builder().id(1).build()))
+                .where(it -> it.where(Visit_.builder().id(1).visitDate(null).pet(null).build()))
                 .getResultList();
 
         assertEquals(1, list2.size());
@@ -1342,7 +1338,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                 .select()
                 .innerJoin(Visit.class).on(Pet.class)
                 .innerJoin(raw("SELECT * FROM \0", Pet.class), "x").on(raw("\0.id = x.id", Pet.class))    // Join just for the sake of testing multiple joins.
-                .where(it -> it.where(Visit.builder().id(1).build()))
+                .where(it -> it.where(Visit_.builder().id(1).visitDate(null).pet(null).build()))
                 .getResultList();
         assertEquals(1, list.size());
         assertEquals(7, list.getFirst().id());
@@ -1355,7 +1351,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                     .entity(Pet.class)
                     .select()
                     .innerJoin(Visit.class).on(Pet.class)
-                    .where(it -> it.where(Vet.builder().id(1).build()))
+                    .where(it -> it.where(Vet_.builder().id(1).firstName(null).lastName(null).build()))
                     .getResultCount();
         });
         assertInstanceOf(SqlTemplateException.class, e.getCause());
@@ -1446,7 +1442,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void updateOwnerIntegerVersion() {
         var repo = ORMTemplate.of(dataSource).entity(Owner.class);
         Owner owner = repo.getById(1);
-        Owner modifiedOwner = owner.toBuilder().address(owner.address().toBuilder().address("Test Street").build()).build();
+        Owner modifiedOwner = Owner_.builder(owner).address(Address_.builder(owner.address()).address("Test Street").build()).build();
         Owner updatedOwner = repo.updateAndFetch(modifiedOwner);
         repo.update(updatedOwner);
     }
@@ -1455,9 +1451,9 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testUpdateOwnerWrongIntegerVersion() {
         var repo = ORMTemplate.of(dataSource).entity(Owner.class);
         Owner owner = repo.getById(1);
-        Owner modifiedOwner = owner.toBuilder().address(owner.address().toBuilder().address("Test Street").build()).build();
+        Owner modifiedOwner = Owner_.builder(owner).address(Address_.builder(owner.address()).address("Test Street").build()).build();
         repo.update(modifiedOwner);
-        Owner modifiedOwner2 = modifiedOwner.toBuilder().address(owner.address().toBuilder().address("Test Street 2").build()).build();
+        Owner modifiedOwner2 = Owner_.builder(modifiedOwner).address(Address_.builder(owner.address()).address("Test Street 2").build()).build();
         assertThrows(OptimisticLockException.class, () -> repo.update(modifiedOwner2));
     }
 
@@ -1465,7 +1461,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testUpdateVisitTimestampVersion() {
         var repo = ORMTemplate.of(dataSource).entity(Visit.class);
         Visit visit = repo.select().getResultList().getFirst();
-        Visit modifiedVisit = visit.toBuilder().visitDate(LocalDate.now()).build();
+        Visit modifiedVisit = Visit_.builder(visit).visitDate(LocalDate.now()).build();
         Visit updatedVisit = repo.updateAndFetch(modifiedVisit);
         repo.update(updatedVisit);
     }
@@ -1474,9 +1470,9 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testUpdateVisitWrongTimestampVersion() {
         var repo = ORMTemplate.of(dataSource).entity(Visit.class);
         Visit visit = repo.select().getResultList().getFirst();
-        Visit modifiedVisit = visit.toBuilder().visitDate(LocalDate.now()).build();
+        Visit modifiedVisit = Visit_.builder(visit).visitDate(LocalDate.now()).build();
         repo.update(modifiedVisit);
-        Visit modifiedVisit2 = modifiedVisit.toBuilder().visitDate(LocalDate.now()).build();
+        Visit modifiedVisit2 = Visit_.builder(modifiedVisit).visitDate(LocalDate.now()).build();
         assertThrows(OptimisticLockException.class, () -> repo.update(modifiedVisit2));
     }
 
@@ -1616,7 +1612,6 @@ public class RepositoryPreparedStatementIntegrationTest {
     /**
      * Simple business object representing a pet.
      */
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetWithEnum(
             @PK Integer id,
@@ -1638,7 +1633,6 @@ public class RepositoryPreparedStatementIntegrationTest {
     /**
      * Simple business object representing a pet.
      */
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetWithIntEnum(
             @PK Integer id,
@@ -1668,7 +1662,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testInsertCompoundFK() {
         var repository = ORMTemplate.of(dataSource).entity(VisitWithCompoundFK.class);
-        VisitWithCompoundFK visit = new VisitWithCompoundFK(0, LocalDate.now(), "test", Pet.builder().id(1).build(), VetSpecialty.builder().id(new VetSpecialtyPK(3, 2)).build(), Instant.now());
+        VisitWithCompoundFK visit = new VisitWithCompoundFK(0, LocalDate.now(), "test", Pet_.builder().id(1).name(null).birthDate(null).type(null).build(), VetSpecialty_.builder().id(new VetSpecialtyPK(3, 2)).vet(null).specialty(null).build(), Instant.now());
         repository.insert(visit);
     }
 
@@ -1817,7 +1811,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                     var visits = ORMTemplate.of(dataSource)
                             .entity(VisitWithCompoundFK.class)
                             .select()
-                            .where(VisitWithCompoundFK_.vetSpecialty, EQUALS, VetSpecialty.builder().id(new VetSpecialtyPK(3, 2)).build())
+                            .where(VisitWithCompoundFK_.vetSpecialty, EQUALS, VetSpecialty_.builder().id(new VetSpecialtyPK(3, 2)).vet(null).specialty(null).build())
                             .getResultList();
                     assertEquals(1, visits.size(), "data.sql: visit 3 is the only visit for vet 3 / specialty 2");
                 });
@@ -1910,7 +1904,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testUpdateCompoundFK() {
         var repository = ORMTemplate.of(dataSource).entity(VisitWithCompoundFK.class);
         var visit = repository.getById(3);
-        visit = visit.toBuilder().vetSpecialty(null).build();
+        visit = VisitWithCompoundFK_.builder(visit).vetSpecialty(null).build();
         repository.update(visit);
         repository.getById(3);
         assertNull(visit.vetSpecialty());
@@ -1919,7 +1913,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSekectWhereCompoundFK() {
         var repository = ORMTemplate.of(dataSource).entity(VisitWithCompoundFK.class);
-        var visit = repository.select().where(VisitWithCompoundFK_.vetSpecialty, VetSpecialty.builder().id(new VetSpecialtyPK(3, 2)).build()).getSingleResult();
+        var visit = repository.select().where(VisitWithCompoundFK_.vetSpecialty, VetSpecialty_.builder().id(new VetSpecialtyPK(3, 2)).vet(null).specialty(null).build()).getSingleResult();
         assertEquals(3, visit.vetSpecialty().vet().id());
         assertEquals(2, visit.vetSpecialty().specialty().id());
     }
@@ -1927,7 +1921,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectWhereInlineRecord() {
         var repository = ORMTemplate.of(dataSource).entity(Owner.class);
-        var address = new Address("638 Cardinal Ave.", City.builder().id(1).build());
+        var address = new Address("638 Cardinal Ave.", City_.builder().id(1).name(null).build());
         var owner = repository.select()
                 .where(Owner_.address, EQUALS, address)
                 .getSingleResult();
@@ -1945,7 +1939,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                 WHERE o.address = ? AND o.city_id = ?""";
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             var repository = ORMTemplate.of(dataSource).entity(Owner.class);
-            var address = new Address("638 Cardinal Ave.", City.builder().id(1).build());
+            var address = new Address("638 Cardinal Ave.", City_.builder().id(1).name(null).build());
             repository.select()
                     .where(Owner_.address, EQUALS, address)
                     .getSingleResult();
@@ -1971,7 +1965,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                 WHERE (o.address > ? OR (o.address = ? AND o.city_id > ?))""";
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             var repository = ORMTemplate.of(dataSource).entity(Owner.class);
-            var address = new Address("638 Cardinal Ave.", City.builder().id(1).build());
+            var address = new Address("638 Cardinal Ave.", City_.builder().id(1).name(null).build());
             repository.select()
                     .where(Owner_.address, GREATER_THAN, address)
                     .getResultList();
@@ -1987,7 +1981,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                 WHERE (o.address > ? OR (o.address = ? AND o.city_id >= ?))""";
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             var repository = ORMTemplate.of(dataSource).entity(Owner.class);
-            var address = new Address("638 Cardinal Ave.", City.builder().id(1).build());
+            var address = new Address("638 Cardinal Ave.", City_.builder().id(1).name(null).build());
             repository.select()
                     .where(Owner_.address, GREATER_THAN_OR_EQUAL, address)
                     .getResultList();
@@ -2003,7 +1997,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                 WHERE (o.address < ? OR (o.address = ? AND o.city_id < ?))""";
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             var repository = ORMTemplate.of(dataSource).entity(Owner.class);
-            var address = new Address("638 Cardinal Ave.", City.builder().id(1).build());
+            var address = new Address("638 Cardinal Ave.", City_.builder().id(1).name(null).build());
             repository.select()
                     .where(Owner_.address, LESS_THAN, address)
                     .getResultList();
@@ -2019,7 +2013,7 @@ public class RepositoryPreparedStatementIntegrationTest {
                 WHERE NOT (o.address = ? AND o.city_id = ?)""";
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             var repository = ORMTemplate.of(dataSource).entity(Owner.class);
-            var address = new Address("638 Cardinal Ave.", City.builder().id(1).build());
+            var address = new Address("638 Cardinal Ave.", City_.builder().id(1).name(null).build());
             repository.select()
                     .where(Owner_.address, NOT_EQUALS, address)
                     .getResultList();
@@ -2030,7 +2024,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testSelectWhereInlineRecordGreaterThan() {
         var repository = ORMTemplate.of(dataSource).entity(Owner.class);
         // Use a low-value address so that results with lexicographically greater addresses exist.
-        var address = new Address("0", City.builder().id(0).build());
+        var address = new Address("0", City_.builder().id(0).name(null).build());
         var owners = repository.select()
                 .where(Owner_.address, GREATER_THAN, address)
                 .getResultList();
@@ -2040,7 +2034,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectWhereInlineRecordLikeThrows() {
         var repository = ORMTemplate.of(dataSource).entity(Owner.class);
-        var address = new Address("638%", City.builder().id(1).build());
+        var address = new Address("638%", City_.builder().id(1).name(null).build());
         assertThrows(Exception.class, () -> {
             repository.select()
                     .where(Owner_.address, LIKE, address)

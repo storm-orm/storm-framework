@@ -1,7 +1,6 @@
 package st.orm.core.model;
 
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.DbColumn;
 import st.orm.DbTable;
@@ -11,7 +10,6 @@ import st.orm.PK;
 import st.orm.Persist;
 import st.orm.Ref;
 
-@Builder(toBuilder = true)
 @DbTable("pet")
 public record PetOwnerRef(
         @PK Integer id,

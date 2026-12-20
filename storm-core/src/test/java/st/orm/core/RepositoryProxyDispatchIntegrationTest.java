@@ -17,6 +17,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.PersistenceException;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.OwnerView;
 import st.orm.core.model.PetView;
 import st.orm.core.repository.EntityRepository;
@@ -101,7 +102,7 @@ public class RepositoryProxyDispatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         CityEntityRepository repository = orm.repository(CityEntityRepository.class);
         long countBefore = repository.count();
-        Integer insertedId = repository.insertAndFetchId(City.builder().name("ProxyCity").build());
+        Integer insertedId = repository.insertAndFetchId(City_.builder().name("ProxyCity").build());
         assertNotNull(insertedId);
         assertEquals(countBefore + 1, repository.count());
         repository.removeById(insertedId);
