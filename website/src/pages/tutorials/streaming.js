@@ -43,9 +43,9 @@ const CODE_STREAM_REFUSED = [
 ].join('');
 
 const CODE_WINDOWS = [
+  K('val '), P('users = orm.'), F('entity'), P('('), T('User'), P('::'), K('class'), P(')\n\n'),
   C('// One closed statement per 1000 rows; the connection is free in between\n'),
   F('transaction'), P(' {\n'),
-  P('    '), K('val '), P('users = orm.'), F('entity'), P('('), T('User'), P('::'), K('class'), P(')\n'),
   P('    users.'), F('select'), P('()\n'),
   P('        .'), F('where'), P('('), T('User_'), P('.city '), K('eq'), P(' city)\n'),
   P('        .'), F('windows'), P('('), N('1000'), P(')\n'),
