@@ -87,9 +87,9 @@ Storm entities are pure data carriers. They never need to intercept method calls
 
 ### How do I modify a Java record entity?
 
-Since Java records are immutable, you need to create a new instance with the changed values. There are several approaches:
+Since Java records are immutable, you need to create a new instance with the changed values. Storm does not care how the instance is made, so the approach is yours to choose. Common ones:
 
-**Lombok `@Builder(toBuilder = true)` (recommended):** Generates a builder that copies all fields from an existing instance. This is the most ergonomic option and is used throughout Storm's own test suite. See [Modifying Entities](entities.md#modifying-entities) for the annotation setup.
+**Lombok `@Builder(toBuilder = true)`:** Generates a builder that copies all fields from an existing instance. It is the most concise option and the one the examples in these docs use. See [Modifying Entities](entities.md#modifying-entities) for the annotation setup.
 
 ```java
 var updated = user.toBuilder().email("new@example.com").build();
@@ -105,7 +105,7 @@ The canonical constructor works too, but it repeats every field of the record fo
 var updated = user with { email = "new@example.com"; }
 ```
 
-Lombok's builder is the recommended approach until then. Once derived record creation is available in a released JDK, it replaces Lombok in Storm's Java examples, and an entity needs no annotation to be copied.
+The examples in these docs use Lombok's builder until then. Once derived record creation is available in a released JDK, the examples move to it, and an entity needs no annotation to be copied. Which approach an application uses remains its own choice.
 
 :::note
 Kotlin data classes have a built-in `copy()` method that handles this naturally: `user.copy(email = "new@example.com")`.
