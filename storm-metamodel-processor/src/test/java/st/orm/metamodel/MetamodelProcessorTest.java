@@ -22,7 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -78,8 +81,11 @@ class MetamodelProcessorTest {
                 "expected an instantiator for the @GenerateMetamodel record");
         assertTrue(Files.exists(compilation.classes().resolve("CityStatsMetamodel.class")),
                 "expected the generated metamodel to compile");
-        assertFalse(compilation.generated("CityStats_.java"),
-                "the root metamodel interface is reserved for Data records");
+        String cityStatsInterface = compilation.generatedSource("CityStats_.java");
+        assertFalse(cityStatsInterface.contains("Metamodel<"),
+                "the paths of the root metamodel interface are reserved for Data records:\n" + cityStatsInterface);
+        assertTrue(cityStatsInterface.contains("static Builder builder()"),
+                "a record that is not Data gets an interface with only its builder:\n" + cityStatsInterface);
         Path services = compilation.classes().resolve("META-INF/services/st.orm.mapping.Instantiator");
         assertTrue(Files.exists(services), "expected an instantiator service registration");
         assertTrue(Files.readString(services).contains("CityStatsInstantiator"));
@@ -585,6 +591,125 @@ class MetamodelProcessorTest {
                 "a plain record without @GenerateMetamodel should not get a metamodel");
         assertFalse(compilation.generated("CityStatsInstantiator.java"),
                 "a plain record without @GenerateMetamodel should not get an instantiator");
+    }
+
+    /**
+     * The runtime checks build {@code @GenerateMetamodel} records: their {@code _} interface carries only the builder,
+     * where the interface of a {@code Data} record also holds metamodel constants that need storm-core to initialize.
+     */
+    private static final String BUILDER_MODEL = """
+            import jakarta.annotation.Nullable;
+            import st.orm.Entity;
+            import st.orm.FK;
+            import st.orm.GenerateMetamodel;
+            import st.orm.GenerationStrategy;
+            import st.orm.PK;
+            import st.orm.Version;
+
+            record Owner(@PK Integer id, String firstName, String lastName) implements Entity<Integer> {}
+
+            @GenerateMetamodel
+            record OwnerRow(@PK Integer id,
+                            String firstName,
+                            String lastName,
+                            Address address,
+                            @Nullable String telephone,
+                            @Version Integer version,
+                            int visits) {}
+
+            record Address(String street, String city) {}
+
+            @GenerateMetamodel
+            record SpecialtyRow(@PK(generation = GenerationStrategy.NONE) Integer id, String name) {}
+
+            public class Usage {
+                public static Owner entity() {
+                    return Owner_.builder().firstName("Betty").lastName("Davis").build();
+                }
+
+                public static String create() {
+                    return OwnerRow_.builder()
+                            .firstName("Betty")
+                            .lastName("Davis")
+                            .address(Address_.builder().street("Main").city("Madison").build())
+                            .build()
+                            .toString();
+                }
+
+                public static String copy() {
+                    OwnerRow owner = new OwnerRow(7, "Betty", "Davis", new Address("Main", "Madison"), "555", 3, 2);
+                    return OwnerRow_.builder(owner).lastName("Smith").telephone(null).build().toString();
+                }
+
+                public static String missing() {
+                    try {
+                        return OwnerRow_.builder().firstName("Betty").build().toString();
+                    } catch (IllegalStateException e) {
+                        return e.getMessage();
+                    }
+                }
+
+                public static String explicitNull() {
+                    return OwnerRow_.builder().firstName(null).lastName("Davis")
+                            .address(new Address("Main", "Madison")).build().toString();
+                }
+
+                public static String assignedKey() {
+                    try {
+                        return SpecialtyRow_.builder().name("Surgery").build().toString();
+                    } catch (IllegalStateException e) {
+                        return e.getMessage();
+                    }
+                }
+            }
+            """;
+
+    @Test
+    void dataRecordInterfaceCarriesTheBuilderNextToItsPaths() throws Exception {
+        Compilation compilation = compile("Usage.java", BUILDER_MODEL);
+        assertTrue(compilation.success(), compilation.errors());
+        String ownerInterface = compilation.generatedSource("Owner_.java");
+        assertTrue(ownerInterface.contains("extends Metamodel<Owner, Owner>"), ownerInterface);
+        assertTrue(ownerInterface.contains("static Builder builder(Owner source)"), ownerInterface);
+    }
+
+    @Test
+    void builderCreatesARecordWithoutTheGeneratedKey() throws Exception {
+        Compilation compilation = compile("Usage.java", BUILDER_MODEL);
+        assertTrue(compilation.success(), compilation.errors());
+        assertEquals("OwnerRow[id=null, firstName=Betty, lastName=Davis, address=Address[street=Main, city=Madison], "
+                + "telephone=null, version=null, visits=0]", invoke(compilation, "create"));
+    }
+
+    @Test
+    void builderCopiesARecordWithSomeComponentsChanged() throws Exception {
+        Compilation compilation = compile("Usage.java", BUILDER_MODEL);
+        assertTrue(compilation.success(), compilation.errors());
+        assertEquals("OwnerRow[id=7, firstName=Betty, lastName=Smith, address=Address[street=Main, city=Madison], "
+                + "telephone=null, version=3, visits=2]", invoke(compilation, "copy"));
+    }
+
+    @Test
+    void builderRefusesToBuildWithoutARequiredComponent() throws Exception {
+        Compilation compilation = compile("Usage.java", BUILDER_MODEL);
+        assertTrue(compilation.success(), compilation.errors());
+        assertEquals("Cannot build OwnerRow: no value for lastName, address.", invoke(compilation, "missing"));
+        assertEquals("Cannot build SpecialtyRow: no value for id.", invoke(compilation, "assignedKey"));
+    }
+
+    @Test
+    void builderAcceptsAnExplicitNull() throws Exception {
+        Compilation compilation = compile("Usage.java", BUILDER_MODEL);
+        assertTrue(compilation.success(), compilation.errors());
+        assertTrue(invoke(compilation, "explicitNull").startsWith("OwnerRow[id=null, firstName=null, lastName=Davis"));
+    }
+
+    private static String invoke(Compilation compilation, String method) throws Exception {
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {compilation.classes().toUri().toURL()},
+                MetamodelProcessorTest.class.getClassLoader())) {
+            Method usage = loader.loadClass("Usage").getMethod(method);
+            return (String) usage.invoke(null);
+        }
     }
 
     private Compilation compile(String fileName, String source) throws IOException, URISyntaxException {

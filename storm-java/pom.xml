@@ -69,6 +69,22 @@
                         --add-opens storm.java/st.orm.template.impl=ALL-UNNAMED
                         --add-opens storm.java/st.orm.template.model=ALL-UNNAMED
                         --add-opens storm.java/st.orm.template.model=storm.core
+                        --add-opens storm.java/st.orm.tutorial=storm.core
+                        --add-opens storm.java/st.orm.tutorial.advice=storm.core
+                        --add-opens storm.java/st.orm.tutorial.auditing=storm.core
+                        --add-opens storm.java/st.orm.tutorial.collections=storm.core
+                        --add-opens storm.java/st.orm.tutorial.graphs=storm.core
+                        --add-opens storm.java/st.orm.tutorial.json=storm.core
+                        --add-opens storm.java/st.orm.tutorial.locking=storm.core
+                        --add-opens storm.java/st.orm.tutorial.nplusone=storm.core
+                        --add-opens storm.java/st.orm.tutorial.nplusone.ref=storm.core
+                        --add-opens storm.java/st.orm.tutorial.projections=storm.core
+                        --add-opens storm.java/st.orm.tutorial.results=storm.core
+                        --add-opens storm.java/st.orm.tutorial.sealed=storm.core
+                        --add-opens storm.java/st.orm.tutorial.search=storm.core
+                        --add-opens storm.java/st.orm.tutorial.streaming=storm.core
+                        --add-opens storm.java/st.orm.tutorial.templates=storm.core
+                        --add-opens storm.java/st.orm.tutorial.transactions=storm.core
                         <!-- Tests are patched into storm.java, which requires nothing of the logging backend;
                              asserting on what a logger emitted reads the backend directly. -->
                         --add-reads storm.java=org.slf4j,ch.qos.logback.classic,ch.qos.logback.core
@@ -95,11 +111,6 @@
                         <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED</arg>
                     </compilerArgs>
                     <annotationProcessorPaths>
-                        <path>
-                            <groupId>org.projectlombok</groupId>
-                            <artifactId>lombok</artifactId>
-                            <version>1.18.48</version>
-                        </path>
                         <path>
                             <groupId>st.orm</groupId>
                             <artifactId>storm-metamodel-processor</artifactId>
@@ -159,9 +170,16 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.projectlombok</groupId>
-            <artifactId>lombok</artifactId>
-            <version>1.18.48</version>
+            <!-- Converts the @Json fields of the JSON column tutorial's entities. -->
+            <groupId>st.orm</groupId>
+            <artifactId>storm-jackson3</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>3.0.4</version>
             <scope>test</scope>
         </dependency>
         <dependency>

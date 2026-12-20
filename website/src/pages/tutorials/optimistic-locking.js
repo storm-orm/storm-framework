@@ -3,7 +3,7 @@ import {
   TutorialPage, navHtml, FOOT_HTML, editor,
   K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
-import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/OptimisticLocking.java?raw';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/locking/OptimisticLocking.java?raw';
 
 // Tutorial: optimistic locking, JPA vs Storm. Storm facts verified against
 // docs/entities.md (lost updates, timestamp versions), docs/error-handling.md,
@@ -124,7 +124,7 @@ ${navHtml('tutorials')}
   <p>Storm has no persistence context. The update runs when you call it, and it checks the version that the entity value carries:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_VERSION, sql: SQL_STORM_VERSION,
     java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'owner') + '\n\n' + javaSnippet(JAVA, 'version')}})}
-  <p>The version travels to the client with the record and comes back with the edit. <code><span class="only-kotlin">copy()</span><span class="only-java">toBuilder()</span></code> puts it on the entity, and the UPDATE matches no row when another save got there first. <code>updateAndFetch()</code> returns the row with its new version, ready for the next edit.</p>
+  <p>The version travels to the client with the record and comes back with the edit. <code><span class="only-kotlin">copy()</span><span class="only-java">Owner_.builder(owner)</span></code> puts it on the entity, and the UPDATE matches no row when another save got there first. <code>updateAndFetch()</code> returns the row with its new version, ready for the next edit.</p>
 
   <h2><span class="hno">04</span>Handling the conflict</h2>
   <p>The entity you tried to write and the row in the database are both plain values, so the handler can compare them field by field:</p>

@@ -2,7 +2,6 @@ package st.orm.tutorial.auditing;
 
 import java.time.Instant;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.EntityCallback;
@@ -11,7 +10,6 @@ import st.orm.Persist;
 import st.orm.template.ORMTemplate;
 
 // snippet: callback
-@Builder(toBuilder = true)
 record Owner(
     @PK Integer id,
     String firstName,
@@ -26,12 +24,12 @@ class AuditCallback implements EntityCallback<Owner> {
     @Override
     public Owner beforeInsert(Owner entity) {
         var now = Instant.now();
-        return entity.toBuilder().createdAt(now).updatedAt(now).build();
+        return Owner_.builder(entity).createdAt(now).updatedAt(now).build();
     }
 
     @Override
     public Owner beforeUpdate(Owner entity) {
-        return entity.toBuilder().updatedAt(Instant.now()).build();
+        return Owner_.builder(entity).updatedAt(Instant.now()).build();
     }
 }
 // end
@@ -58,7 +56,7 @@ class Auditing {
         // A new template with the callback; the original is unchanged
         var orm = ORMTemplate.of(dataSource).withEntityCallback(new AuditCallback());
 
-        var owner = orm.entity(Owner.class).insertAndFetch(new Owner(null, "Betty", "Davis", null, null));
+        var owner = orm.entity(Owner.class).insertAndFetch(Owner_.builder().firstName("Betty").lastName("Davis").build());
         // owner.createdAt() and owner.updatedAt() are set
         // end
     }

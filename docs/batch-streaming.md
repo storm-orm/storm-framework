@@ -34,9 +34,9 @@ orm insert users
 
 ```java
 List<User> users = List.of(
-    new User(null, "alice@example.com", "Alice", null, city),
-    new User(null, "bob@example.com", "Bob", null, city),
-    new User(null, "charlie@example.com", "Charlie", null, city)
+    User_.builder().email("alice@example.com").name("Alice").city(city).build(),
+    User_.builder().email("bob@example.com").name("Bob").city(city).build(),
+    User_.builder().email("charlie@example.com").name("Charlie").city(city).build()
 );
 
 orm.entity(User.class).insert(users);
@@ -60,11 +60,11 @@ orm update updatedUsers
 </TabItem>
 <TabItem value="java" label="Java">
 
-Since Java records are immutable, you create modified copies, here with Lombok's `toBuilder()`. Storm batches the resulting UPDATE statements.
+Since Java records are immutable, you create modified copies, here with the builder the metamodel processor generates. Storm batches the resulting UPDATE statements.
 
 ```java
 List<User> updatedUsers = users.stream()
-    .map(u -> u.toBuilder().active(true).build())
+    .map(u -> User_.builder(u).active(true).build())
     .toList();
 
 orm.entity(User.class).update(updatedUsers);
@@ -298,7 +298,7 @@ transaction(tx -> {
         .windows(1000)
         .forEach(window ->
             users.update(window.content().stream()
-                .map(user -> user.toBuilder().email(user.email().toLowerCase()).build())
+                .map(user -> User_.builder(user).email(user.email().toLowerCase()).build())
                 .toList()));
     return null;
 });

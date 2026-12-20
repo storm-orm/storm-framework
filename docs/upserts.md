@@ -79,12 +79,12 @@ When you need the resulting entity with all database-generated values (such as d
 Country country = orm.entity(Country.class).upsertAndFetch(new Country("NL", "Netherlands"));
 ```
 
-### With Lombok Builder
+### With the Generated Builder
 
-If your entity uses Lombok's `@Builder`, you can construct upsert arguments using the builder pattern. This avoids positional constructor arguments and makes the code more readable when entities have many fields.
+The metamodel processor generates a builder for each entity on its metamodel. It sets components by name, which reads better than positional constructor arguments when an entity has many fields.
 
 ```java
-Country country = orm.entity(Country.class).upsertAndFetch(Country.builder()
+Country country = orm.entity(Country.class).upsertAndFetch(Country_.builder()
     .code("NL")
     .name("Netherlands")
     .build()

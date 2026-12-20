@@ -1,10 +1,9 @@
-package st.orm.tutorial;
+package st.orm.tutorial.locking;
 
 import static st.orm.template.Transactions.transaction;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.FK;
@@ -14,20 +13,30 @@ import st.orm.Version;
 import st.orm.template.ORMTemplate;
 import st.orm.template.model.Pet;
 
+record OwnerForm(String lastName, int version) {}
+
+// snippet: owner
+record Owner(
+    @PK Integer id,
+    String firstName,
+    String lastName,
+    @Version int version
+) implements Entity<Integer> {}
+// end
+
+// snippet: timestamp
+// A timestamp works as the version too
+record Visit(
+    @PK Integer id,
+    LocalDate visitDate,
+    @Nullable String description,
+    @FK Pet pet,
+    @Version @Nullable Instant timestamp
+) implements Entity<Integer> {}
+// end
+
 /** The Java examples of the tutorial on optimistic locking. */
 class OptimisticLocking {
-
-    record OwnerForm(String lastName, int version) {}
-
-    // snippet: owner
-    @Builder(toBuilder = true)
-    record Owner(
-        @PK Integer id,
-        String firstName,
-        String lastName,
-        @Version int version
-    ) implements Entity<Integer> {}
-    // end
 
     void version(ORMTemplate orm, int ownerId, OwnerForm form) {
         // snippet: version
@@ -38,14 +47,14 @@ class OptimisticLocking {
 
         // PUT: the version comes back with the edit
         var updated = owners.updateAndFetch(
-            owner.toBuilder().lastName(form.lastName()).version(form.version()).build());
+            Owner_.builder(owner).lastName(form.lastName()).version(form.version()).build());
         // end
     }
 
     void conflict(ORMTemplate orm, Owner owner, OwnerForm form) {
         var owners = orm.entity(Owner.class);
         // snippet: conflict
-        var edited = owner.toBuilder().lastName(form.lastName()).version(form.version()).build();
+        var edited = Owner_.builder(owner).lastName(form.lastName()).version(form.version()).build();
         try {
             owners.update(edited);
         } catch (OptimisticLockException exception) {
@@ -62,20 +71,9 @@ class OptimisticLocking {
         // Reads and writes in one block: a rerun reads the row again
         transaction(2, tx -> {
             var owner = owners.getById(ownerId);
-            owners.update(owner.toBuilder().lastName(owner.lastName().trim()).build());
+            owners.update(Owner_.builder(owner).lastName(owner.lastName().trim()).build());
             return null;
         });
         // end
     }
-
-    // snippet: timestamp
-    // A timestamp works as the version too
-    record Visit(
-        @PK Integer id,
-        LocalDate visitDate,
-        @Nullable String description,
-        @FK Pet pet,
-        @Version @Nullable Instant timestamp
-    ) implements Entity<Integer> {}
-    // end
 }

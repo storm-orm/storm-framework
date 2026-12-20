@@ -44,7 +44,7 @@ class SealedEntities {
         }
 
         // Writes go through the same repository
-        pets.insert(new Cat(null, "Bella", true));
+        pets.insert(Cat_.builder().name("Bella").indoor(true).build());
         pets.update(new Cat(1, "Sir Whiskers", true));
         // end
     }

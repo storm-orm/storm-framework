@@ -194,7 +194,6 @@ fun auditCallback(): EntityCallback<*> = AuditCallback()
 <TabItem value="java" label="Java">
 
 ```java
-@Builder(toBuilder = true)
 public record Document(
     @PK int id,
     String title,
@@ -208,7 +207,7 @@ public class AuditCallback implements EntityCallback<Entity<?>> {
     public Entity<?> beforeInsert(Entity<?> entity) {
         if (entity instanceof Document document) {
             var now = Instant.now();
-            return document.toBuilder().createdAt(now).updatedAt(now).build();
+            return Document_.builder(document).createdAt(now).updatedAt(now).build();
         }
         return entity;
     }
@@ -216,7 +215,7 @@ public class AuditCallback implements EntityCallback<Entity<?>> {
     @Override
     public Entity<?> beforeUpdate(Entity<?> entity) {
         if (entity instanceof Document document) {
-            return document.toBuilder().updatedAt(Instant.now()).build();
+            return Document_.builder(document).updatedAt(Instant.now()).build();
         }
         return entity;
     }

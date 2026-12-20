@@ -89,14 +89,14 @@ Storm entities are pure data carriers. They never need to intercept method calls
 
 Since Java records are immutable, you need to create a new instance with the changed values. Storm does not care how the instance is made, so the approach is yours to choose. Common ones:
 
-**Lombok `@Builder(toBuilder = true)`:** Generates a builder that copies all fields from an existing instance. It is the most concise option and the one the examples in these docs use. See [Modifying Entities](entities.md#modifying-entities) for the annotation setup.
+**The generated builder:** The metamodel processor generates a builder on the record's metamodel. It needs no annotation and no library, and it is the one the examples in these docs use. See [Modifying Entities](entities.md#modifying-entities).
 
 ```java
-var updated = user.toBuilder().email("new@example.com").build();
+var updated = User_.builder(user).email("new@example.com").build();
 orm.entity(User.class).update(updated);
 ```
 
-The canonical constructor works too, but it repeats every field of the record for each change, which is why the examples use the builder.
+The canonical constructor works too, but it repeats every field of the record for each change. Lombok's `@Builder(toBuilder = true)` works as well, if a project already uses it.
 
 **Future: JEP 468 (Derived Record Creation):** Java has proposed language-level support through [JEP 468](https://openjdk.org/jeps/468), which would allow concise copy-with-modification syntax without any external tooling:
 
@@ -105,7 +105,7 @@ The canonical constructor works too, but it repeats every field of the record fo
 var updated = user with { email = "new@example.com"; }
 ```
 
-The examples in these docs use Lombok's builder until then. Once derived record creation is available in a released JDK, the examples move to it, and an entity needs no annotation to be copied. Which approach an application uses remains its own choice.
+Once derived record creation is available in a released JDK, the examples that copy a record move to it. The generated builder stays for creating a record without passing `null` for its generated primary key. Which approach an application uses remains its own choice.
 
 :::note
 Kotlin data classes have a built-in `copy()` method that handles this naturally: `user.copy(email = "new@example.com")`.

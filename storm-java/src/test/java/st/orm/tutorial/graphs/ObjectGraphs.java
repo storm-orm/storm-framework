@@ -32,10 +32,10 @@ class ObjectGraphs {
     void graph(ORMTemplate orm) {
         // snippet: insert
         // Build the graph by holding parent instances, then write it in one call
-        var owner = new Owner(null, "Alice");
-        var wolfie = new Pet(null, "Wolfie", owner);
-        var rex = new Pet(null, "Rex", owner);     // same instance
-        var visit = new Visit(null, "Check-up", wolfie);
+        var owner = Owner_.builder().firstName("Alice").build();
+        var wolfie = Pet_.builder().name("Wolfie").owner(owner).build();
+        var rex = Pet_.builder().name("Rex").owner(owner).build();     // same instance
+        var visit = Visit_.builder().description("Check-up").pet(wolfie).build();
 
         orm.writeSet().insert(wolfie, rex, visit);
         // end
