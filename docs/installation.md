@@ -94,7 +94,7 @@ In mixed Kotlin/Java projects the Kotlin path wins: KSP processes Java declarati
 
 The automatic KSP application can be disabled with the Gradle property `storm.autoApplyKsp=false`; the plugin then expects KSP in your plugins block, exactly as on Kotlin 2.0 and 2.1.
 
-Maven users and Gradle users who prefer explicit configuration continue with the manual setup below.
+Maven users and Gradle users who prefer explicit configuration continue with the manual setup below. For Java on Maven, the [Maven starter template](https://github.com/storm-orm/storm-template-java-spring-boot-maven) has this setup in a working `pom.xml`.
 
 ## Add the BOM
 

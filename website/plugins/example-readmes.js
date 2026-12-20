@@ -44,6 +44,16 @@ const TEMPLATES = [
       'no proxies, no persistence context.',
     chips: ['Java 21', 'Spring Boot 4', 'H2 or PostgreSQL'],
   },
+  {
+    slug: 'java-spring-boot-maven',
+    repo: 'storm-template-java-spring-boot-maven',
+    title: 'Starter template · Java + Spring Boot · Maven',
+    description:
+      'The Java template built with Maven: the Storm BOM in the pom, the ' +
+      'metamodel processor and the compiler plugin on the annotation ' +
+      'processor path, and the same slice and tests.',
+    chips: ['Java 21', 'Spring Boot 4', 'Maven'],
+  },
 ];
 
 const EXAMPLES = [

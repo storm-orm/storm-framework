@@ -123,6 +123,21 @@ export function highlightJava(source) {
   return out.join('');
 }
 
+// Shows the Kotlin block or the Java block, whichever the site's language choice names
+// (src/clientModules/languageChoice.js).
+export function byLanguage(kotlin, java) {
+  return `<div class="only-kotlin">${kotlin}</div><div class="only-java">${java}</div>`;
+}
+
+// Console output from a log. A line that names its call site names a Kotlin file, so under Java
+// the block shows the same output with the call sites in Java files.
+export function consoleEditor({tag, code}) {
+  const block = editor({file: 'console', tag, code});
+  return code.includes('.kt:')
+    ? byLanguage(block, editor({file: 'console', tag, code: code.replaceAll('.kt:', '.java:')}))
+    : block;
+}
+
 // A titled code block. `code` and `sql` are pre-highlighted HTML built
 // with the token helpers above. When `sql` is present the block gets a
 // "Show SQL" toggle that reveals the generated SQL, like the landing editor.

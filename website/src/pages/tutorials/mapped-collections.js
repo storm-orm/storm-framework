@@ -136,7 +136,7 @@ ${navHtml('tutorials')}
   <p>An owner has pets; a user has roles through a join table. Show the pets of an owner and the roles of a user, the two classic association shapes: one-to-many and many-to-many.</p>
 
   <h2><span class="hno">02</span>The JPA way</h2>
-  <p>JPA maps both associations onto the entity, and afterwards navigation is just Kotlin:</p>
+  <p>JPA maps both associations onto the entity, and afterwards navigation is just <span class="only-kotlin">Kotlin</span><span class="only-java">Java</span>:</p>
   ${editor({file: 'Entities.kt', tag: 'Kotlin · JPA', code: CODE_JPA_COLLECTIONS,
     java: {file: 'Entities.java', tag: 'Java · JPA', source: JAVA_JPA_COLLECTIONS}})}
   <p>There is no query in the calling code, and that is convenient. The costs come from one fact: <code>owner.pets</code> is an unbounded query behind a property. It runs on first access, once per owner, so a loop over owners is an N+1 unless batch fetching or a fetch join covers it. It loads the whole collection: showing ten of two thousand pets loads two thousand. The list is a lazy collection bound to the session, and touched for the first time outside it, it throws <code>LazyInitializationException</code>. Once the association has to be filtered, sorted or paged, you write <code>petRepository.findByOwner(owner, pageable)</code>, and the mapped collection no longer serves that read. On the write side, cascade types and orphan removal decide what a change to the collection means.</p>

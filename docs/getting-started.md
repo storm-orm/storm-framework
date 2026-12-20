@@ -105,6 +105,7 @@ Each starter template is a GitHub template repository holding one vertical slice
 - [Kotlin + Ktor](https://github.com/storm-orm/storm-template-kotlin-ktor/generate)
 - [Kotlin + Spring Boot](https://github.com/storm-orm/storm-template-kotlin-spring-boot/generate)
 - [Java + Spring Boot](https://github.com/storm-orm/storm-template-java-spring-boot/generate)
+- [Java + Spring Boot, built with Maven](https://github.com/storm-orm/storm-template-java-spring-boot-maven/generate)
 
 What each one contains is on the [starter templates page](/templates/). The [example projects](/examples/) are a different thing: complete applications on the public IMDB dataset, written to be read and run rather than started from.
 

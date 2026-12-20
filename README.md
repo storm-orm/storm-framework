@@ -203,6 +203,9 @@ Three complete, runnable **Storm Movies** applications, each importing the publi
 | [Kotlin + Ktor](https://orm.st/examples/kotlin-ktor) | Kotlin, Ktor 3, Ktor DI, PostgreSQL | [storm-example-kotlin-ktor](https://github.com/storm-orm/storm-example-kotlin-ktor) |
 | [Kotlin + Spring Boot](https://orm.st/examples/kotlin-spring-boot) | Kotlin, Spring Boot 4, PostgreSQL | [storm-example-kotlin-spring-boot-4](https://github.com/storm-orm/storm-example-kotlin-spring-boot-4) |
 | [Java + Spring Boot](https://orm.st/examples/java-spring-boot) | Java 21, Spring Boot 4, PostgreSQL | [storm-example-java-spring-boot-4](https://github.com/storm-orm/storm-example-java-spring-boot-4) |
+| [Kotlin + Ktor · GraalVM](https://orm.st/examples/kotlin-ktor-graalvm) | Kotlin, Ktor 3, GraalVM native image | [storm-example-kotlin-ktor-graalvm](https://github.com/storm-orm/storm-example-kotlin-ktor-graalvm) |
+| [Kotlin + Spring Boot · GraalVM](https://orm.st/examples/kotlin-spring-boot-graalvm) | Kotlin, Spring Boot 4, GraalVM native image | [storm-example-kotlin-spring-boot-4-graalvm](https://github.com/storm-orm/storm-example-kotlin-spring-boot-4-graalvm) |
+| [Java + Spring Boot · GraalVM](https://orm.st/examples/java-spring-boot-graalvm) | Java 21, Spring Boot 4, GraalVM native image | [storm-example-java-spring-boot-4-graalvm](https://github.com/storm-orm/storm-example-java-spring-boot-4-graalvm) |
 
 These are applications to read and run. To start a project of your own, begin from a starter template instead: one vertical slice of a working application, around three hundred lines, running on H2 the moment it is cloned.
 
@@ -211,6 +214,7 @@ These are applications to read and run. To start a project of your own, begin fr
 | [Kotlin + Ktor](https://orm.st/templates/kotlin-ktor) | Kotlin, Ktor 3, H2 or PostgreSQL | [storm-template-kotlin-ktor](https://github.com/storm-orm/storm-template-kotlin-ktor/generate) |
 | [Kotlin + Spring Boot](https://orm.st/templates/kotlin-spring-boot) | Kotlin, Spring Boot 4, H2 or PostgreSQL | [storm-template-kotlin-spring-boot](https://github.com/storm-orm/storm-template-kotlin-spring-boot/generate) |
 | [Java + Spring Boot](https://orm.st/templates/java-spring-boot) | Java 21, Spring Boot 4, H2 or PostgreSQL | [storm-template-java-spring-boot](https://github.com/storm-orm/storm-template-java-spring-boot/generate) |
+| [Java + Spring Boot · Maven](https://orm.st/templates/java-spring-boot-maven) | Java 21, Spring Boot 4, Maven, H2 or PostgreSQL | [storm-template-java-spring-boot-maven](https://github.com/storm-orm/storm-template-java-spring-boot-maven/generate) |
 
 ## Documentation
 

@@ -147,7 +147,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">06</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>Spring Data JPA</th><th>Storm</th></tr>
-    <tr><td>Result type</td><td>An interface backed by a proxy, or a class with a matching constructor</td><td>A data class with a matching constructor</td></tr>
+    <tr><td>Result type</td><td>An interface backed by a proxy, or a class with a matching constructor</td><td>A <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor</td></tr>
     <tr><td>Mapping</td><td>By property name or column alias, or by constructor arguments in JPQL</td><td>By column position</td></tr>
     <tr><td>Query language</td><td>JPQL against the entities, or native SQL</td><td>The query builder with your select clause, or SQL templates</td></tr>
     <tr><td>Reused read model</td><td>An entity over the table or a view</td><td>A <code>Projection</code></td></tr>
