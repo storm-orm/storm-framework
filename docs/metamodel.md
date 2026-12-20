@@ -41,7 +41,7 @@ The metamodel is **optional**. Storm works without it using SQL Templates or str
 
 The generator scans your entity classes and creates corresponding metamodel classes (e.g., `User_` for `User`) in the same package.
 
-A type nested in another type gets its metamodel nested the same way: `Pet.Cat` has `Pet_.Cat_`, and `Clinic.Owner` has `Clinic_.Owner_`. This covers the subtypes of a sealed entity declared inside it, and result types declared inside the repository that uses them. Where the enclosing type has no metamodel of its own, as a plain class such as `Clinic`, its `_` only holds the nested ones. A private type, or one nested in a private type, gets no metamodel: generated code in the package cannot reach it. It is still in the type index, so a native image registers it, but validation at startup leaves it out: a private entity is validated when it is first used, and `validateSchema()` without arguments does not cover it.
+A type nested in another type gets its metamodel nested the same way: `Pet.Cat` has `Pet_.Cat_`, and `Clinic.Owner` has `Clinic_.Owner_`. This covers the subtypes of a sealed entity declared inside it, and result types declared inside the repository that uses them. Where the enclosing type has no metamodel of its own, as a plain class such as `Clinic`, its `_` only holds the nested ones. A private type, or one nested in a private type, gets no metamodel: generated code in the package cannot reach it. Make it package-private where you want its metamodel. A private type is local to its class in validation too; see [Record Validation](validation.md#record-validation).
 
 ```kotlin
 sealed interface Pet : Entity<Int> {
