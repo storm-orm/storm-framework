@@ -99,9 +99,9 @@ public interface TemplateContext {
      *
      * At runtime, Storm uses this signal to verify interpolation safety: if a [TemplateBuilder] lambda executes
      * without this method being called, Storm cannot verify that all string interpolations are wrapped and acts
-     * based on the `storm.validation.interpolation_mode` system property: `warn` (default) logs a warning once per
-     * JVM, `fail` throws an [IllegalStateException], and `none` disables the check entirely. Any other value fails
-     * with an [IllegalStateException].
+     * based on the `storm.validation.interpolation_mode` system property: `fail` (default) throws an
+     * [IllegalStateException], `warn` logs a warning once per JVM, and `none` disables the check entirely. Any other
+     * value fails with an [IllegalStateException].
      */
     public fun autoInterpolation() {}
 }
@@ -112,8 +112,8 @@ public interface TemplateContext {
  * This method validates interpolation safety by checking whether the Storm compiler plugin processed the lambda
  * (via [TemplateContext.autoInterpolation]). Explicit [TemplateContext.t]/[TemplateContext.interpolate] calls do not
  * satisfy the check, because they cannot prove that every interpolation in the template is wrapped. If the plugin
- * marker is absent, the behavior depends on the `storm.validation.interpolation_mode` system property: `warn`
- * (default) logs a warning once per JVM, `fail` throws an [IllegalStateException], and `none` disables the check.
+ * marker is absent, the behavior depends on the `storm.validation.interpolation_mode` system property: `fail`
+ * (default) throws an [IllegalStateException], `warn` logs a warning once per JVM, and `none` disables the check.
  * Any other value fails with an [IllegalStateException].
  */
 public fun TemplateBuilder.build(): Template {
@@ -144,9 +144,10 @@ public fun TemplateBuilder.build(): Template {
         // marker, the configured mode decides how to act.
         val message = "TemplateBuilder lambda executed without the Storm compiler plugin. Storm cannot verify " +
             "that every string interpolation is wrapped in a t() or interpolate() call; an unwrapped " +
-            "interpolation concatenates its value directly into the SQL, risking SQL injection. " +
-            "See https://orm.st/string-templates for setup instructions. " +
-            "To change this behavior, set -Dstorm.validation.interpolation_mode=warn|fail|none."
+            "interpolation concatenates its value directly into the SQL, risking SQL injection. Add " +
+            "storm-compiler-plugin-<Kotlin major.minor> to the Kotlin compiler (the Storm Gradle plugin adds it), " +
+            "or, when every interpolation is wrapped by hand, set -Dstorm.validation.interpolation_mode=none. " +
+            "See https://orm.st/string-templates for setup instructions."
         val mode = InterpolationMode.mode
         when (mode.trim().lowercase()) {
             "fail" -> throw IllegalStateException(message)
@@ -166,7 +167,7 @@ public fun TemplateBuilder.build(): Template {
 
 private object InterpolationMode {
     val logger: System.Logger = System.getLogger("st.orm.template")
-    val mode: String get() = System.getProperty("storm.validation.interpolation_mode", "warn")
+    val mode: String get() = System.getProperty("storm.validation.interpolation_mode", "fail")
     val warned: AtomicBoolean = AtomicBoolean()
 }
 

@@ -75,7 +75,7 @@ dependencies {
 }
 ```
 
-**Match the compiler plugin suffix to the project's Kotlin version.** 2.0.x uses `storm-compiler-plugin-2.0`, 2.1.x uses `storm-compiler-plugin-2.1`, and so on. The published variants are `-2.0`, `-2.1`, `-2.2`, `-2.3`, `-2.4` and `-2.5`, all version-managed by the Storm BOM.
+**Match the compiler plugin suffix to the project's Kotlin version.** 2.0.x uses `storm-compiler-plugin-2.0`, 2.1.x uses `storm-compiler-plugin-2.1`, and so on. The published variants are `-2.0`, `-2.1`, `-2.2`, `-2.3`, `-2.4` and `-2.5`, all version-managed by the Storm BOM. Without the compiler plugin, the first Kotlin template throws an `IllegalStateException` that names it; apply the plugin rather than setting `storm.validation.interpolation_mode`.
 
 ### Kotlin (Maven)
 - Import `st.orm:storm-bom` in dependencyManagement
