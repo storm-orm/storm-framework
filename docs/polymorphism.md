@@ -930,6 +930,8 @@ Unlike Single-Table, DML operations for Joined Table entities are multi-statemen
 
 **UPDATE** follows the same order: shared fields are written to the base table first, then subtype-specific fields are written to the extension table. If a subtype has no extension-specific fields, the second statement is skipped entirely.
 
+Inside a transaction that read the entity, each table is [dirty-checked](dirty-checking.md) on its own. An unchanged entity writes nothing, a change of a shared field writes the base table only, and a change of a subtype-specific field writes the extension table only. A `@Version` is a shared field in the base table: a change in the extension table alone still checks and increments it there. An entity that was not read in the transaction, or that is written as another subtype than it was read as, writes both tables.
+
 ```
   UPDATE Cat(1, "Sir Whiskers", true)
   ─────────────────────────────────────────────────────────────────

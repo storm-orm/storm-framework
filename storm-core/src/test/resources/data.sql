@@ -233,6 +233,23 @@ INSERT INTO joined_cat (id, indoor) VALUES (2, false);
 INSERT INTO joined_animal (dtype, name) VALUES ('JoinedDog', 'Rex');
 INSERT INTO joined_dog (id, weight) VALUES (3, 30);
 
+-- Joined Table Inheritance with a version in the base table and two columns in an extension table.
+drop table if exists versioned_joined_cat CASCADE;
+drop table if exists versioned_joined_dog CASCADE;
+drop table if exists versioned_joined_animal CASCADE;
+create table versioned_joined_animal (id integer auto_increment, dtype varchar(50) not null, name varchar(255), version integer default 0 not null, primary key (id));
+create table versioned_joined_cat (id integer not null, indoor boolean not null, lives integer not null, primary key (id));
+create table versioned_joined_dog (id integer not null, weight integer not null, primary key (id));
+alter table versioned_joined_cat add constraint versioned_joined_cat_animal_fk foreign key (id) references versioned_joined_animal (id);
+alter table versioned_joined_dog add constraint versioned_joined_dog_animal_fk foreign key (id) references versioned_joined_animal (id);
+
+INSERT INTO versioned_joined_animal (dtype, name) VALUES ('Cat', 'Whiskers');
+INSERT INTO versioned_joined_cat (id, indoor, lives) VALUES (1, true, 9);
+INSERT INTO versioned_joined_animal (dtype, name) VALUES ('Cat', 'Luna');
+INSERT INTO versioned_joined_cat (id, indoor, lives) VALUES (2, false, 7);
+INSERT INTO versioned_joined_animal (dtype, name) VALUES ('Dog', 'Rex');
+INSERT INTO versioned_joined_dog (id, weight) VALUES (3, 30);
+
 create table joined_adoption (id integer auto_increment, animal_id integer not null, primary key (id));
 alter table joined_adoption add constraint joined_adoption_animal_fk foreign key (animal_id) references joined_animal (id);
 

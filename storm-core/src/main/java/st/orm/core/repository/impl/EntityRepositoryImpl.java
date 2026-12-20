@@ -62,6 +62,7 @@ import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.UnexpectedRowCountException;
 import st.orm.core.repository.EntityRepository;
+import st.orm.core.repository.impl.DirtySupport.JoinedDirty;
 import st.orm.core.spi.CacheRetention;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.EntityCacheMetrics;
@@ -913,13 +914,22 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     public void update(E entity) {
         E e = fireBeforeUpdate(entity);
         if (model.isJoinedInheritance()) {
+            var joinedCache = entityCache();
+            var joinedDirty = getJoinedDirty(e, joinedCache.orElse(null));
+            if (joinedDirty.isClean()) {
+                return;
+            }
             validateUpdate(e);
-            entityCache().ifPresent(cache -> {
+            joinedCache.ifPresent(cache -> {
                 if (!model.isDefaultPrimaryKey(e.id())) {
                     cache.remove(e.id());
                 }
             });
-            JoinedEntityHelper.update(ormTemplate, model, e);
+            if (joinedDirty.observed()) {
+                JoinedEntityHelper.update(ormTemplate, model, e, joinedDirty.base(), joinedDirty.extension());
+            } else {
+                JoinedEntityHelper.update(ormTemplate, model, e);
+            }
             fireAfterUpdate(e);
             return;
         }
@@ -2006,14 +2016,26 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
                     ? entities.map(this::fireBeforeUpdate)
                     : entities;
             var entityCache = entityCache();
-            chunked(mapped, batchSize).forEach(batch -> {
-                batch.forEach(this::validateUpdate);
-                entityCache.ifPresent(cache -> batch.stream()
-                        .filter(e -> !model.isDefaultPrimaryKey(e.id()))
-                        .forEach(e -> cache.remove(e.id())));
-                JoinedEntityHelper.updateBatch(ormTemplate, model, batch);
-                fireAfterUpdate(batch);
-            });
+            // The entities that write the same fields to each of their two tables share a batch. Past the maximum
+            // number of shapes, the rest writes both tables in full.
+            partitioned(mapped, batchSize, entity -> getJoinedDirty(entity, entityCache.orElse(null)),
+                    dirtySupport.getMaxShapes(), JoinedDirty.unobserved()).forEach(partition -> {
+                        JoinedDirty dirty = partition.key();
+                        if (dirty.isClean()) {
+                            return;
+                        }
+                        List<E> batch = partition.chunk();
+                        batch.forEach(this::validateUpdate);
+                        entityCache.ifPresent(cache -> batch.stream()
+                                .filter(e -> !model.isDefaultPrimaryKey(e.id()))
+                                .forEach(e -> cache.remove(e.id())));
+                        if (dirty.observed()) {
+                            JoinedEntityHelper.updateBatch(ormTemplate, model, batch, dirty.base(), dirty.extension());
+                        } else {
+                            JoinedEntityHelper.updateBatch(ormTemplate, model, batch);
+                        }
+                        fireAfterUpdate(batch);
+                    });
             return;
         }
         var updateQueries = new HashMap<Set<Metamodel<?, ?>>, PreparedQuery>();
@@ -2051,6 +2073,20 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      */
     protected Optional<Set<Metamodel<?, ?>>> getDirty(E entity, @Nullable EntityCache<E, ID> cache) {
         return dirtySupport.getDirty(entity, cache);
+    }
+
+    /**
+     * Returns what an update of the given Joined Table entity writes to its base table and to the extension table of
+     * its subtype.
+     *
+     * @param entity the entity to check.
+     * @param cache the entity cache.
+     * @return what the update writes.
+     */
+    @SuppressWarnings("unchecked")
+    private JoinedDirty getJoinedDirty(E entity, @Nullable EntityCache<E, ID> cache) {
+        return dirtySupport.getJoinedDirty(entity, cache,
+                ormTemplate.model((Class<? extends Data>) entity.getClass(), false));
     }
 
     /**

@@ -563,15 +563,4 @@ public class SealedEntityCacheIntegrationTest {
                 statements(() -> animals.update(new FieldCat(dog.id(), dog.name(), true))));
         assertEquals(new FieldCat(3, "Rex", true), animals.getById(3));
     }
-
-    // Joined Table is not dirty-checked.
-
-    @Test
-    void joinedUpdateOfTheInstanceThatWasReadWritesBothTables() {
-        var animals = ORMTemplate.of(dataSource).entity(JoinedAnimal.class);
-        var animal = animals.getById(1);
-        assertEquals(List.of(
-                "UPDATE joined_animal SET dtype = ?, name = ? WHERE id = ?",
-                "UPDATE joined_cat SET indoor = ? WHERE id = ?"), statements(() -> animals.update(animal)));
-    }
 }

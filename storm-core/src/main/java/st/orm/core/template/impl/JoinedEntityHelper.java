@@ -30,10 +30,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Entity;
+import st.orm.Metamodel;
+import st.orm.OptimisticLockException;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Ref;
@@ -44,6 +49,7 @@ import st.orm.core.spi.Providers;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
 import st.orm.core.template.QueryTemplate;
+import st.orm.core.template.Templates;
 import st.orm.spi.SqlOperation;
 
 /**
@@ -134,6 +140,38 @@ public final class JoinedEntityHelper {
     ) {
         try {
             updateJoined(queryTemplate, model, entity);
+        } catch (SqlTemplateException e) {
+            throw new PersistenceException("Failed to construct update statement for joined entity %s.".formatted(model.type().getSimpleName()), e);
+        }
+    }
+
+    /**
+     * Updates a joined entity that was read as its subtype in this transaction, writing each of its two tables only
+     * as far as it changed.
+     *
+     * <p>A table whose fields are empty is not written, a table with an empty set of fields is written in full, and
+     * a table with fields is written with those. The row of the extension table is known to exist, since the entity
+     * was read as this subtype, so a table that is not written is not asked whether its row is there.</p>
+     *
+     * @param queryTemplate the query template for executing SQL.
+     * @param model the model describing the sealed entity.
+     * @param entity the entity to update.
+     * @param base the fields to write to the base table.
+     * @param extension the fields to write to the extension table of the entity's subtype.
+     * @param <E> the entity type (sealed interface).
+     * @param <ID> the primary key type.
+     * @throws PersistenceException if the update fails.
+     * @since 1.17
+     */
+    public static <E extends Entity<ID>, ID> void update(
+            QueryTemplate queryTemplate,
+            Model<E, ID> model,
+            E entity,
+            Optional<Set<Metamodel<?, ?>>> base,
+            Optional<Set<Metamodel<?, ?>>> extension
+    ) {
+        try {
+            updateObserved(queryTemplate, model, entity, base, extension);
         } catch (SqlTemplateException e) {
             throw new PersistenceException("Failed to construct update statement for joined entity %s.".formatted(model.type().getSimpleName()), e);
         }
@@ -276,6 +314,34 @@ public final class JoinedEntityHelper {
         }
         try {
             updateJoinedBatch(queryTemplate, model, entities);
+        } catch (SqlTemplateException e) {
+            throw new PersistenceException("Failed to construct batch update statement for joined entity %s.".formatted(model.type().getSimpleName()), e);
+        }
+    }
+
+    /**
+     * Updates a batch of joined entities that were each read as their subtype in this transaction and that write
+     * the same fields, as {@link #update(QueryTemplate, Model, Entity, Optional, Optional)} does for one entity.
+     *
+     * @param queryTemplate the query template for executing SQL.
+     * @param model the model describing the sealed entity.
+     * @param entities the entities to update (already validated and transformed by callbacks).
+     * @param base the fields to write to the base table.
+     * @param extension the fields to write to the extension table of each entity's subtype.
+     * @param <E> the entity type (sealed interface).
+     * @param <ID> the primary key type.
+     * @throws PersistenceException if the update fails.
+     * @since 1.17
+     */
+    public static <E extends Entity<ID>, ID> void updateBatch(
+            QueryTemplate queryTemplate,
+            Model<E, ID> model,
+            List<E> entities,
+            Optional<Set<Metamodel<?, ?>>> base,
+            Optional<Set<Metamodel<?, ?>>> extension
+    ) {
+        try {
+            updateObservedBatch(queryTemplate, model, entities, base, extension);
         } catch (SqlTemplateException e) {
             throw new PersistenceException("Failed to construct batch update statement for joined entity %s.".formatted(model.type().getSimpleName()), e);
         }
@@ -508,6 +574,57 @@ public final class JoinedEntityHelper {
         return id;
     }
 
+    /**
+     * Updates the row of the base table with the given fields, or with every field when there are none given. The
+     * version lives in this table: a versioned update that matches no row lost its optimistic lock.
+     */
+    private static <E extends Entity<ID>, ID> void updateBase(
+            QueryTemplate queryTemplate,
+            Model<E, ID> model,
+            E entity,
+            Set<Metamodel<?, ?>> fields
+    ) throws SqlTemplateException {
+        Class<E> sealedType = model.type();
+        var query = queryTemplate.query(raw("""
+                UPDATE \0
+                SET \0
+                WHERE \0""", sealedType, Templates.set(entity, fields), entity))
+                .managed();
+        int affected = query.executeUpdate();
+        if (query.isVersionAware() && affected == 0) {
+            throw ExceptionHelper.getExceptionTransformer(queryTemplate, UPDATE, sealedType)
+                    .apply(new OptimisticLockException("Update of %s failed due to optimistic lock. The entity may have been modified or deleted by another transaction.".formatted(sealedType.getSimpleName()), null, entity));
+        }
+        if (affected != 1) {
+            throw rowCountFailure(queryTemplate, UPDATE, sealedType, "Update of base table '%s' failed for entity %s. This may indicate a constraint violation, trigger interference, or that the target row does not exist. %d rows were affected.".formatted(model.name(), sealedType.getSimpleName(), affected), 1, affected);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Entity<ID>, ID> void updateObserved(
+            QueryTemplate queryTemplate,
+            Model<E, ID> model,
+            E entity,
+            Optional<Set<Metamodel<?, ?>>> base,
+            Optional<Set<Metamodel<?, ?>>> extension
+    ) throws SqlTemplateException {
+        if (base.isPresent()) {
+            updateBase(queryTemplate, model, entity, base.get());
+        }
+        if (extension.isPresent()) {
+            Class<E> sealedType = model.type();
+            Class<? extends Data> concreteType = (Class<? extends Data>) entity.getClass();
+            int affected = queryTemplate.query(raw("""
+                    UPDATE \0
+                    SET \0
+                    WHERE \0""", concreteType, Templates.set(entity, extension.get()), entity))
+                    .managed().executeUpdate();
+            if (affected != 1) {
+                throw rowCountFailure(queryTemplate, UPDATE, sealedType, "Update of extension table failed for entity %s (subtype %s). This may indicate a constraint violation, trigger interference, or that the target row does not exist. %d rows were affected.".formatted(sealedType.getSimpleName(), concreteType.getSimpleName(), affected), 1, affected);
+            }
+        }
+    }
+
     private static <E extends Entity<ID>, ID> void updateJoined(
             QueryTemplate queryTemplate,
             Model<E, ID> model,
@@ -518,14 +635,7 @@ public final class JoinedEntityHelper {
         boolean extensionFields = hasExtensionFields(concreteType, sealedType);
         boolean needsExtensionTable = extensionFields || !hasDiscriminator(sealedType);
         // Step 1: Base table UPDATE (sealed model: only base non-PK fields in SET).
-        int affected = queryTemplate.query(raw("""
-                UPDATE \0
-                SET \0
-                WHERE \0""", sealedType, entity, entity))
-                .managed().executeUpdate();
-        if (affected != 1) {
-            throw rowCountFailure(queryTemplate, UPDATE, sealedType, "Update of base table '%s' failed for entity %s. This may indicate a constraint violation, trigger interference, or that the target row does not exist. %d rows were affected.".formatted(model.name(), sealedType.getSimpleName(), affected), 1, affected);
-        }
+        updateBase(queryTemplate, model, entity, Set.of());
         // Step 2: Extension table handling.
         // The extension row may or may not exist independently of the base row: it exists when
         // the entity's subtype hasn't changed, but is absent when the entity's type has changed
@@ -678,6 +788,75 @@ public final class JoinedEntityHelper {
         }
     }
 
+    /**
+     * Updates the rows of the base table with the given fields, or with every field when there are none given, as
+     * {@link #updateBase} does for one entity.
+     */
+    private static <E extends Entity<ID>, ID> void updateBaseBatch(
+            QueryTemplate queryTemplate,
+            Model<E, ID> model,
+            List<E> entities,
+            Set<Metamodel<?, ?>> fields
+    ) throws SqlTemplateException {
+        Class<E> sealedType = model.type();
+        var bindVars = queryTemplate.createBindVars();
+        try (var query = ConsumedQueries.prepare(queryTemplate.query(raw("""
+                UPDATE \0
+                SET \0
+                WHERE \0""", sealedType, Templates.set(bindVars, fields), bindVars))
+                .managed())) {
+            entities.forEach(query::addBatch);
+            int[] result = query.executeBatch();
+            if (query.isVersionAware() && anyUnknown(result)) {
+                throw ExceptionHelper.getExceptionTransformer(queryTemplate, UPDATE, sealedType)
+                        .apply(unverifiedFailure(sealedType, "optimistic locking"));
+            }
+            if (query.isVersionAware() && IntStream.of(result).anyMatch(count -> count == 0)) {
+                throw ExceptionHelper.getExceptionTransformer(queryTemplate, UPDATE, sealedType)
+                        .apply(new OptimisticLockException("Batch update of %s failed due to optimistic lock. One or more entities may have been modified or deleted by another transaction.".formatted(sealedType.getSimpleName())));
+            }
+            if (!allSucceeded(result, 1)) {
+                throw batchRowCountFailure(queryTemplate, UPDATE, sealedType, "Batch update of base table '%s' failed for entity %s. This may indicate a constraint violation, trigger interference, or that the target row does not exist.".formatted(model.name(), sealedType.getSimpleName()), result);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Entity<ID>, ID> void updateObservedBatch(
+            QueryTemplate queryTemplate,
+            Model<E, ID> model,
+            List<E> entities,
+            Optional<Set<Metamodel<?, ?>>> base,
+            Optional<Set<Metamodel<?, ?>>> extension
+    ) throws SqlTemplateException {
+        if (base.isPresent()) {
+            updateBaseBatch(queryTemplate, model, entities, base.get());
+        }
+        if (extension.isEmpty()) {
+            return;
+        }
+        Class<E> sealedType = model.type();
+        Map<Class<?>, List<E>> subtypes = new LinkedHashMap<>();
+        for (E entity : entities) {
+            subtypes.computeIfAbsent(entity.getClass(), ignore -> new ArrayList<>()).add(entity);
+        }
+        for (var entry : subtypes.entrySet()) {
+            Class<? extends Data> concreteType = (Class<? extends Data>) entry.getKey();
+            var bindVars = queryTemplate.createBindVars();
+            try (var query = ConsumedQueries.prepare(queryTemplate.query(raw("""
+                    UPDATE \0
+                    SET \0
+                    WHERE \0""", concreteType, Templates.set(bindVars, extension.get()), bindVars))
+                    .managed())) {
+                entry.getValue().forEach(query::addBatch);
+                int[] result = query.executeBatch();
+                if (!allSucceeded(result, 1)) {
+                    throw batchRowCountFailure(queryTemplate, UPDATE, sealedType, "Batch update of extension table failed for entity %s (subtype %s). This may indicate a constraint violation, trigger interference, or that the target row does not exist.".formatted(sealedType.getSimpleName(), concreteType.getSimpleName()), result);
+                }
+            }
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static <E extends Entity<ID>, ID> void updateJoinedBatch(
             QueryTemplate queryTemplate,
@@ -686,22 +865,7 @@ public final class JoinedEntityHelper {
     ) throws SqlTemplateException {
         Class<E> sealedType = model.type();
         // Phase 1: Base table UPDATE.
-        var baseBindVars = queryTemplate.createBindVars();
-        try (var baseQuery = ConsumedQueries.prepare(queryTemplate.query(raw("""
-                UPDATE \0
-                SET \0
-                WHERE \0""", sealedType, baseBindVars, baseBindVars))
-                .managed())) {
-            entities.forEach(baseQuery::addBatch);
-            int[] result = baseQuery.executeBatch();
-            if (baseQuery.isVersionAware() && anyUnknown(result)) {
-                throw ExceptionHelper.getExceptionTransformer(queryTemplate, UPDATE, sealedType)
-                        .apply(unverifiedFailure(sealedType, "optimistic locking"));
-            }
-            if (!allSucceeded(result, 1)) {
-                throw batchRowCountFailure(queryTemplate, UPDATE, sealedType, "Batch update of base table '%s' failed for entity %s. This may indicate a constraint violation, trigger interference, or that the target row does not exist.".formatted(model.name(), sealedType.getSimpleName()), result);
-            }
-        }
+        updateBaseBatch(queryTemplate, model, entities, Set.of());
         // Phase 2: Extension table handling, partitioned by concrete subtype.
         Map<Class<?>, List<E>> subtypeMap = new LinkedHashMap<>();
         for (E entity : entities) {
