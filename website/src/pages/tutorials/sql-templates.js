@@ -1,10 +1,30 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/templates/SqlTemplates.java?raw';
 
 // Tutorial: dropping to full SQL, JPA native queries vs Storm SQL templates.
+
+// Examples of other libraries in Java. They are not compiled with the Storm examples.
+const JAVA_JPA_NATIVE = `// Spring Data maps native rows onto an interface projection by alias
+interface RankedCity {
+    String getName();
+    Long getPopulation();
+    Long getRank();
+}
+
+@Query(
+    value = """
+        SELECT name, population,
+               RANK() OVER (ORDER BY population DESC) AS rank
+        FROM city
+        WHERE population >= :minPopulation
+        """,
+    nativeQuery = true)
+List<RankedCity> rankedCities(long minPopulation);`;
+
 
 const TITLE = 'Full SQL With Your Model: Native Queries vs Storm';
 const DESC =
@@ -82,36 +102,40 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>SQL templates</div>
   <h1>Full SQL <span class="grad">with your model</span></h1>
   <p class="dek">Some queries are best written in the database's own SQL. In JPA that is a native query, a string the entity model does not see. A Storm SQL template is SQL text in which values bind as parameters and entity types and metamodel paths expand into columns, joins and aliases.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>A report ranks cities by population with a window function, <code>RANK() OVER</code>, and the team writes it in the database's SQL. A second query reads owners by the name of their city, and should not repeat the column list and the join by hand.</p>
 
   <h2><span class="hno">02</span>The JPA way</h2>
   <p>JPA runs SQL through a native query. Spring Data maps its rows onto an interface projection:</p>
-  ${editor({file: 'CityRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_NATIVE})}
+  ${editor({file: 'CityRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_NATIVE,
+    java: {file: 'CityRepository.java', tag: 'Java · JPA', source: JAVA_JPA_NATIVE}})}
   <p>Each property of the interface matches a column alias, and the result is a proxy behind the interface. A class result takes an <code>@SqlResultSetMapping</code>. The SQL text is not checked against the entities, so a column renamed in an entity mapping stays in the native query until it runs.</p>
 
   <h2><span class="hno">03</span>The Storm way</h2>
-  <p>A Storm SQL template is a Kotlin string in a lambda. Interpolated values become bind parameters, and rows map by position onto any data class:</p>
-  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_QUERY, sql: SQL_STORM_QUERY})}
-  <p>The Storm compiler plugin, which the Storm Gradle plugin applies, wraps each interpolation in the lambda in a <code>t()</code> call, so <code>$minPopulation</code> reaches the database as a <code>?</code> with a bound value. Without the compiler plugin, write <code>t(minPopulation)</code> yourself. A <code>null</code> value binds as SQL <code>NULL</code>. <code>RankedCity</code> is an ordinary data class defined next to the query.</p>
+  <p><span class="only-kotlin">A Storm SQL template is a Kotlin string in a lambda. Interpolated values become bind parameters, and rows map by position onto any data class:</span><span class="only-java">A Storm SQL template is a string in <code>sql(...)</code>. Each <code>\${...}</code> hole is a bind parameter, and rows map by position onto any record:</span></p>
+  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_QUERY, sql: SQL_STORM_QUERY,
+    java: {file: 'CityService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'query') + '\n\n' + javaSnippet(JAVA, 'query-use')}})}
+  <p><span class="only-kotlin">The Storm compiler plugin, which the Storm Gradle plugin applies, wraps each interpolation in the lambda in a <code>t()</code> call, so <code>$minPopulation</code> reaches the database as a <code>?</code> with a bound value. Without the compiler plugin, write <code>t(minPopulation)</code> yourself.</span><span class="only-java">The Storm compiler plugin, which the Storm Gradle plugin applies, splits <code>sql(...)</code> into its text and its values when the code compiles, so <code>\${minPopulation}</code> reaches the database as a <code>?</code> with a bound value. Without the compiler plugin, write <code>template("... \\0", minPopulation)</code>.</span> A <code>null</code> value binds as SQL <code>NULL</code>. <code>RankedCity</code> is an ordinary <span class="only-kotlin">data class</span><span class="only-java">record</span> defined next to the query.</p>
 
   <h2><span class="hno">04</span>Templates that know your model</h2>
   <p>A template also takes entity types and metamodel paths. A type in the select list expands to its columns; in the FROM clause it expands to its table and the joins its <code>@FK</code> fields declare. A metamodel path resolves to the column on the right alias:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_TEMPLATE, sql: SQL_STORM_TEMPLATE})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_TEMPLATE, sql: SQL_STORM_TEMPLATE,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'template')}})}
   <p>The parts you write stay SQL, and the column lists and joins come from the model in the same statement. A renamed field changes the metamodel, so a path to it no longer compiles.</p>
 
   <h2><span class="hno">05</span>One-off result shapes</h2>
   <p>A report rarely needs an entity. A type that implements <code>Data</code> gets template expansion and the joins of its <code>@FK</code> fields, without a repository:</p>
-  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_DATA})}
-  <p>That gives three steps. A plain data class such as <code>RankedCity</code> takes a SELECT you write in full and maps by position (see <a class="tlink" href="/tutorials/query-results">Typed query results</a>). A <code>Data</code> type adds expansion and joins. A shape that the codebase reuses, with a repository, nesting and predicates, is a <code>Projection</code> (see <a class="tlink" href="/tutorials/projections">Projections</a>).</p>
+  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_DATA,
+    java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'data') + '\n\n' + javaSnippet(JAVA, 'data-use')}})}
+  <p>That gives three steps. A plain <span class="only-kotlin">data class</span><span class="only-java">record</span> such as <code>RankedCity</code> takes a SELECT you write in full and maps by position (see <a class="tlink" href="/tutorials/query-results">Typed query results</a>). A <code>Data</code> type adds expansion and joins. A shape that the codebase reuses, with a repository, nesting and predicates, is a <code>Projection</code> (see <a class="tlink" href="/tutorials/projections">Projections</a>).</p>
 
   <h2><span class="hno">06</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>JPA native queries</th><th>Storm SQL templates</th></tr>
     <tr><td>Parameters</td><td>Named or positional placeholders</td><td>Interpolated values, bound as parameters</td></tr>
-    <tr><td>Result mapping</td><td>Interface projections by column alias; <code>@SqlResultSetMapping</code> for classes</td><td>Any data class, by position</td></tr>
+    <tr><td>Result mapping</td><td>Interface projections by column alias; <code>@SqlResultSetMapping</code> for classes</td><td>Any <span class="only-kotlin">data class</span><span class="only-java">record</span>, by position</td></tr>
     <tr><td>Model awareness</td><td>The SQL text is not checked against the entities</td><td>Types expand to columns and joins; metamodel paths resolve to aliased columns</td></tr>
     <tr><td>Engine</td><td>Separate from JPQL and the Criteria API</td><td>The same engine the query builder renders through</td></tr>
   </table>

@@ -1,13 +1,39 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor, glance,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/collections/MappedCollections.java?raw';
 
 // Tutorial: mapped collections (@OneToMany/@ManyToMany) vs queried
 // associations. This is the page where JPA is conceded to be more convenient
 // on the surface; the content explains what the convenience costs and why
 // Storm queries the association instead. Patterns match docs/relationships.md.
+
+// Examples of other libraries in Java. They are not compiled with the Storm examples.
+const JAVA_JPA_COLLECTIONS = `@Entity
+class Owner {
+    @Id @GeneratedValue Integer id;
+    String name = "";
+
+    @OneToMany(mappedBy = "owner")
+    List<Pet> pets = new ArrayList<>();
+}
+
+@Entity
+class User {
+    @Id @GeneratedValue Integer id;
+    String name = "";
+
+    @ManyToMany
+    @JoinTable(name = "user_role")
+    Set<Role> roles = new HashSet<>();
+}
+
+// Navigation is a property access
+var pets = owner.getPets();
+var roles = user.getRoles();`;
+
 
 const TITLE = 'Mapped Collections vs Queried Associations: JPA vs Storm';
 const DESC =
@@ -100,7 +126,7 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Mapped collections</div>
   <h1>Mapped collections vs <span class="grad">queried associations</span></h1>
   <p class="dek">A mapped collection and a queried association are each one line of code. Storm's line also states when it runs, what it loads, and how it is filtered and paged.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
   ${glance({
     left: {label: 'JPA', code: [K('val '), P('pets = owner.pets')].join('')},
     right: {label: 'Storm', code: [K('val '), P('pets = orm.'), F('findAll'), P('('), T('Pet_'), P('.owner '), K('eq'), P(' owner)')].join('')},
@@ -111,18 +137,22 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">02</span>The JPA way</h2>
   <p>JPA maps both associations onto the entity, and afterwards navigation is just Kotlin:</p>
-  ${editor({file: 'Entities.kt', tag: 'Kotlin · JPA', code: CODE_JPA_COLLECTIONS})}
+  ${editor({file: 'Entities.kt', tag: 'Kotlin · JPA', code: CODE_JPA_COLLECTIONS,
+    java: {file: 'Entities.java', tag: 'Java · JPA', source: JAVA_JPA_COLLECTIONS}})}
   <p>There is no query in the calling code, and that is convenient. The costs come from one fact: <code>owner.pets</code> is an unbounded query behind a property. It runs on first access, once per owner, so a loop over owners is an N+1 unless batch fetching or a fetch join covers it. It loads the whole collection: showing ten of two thousand pets loads two thousand. The list is a lazy collection bound to the session, and touched for the first time outside it, it throws <code>LazyInitializationException</code>. Once the association has to be filtered, sorted or paged, you write <code>petRepository.findByOwner(owner, pageable)</code>, and the mapped collection no longer serves that read. On the write side, cascade types and orphan removal decide what a change to the collection means.</p>
 
   <h2><span class="hno">03</span>The Storm way: one-to-many</h2>
   <p>Storm entities hold no collections. The association lives where the schema has it, on the many side, and reading it is a query:</p>
-  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_ONE_TO_MANY, sql: SQL_STORM_ONE_TO_MANY})}
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_ONE_TO_MANY, sql: SQL_STORM_ONE_TO_MANY,
+    java: {file: 'Pet.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'one-to-many') + '\n\n' + javaSnippet(JAVA, 'one-to-many-use')}})}
   <p>The query runs when you call it and loads what you ask for. Filtering, sorting, paging and loading for many owners at once use the same query builder:</p>
-  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_COMPOSE})}
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_COMPOSE,
+    java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'compose')}})}
 
   <h2><span class="hno">04</span>The Storm way: many-to-many</h2>
   <p>For many-to-many, Storm models the join table as the database has it, an entity with a composite key:</p>
-  ${editor({file: 'UserRole.kt', tag: 'Kotlin · Storm', code: CODE_STORM_MANY_TO_MANY, sql: SQL_STORM_MANY_TO_MANY})}
+  ${editor({file: 'UserRole.kt', tag: 'Kotlin · Storm', code: CODE_STORM_MANY_TO_MANY, sql: SQL_STORM_MANY_TO_MANY,
+    java: {file: 'UserRole.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many') + '\n\n' + javaSnippet(JAVA, 'many-to-many-use')}})}
   <p>The second form uses <code>semiJoin</code>: the join table filters the roles and adds no columns, so the query reads roles only, where the first form reads each <code>UserRole</code> with its user and its role. For the roles of a team, <code>UserRole_.user inList members</code>, a join returns a role once per member who holds it, while the semi-join returns each role once and needs no <code>distinct</code>. See <a class="tlink" href="/docs/queries#filtering-by-related-rows">Filtering by Related Rows</a>.</p>
   <p>This is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, writes are plain inserts and deletes of <code>UserRole</code> rows, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
 

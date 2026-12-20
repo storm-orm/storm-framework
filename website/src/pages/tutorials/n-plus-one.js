@@ -2,12 +2,60 @@ import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
 import {
   TUT_CSS, navHtml, FOOT_HTML, editor, wireSqlToggles,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/nplusone/NPlusOne.java?raw';
+import JAVA_REF from '../../../../storm-java/src/test/java/st/orm/tutorial/nplusone/ref/NPlusOneRef.java?raw';
 
 // Tutorial: the N+1 problem, JPA vs Storm. Part of the "JPA to Storm" series:
 // each page takes a familiar JPA task, shows the standard JPA approach next to
 // the Storm approach, and lets the reader inspect the SQL both produce.
+
+// Examples of other libraries in Java. They are not compiled with the Storm examples.
+const JAVA_JPA_ENTITY = `// Mutable, with a no-argument constructor: the shape Hibernate expects
+@Entity
+class Pet {
+    @Id @GeneratedValue
+    Integer id;
+
+    String name = "";
+    LocalDate birthDate;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    Owner owner;
+
+    // getters and setters
+}`;
+
+const JAVA_JPA_LOOP = `var pets = petRepository.findAll();   // 1 query
+for (var pet : pets) {
+    render(pet.getOwner().getLastName());   // + 1 query per uninitialized proxy
+}`;
+
+const JAVA_JPA_FIXES = `interface PetRepository extends JpaRepository<Pet, Integer> {
+
+    // Fix 1: JOIN FETCH, applied one JPQL query at a time
+    @Query("SELECT p FROM Pet p JOIN FETCH p.owner")
+    List<Pet> findAllWithOwner();
+
+    // Fix 2: an entity graph, applied one call site at a time
+    @EntityGraph(attributePaths = {"owner"})
+    @Override
+    List<Pet> findAll();
+}`;
+
+const JAVA_TEST = `@StormTest(scripts = {"/schema.sql", "/data.sql"})
+class PetQueryTest {
+
+    @Test
+    void petsAndOwnersLoadInASingleQuery(ORMTemplate orm, SqlCapture capture) {
+        var pets = capture.execute(() -> orm.entity(Pet.class).findAll());
+
+        pets.forEach(pet -> render(pet.owner().lastName()));   // walk the graph freely
+        assertEquals(1, capture.count(Operation.SELECT));
+    }
+}`;
+
 
 const TITLE = 'Solving the N+1 Problem: JPA vs Storm';
 const DESC =
@@ -138,44 +186,52 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Solving the N+1 problem</div>
   <h1>Solving the <span class="grad">N+1 problem</span></h1>
   <p class="dek">A list query over a lazy relation runs one extra select per row. This page shows where that comes from in JPA, what the standard fixes change, and how Storm decides loading in the entity model, with the SQL each approach runs.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>7 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · JPA to Storm</span><span>7 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Render a list of 50 pets with the last name of each pet's owner. Two tables, one foreign key, no aggregation. One query can answer it. With a lazy relation in JPA, the code below runs 51.</p>
 
   <h2><span class="hno">02</span>The JPA way</h2>
-  <p>A typical JPA mapping marks the relation <code>LAZY</code>, so loading a pet does not always load its owner. In Kotlin the class is open (through the all-open compiler plugin), mutable, with nullable defaults, and a plain class rather than a <code>data class</code>:</p>
-  ${editor({file: 'Pet.kt', tag: 'Kotlin · JPA', code: CODE_JPA_ENTITY})}
+  <p>A typical JPA mapping marks the relation <code>LAZY</code>, so loading a pet does not always load its owner. <span class="only-kotlin">In Kotlin the class is open (through the all-open compiler plugin), mutable, with nullable defaults, and a plain class rather than a <code>data class</code>:</span><span class="only-java">The class is mutable, with a no-argument constructor, and a plain class rather than a record:</span></p>
+  ${editor({file: 'Pet.kt', tag: 'Kotlin · JPA', code: CODE_JPA_ENTITY,
+    java: {file: 'Pet.java', tag: 'Java · JPA', source: JAVA_JPA_ENTITY}})}
   <p>The repository call and the rendering loop:</p>
-  ${editor({file: 'PetService.kt', tag: 'Kotlin · JPA', code: CODE_JPA_LOOP, sql: SQL_JPA_LOOP})}
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · JPA', code: CODE_JPA_LOOP, sql: SQL_JPA_LOOP,
+    java: {file: 'PetService.java', tag: 'Java · JPA', source: JAVA_JPA_LOOP}})}
   <p>The list query fetches pets only. Each <code>pet.owner</code> holds a proxy, and the first access to <code>lastName</code> on each proxy runs its own SELECT. The code and the types look the same either way; the query log shows the difference. Switching to <code>EAGER</code> does not help the list case: a JPQL list query still fetches each owner with a follow-up select, only earlier. A proxy first touched after the session has closed throws <code>LazyInitializationException</code>.</p>
 
   <h2><span class="hno">03</span>The standard fixes</h2>
   <p>JPA has two well-known remedies, and they work:</p>
-  ${editor({file: 'PetRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_FIXES})}
+  ${editor({file: 'PetRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_FIXES,
+    java: {file: 'PetRepository.java', tag: 'Java · JPA', source: JAVA_JPA_FIXES}})}
   <p>Hibernate adds batch fetching: <code>@BatchSize</code> on the relation, or <code>hibernate.default_batch_fetch_size</code> for the whole application, loads the proxies in groups with an <code>IN</code> list, so 50 owners take a few queries instead of 50.</p>
   <p>JOIN FETCH and entity graphs are written per query or per call site. The entity declares one loading behavior and each query may override it, so a new query that forgets the fetch clause brings the extra selects back. Batch fetching reduces their number but keeps the separate round trips.</p>
   <div class="note">The JPA snippets follow Baeldung's <a href="https://www.baeldung.com/spring-hibernate-n1-problem" rel="noopener">guide to the N+1 problem</a>. Within JPA, JOIN FETCH and entity graphs are the right fixes.</div>
 
   <h2><span class="hno">04</span>The Storm way</h2>
   <p>Storm decides loading in the model. A foreign key field declared with the entity type is loaded in the same query, through a join. There is no lazy variant of that field type:</p>
-  ${editor({file: 'Entities.kt', tag: 'Kotlin · Storm', code: CODE_STORM_ENTITIES})}
+  ${editor({file: 'Entities.kt', tag: 'Kotlin · Storm', code: CODE_STORM_ENTITIES,
+    java: {file: 'Entities.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'entities')}})}
   <p>The same list-and-render code runs one query for every caller:</p>
-  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LOOP, sql: SQL_STORM_LOOP})}
-  <p>The result is a list of immutable data classes. <code>pet.owner</code> is a field holding an <code>Owner</code>, not a proxy with a session reference. You can serialize it, cache it or pass it to another thread. Storm has no session, so there is no <code>LazyInitializationException</code>.</p>
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LOOP, sql: SQL_STORM_LOOP,
+    java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'loop')}})}
+  <p>The result is a list of immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span>. <code><span class="only-kotlin">pet.owner</span><span class="only-java">pet.owner()</span></code> is a field holding an <code>Owner</code>, not a proxy with a session reference. You can serialize it, cache it or pass it to another thread. Storm has no session, so there is no <code>LazyInitializationException</code>.</p>
   <p>The join repeats the owner columns on every row, but the result does not repeat the objects. Entities with the same id in one result share one instance: 50 pets of 20 owners <a class="tlink" href="/docs/hydration">hydrate</a> into 20 <code>Owner</code> objects. Sharing is safe because the objects are immutable.</p>
 
   <h2><span class="hno">05</span>When you do not want the join</h2>
   <p>Some readers never need the owner, and joining it for them is wasted work. In Storm that choice is a field type. Declare the field as <code>Ref&lt;Owner&gt;</code> and Storm reads only the foreign key column. Loading the owner is an explicit call:</p>
-  ${editor({file: 'Entities.kt', tag: 'Kotlin · Storm', code: CODE_STORM_REF, sql: SQL_STORM_REF})}
+  ${editor({file: 'Entities.kt', tag: 'Kotlin · Storm', code: CODE_STORM_REF, sql: SQL_STORM_REF,
+    java: {file: 'Pet.java', tag: 'Java · Storm', source: javaSnippet(JAVA_REF, 'ref') + '\n\n' + javaSnippet(JAVA_REF, 'ref-use')}})}
   <p><code>Owner</code> means loaded, <code>Ref&lt;Owner&gt;</code> means not loaded. A loop that calls <code>fetch()</code> per row is an N+1, and the call is in the code where a reviewer sees it. A <code>Ref</code> fetched twice queries once, and inside a transaction <code>fetch()</code> first checks the <a class="tlink" href="/docs/entity-cache">entity cache</a>, so an owner an earlier read already loaded usually costs no query.</p>
   <p>A query whose caller does need the owners says so with <code>fetch(...)</code>. The field stays a <code>Ref</code>, and the refs come back loaded from the same statement:</p>
-  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_FETCH_PLAN, sql: SQL_STORM_FETCH_PLAN})}
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_FETCH_PLAN, sql: SQL_STORM_FETCH_PLAN,
+    java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA_REF, 'fetch-plan')}})}
   <p>Read a resolved ref with <code>getOrThrow()</code>. It never queries, so if someone removes the <code>fetch(...)</code>, the code fails at that line instead of turning into one query per row. In development, Storm also reports the loop itself: a transaction that fetches ten or more references of one type one at a time, for 50 ms or more in total, draws <code>repeated-fetch</code> advice in the log, with the call site and the time the fetches took. See <a class="tlink" href="/tutorials/advice">Statement advice</a>.</p>
 
   <h2><span class="hno">06</span>Prove it in a test</h2>
   <p>A query count is something a test can assert. Storm's test module captures the SQL a block runs, so a change that adds a query fails the build:</p>
-  ${editor({file: 'PetQueryTest.kt', tag: 'Kotlin · storm-test', code: CODE_TEST})}
+  ${editor({file: 'PetQueryTest.kt', tag: 'Kotlin · storm-test', code: CODE_TEST,
+    java: {file: 'PetQueryTest.java', tag: 'Java · storm-test', source: JAVA_TEST}})}
   <p><code>@StormTest</code> starts an in-memory H2 database, runs your schema scripts and injects the <code>ORMTemplate</code> and <code>SqlCapture</code> parameters. For <code>Ref</code> fields, <code>capture.count(CapturedSql.Origin.FETCH)</code> counts the statements that resolved a reference one at a time. See <a class="tlink" href="/docs/testing">Testing</a> for the full setup, including running the same test against PostgreSQL in a container.</p>
 
   <h2><span class="hno">07</span>Side by side</h2>

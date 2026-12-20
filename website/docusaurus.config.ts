@@ -8,6 +8,7 @@ const staticVersionReplace = require('./plugins/static-version-replace');
 const exampleReadmes = require('./plugins/example-readmes');
 const versionedDocsCanonical = require('./plugins/versioned-docs-canonical');
 const baseUrlPlugin = require('./plugins/base-url');
+const javaSnippetsPlugin = require('./plugins/java-snippets');
 
 // The path the site is served under: `/` for the released site, `/next/` for
 // the staged build of `main` that is published beside it.
@@ -94,6 +95,7 @@ const config: Config = {
 
   plugins: [
     baseUrlPlugin,
+    javaSnippetsPlugin,
     [staticVersionReplace, { version: stormVersion }],
     // Documentation search. The index is built from the docs at build time and
     // shipped as a static asset, so search works offline and sends nothing to a

@@ -1,13 +1,36 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/results/QueryResults.java?raw';
 
 // Tutorial: typed query results (what Spring Data calls DTO projections),
 // JPA vs Storm. Storm's answer to the per-query result shape is a plain data
 // class mapped by position. The reusable read-model concept (Projection) has
 // its own tutorial: projections.js.
+
+// Examples of other libraries in Java. They are not compiled with the Storm examples.
+const JAVA_JPA_INTERFACE = `// Interface-based projection: Spring Data implements it with a proxy
+interface OwnerListItem {
+    Integer getId();
+    String getFirstName();
+    String getLastName();
+}
+
+interface OwnerRepository extends JpaRepository<Owner, Integer> {
+    List<OwnerListItem> findAllProjectedBy();
+}`;
+
+const JAVA_JPA_CONSTRUCTOR = `record OwnerDto(Integer id, String firstName, String lastName) {}
+
+interface OwnerRepository extends JpaRepository<Owner, Integer> {
+
+    // A JPQL constructor expression names the class in the query
+    @Query("SELECT new com.acme.owners.OwnerDto(o.id, o.firstName, o.lastName) FROM Owner o")
+    List<OwnerDto> findAllSummaries();
+}`;
+
 
 const TITLE = 'Typed Query Results: JPA vs Storm';
 const DESC =
@@ -88,29 +111,34 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Query results</div>
   <h1>Typed query results <span class="grad">without an entity</span></h1>
-  <p class="dek">A list screen needs three columns and a report needs an aggregate. Neither needs an entity. Spring Data JPA shapes such results with interface projections and constructor expressions; in Storm, any data class with a matching constructor is a result type.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+  <p class="dek">A list screen needs three columns and a report needs an aggregate. Neither needs an entity. Spring Data JPA shapes such results with interface projections and constructor expressions; in Storm, any <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor is a result type.</p>
+  <div class="meta"><span>Series · JPA to Storm</span><span>5 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>An owners list shows id, first name and last name; the <code>owner</code> table has more columns than that. A report counts owners per city, and another counts visits per pet. Each wants a typed result without a mapping layer of its own.</p>
 
   <h2><span class="hno">02</span>The JPA way</h2>
   <p>Spring Data JPA offers two routes. An interface projection, which Spring Data implements with a proxy and, for a closed projection like this one, reads only its properties:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_INTERFACE})}
+  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_INTERFACE,
+    java: {file: 'OwnerRepository.java', tag: 'Java · JPA', source: JAVA_JPA_INTERFACE}})}
   <p>And a class, built from a derived query or a JPQL constructor expression:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_CONSTRUCTOR})}
+  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_CONSTRUCTOR,
+    java: {file: 'OwnerRepository.java', tag: 'Java · JPA', source: JAVA_JPA_CONSTRUCTOR}})}
   <p>Both work. Either way the query is written in JPQL against the entities, or as a native query whose rows map onto the projection by column alias.</p>
 
   <h2><span class="hno">03</span>The Storm way</h2>
-  <p>In Storm a result type is a data class whose constructor matches the selected columns by position. The query builder takes it with a select clause of your own, and the filter and grouping stay metamodel paths:</p>
-  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_BUILDER, sql: SQL_STORM_BUILDER})}
+  <p>In Storm a result type is a <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns by position. The query builder takes it with a select clause of your own, and the filter and grouping stay metamodel paths:</p>
+  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_BUILDER, sql: SQL_STORM_BUILDER,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'builder') + '\n\n' + javaSnippet(JAVA, 'builder-use')}})}
   <p>The result is a list of immutable <code>CityCount</code> values, ready to serialize. <code>groupBy</code> takes the relationship and groups by the city's key, in the form each database accepts: <code>GROUP BY c.id</code> here, the full column list on SQL Server and Oracle.</p>
 
   <h2><span class="hno">04</span>Full SQL maps the same way</h2>
   <p>A SQL template maps its rows by position too, onto a class defined next to the query:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_RESULT})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_RESULT,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'result') + '\n\n' + javaSnippet(JAVA, 'result-use')}})}
   <p>Interpolated values become bind parameters, so a filter value never ends up in the SQL text:</p>
-  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_AGGREGATE, sql: SQL_STORM_AGGREGATE})}
+  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_AGGREGATE, sql: SQL_STORM_AGGREGATE,
+    java: {file: 'VisitService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'aggregate') + '\n\n' + javaSnippet(JAVA, 'aggregate-use')}})}
   <p>The class and the query live and go together. Templates can also expand an entity into its columns and joins; the <a class="tlink" href="/tutorials/sql-templates">SQL templates tutorial</a> shows how.</p>
 
   <h2><span class="hno">05</span>When the shape is reused</h2>
