@@ -273,8 +273,8 @@ transaction {
 <TabItem value="java" label="Java">
 
 ```java
+var users = orm.entity(User.class);
 transaction(tx -> {
-    var users = orm.entity(User.class);
     try (Stream<User> stream = users.select().getResultStream()) {
         stream.forEach(user ->
             users.update(User_.builder(user).email(user.email().toLowerCase()).build()));   // PersistenceException: a result stream is still open
@@ -296,8 +296,8 @@ The loop above needs the connection while it iterates. That is what windows are 
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
+val users = orm.entity(User::class)
 transaction {
-    val users = orm.entity(User::class)
     users.select()
         .where(User_.city eq city)
         .windows(1000)
@@ -311,8 +311,8 @@ transaction {
 <TabItem value="java" label="Java">
 
 ```java
+var users = orm.entity(User.class);
 transaction(tx -> {
-    var users = orm.entity(User.class);
     users.select()
         .where(User_.city, EQUALS, city)
         .windows(1000)

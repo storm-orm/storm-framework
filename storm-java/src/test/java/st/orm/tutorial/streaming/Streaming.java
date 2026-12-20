@@ -56,9 +56,10 @@ class Streaming {
 
     void windows(ORMTemplate orm, City city) {
         // snippet: windows
+        var users = orm.entity(User.class);
+
         // One closed statement per 1000 rows; the connection is free in between
         transaction(tx -> {
-            var users = orm.entity(User.class);
             users.select()
                 .where(User_.city, city)
                 .windows(1000)

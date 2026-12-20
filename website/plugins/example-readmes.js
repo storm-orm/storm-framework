@@ -52,7 +52,7 @@ const TEMPLATES = [
       'The Java template built with Maven: the Storm BOM in the pom, the ' +
       'metamodel processor and the compiler plugin on the annotation ' +
       'processor path, and the same slice and tests.',
-    chips: ['Java 21', 'Spring Boot 4', 'Maven'],
+    chips: ['Java 21', 'Spring Boot 4', 'Maven', 'H2 or PostgreSQL'],
   },
 ];
 
@@ -97,7 +97,7 @@ const EXAMPLES = [
       'The Ktor movie browser as a native image: storm-core ships a GraalVM ' +
       'feature that registers entities and repositories from the compile-time ' +
       'type index, so the data layer needs no native configuration at all.',
-    chips: ['Kotlin', 'Ktor 3', 'GraalVM'],
+    chips: ['Kotlin', 'Ktor 3', 'GraalVM', 'PostgreSQL'],
     // Deployed from this repository; the detail page links to it and credits
     // the host.
     live: {url: 'https://moviedome.org', host: 'freepod'},
@@ -111,7 +111,7 @@ const EXAMPLES = [
       'entities and scanned repositories registered automatically through ' +
       "Storm's Spring AOT hints, startup around a quarter of a second, and " +
       'the full Playwright suite running against the native binary.',
-    chips: ['Kotlin', 'Spring Boot 4', 'GraalVM'],
+    chips: ['Kotlin', 'Spring Boot 4', 'GraalVM', 'PostgreSQL'],
   },
   {
     slug: 'java-spring-boot-graalvm',
@@ -122,7 +122,7 @@ const EXAMPLES = [
       'scanned repositories and the result records its queries select into ' +
       'registered by Storm, startup in about a quarter of a second, and one ' +
       'small class for the hints the web stack needs.',
-    chips: ['Java 21', 'Spring Boot 4', 'GraalVM'],
+    chips: ['Java 21', 'Spring Boot 4', 'GraalVM', 'PostgreSQL'],
   },
 ];
 
