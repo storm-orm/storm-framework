@@ -24,6 +24,7 @@ import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.compile.JavaCompile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Applies Storm ORM to a Kotlin or Java project.
@@ -221,7 +222,7 @@ public class StormPlugin implements Plugin<Project> {
      * {@code null} when no KSP plugin instance is found or the constant cannot be read, in which case
      * there is nothing to compare.
      */
-    private static String appliedKspVersion(Project project) {
+    private static @Nullable String appliedKspVersion(Project project) {
         for (Plugin<?> plugin : project.getPlugins()) {
             if (!"com.google.devtools.ksp.gradle.KspGradleSubplugin".equals(plugin.getClass().getName())) {
                 continue;
