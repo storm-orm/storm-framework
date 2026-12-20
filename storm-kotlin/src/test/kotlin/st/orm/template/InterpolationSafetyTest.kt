@@ -18,6 +18,25 @@ import java.util.logging.Logger
 internal class InterpolationSafetyTest {
 
     @Test
+    fun `a template without the plugin marker is refused by default`() {
+        withoutInterpolationMode {
+            val exception = shouldThrow<IllegalStateException> {
+                sql(TemplateContext::explicitTWithoutMarker)
+            }
+            exception.message shouldContain "storm-compiler-plugin-<Kotlin major.minor>"
+            exception.message shouldContain "-Dstorm.validation.interpolation_mode=none"
+        }
+    }
+
+    @Test
+    fun `a lambda transformed by the compiler plugin is accepted by default`() {
+        withoutInterpolationMode {
+            val name = "Alice"
+            sql { "SELECT * FROM city WHERE name = $name" }.shouldNotBeNull()
+        }
+    }
+
+    @Test
     fun `fail mode throws for a template without the plugin marker`() {
         withInterpolationMode("fail") {
             val exception = shouldThrow<IllegalStateException> {
@@ -105,6 +124,16 @@ private fun withInterpolationMode(mode: String, block: () -> Unit) {
         block()
     } finally {
         if (previous == null) System.clearProperty(MODE_PROPERTY) else System.setProperty(MODE_PROPERTY, previous)
+    }
+}
+
+private fun withoutInterpolationMode(block: () -> Unit) {
+    val previous = System.getProperty(MODE_PROPERTY)
+    System.clearProperty(MODE_PROPERTY)
+    try {
+        block()
+    } finally {
+        if (previous != null) System.setProperty(MODE_PROPERTY, previous)
     }
 }
 

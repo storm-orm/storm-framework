@@ -20,7 +20,7 @@ Storm can be configured through `StormConfig`, system properties, Spring Boot's 
 | `storm.validation.record_mode` | `fail` | Record validation mode: `fail`, `warn`, or `none` |
 | `storm.validation.schema_mode` | `fail` | Schema validation mode: `none`, `load`, `warn`, or `fail` (Spring Boot and Ktor) |
 | `storm.validation.strict` | `false` | Treat schema validation warnings as errors |
-| `storm.validation.interpolation_mode` | `warn` | Interpolation safety mode: `warn`, `fail`, or `none`; a system property only, since the check runs when a Kotlin template is built, before any template configuration applies (see [Interpolation Safety](#interpolation-safety)) |
+| `storm.validation.interpolation_mode` | `fail` | Interpolation safety mode: `fail`, `warn`, or `none`; a system property only, since the check runs when a Kotlin template is built, before any template configuration applies (see [Interpolation Safety](#interpolation-safety)) |
 | `storm.sql_log.performance.line_width` | `200` | Display width performance log summary rows aim for; at least 80 |
 | `storm.sql_log.call_site_skip` | — | Comma-separated package prefixes or source file names skipped in SQL log call-site attribution |
 | `storm.sql_log.slow.threshold` | — | Database time above which a single statement execution is reported under `st.orm.sql.slow`, such as `200ms`. In the Spring and Ktor integrations, unset alongside an enabled performance log it takes that log's duration threshold (see [The Slow Statement Log](sql-logging.md#the-slow-statement-log)) |
@@ -680,8 +680,8 @@ Storm's Kotlin API uses the Storm compiler plugin to automatically wrap string i
 
 | Value | Behavior |
 |-------|----------|
-| `warn` | Logs a warning at `WARNING` level (default). |
-| `fail` | Throws an `IllegalStateException`, preventing execution of potentially unsafe templates. |
+| `fail` | Throws an `IllegalStateException`, preventing execution of potentially unsafe templates (default). |
+| `warn` | Logs a warning at `WARNING` level, once per JVM, and builds the template. |
 | `none` | Disables the check entirely. Use when every interpolation is wrapped manually or templates are pure literals. |
 
 Any other value fails with an `IllegalStateException` naming the valid values.
@@ -800,12 +800,10 @@ This reduces memory usage at the cost of less efficient dirty checking.
 For production environments, enable strict validation and interpolation safety checks. These settings catch configuration issues and potential security problems that should not reach production:
 
 ```bash
-java -Dstorm.validation.schema_mode=fail \
-     -Dstorm.validation.interpolation_mode=fail \
-     -jar myapp.jar
+java -Dstorm.validation.schema_mode=fail -jar myapp.jar
 ```
 
 - `storm.validation.schema_mode=fail` catches entity-to-schema mismatches at startup rather than at runtime.
-- `storm.validation.interpolation_mode=fail` prevents execution of templates that were not processed by the compiler plugin, protecting against accidental SQL injection. Set this in every production deployment that uses Kotlin templates: the default `warn` reduces a missing compiler plugin to a log line.
+- `storm.validation.interpolation_mode` defaults to `fail`, which prevents execution of templates that were not processed by the compiler plugin, protecting against accidental SQL injection. Keep it there; `none` belongs to a build that wraps every interpolation by hand.
 
-In the Spring Boot starter and Ktor plugin, `schema_mode` already defaults to `fail`, so entity-to-schema mismatches abort startup out of the box; relax it to `warn` or `none` while a schema is still evolving. `interpolation_mode` defaults to `warn`, so missing compiler plugin usage is logged rather than blocking execution until you opt into `fail`.
+In the Spring Boot starter and Ktor plugin, `schema_mode` already defaults to `fail`, so entity-to-schema mismatches abort startup out of the box; relax it to `warn` or `none` while a schema is still evolving.

@@ -106,7 +106,7 @@ The compiler plugin is optional. Without it, you can still use Storm's template 
 orm.query { "SELECT ${t(User::class)} FROM ${t(User::class)} WHERE id = ${t(id)}" }
 ```
 
-This produces identical behavior. The `t()` function is always available inside template lambdas. The compiler plugin simply automates the wrapping. Note that Storm cannot verify manual wrapping at runtime, so templates built without the plugin trigger the interpolation safety check described below.
+This produces identical behavior. The `t()` function is always available inside template lambdas. The compiler plugin simply automates the wrapping. Storm cannot verify manual wrapping at runtime, so a build without the plugin sets the interpolation safety check described below to `none`.
 
 ### Constant Interpolations
 
@@ -129,34 +129,33 @@ When a `TemplateBuilder` lambda runs without the compiler plugin, Storm cannot v
 
 | Value | Behavior |
 |-------|----------|
-| `warn` | Logs a warning (default). Suitable for development. |
-| `fail` | Throws an `IllegalStateException`. Recommended for production. |
+| `fail` | Throws an `IllegalStateException` (default). |
+| `warn` | Logs a warning, once per JVM, and builds the template. |
 | `none` | Disables the check entirely. |
 
 Any other value fails with an `IllegalStateException` naming the valid values.
 
-In `warn` mode (the default), Storm logs the following message:
+By default the first template built without the plugin throws, with this message:
 
 ```
-WARNING: TemplateBuilder lambda executed without the Storm compiler plugin. Storm cannot
-verify that every string interpolation is wrapped in a t() or interpolate() call; an
-unwrapped interpolation concatenates its value directly into the SQL, risking SQL injection.
+java.lang.IllegalStateException: TemplateBuilder lambda executed without the Storm compiler plugin.
+Storm cannot verify that every string interpolation is wrapped in a t() or interpolate() call; an
+unwrapped interpolation concatenates its value directly into the SQL, risking SQL injection. Add
+storm-compiler-plugin-<Kotlin major.minor> to the Kotlin compiler (the Storm Gradle plugin adds it),
+or, when every interpolation is wrapped by hand, set -Dstorm.validation.interpolation_mode=none.
 See https://orm.st/string-templates for setup instructions.
-To change this behavior, set -Dstorm.validation.interpolation_mode=warn|fail|none.
 ```
 
-The warning is logged once per JVM: one occurrence identifies the problem, and the remedy (applying the compiler plugin) is global. `fail` mode applies to every template.
-
-This helps catch cases where the compiler plugin is missing from the build configuration, causing interpolated values to be concatenated directly into the SQL string instead of being parameterized.
+A build that is missing the compiler plugin fails on its first template, in development or in a test, instead of running templates whose values may be concatenated into the SQL.
 
 **Configuring the mode:**
 
 ```bash
-# Production: fail on missing compiler plugin
-java -Dstorm.validation.interpolation_mode=fail -jar myapp.jar
-
-# Disable the check entirely
+# Every interpolation is wrapped with t() by hand
 java -Dstorm.validation.interpolation_mode=none -jar myapp.jar
+
+# Log the missing plugin once and run the templates
+java -Dstorm.validation.interpolation_mode=warn -jar myapp.jar
 ```
 
 See [Configuration](configuration.md#interpolation-safety) for details and recommended production settings.
@@ -214,7 +213,7 @@ If the compiler plugin is not available, you can wrap interpolations in `t()` ma
 orm.query { "SELECT ${t(User::class)} FROM ${t(User::class)} WHERE id = ${t(id)}" }
 ```
 
-Manual `t()` calls cannot be verified at runtime, so templates built without the compiler plugin still trigger the [interpolation safety check](#interpolation-safety) and log a warning by default. If you wrap every interpolation manually, or use pure literal templates without any interpolations, you can disable the check with the JVM system property:
+Manual `t()` calls cannot be verified at runtime, so templates built without the compiler plugin are refused by the [interpolation safety check](#interpolation-safety) by default. If you wrap every interpolation manually, or use pure literal templates without any interpolations, disable the check with the JVM system property:
 
 ```bash
 -Dstorm.validation.interpolation_mode=none
