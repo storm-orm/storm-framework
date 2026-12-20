@@ -12,7 +12,7 @@ import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/streaming
 
 const TITLE = 'Streaming Large Result Sets';
 const DESC =
-  'Process millions of rows in bounded memory: resultFlow streams rows as ' +
+  'Process millions of rows in bounded memory: a result stream reads rows as ' +
   'they arrive, windows(size) frees the connection between windows for loops ' +
   'that write, and batched writes handle the other direction.';
 

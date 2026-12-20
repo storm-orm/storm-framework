@@ -12,9 +12,9 @@ import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/sealed/Se
 
 const TITLE = 'Sealed Entity Hierarchies';
 const DESC =
-  'Map a Kotlin sealed interface to one table: subtypes are data classes, the ' +
+  'Map a sealed interface to one table: subtypes are data classes or records, the ' +
   'discriminator column picks the type on read, each subtype is an entity of ' +
-  'its own, and when over the results is checked for exhaustiveness by the compiler.';
+  'its own, and the compiler checks that a when or switch over the results is exhaustive.';
 
 const CODE_SEALED = [
   C('// The sealed interface is the entity; subtypes are data classes\n'),
@@ -73,7 +73,7 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Sealed entities</div>
   <h1>Sealed entity <span class="grad">hierarchies</span></h1>
-  <p class="dek">Kotlin models a closed set of types as a sealed interface, and the compiler checks that a <code>when</code> over it handles every subtype. Storm maps a sealed interface onto one table, so that check covers the rows you read.</p>
+  <p class="dek"><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span> models a closed set of types as a sealed interface, and the compiler checks that a <span class="only-kotlin"><code>when</code></span><span class="only-java"><code>switch</code></span> over it handles every subtype. Storm maps a sealed interface onto one table, so that check covers the rows you read.</p>
   <div class="meta"><span>Series · The Storm way</span><span>4 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>

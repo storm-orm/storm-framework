@@ -104,6 +104,19 @@ List<Country> countries = List.of(
 orm.entity(Country.class).upsert(countries);
 ```
 
+### Upsert within a Transaction
+
+Upserts participate in transactions like any other Storm operation. Wrap several writes in a transaction when they must commit together:
+
+```java
+var countries = orm.entity(Country.class);
+transaction(tx -> {
+    countries.upsert(new Country("NL", "Netherlands"));
+    countries.upsert(new Country("BE", "Belgium"));
+    return null;
+});
+```
+
 </TabItem>
 </Tabs>
 
@@ -191,15 +204,33 @@ In all cases, Storm does **not** fall back to a plain insert. It always generate
 
 REST APIs should be idempotent whenever possible: calling the same endpoint multiple times should produce the same result. Upserts make this straightforward. If a client retries a request (due to a timeout or network error), the second call updates the existing row instead of failing with a duplicate key violation.
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 fun saveCountry(code: String, name: String): Country {
     return orm upsert Country(code = code, name = name)
 }
 ```
 
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+Country saveCountry(String code, String name) {
+    return orm.entity(Country.class).upsertAndFetch(new Country(code, name));
+}
+```
+
+</TabItem>
+</Tabs>
+
 ### Data Synchronization
 
 Import data from an external source, creating new records and updating existing ones:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 fun syncCountriesFromExternalSource(externalCountries: List<ExternalCountry>) {
@@ -210,9 +241,27 @@ fun syncCountriesFromExternalSource(externalCountries: List<ExternalCountry>) {
 }
 ```
 
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+void syncCountriesFromExternalSource(List<ExternalCountry> externalCountries) {
+    List<Country> countries = externalCountries.stream()
+        .map(external -> new Country(external.isoCode(), external.name()))
+        .toList();
+    orm.entity(Country.class).upsert(countries);
+}
+```
+
+</TabItem>
+</Tabs>
+
 ### Configuration or Settings Tables
 
 Key-value configuration tables are a natural fit for upserts. You want to store the latest value for a given key, regardless of whether the key already exists. Using upsert eliminates the need to check for existence before writing.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 data class Setting(
@@ -222,6 +271,20 @@ data class Setting(
 
 orm upsert Setting(key = "theme", value = "dark")
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record Setting(@PK(generation = NONE) String key,
+               String value
+) implements Entity<String> {}
+
+orm.entity(Setting.class).upsert(new Setting("theme", "dark"));
+```
+
+</TabItem>
+</Tabs>
 
 ## Tips
 

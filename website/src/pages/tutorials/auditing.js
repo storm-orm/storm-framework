@@ -80,7 +80,7 @@ ${navHtml('tutorials')}
   ${editor({file: 'Setup.kt', tag: 'Kotlin · Storm', code: CODE_REGISTER,
     java: {file: 'Setup.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'register')}})}
   <p>The entity can declare it instead, with <code>@EntityCallbacks(AuditCallback::class)</code>, and then it applies on every template. With the Spring Boot starter a callback bean is registered for you; the Ktor plugin takes <code>entityCallback(AuditCallback())</code> in its configuration.</p>
-  <p>The after-hooks receive what the call returns: <code>insert</code> passes the entity as sent, without a generated id; <code>insertAndFetchId</code> adds the id; <code>insertAndFetch</code>, which Kotlin's <code>orm insert</code> calls, passes the row as read back.</p>
+  <p>The after-hooks receive what the call returns: <code>insert</code> passes the entity as sent, without a generated id; <code>insertAndFetchId</code> adds the id; <code>insertAndFetch</code><span class="only-kotlin">, which Kotlin's <code>orm insert</code> calls,</span> passes the row as read back.</p>
   <p>The <code>update()</code> query builder sets columns on rows it does not read, so no callback fires for it. Write <code>set(Owner_.updatedAt, ...)</code> into the builder yourself.</p>
 
   <h2><span class="hno">04</span>Validation</h2>

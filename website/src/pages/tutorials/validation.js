@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  TutorialPage, navHtml, FOOT_HTML, editor,
+  TutorialPage, navHtml, FOOT_HTML, editor, byLanguage,
   K, T, S, C, F, N, A, P,
 } from '../../components/tutorial/tutorialTheme';
 
@@ -146,6 +146,7 @@ const HANDLER_KTOR = [
   F('respond'), P('('), T('HttpStatusCode'), P('.'), T('BadRequest'), P(', cause.reasons)\n        }\n    }\n}'),
 ].join('');
 
+
 const BODY = `
 ${navHtml('tutorials')}
 
@@ -153,7 +154,7 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Validate input</div>
   <h1>Validate input <span class="grad">end to end</span></h1>
   <p class="dek">A form posts an owner, and the client should learn exactly what is wrong with it. Each rule has one place to live and is checked there, once, so nothing is written down twice.</p>
-  <div class="meta"><span>The Storm way</span><span>6 min read</span><span>Kotlin and Java</span></div>
+  <div class="meta"><span>The Storm way</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>A <code>POST /owners</code> creates an owner. A name is required, a telephone number holds digits, a name fits its column, and no two owners share a number. Those are four rules of different kinds, and each is checked by whatever knows the answer.</p>
@@ -162,40 +163,42 @@ ${navHtml('tutorials')}
   <p>The schema already states the limits and the unique constraint:</p>
   ${editor({file: 'V1__owner.sql', tag: 'SQL', code: SCHEMA})}
   <p>The entity adds what must hold for every owner, wherever it comes from. The check is in the constructor, so an owner without a first name cannot exist:</p>
-  ${editor({variants: [
-    {label: 'Kotlin', file: 'Owner.kt', tag: 'Kotlin · Storm', code: OWNER_KT, selected: true},
-    {label: 'Java', file: 'Owner.java', tag: 'Java · Storm', code: OWNER_JAVA},
-  ]})}
+  ${byLanguage(
+    editor({file: 'Owner.kt', tag: 'Kotlin · Storm', code: OWNER_KT}),
+    editor({file: 'Owner.java', tag: 'Java · Storm', code: OWNER_JAVA}))}
   <p>The constructor runs on reads as well, so an invariant has to be true of the rows you already have.</p>
 
   <h2><span class="hno">03</span>Product rules on the request type</h2>
   <p>A required field and a format are decisions about this form. They belong to the request type and to the framework's own validator, which rejects the request before your code runs:</p>
-  ${editor({variants: [
-    {label: 'Spring · Kotlin', file: 'OwnerForm.kt', tag: 'Kotlin · Spring', code: FORM_SPRING_KT, selected: true},
-    {label: 'Spring · Java', file: 'OwnerForm.java', tag: 'Java · Spring', code: FORM_SPRING_JAVA},
-    {label: 'Ktor', file: 'OwnerForm.kt', tag: 'Kotlin · Ktor', code: FORM_KTOR},
-  ]})}
+  ${byLanguage(
+    editor({variants: [
+      {label: 'Spring', file: 'OwnerForm.kt', tag: 'Kotlin · Spring', code: FORM_SPRING_KT, selected: true},
+      {label: 'Ktor', file: 'OwnerForm.kt', tag: 'Kotlin · Ktor', code: FORM_KTOR},
+    ]}),
+    editor({file: 'OwnerForm.java', tag: 'Java · Spring', code: FORM_SPRING_JAVA}))}
   <p>There is no length here. The column says 30, and a second copy of that number could only come to disagree with it. A limit stricter than the column would be a product rule, and it would go here.</p>
 
   <h2><span class="hno">04</span>Column limits from the schema</h2>
   <p>Build the entity, then check it against its columns:</p>
-  ${editor({variants: [
-    {label: 'Spring · Kotlin', file: 'OwnerController.kt', tag: 'Kotlin · Spring', code: ROUTE_SPRING_KT, selected: true},
-    {label: 'Spring · Java', file: 'OwnerController.java', tag: 'Java · Spring', code: ROUTE_SPRING_JAVA},
-    {label: 'Ktor', file: 'Owners.kt', tag: 'Kotlin · Ktor', code: ROUTE_KTOR},
-  ]})}
+  ${byLanguage(
+    editor({variants: [
+      {label: 'Spring', file: 'OwnerController.kt', tag: 'Kotlin · Spring', code: ROUTE_SPRING_KT, selected: true},
+      {label: 'Ktor', file: 'Owners.kt', tag: 'Kotlin · Ktor', code: ROUTE_KTOR},
+    ]}),
+    editor({file: 'OwnerController.java', tag: 'Java · Spring', code: ROUTE_SPRING_JAVA}))}
   <p><code>validateOrThrow</code> compares the values against the schema Storm loaded at startup and throws every violation it finds, without a statement. It is optional: the database would refuse the same value, one at a time. Call it when a form should report all its problems at once.</p>
 
   <h2><span class="hno">05</span>The duplicate</h2>
   <p>The route has no query asking whether the number is taken. Two requests could both get the answer no and both insert. The unique constraint lets exactly one through, so the insert runs and the database decides. Storm reads the refusal and states it in terms of the entity: a <code>Unique</code> violation on the <code>telephone</code> field.</p>
 
   <h2><span class="hno">06</span>The answer to the client</h2>
-  <p>A violation has the same shape whether <code>validateOrThrow</code> found it or the database reported it, and the status says whose fault it is: a conflict with other rows is a 409, and a value that breaks a rule of its own is a 400. With the Spring Boot starter the status needs no code at all, and a handler only adds the fields. In Ktor, one line answers with both:</p>
-  ${editor({variants: [
-    {label: 'Spring · Kotlin', file: 'ViolationHandler.kt', tag: 'Kotlin · Spring', code: HANDLER_SPRING_KT, selected: true},
-    {label: 'Spring · Java', file: 'ViolationHandler.java', tag: 'Java · Spring', code: HANDLER_SPRING_JAVA},
-    {label: 'Ktor', file: 'StatusPages.kt', tag: 'Kotlin · Ktor', code: HANDLER_KTOR},
-  ]})}
+  <p>A violation has the same shape whether <code>validateOrThrow</code> found it or the database reported it, and the status says whose fault it is: a conflict with other rows is a 409, and a value that breaks a rule of its own is a 400. With the Spring Boot starter the status needs no code at all, and a handler only adds the fields.<span class="only-kotlin"> In Ktor, one line answers with both.</span></p>
+  ${byLanguage(
+    editor({variants: [
+      {label: 'Spring', file: 'ViolationHandler.kt', tag: 'Kotlin · Spring', code: HANDLER_SPRING_KT, selected: true},
+      {label: 'Ktor', file: 'StatusPages.kt', tag: 'Kotlin · Ktor', code: HANDLER_KTOR},
+    ]}),
+    editor({file: 'ViolationHandler.java', tag: 'Java · Spring', code: HANDLER_SPRING_JAVA}))}
   <p>With the Spring Boot starter, the exception arrives as Spring's <code>DataIntegrityViolationException</code>, or its subclass <code>DuplicateKeyException</code> for a <code>Unique</code> violation, with Storm's exception as the cause. A service catches those types as usual.</p>
 
   <h2><span class="hno">07</span>What the client receives</h2>

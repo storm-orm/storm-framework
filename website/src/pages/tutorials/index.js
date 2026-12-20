@@ -44,52 +44,52 @@ ${navHtml('tutorials')}
   <a class="tcard" href="/tutorials/n-plus-one">
     <div class="tt">Solving the N+1 problem<span class="arrow">→</span></div>
     <div class="td">Why a JPA list query over a lazy relation runs 1 + N selects, what JOIN FETCH, entity graphs and batch fetching change, and how Storm decides loading in the entity model.</div>
-    <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/projections">
     <div class="tt">Projections: read-only views on your data<span class="arrow">→</span></div>
     <div class="td">A Storm projection is a read-only type over a table, a database view or a SQL query, with a repository without write methods, typed predicates and nesting. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
-    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/query-results">
     <div class="tt">Typed query results without an entity<span class="arrow">→</span></div>
-    <div class="td">Spring Data JPA shapes custom results with interface projections and constructor expressions. In Storm, any data class whose constructor matches the selected columns is a result type, for the query builder and for full SQL.</div>
-    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+    <div class="td">Spring Data JPA shapes custom results with interface projections and constructor expressions. In Storm, any <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns is a result type, for the query builder and for full SQL.</div>
+    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/pagination">
     <div class="tt">Pagination and keyset scrolling<span class="arrow">→</span></div>
     <div class="td">Offset pages cost more the deeper they go, and a total takes a count query. Storm reads pages and slices by offset, scrolls by keyset with cursors a client sends back, and logs advice when a count is slow or an offset is deep.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/upserts">
     <div class="tt">Upserts in one statement<span class="arrow">→</span></div>
     <div class="td">Spring Data JPA saves an entity with an assigned key by reading it first. Storm sends the database's own upsert, keyed on the primary key, on every supported database.</div>
-    <div class="tm"><span>JPA to Storm</span><span>4 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/optimistic-locking">
     <div class="tt">Optimistic locking with immutable entities<span class="arrow">→</span></div>
     <div class="td">JPA checks the version when the persistence context flushes, usually at commit. Storm checks it on the update call, with the version the entity carries, and transaction(retries = 2) reruns a block that lost a conflict.</div>
-    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/transactions">
     <div class="tt">Transactions as blocks<span class="arrow">→</span></div>
     <div class="td">@Transactional applies through a proxy, which skips self-invocation in its default mode. Storm's transaction blocks put the scope in the code, register onCommit callbacks inline, rerun on deadlocks with retries, and run as suspend functions.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/mapped-collections">
     <div class="tt">Mapped collections vs queried associations<span class="arrow">→</span></div>
     <div class="td">owner.pets is one property access. Storm queries the association instead: one line that loads when you call it, takes filters, paging and many owners at once, and keeps working when the join table gains columns.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/object-graphs">
     <div class="tt">Persisting object graphs: cascades vs write sets<span class="arrow">→</span></div>
     <div class="td">CascadeType configures, once per mapping, how far every persist travels. A Storm write set decides per call: pass the entities, and Storm inserts their unsaved parents first, in dependency order, with generated keys filled in.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/sql-templates">
     <div class="tt">Full SQL with your model<span class="arrow">→</span></div>
-    <div class="td">A native query is SQL text the entity model does not see. Storm's SQL templates bind interpolated values as parameters, map rows onto data classes, and expand entity types and metamodel paths into columns, joins and aliases.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+    <div class="td">A native query is SQL text the entity model does not see. Storm's SQL templates bind interpolated values as parameters, map rows onto <span class="only-kotlin">data classes</span><span class="only-java">records</span>, and expand entity types and metamodel paths into columns, joins and aliases.</div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
 </div>
 
@@ -137,47 +137,47 @@ ${navHtml('tutorials')}
   <a class="tcard" href="/tutorials/search">
     <div class="tt">Search and suggest on your own database<span class="arrow">→</span></div>
     <div class="td">A search page and a type-ahead box with two predicates. Input goes in as typed, matches the same way on every database, finds owners through their pets, and runs on an ordinary trigram index.</div>
-    <div class="tm"><span>The Storm way</span><span>7 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>The Storm way</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/advice">
     <div class="tt">Statement advice: what to change, and why<span class="arrow">→</span></div>
     <div class="td">Storm builds every statement, so it knows the shape, the entity graph, the indexes and what each transaction repeated. The log names the problem, the fix and the trade-off, at no cost per execution.</div>
-    <div class="tm"><span>The Storm way</span><span>8 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>The Storm way</span><span>8 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/validation">
     <div class="tt">Validate input end to end<span class="arrow">→</span></div>
     <div class="td">A form posts an owner. The request type rejects product rules, the column rejects a value too long, the unique constraint rejects a duplicate, and one handler answers with the field that failed.</div>
-    <div class="tm"><span>The Storm way</span><span>6 min read</span><span>Kotlin and Java</span></div>
+    <div class="tm"><span>The Storm way</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/testing">
     <div class="tt">Testing your data layer with @StormTest<span class="arrow">→</span></div>
     <div class="td">One annotation gives you an in-memory database, schema scripts, per-test rollback and injected parameters. Assert results and the SQL that produced them, then run the same tests against PostgreSQL with one attribute.</div>
-    <div class="tm"><span>The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/streaming">
     <div class="tt">Streaming large result sets<span class="arrow">→</span></div>
-    <div class="td">Process millions of rows in bounded memory: resultFlow streams rows as they arrive, windows(size) frees the connection for loops that write, and lists or Flows batch the write direction.</div>
-    <div class="tm"><span>The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+    <div class="td">Process millions of rows in bounded memory: <span class="only-kotlin">resultFlow</span><span class="only-java">getResultStream()</span> streams rows as they arrive, windows(size) frees the connection for loops that write, and <span class="only-kotlin">lists or Flows</span><span class="only-java">lists</span> batch the write direction.</div>
+    <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/sealed-entities">
     <div class="tt">Sealed entity hierarchies<span class="arrow">→</span></div>
-    <div class="td">Map a Kotlin sealed interface to one table: subtypes are data classes, the discriminator picks the type on read, each subtype is an entity of its own, and when over results is exhaustive.</div>
-    <div class="tm"><span>The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+    <div class="td">Map a sealed interface to one table: subtypes are <span class="only-kotlin">data classes</span><span class="only-java">records</span>, the discriminator picks the type on read, each subtype is an entity of its own, and <span class="only-kotlin">when</span><span class="only-java">switch</span> over results is exhaustive.</div>
+    <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/json-columns">
     <div class="tt">JSON columns in relational entities<span class="arrow">→</span></div>
     <div class="td">Mark a field @Json and maps, lists and structured objects are written as JSON and read back typed. JSON aggregation loads a one-to-many in a single query.</div>
-    <div class="tm"><span>The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/auditing">
     <div class="tt">Auditing with entity callbacks<span class="arrow">→</span></div>
     <div class="td">Stamp createdAt and updatedAt with an EntityCallback. Entities are immutable, so a before-hook returns a changed copy; the entity, the template, Spring or Ktor registers it.</div>
-    <div class="tm"><span>The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/observability">
     <div class="tt">Seeing what Storm does<span class="arrow">→</span></div>
     <div class="td">The SQL log shows every statement where it executes, TRACE adds the values, per-request summaries show what a call cost, and the slow statement log names the execution that took too long.</div>
-    <div class="tm"><span>The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+    <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
 </div>
 

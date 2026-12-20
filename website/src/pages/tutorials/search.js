@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  TutorialPage, navHtml, FOOT_HTML, editor,
+  TutorialPage, navHtml, FOOT_HTML, editor, consoleEditor,
   K, T, S, C, F, N, A, P, M, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
 import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/search/Search.java?raw';
@@ -194,7 +194,7 @@ ${navHtml('tutorials')}
   ${editor({file: 'V12__owner_search.sql', tag: 'SQL · PostgreSQL', code: SQL_INDEX})}
   <p>Storm renders the predicate the same way for every input, so the index matches without changes to the query. <code>prefix</code> and <code>exact</code> compare the bare column, which an ordinary index serves on any database. On a database without a substring index, a word-suffix table kept by a trigger gives <code>wordStart</code> an ordinary index to use; the <a class="tlink" href="/docs/search#large-tables-without-a-substring-index">search docs</a> show the table and the query.</p>
   <p>Storm also checks this for you. Spring Boot and Ktor load the schema when they validate it at startup, and once a slow threshold is set, a search that turns out slow carries advice naming the index it lacks:</p>
-  ${editor({file: 'console', tag: 'st.orm.sql.slow', code: CODE_ADVICE})}
+  ${consoleEditor({tag: 'st.orm.sql.slow', code: CODE_ADVICE})}
   <p>The <a class="tlink" href="/tutorials/advice">advice tutorial</a> covers where that line comes from. For accents, wrap a column in a <code>SqlFunction</code> over an accent-removing database function, so "muller" finds "Müller" through an index on the same expression; see <a class="tlink" href="/docs/search#ignoring-accents">Ignoring Accents</a>.</p>
 
   <h2><span class="hno">07</span>What it does not do</h2>

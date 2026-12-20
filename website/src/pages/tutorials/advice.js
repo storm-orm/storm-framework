@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  TutorialPage, navHtml, FOOT_HTML, editor,
+  TutorialPage, navHtml, FOOT_HTML, editor, consoleEditor,
   K, T, S, C, F, N, A, P, M, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
 import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/advice/Advice.java?raw';
@@ -168,7 +168,7 @@ ${navHtml('tutorials')}
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_DISTINCT,
     java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'distinct')}})}
   <p>In development, the advice log reports it the first time the statement runs:</p>
-  ${editor({file: 'console', tag: 'st.orm.sql.advice', code: LOG_DISTINCT})}
+  ${consoleEditor({tag: 'st.orm.sql.advice', code: LOG_DISTINCT})}
   <p>The join returns an owner once per cat, and <code>DISTINCT</code> sorts or hashes the whole result to remove the copies. A semi-join keeps each owner that has a cat, once. The path to the pet type is joined inside the subquery:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_SEMI, sql: SQL_SEMI,
     java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'semi')}})}
@@ -178,19 +178,19 @@ ${navHtml('tutorials')}
   <p>No single statement shows an N+1 loop. Every lookup is fast; there are just forty of them. Storm counts the statements on each transaction's connection and reports the repeats when the transaction completes:</p>
   ${editor({file: 'VisitReminderService.kt', tag: 'Kotlin · Storm', code: CODE_REPEAT,
     java: {file: 'VisitReminderService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'repeat')}})}
-  ${editor({file: 'console', tag: 'st.orm.sql.advice', code: LOG_REPEAT})}
+  ${consoleEditor({tag: 'st.orm.sql.advice', code: LOG_REPEAT})}
   <p>The block is headed by the line that began the transaction, and <code>at:</code> names the loop and the repository method it called, in the direction of the call. The fix names the list form of the call. The same block reports a <code>Ref</code> fetched once per row, and a single-row insert or update run in a loop instead of as one batch. A repeat that cost less than 50 ms in total carries no advice, because most short repeats are correct and would bury the ones worth changing. Loops that open a transaction per item show up in the <a class="tlink" href="/tutorials/observability">performance log</a> summary instead.</p>
 
   <h2><span class="hno">06</span>Advice that needs evidence</h2>
   <p>Whether an index is worth having depends on how many rows a table holds and how few a condition selects, and Storm reads no row counts. So index advice waits for a slow execution and then checks the columns the statement used against the indexes the database reported. Deleting an owner is a good example, because the statement never names the table that makes it slow:</p>
-  ${editor({file: 'console', tag: 'st.orm.sql.slow', code: LOG_FK})}
+  ${consoleEditor({tag: 'st.orm.sql.slow', code: LOG_FK})}
   <p>The database checks every foreign key that references <code>owner</code>. Without an index on <code>pet(owner_id)</code>, each check reads all pets. For a statement that filters, groups or sorts by a column no index starts with, <code>missing-index</code> advice names the index to create, with the column order that also serves the sort or the grouping. A <a class="tlink" href="/tutorials/search">search</a> that reads every row gets <code>unindexed-search</code> advice naming the index that serves it, such as a trigram index on PostgreSQL. The missing-index advice is tested against every supported database: a conformance test per dialect creates the index the advice names and reads the database's plan to confirm it is used.</p>
 
   <h2><span class="hno">07</span>A transaction that holds its connection</h2>
   <p>This one has its own threshold and runs in production. A transaction whose statements are all fast can still hold its connection, and the row locks of its writes, for seconds:</p>
   ${editor({file: 'VisitService.kt', tag: 'Kotlin · Storm', code: CODE_IDLE,
     java: {file: 'VisitService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'idle')}})}
-  ${editor({file: 'console', tag: 'st.orm.sql.slow', code: LOG_IDLE})}
+  ${consoleEditor({tag: 'st.orm.sql.slow', code: LOG_IDLE})}
   <p>Storm times when the transaction took its connection and when it returned it, and subtracts what the statements spent. The advice says where the idle time went, before, between or after the statements, and the remedy follows from that. Here the mail goes after the commit:</p>
   ${editor({file: 'VisitService.kt', tag: 'Kotlin · Storm', code: CODE_IDLE_FIX,
     java: {file: 'VisitService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'idle-fix')}})}
@@ -198,7 +198,7 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">08</span>Design advice</h2>
   <p>Every inline foreign key joins its table into every read of the entity. Graphs grow over time, usually through entities nobody was editing. In development, Storm checks each entity once against a design budget of 10 joins and 96 columns beyond its own:</p>
-  ${editor({file: 'console', tag: 'st.orm.sql.advice', code: LOG_BUDGET})}
+  ${consoleEditor({tag: 'st.orm.sql.advice', code: LOG_BUDGET})}
   <p>The advice names the field where a <code>Ref</code> brings the read back within budget, choosing the deepest field that is enough on its own. It never names an identifying foreign key or a lookup table. Within the budget, only real use advises: a slow read of a wide entity says what a <code>Ref</code> would save, and a <code>Ref</code> fetched in every unit of work says it should be inline. See <a class="tlink" href="/docs/entity-design">Entity Design</a>.</p>
 
   <h2><span class="hno">09</span>Accepting advice</h2>

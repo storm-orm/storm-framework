@@ -258,6 +258,9 @@ A result stream reads its rows from one open statement, and the rows not yet con
 
 Storm makes this one rule on every database: **a statement on a connection whose result stream still has unread rows is refused** with a `PersistenceException` that names the open stream, the refused statement and the windows form. A stream read to its end blocks nothing, closed or not, and a Kotlin flow closes itself when its last row is emitted. Inside a transaction every statement shares the transaction's connection, so a query, a `Ref.fetch()` or a write issued from inside the loop is refused there. Outside a transaction the stream holds a connection of its own, and other statements run on other connections. Because the rule does not depend on the dialect, a loop that passes its tests on H2 behaves the same in production on any database.
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
 ```kotlin
 transaction {
     orm.select<User>().resultFlow.collect { user ->
@@ -265,6 +268,23 @@ transaction {
     }
 }
 ```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+transaction(tx -> {
+    var users = orm.entity(User.class);
+    try (Stream<User> stream = users.select().getResultStream()) {
+        stream.forEach(user ->
+            users.update(User_.builder(user).email(user.email().toLowerCase()).build()));   // PersistenceException: a result stream is still open
+    }
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
 
 The loop above needs the connection while it iterates. That is what windows are for.
 
