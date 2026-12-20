@@ -50,7 +50,6 @@ import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.UK;
 import st.orm.core.spi.Providers;
-import st.orm.core.spi.TypeDiscovery;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
 import st.orm.core.template.SqlDialect;
@@ -141,7 +140,7 @@ public final class SchemaValidator {
      * @return the list of validation errors (empty if all entities match the database schema).
      */
     public List<SchemaValidationError> validate() {
-        return validate(TypeDiscovery.getDataTypes());
+        return validate(ExposedDataTypes.get());
     }
 
     /**
@@ -174,7 +173,7 @@ public final class SchemaValidator {
      * @since 1.16
      */
     public void load() {
-        load(TypeDiscovery.getDataTypes());
+        load(ExposedDataTypes.get());
     }
 
     /**
@@ -301,7 +300,7 @@ public final class SchemaValidator {
      * @throws SchemaValidationException if one or more validation errors are detected.
      */
     public void validateOrThrow() throws SchemaValidationException {
-        List<Class<? extends Data>> types = TypeDiscovery.getDataTypes();
+        List<Class<? extends Data>> types = ExposedDataTypes.get();
         List<SchemaValidationError> errors = validate(types);
         if (!errors.isEmpty()) {
             throw new SchemaValidationException(errors);
@@ -333,7 +332,7 @@ public final class SchemaValidator {
      */
     public List<String> validateAndReport(boolean strict) {
         LOGGER.debug("Validating Data types for schema compatibility.");
-        List<Class<? extends Data>> types = TypeDiscovery.getDataTypes();
+        List<Class<? extends Data>> types = ExposedDataTypes.get();
         return reportErrors(validate(types), strict, types.size());
     }
 
@@ -353,7 +352,7 @@ public final class SchemaValidator {
      */
     public List<String> validateAndReport(Predicate<Class<? extends Data>> filter, boolean strict) {
         LOGGER.debug("Validating Data types for schema compatibility.");
-        List<Class<? extends Data>> types = TypeDiscovery.getDataTypes().stream()
+        List<Class<? extends Data>> types = ExposedDataTypes.get().stream()
                 .filter(filter)
                 .toList();
         return reportErrors(validate(types), strict, types.size());

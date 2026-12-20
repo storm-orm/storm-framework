@@ -846,12 +846,10 @@ public class RepositoryPreparedStatementIntegrationTest {
     }
 
     /**
-     * Deliberately cyclic entity pair. Nested types stay out of the type index, which keeps these
-     * invalid fixtures out of the boot-time validation of the discovered model; the cycle is detected
-     * when the entity is used.
+     * Deliberately cyclic entity pair. Private, so the metamodel processor and validation at startup, which refuse
+     * this model, leave it to the runtime check; the cycle is detected when the entity is used.
      */
     @DbTable("owner")
-    // Private, so the metamodel processor, which refuses this model, leaves it to the runtime check.
     private record OwnerRecursion(
             @PK Integer id,
             String firstName,
@@ -863,7 +861,6 @@ public class RepositoryPreparedStatementIntegrationTest {
     }
 
     @DbTable("pet")
-    // Private, so the metamodel processor, which refuses this model, leaves it to the runtime check.
     private record PetOwnerRecursion(
             @PK Integer id,
             String name,

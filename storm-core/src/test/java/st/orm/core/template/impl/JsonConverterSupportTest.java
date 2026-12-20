@@ -53,7 +53,7 @@ class JsonConverterSupportTest {
 
     record Square(double side) implements Shape {}
 
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record Sample(@Json Shape shape,
                   @Json List<Shape> shapes,
                   @Json Shape[] array,
@@ -61,7 +61,7 @@ class JsonConverterSupportTest {
                   @Json Map<String, ? extends Shape> bounded,
                   @Json(failOnUnknown = true) String plain) implements Data {}
 
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record Generic<T>(@Json T value) implements Data {}
 
     /** A converter whose library is a pair of functions, so the test controls what writing and reading do. */

@@ -86,8 +86,8 @@ public class MissingIndexAdviceIntegrationTest {
     }
 
     /**
-     * A type without a primary key, which no entity model can be built for. Private, so the type index, which the
-     * runtime validates at startup, leaves it to this test.
+     * A type without a primary key, which no entity model can be built for. Private, so validation at startup leaves it
+     * to this test.
      */
     private record Unmodeled(Integer id) implements Entity<Integer> {
     }
@@ -96,8 +96,7 @@ public class MissingIndexAdviceIntegrationTest {
     public record Ignored(@PK Integer id) implements Entity<Integer> {
     }
 
-    // Private, so the type index leaves it out: loadSchema() reads only the schemas of indexed types, and the test
-    // loads this one's schema itself.
+    // Private, so loadSchema() leaves it out with the other private types, and the test loads its schema itself.
     @DbTable(value = "customer_archive", schema = "sales")
     private record ArchivedCustomer(@PK Integer id, String lastName) implements Entity<Integer> {
     }

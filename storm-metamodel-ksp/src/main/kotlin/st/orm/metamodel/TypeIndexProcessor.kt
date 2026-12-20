@@ -72,13 +72,10 @@ class TypeIndexProcessor(
     }
 
     /**
-     * The classes nested in the class, at any depth. A private or protected nested class, and the classes nested in
-     * it, are left out, as the metamodel processor leaves them out. A top-level class is listed whatever its
-     * visibility.
+     * The classes nested in the class, at any depth. A private class is listed too: the runtime loads it by name, so a
+     * native image registers it, while validation at startup leaves it out.
      */
-    private fun KSClassDeclaration.nestedClasses(): Sequence<KSClassDeclaration> = declarations.filterIsInstance<KSClassDeclaration>()
-        .filterNot { Modifier.PRIVATE in it.modifiers || Modifier.PROTECTED in it.modifiers }
-        .flatMap { sequenceOf(it) + it.nestedClasses() }
+    private fun KSClassDeclaration.nestedClasses(): Sequence<KSClassDeclaration> = declarations.filterIsInstance<KSClassDeclaration>().flatMap { sequenceOf(it) + it.nestedClasses() }
 
     /** The name the runtime loads the class by: the nested names joined by `$` (`Outer$Inner`). */
     private fun KSClassDeclaration.binaryName(): String? {

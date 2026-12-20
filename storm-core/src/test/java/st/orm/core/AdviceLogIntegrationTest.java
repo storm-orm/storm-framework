@@ -267,17 +267,17 @@ public class AdviceLogIntegrationTest {
     }
 
     /**
-     * An entity over the design budget that the type index does not list, as it is private: the first template does
-     * not check it, so it is checked when its model is first built.
+     * An entity over the design budget that the first template does not check, as it is private: it is checked when its
+     * model is first built.
      */
-    private record UnlistedChainRoot(@PK Integer id, @FK Chain0 next) implements Entity<Integer> {}
+    private record PrivateChainRoot(@PK Integer id, @FK Chain0 next) implements Entity<Integer> {}
 
     @Test
-    public void designAdviceIsReportedWhenAnUnlistedEntityIsFirstUsed() {
+    public void designAdviceIsReportedWhenAPrivateEntityIsFirstUsed() {
         AdviceLog.development();
-        var events = capture(Level.INFO, () -> ORMTemplate.of(dataSource).model(UnlistedChainRoot.class));
+        var events = capture(Level.INFO, () -> ORMTemplate.of(dataSource).model(PrivateChainRoot.class));
         assertEquals(1, events.size(), events.toString());
-        assertTrue(events.getFirst().getFormattedMessage().startsWith("SQL advice (design UnlistedChainRoot)"));
+        assertTrue(events.getFirst().getFormattedMessage().startsWith("SQL advice (design PrivateChainRoot)"));
     }
 
     @Test

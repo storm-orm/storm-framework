@@ -102,13 +102,11 @@ public class TypeIndexProcessor extends AbstractProcessor {
     }
 
     /**
-     * Indexes the type and the types nested in it, at any depth, by binary name ({@code Outer$Inner}). A private type,
-     * or one nested in a private type, is left out, as the metamodel processor leaves it out.
+     * Indexes the type and the types nested in it, at any depth, by binary name ({@code Outer$Inner}). A private type
+     * is indexed too: the runtime loads it by name, so a native image registers it, while validation at startup
+     * leaves it out.
      */
     private void indexType(TypeElement typeElement) {
-        if (typeElement.getModifiers().contains(Modifier.PRIVATE)) {
-            return;
-        }
         String fqcn = elements.getBinaryName(typeElement).toString();
         boolean indexedAsData = false;
         for (Map.Entry<String, TypeMirror> entry : indexedTypeMirrors.entrySet()) {

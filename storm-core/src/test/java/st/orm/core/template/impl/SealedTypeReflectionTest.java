@@ -27,7 +27,7 @@ import st.orm.mapping.RecordField;
  */
 class SealedTypeReflectionTest {
 
-    // The models this test refuses are private: the type index leaves them out, so the runtime validates them
+    // The models this test refuses are private: validation at startup leaves them out, so the runtime validates them
     // only where a test asks for it.
 
     // Test model types

@@ -60,7 +60,7 @@ public class SubtypeForeignKeyIntegrationTest {
     }
 
     @DbTable("joined_adoption")
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record JoinedCatAdoption(@PK Integer id, @FK JoinedCat animal) implements Entity<Integer> {
     }
 

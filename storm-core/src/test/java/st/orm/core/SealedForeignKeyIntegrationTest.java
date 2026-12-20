@@ -570,7 +570,7 @@ public class SealedForeignKeyIntegrationTest {
     }
 
     @Discriminator
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private sealed interface BrokenHierarchy extends Entity<Integer> permits BrokenKind, OtherBrokenKind {
         @Override
         Integer id();

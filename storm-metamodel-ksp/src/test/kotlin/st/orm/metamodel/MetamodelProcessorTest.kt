@@ -1069,7 +1069,7 @@ class MetamodelProcessorTest {
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val index = compilation.kspSourcesDir.walkTopDown().first { it.isFile && it.name == "st.orm.Data.idx" }.readText()
         assertTrue("com.example.Clinic\$Pet" in index.lines()) { "expected the binary name of the nested entity:\n$index" }
-        assertFalse("Hidden" in index) { "a private nested class is left out:\n$index" }
+        assertTrue("com.example.Clinic\$Hidden" in index.lines()) { "a private nested class is listed:\n$index" }
         assertTrue("com.example.FileLocal" in index.lines()) { "a private top-level class is listed:\n$index" }
     }
 }

@@ -24,12 +24,12 @@ import st.orm.mapping.RecordField;
  */
 class ConverterClaimTest {
 
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record Contested(@PK Integer id, ContestedValue value) implements Entity<Integer> {}
 
     record Favourites(List<String> clinics) {}
 
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record Preferences(@PK Integer id, @Json Favourites favourites) implements Entity<Integer> {}
 
     record Resolved(@PK Integer id,

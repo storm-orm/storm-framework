@@ -49,7 +49,6 @@ import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Provider;
 import st.orm.core.spi.Providers;
 import st.orm.core.spi.QueryFactory;
-import st.orm.core.spi.TypeDiscovery;
 import st.orm.core.template.ORMTemplate;
 
 public final class ORMTemplateImpl extends QueryTemplateImpl implements ORMTemplate {
@@ -166,7 +165,7 @@ public final class ORMTemplateImpl extends QueryTemplateImpl implements ORMTempl
 
     @Override
     public void loadSchema(Predicate<Class<? extends Data>> filter) {
-        createSchemaValidator("Loading the schema").load(TypeDiscovery.getDataTypes().stream().filter(filter).toList());
+        createSchemaValidator("Loading the schema").load(ExposedDataTypes.get().stream().filter(filter).toList());
     }
 
     private boolean isStrictSchemaValidation() {

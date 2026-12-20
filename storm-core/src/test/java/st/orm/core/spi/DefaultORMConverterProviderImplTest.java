@@ -46,7 +46,8 @@ public class DefaultORMConverterProviderImplTest {
     /**
      * A converter class that does not implement the Converter interface.
      */
-    // Private, so the metamodel processor and the type index, which refuse this model, leave it to the runtime check.
+    // Private, so the metamodel processor and validation at startup, which refuse this model, leave it to the runtime
+    // check.
     private class NotAConverter {
         // Intentionally does not implement Converter.
     }
@@ -54,7 +55,8 @@ public class DefaultORMConverterProviderImplTest {
     /**
      * A converter that has no no-arg constructor.
      */
-    // Private, so the metamodel processor and the type index, which refuse this model, leave it to the runtime check.
+    // Private, so the metamodel processor and validation at startup, which refuse this model, leave it to the runtime
+    // check.
     private class NoDefaultConstructorConverter implements Converter<String, Integer> {
         private final String prefix;
 
@@ -110,8 +112,8 @@ public class DefaultORMConverterProviderImplTest {
     ) implements Data {}
 
     /**
-     * Record with @Convert pointing to a class that is not a Converter. Private, so the type index, which the
-     * runtime validates at startup, leaves it to this test.
+     * Record with @Convert pointing to a class that is not a Converter. Private, so validation at startup leaves it
+     * to this test.
      */
     @DbTable("invalid_converter_test")
     private record EntityWithInvalidConverter(
@@ -123,7 +125,7 @@ public class DefaultORMConverterProviderImplTest {
      * Record with @Convert pointing to a converter with no default constructor.
      */
     @DbTable("no_ctor_test")
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record EntityWithNoCtorConverter(
             @PK int id,
             @Convert(converter = NoDefaultConstructorConverter.class) Integer noCtorField
@@ -133,7 +135,7 @@ public class DefaultORMConverterProviderImplTest {
      * Record with @Convert pointing to a converter with raw generics (no resolvable type args).
      */
     @DbTable("raw_generics_test")
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record EntityWithRawGenericsConverter(
             @PK int id,
             @Convert(converter = RawGenericConverter.class) String rawField

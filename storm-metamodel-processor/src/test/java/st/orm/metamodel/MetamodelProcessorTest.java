@@ -763,6 +763,9 @@ class MetamodelProcessorTest {
         assertTrue(compilation.generated("Clinic_PetInstantiator.java"), "a nested record gets an instantiator");
         assertTrue(compilation.generatedSource("Ward_.java").contains("public interface Owner_"),
                 "two nested records of the same name stay apart");
+        String index = Files.readString(compilation.classes().resolve("META-INF/storm/st.orm.Data.idx"));
+        assertTrue(index.contains("Clinic$Pet\n"), "a nested entity is indexed by its binary name:\n" + index);
+        assertTrue(index.contains("Clinic$Hidden\n"), "a private nested entity is indexed too:\n" + index);
         assertTrue(Files.exists(compilation.classes().resolve("Clinic_$Pet_.class")),
                 "expected the generated metamodels to compile");
     }

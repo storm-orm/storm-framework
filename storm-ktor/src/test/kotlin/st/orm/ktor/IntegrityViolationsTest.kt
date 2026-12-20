@@ -12,7 +12,6 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import org.junit.jupiter.api.Test
 import org.slf4j.helpers.NOPLogger
-import st.orm.DbIgnore
 import st.orm.Entity
 import st.orm.IntegrityViolation
 import st.orm.IntegrityViolation.Check
@@ -29,10 +28,9 @@ import java.sql.SQLException
 
 class IntegrityViolationsTest {
 
-    // Left out of schema validation: the plugin validates every indexed entity at startup, in every test, and only
-    // this test creates the table.
-    @DbIgnore
-    data class Owner(@PK val id: Int = 0, val telephone: String) : Entity<Int>
+    // Private, so the plugin's schema validation at startup leaves it out in the other tests: only this test creates
+    // the table.
+    private data class Owner(@PK val id: Int = 0, val telephone: String) : Entity<Int>
 
     private val type = Owner::class.java
     private val fields: List<Metamodel<*, *>> = listOf(Metamodel.of<Owner, String>(type, "telephone"))

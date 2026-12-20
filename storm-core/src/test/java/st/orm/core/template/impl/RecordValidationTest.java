@@ -40,7 +40,7 @@ import st.orm.core.template.SqlTemplate.PositionalParameter;
  */
 class RecordValidationTest {
 
-    // The models this test refuses are private: the type index leaves them out, so the runtime validates them
+    // The models this test refuses are private: validation at startup leaves them out, so the runtime validates them
     // only where a test asks for it.
 
     // Valid entity types

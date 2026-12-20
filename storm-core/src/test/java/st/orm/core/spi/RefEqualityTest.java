@@ -16,7 +16,7 @@ public class RefEqualityTest {
 
     record Town(@PK Integer id, String name) implements Entity<Integer> {}
 
-    // Private, so the type index, which the runtime validates at startup, leaves it to this test.
+    // Private, so validation at startup leaves it to this test.
     private record TownBadge(@PK Town town, String label) implements Entity<Town> {}
 
     @Test
