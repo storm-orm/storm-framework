@@ -105,7 +105,7 @@ The canonical constructor works too, but it repeats every field of the record fo
 var updated = user with { email = "new@example.com"; }
 ```
 
-Until this feature is finalized, `@Builder(toBuilder = true)` remains the recommended approach.
+Lombok's builder is the recommended approach until then. Once derived record creation is available in a released JDK, it replaces Lombok in Storm's Java examples, and an entity needs no annotation to be copied.
 
 :::note
 Kotlin data classes have a built-in `copy()` method that handles this naturally: `user.copy(email = "new@example.com")`.

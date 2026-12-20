@@ -770,7 +770,11 @@ record User(@PK Integer id,
 ) implements Entity<Integer> {}
 ```
 
-This enables `user.toBuilder().email("new@example.com").build()` to create a modified copy. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity) for alternative approaches and upcoming Java language features.
+This enables `user.toBuilder().email("new@example.com").build()` to create a modified copy.
+
+:::note Lombok until derived record creation
+Lombok fills a gap in the language. Java has proposed derived record creation ([JEP 468](https://openjdk.org/jeps/468)), `user with { email = "new@example.com"; }`, which copies a record without a library. Once it is available in a released JDK, Storm's Java examples move to it and no longer use Lombok. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity).
+:::
 
 ---
 

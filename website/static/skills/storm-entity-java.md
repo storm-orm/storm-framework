@@ -179,7 +179,7 @@ Generation rules:
    - `dirtyCheck = VALUE` switches change detection from reference identity to `equals()`.
    - Semantics, trade-offs, and the foreign-key comparison rule: /storm-repository-java (Dirty Checking and Update Suppression).
 
-12. Java records are immutable. Consider Lombok `@Builder(toBuilder = true)` for copy-with-modification.
+12. Java records are immutable. Use Lombok `@Builder(toBuilder = true)` for copy-with-modification. Derived record creation (JEP 468, `user with { ... }`) replaces it once it is available in a released JDK; do not use it before then.
 
 13. Use descriptive variable names, never abbreviated.
 
