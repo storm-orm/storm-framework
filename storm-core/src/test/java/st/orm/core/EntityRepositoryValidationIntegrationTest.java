@@ -585,7 +585,7 @@ public class EntityRepositoryValidationIntegrationTest {
                 .id(0)
                 .firstName("John")
                 .lastName("Doe")
-                .address(Address_.builder().address("123 Main St").city(City_.builder().id(1).name(null).build()).build())
+                .address(Address_.builder().address("123 Main St").city(City_.builder().id(1).name("Sun Paririe").build()).build())
                 .build();
         assertThrows(PersistenceException.class,
                 () -> pets.insert(Pet_.builder()
@@ -615,12 +615,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(Pet.class);
         // Owner with a non-default PK should pass validation.
-        var savedOwner = Owner_.builder()
-                .id(1)
-                .firstName("Jane")
-                .lastName("Doe")
-                .address(Address_.builder().address("456 Oak Ave").city(City_.builder().id(1).name(null).build()).build())
-                .build();
+        var savedOwner = orm.entity(Owner.class).getById(1);
         assertDoesNotThrow(
                 () -> pets.insert(Pet_.builder()
                         .name("Rex")
@@ -673,7 +668,7 @@ public class EntityRepositoryValidationIntegrationTest {
                 .id(0)
                 .firstName("John")
                 .lastName("Doe")
-                .address(Address_.builder().address("123 Main St").city(City_.builder().id(1).name(null).build()).build())
+                .address(Address_.builder().address("123 Main St").city(City_.builder().id(1).name("Sun Paririe").build()).build())
                 .build();
         assertThrows(PersistenceException.class,
                 () -> pets.update(Pet_.builder()

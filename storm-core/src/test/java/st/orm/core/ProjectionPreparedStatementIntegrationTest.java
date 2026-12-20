@@ -13,8 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.core.model.Owner;
 import st.orm.core.model.OwnerView;
-import st.orm.core.model.Owner_;
 import st.orm.core.model.VetView;
 import st.orm.core.model.VisitView;
 import st.orm.core.model.VisitView_;
@@ -56,7 +56,9 @@ public class ProjectionPreparedStatementIntegrationTest {
     public void testSelectByFkNested() {
         // Owner 1 (Betty Davis) has 1 pet (Leo, id=1). Leo has 2 visits (ids 4, 8).
         // Filtering visits by pet.owner = owner 1 should return those 2 visits.
-        assertEquals(2, ORMTemplate.of(dataSource).projection(VisitView.class).select().where(VisitView_.pet.owner, Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).getResultCount());
+        var orm = ORMTemplate.of(dataSource);
+        var owner = orm.entity(Owner.class).getById(1);
+        assertEquals(2, orm.projection(VisitView.class).select().where(VisitView_.pet.owner, owner).getResultCount());
     }
 
     @Test

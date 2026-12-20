@@ -105,10 +105,11 @@ public class BuilderPreparedStatementIntegrationTest {
     @Test
     public void testBuilderWithAutoJoin() {
         // Visit id=1 references pet_id=7 (Samantha). Auto-join infers FK between Visit and Pet.
-        var list = ORMTemplate.of(dataSource)
-                .selectFrom(Pet.class)
+        var orm = ORMTemplate.of(dataSource);
+        var visit = orm.entity(Visit.class).getById(1);
+        var list = orm.selectFrom(Pet.class)
                 .innerJoin(Visit.class).on(Pet.class)
-                .where(it -> it.where(Visit_.builder().id(1).visitDate(null).pet(null).build()))
+                .where(it -> it.where(visit))
                 .getResultList();
          assertEquals(1, list.size());
          assertEquals(7, list.getFirst().id());
@@ -117,11 +118,12 @@ public class BuilderPreparedStatementIntegrationTest {
     @Test
     public void testBuilderWithAutoJoinInvalidType() {
         // Vet has no FK relationship to Visit; whereAny(Vet) should throw SqlTemplateException.
+        var orm = ORMTemplate.of(dataSource);
+        var vet = orm.entity(Vet.class).getById(1);
         PersistenceException e = assertThrows(PersistenceException.class, () -> {
-            ORMTemplate.of(dataSource)
-                    .selectFrom(Pet.class)
+            orm.selectFrom(Pet.class)
                     .innerJoin(Visit.class).on(Pet.class)
-                    .where(it -> it.where(Vet_.builder().id(1).firstName(null).lastName(null).build()))
+                    .where(it -> it.where(vet))
                     .getResultStream()
                     .count();
         });
