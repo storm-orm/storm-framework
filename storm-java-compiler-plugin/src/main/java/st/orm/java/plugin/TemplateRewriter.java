@@ -44,6 +44,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Optional;
 import javax.tools.Diagnostic;
+import org.jspecify.annotations.Nullable;
 import st.orm.java.plugin.TemplateCalls.Call;
 import st.orm.java.plugin.TemplateText.Hole;
 import st.orm.java.plugin.TemplateText.Holes;
@@ -271,7 +272,7 @@ final class TemplateRewriter {
      * @param exact whether the expression is written in the source file exactly as it appears in the literal's value.
      * @return the expression, or {@code null} when it is not a valid expression; the error is reported.
      */
-    private JCExpression parse(Call call, Hole hole, int start, boolean exact) {
+    private @Nullable JCExpression parse(Call call, Hole hole, int start, boolean exact) {
         if (hole.expression().isBlank()) {
             error(start, "Empty ${} in the SQL template.");
             return null;

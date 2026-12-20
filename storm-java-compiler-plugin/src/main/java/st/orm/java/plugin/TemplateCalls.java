@@ -27,6 +27,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.util.TreeScanner;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Finds the calls of {@code Templates.sql(String)} in a parsed compilation unit.
@@ -115,7 +116,7 @@ final class TemplateCalls {
         return scanner.calls;
     }
 
-    private final class Scanner extends TreeScanner<Void, Void> {
+    private final class Scanner extends TreeScanner<@Nullable Void, @Nullable Void> {
         private final List<Call> calls = new ArrayList<>();
         private int shadowingClasses;
 
@@ -124,7 +125,7 @@ final class TemplateCalls {
         }
 
         @Override
-        public Void visitClass(ClassTree node, Void unused) {
+        public @Nullable Void visitClass(ClassTree node, @Nullable Void unused) {
             boolean shadowing = node.getMembers().stream()
                     .anyMatch(member -> member instanceof MethodTree method && method.getName().contentEquals(METHOD));
             if (shadowing) {
@@ -138,7 +139,7 @@ final class TemplateCalls {
         }
 
         @Override
-        public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+        public @Nullable Void visitMethodInvocation(MethodInvocationTree node, @Nullable Void unused) {
             if (node.getArguments().size() == 1 && isTemplateMethod(node.getMethodSelect())) {
                 calls.add(new Call(node, shadowingClasses > 0));
             }

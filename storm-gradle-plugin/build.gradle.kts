@@ -33,6 +33,12 @@ tasks.compileJava {
 // the project's Kotlin version matches this bundled version.
 val bundledKspVersion = "2.3.10"
 
+// The JSpecify version of the Maven build, read from the parent POM so that the two builds use the same one.
+val jspecifyVersion: String = providers.fileContents(layout.projectDirectory.file("../pom.xml")).asText.get()
+    .let { pom -> Regex("<jspecify.version>([^<]+)</jspecify.version>").find(pom) }
+    ?.groupValues?.get(1)
+    ?: error("The parent POM declares no jspecify.version.")
+
 // Bake the plugin's own version into a resource, so the plugin resolves matching st.orm artifacts at
 // runtime. A generated resource is deterministic and works under TestKit classloaders, where the jar
 // manifest's Implementation-Version is not visible.
@@ -64,6 +70,8 @@ dependencies {
     implementation("com.google.devtools.ksp:symbol-processing-gradle-plugin") {
         version { prefer(bundledKspVersion) }
     }
+    // Nullness annotations for the plugin's own sources; not needed at run time.
+    compileOnly("org.jspecify:jspecify:$jspecifyVersion")
     testImplementation(gradleApi())
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")

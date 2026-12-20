@@ -681,7 +681,7 @@ public abstract class AbstractTransientFailureConformanceTest {
     /**
      * Executes the statement, reading the rows of a {@code SELECT} rather than counting updates.
      */
-    private static Object execute(ORMTemplate orm, String statement) {
+    private static @Nullable Object execute(ORMTemplate orm, String statement) {
         var query = orm.query(TemplateString.of(statement));
         if (statement.regionMatches(true, 0, "SELECT", 0, "SELECT".length())) {
             query.getResultList();

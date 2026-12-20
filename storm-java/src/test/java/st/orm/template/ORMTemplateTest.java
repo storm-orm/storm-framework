@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.template.Templates.alias;
@@ -39,6 +40,7 @@ import st.orm.repository.ProjectionRepository;
 import st.orm.template.model.City;
 import st.orm.template.model.OwnerView;
 import st.orm.template.model.PetType;
+import st.orm.template.model.SequencedCity;
 import st.orm.template.model.Visit;
 
 @SuppressWarnings("ALL")
@@ -781,8 +783,15 @@ public class ORMTemplateTest {
         assertNotNull(idColumn.type());
         assertTrue(idColumn.primaryKey());
         assertNotNull(idColumn.generation());
-        assertNotNull(idColumn.sequence());
+        assertNull(idColumn.sequence());
         assertTrue(idColumn.index() > 0);
+    }
+
+    @Test
+    public void testColumnSequence() {
+        Column idColumn = orm.model(SequencedCity.class).columns().stream()
+                .filter(Column::primaryKey).findFirst().orElseThrow();
+        assertEquals("city_seq", idColumn.sequence());
     }
 
     // Query with String Templates

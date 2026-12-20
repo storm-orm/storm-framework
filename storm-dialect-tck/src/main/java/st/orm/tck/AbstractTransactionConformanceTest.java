@@ -38,6 +38,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Logger;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -353,12 +354,12 @@ public abstract class AbstractTransactionConformanceTest {
         return TransactionRunner.<R, RuntimeException>execute(options, transaction -> work.run());
     }
 
-    private static Object insertVet(ORMTemplate orm) {
+    private static @Nullable Object insertVet(ORMTemplate orm) {
         orm.entity(Vet.class).insert(Vet.builder().firstName("Read").lastName(INSERTED_LAST_NAME).build());
         return null;
     }
 
-    private static Object executeUpdate(ORMTemplate orm, String statement) {
+    private static @Nullable Object executeUpdate(ORMTemplate orm, String statement) {
         orm.query(TemplateString.of(statement)).executeUpdate();
         return null;
     }
