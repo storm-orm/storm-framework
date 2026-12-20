@@ -648,8 +648,10 @@ const SCENES = [
     java:{ file:'Transactions.java', code:[ C("// Transactions are ordinary blocks of code, and every read and write inside one is explicit.\n"),
       F("transaction"),P("(tx -> {\n"),
       P("    "),K("var "),P("usa = countries."),F("getBy"),P("(Country_.name, "),S('"United States"'),P(");\n"),
-      P("    "),K("var "),P("city = cities."),F("insertAndFetch"),P("("),K("new "),T("City"),P("("),K("null"),P(", "),S('"Sunnyvale"'),P(", "),N("161_884"),P(", usa));\n"),
-      P("    "),K("return "),P("owners."),F("insertAndFetchId"),P("("),K("new "),T("Owner"),P("("),K("null"),P(", "),S('"Bob"'),P(", "),S('"Lee"'),P(", city));\n"),
+      P("    "),K("var "),P("city = cities."),F("insertAndFetch"),P("("),T("City_"),P("."),F("builder"),P("()\n"),
+      P("        ."),F("name"),P("("),S('"Sunnyvale"'),P(")."),F("population"),P("("),N("161_884"),P(")."),F("country"),P("(usa)."),F("build"),P("());\n"),
+      P("    "),K("return "),P("owners."),F("insertAndFetchId"),P("("),T("Owner_"),P("."),F("builder"),P("()\n"),
+      P("        ."),F("firstName"),P("("),S('"Bob"'),P(")."),F("lastName"),P("("),S('"Lee"'),P(")."),F("city"),P("(city)."),F("build"),P("());\n"),
       P("});\n"),
       P("\n"),
       C("// Full control when you need it: propagation, isolation, timeout, plus post-tx hooks.\n"),
@@ -657,7 +659,8 @@ const SCENES = [
       P("    ."),F("withPropagation"),P("("),T("REQUIRES_NEW"),P(")."),F("withIsolation"),P("("),T("REPEATABLE_READ"),P(")."),F("withTimeoutSeconds"),P("("),N("5"),P(");\n"),
       F("transaction"),P("(options, tx -> {\n"),
       P("    "),K("var "),P("city = cities."),F("getBy"),P("(City_.name, "),S('"Sunnyvale"'),P(");\n"),
-      P("    "),K("var "),P("ownerId = owners."),F("insertAndFetchId"),P("("),K("new "),T("Owner"),P("("),K("null"),P(", "),S('"Alice"'),P(", "),S('"Chen"'),P(", city));\n"),
+      P("    "),K("var "),P("ownerId = owners."),F("insertAndFetchId"),P("("),T("Owner_"),P("."),F("builder"),P("()\n"),
+      P("        ."),F("firstName"),P("("),S('"Alice"'),P(")."),F("lastName"),P("("),S('"Chen"'),P(")."),F("city"),P("(city)."),F("build"),P("());\n"),
       P("\n"),
       P("    "),C("// runs only after successful commit\n"),
       P("    tx."),F("onCommit"),P("(() -> events."),F("publish"),P("("),K("new "),T("OwnerCreated"),P("(ownerId)));\n"),
@@ -825,7 +828,7 @@ const PAINT_FILTERS = `<svg width="0" height="0" aria-hidden="true" focusable="f
 }</svg>`;
 
 // The plate in the agent section (see .plate in the CSS): the statement behind
-// owners.findAll(Owner_.city.name eq "Sunnyvale"), the one OWNER_GRAPH and the
+// finding the owners in Sunnyvale, the one OWNER_GRAPH and the
 // Query example show, set down the left edge line by line. Each clause that
 // names a table stands on a quarter ellipse centred on the head rule; the
 // ellipse runs out to the table it reaches, drawn strong that far and faint
@@ -859,9 +862,10 @@ function plateHtml() {
   }).join('');
   const foot = head + PLATE_REACH[PLATE_REACH.length - 1].down;
   return `<div class="plate"><svg viewBox="0 0 ${width} ${height}" role="img" ` +
-    `aria-label="owners.findAll(Owner_.city.name eq &quot;Sunnyvale&quot;) runs one SELECT statement. Its FROM clause reaches the owner table, its first INNER JOIN the city table and its second INNER JOIN the country table.">` +
+    `aria-label="Finding the owners in Sunnyvale runs one SELECT statement. Its FROM clause reaches the owner table, its first INNER JOIN the city table and its second INNER JOIN the country table.">` +
     `<rect class="pmark" x="0" y="8" width="8" height="8"/>` +
-    `<text class="pcall" x="18" y="17">owners.findAll(Owner_.city.name eq <tspan class="pq">"Sunnyvale"</tspan>)</text>` +
+    `<text class="pcall only-kotlin" x="18" y="17">owners.findAll(Owner_.city.name eq <tspan class="pq">"Sunnyvale"</tspan>)</text>` +
+    `<text class="pcall only-java" x="18" y="17">owners.findAll(where(Owner_.city.name, EQUALS, <tspan class="pq">"Sunnyvale"</tspan>))</text>` +
     `<text x="0" y="45"><tspan class="pk">SELECT</tspan> o.id, o.first_name, o.last_name, o.city_id, c.name, c.population, c.country_id, co.name</text>` +
     `<line class="prule" x1="0" y1="${head}" x2="${width}" y2="${head}"/>` +
     reaches +
