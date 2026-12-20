@@ -34,6 +34,10 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 - **Breaking:** `storm-java21` is published as `storm-java` (#972). The old coordinate relocates to the new one, so a build that still names it resolves `storm-java` with a warning.
 - The Java API builds and runs on JDK 21 or later, without `--enable-preview` (#972). The `javaPreview` option of the Gradle plugin is removed.
 
+### Fixed
+
+- The type index lists only repository interfaces. It also listed classes that implement one, Storm's own `EntityRepositoryImpl` and `ProjectionRepositoryImpl` among them, so the Spring AOT hints asked for a JDK proxy of a class, and every native image build of a Spring application warned that it could not create one.
+
 ## [1.16.1] - 2026-12-17
 
 A patch release around sealed entities and statement advice. A transaction at `REPEATABLE_READ` or higher reads a sealed entity as it was last written, a Single-Table entity is dirty-checked, a foreign key to a subtype refuses a row of another subtype, and a query caches entities as its template is configured. `@AcceptAdvice` is decided at the call site the log line names, the advice log reports a statement that runs outside the Spring transaction around it, and Kotlin 2.5 has a compiler plugin variant.

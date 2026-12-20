@@ -40,7 +40,12 @@ class TypeIndexProcessor(
                 .filterIsInstance<KSClassDeclaration>()
                 .forEach { clazz ->
                     val fqName = clazz.qualifiedName?.asString() ?: return@forEach
-                    INDEXED_SUPERTYPES.forEach { typeFqName ->
+                    INDEXED_SUPERTYPES.forEach supertypes@{ typeFqName ->
+                        // The repository index lists repository interfaces, which the runtime creates and scans; a
+                        // class that implements one, such as Storm's own implementation, is no repository to create.
+                        if (typeFqName in INDEXED_INTERFACE_TYPES && clazz.classKind != ClassKind.INTERFACE) {
+                            return@supertypes
+                        }
                         // A sealed Data interface is a type of its own: a sealed entity, or the target of a
                         // polymorphic foreign key, which the runtime and the native-image feature find through
                         // the index.

@@ -262,6 +262,24 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    void indexesRepositoryInterfacesButNotTheClassesThatImplementThem() throws Exception {
+        Path repository = tempDir.resolve("sourcepath/st/orm/repository/Repository.java");
+        Files.createDirectories(repository.getParent());
+        Files.writeString(repository, "package st.orm.repository;\n\npublic interface Repository {}\n");
+        Compilation compilation = compile("OwnerRepository.java", """
+                import st.orm.repository.Repository;
+
+                public interface OwnerRepository extends Repository {}
+
+                class OwnerRepositoryImpl implements OwnerRepository {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String index = Files.readString(compilation.classes().resolve("META-INF/storm/st.orm.repository.Repository.idx"));
+        assertTrue(index.contains("OwnerRepository\n"), "expected the repository interface in the index:\n" + index);
+        assertFalse(index.contains("OwnerRepositoryImpl"), "a class implementing a repository is no repository:\n" + index);
+    }
+
+    @Test
     void indexesTheRecordsAnnotatedGenerateMetamodelOutsideTheEntityGraph() throws Exception {
         Compilation compilation = compile("OwnerPetCount.java", """
                 import st.orm.Entity;
