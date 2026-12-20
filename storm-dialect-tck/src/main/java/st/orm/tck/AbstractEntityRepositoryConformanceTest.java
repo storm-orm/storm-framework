@@ -239,6 +239,22 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         return seen.get();
     }
 
+    /**
+     * The seeded pet type the pets a test writes refer to. Fetched before the action a test pins, so that the pinned
+     * statement is the first one the action generates.
+     */
+    private PetType seededPetType() {
+        return PreparedStatementTemplate.ORM(dataSource).entity(PetType.class).getById(1);
+    }
+
+    /**
+     * The seeded owner the pets a test writes refer to. Fetched before the action a test pins, so that the pinned
+     * statement is the first one the action generates.
+     */
+    private Owner seededOwner() {
+        return PreparedStatementTemplate.ORM(dataSource).entity(Owner.class).getById(1);
+    }
+
     @Test
     public void testInsertAndFetch() {
         var vets = PreparedStatementTemplate.ORM(dataSource).entity(Vet.class);
@@ -274,8 +290,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchCompoundPk() {
         var vetSpecialties = PreparedStatementTemplate.ORM(dataSource).entity(VetSpecialty.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_COMPOUND_PK, () -> {
-            var entity = vetSpecialties.insertAndFetch(VetSpecialty_.builder()
-                    .id(VetSpecialtyPK_.builder().vetId(1).specialtyId(2).build()).vet(null).specialty(null).build());
+            var entity = vetSpecialties.insertAndFetch(new VetSpecialty(new VetSpecialtyPK(1, 2)));
             assertEquals(1, entity.id().vetId());
             assertEquals(2, entity.id().specialtyId());
         });
@@ -289,8 +304,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var vetSpecialties = PreparedStatementTemplate.ORM(dataSource).entity(VetSpecialty.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_BATCH_COMPOUND_PK, () -> {
             var entities = vetSpecialties.insertAndFetch(List.of(
-                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(1).specialtyId(2).build()).vet(null).specialty(null).build(),
-                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(6).specialtyId(3).build()).vet(null).specialty(null).build()))
+                            new VetSpecialty(new VetSpecialtyPK(1, 2)),
+                            new VetSpecialty(new VetSpecialtyPK(6, 3))))
                     .stream().sorted(Comparator.comparingInt(a -> a.id().vetId())).toList();
             assertEquals(2, entities.size());
             assertEquals(1, entities.getFirst().id().vetId());
@@ -837,12 +852,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchWithSequence() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE, () -> {
             var entity = pets.insertAndFetch(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -856,14 +873,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmptyNew() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_NEW, () -> {
             // Asking for a sequence without naming one is the dialect's own error, not the driver's.
             var exception = assertThrows(PersistenceException.class, () -> pets.upsert(PetSequenceEmpty_.builder()
                     .id(100)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()));
             assertNull(exception.getCause(), "Exception must be raised by storm.");
         });
@@ -874,12 +893,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchWithSequenceBatch() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_BATCH, () -> {
             var entities = pets.insertAndFetch(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -897,12 +918,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchWithSequenceEmpty() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_EMPTY, () -> {
             var entity = pets.insertAndFetch(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -917,12 +940,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchWithSequenceEmptyBatch() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_EMPTY_BATCH, () -> {
             var entities = pets.insertAndFetch(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -940,13 +965,15 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchWithSequenceIgnoreAutoGenerate() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_IGNORE_AUTO_GENERATE, () -> {
             pets.insert(Pet_.builder()
                     .id(100)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build(), true);
             var entity = pets.getById(100);
             assertNotNull(entity.id());
@@ -962,12 +989,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequence() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE, () -> {
             pets.insert(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(Pet::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -983,12 +1012,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceEmpty() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY, () -> {
             pets.insert(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(PetSequenceEmpty::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -1004,13 +1035,15 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceEmptyIgnoreAutoGenerate() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_IGNORE_AUTO_GENERATE, () -> {
             pets.insert(PetSequenceEmpty_.builder()
                     .id(100)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build(), true);
             var entity = pets.getById(100);
             assertNotNull(entity.id());
@@ -1026,14 +1059,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceEmptyIgnoreAutoGenerateBatch() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_IGNORE_AUTO_GENERATE_BATCH, () -> {
             var ids = List.of(100, 101);
             pets.insert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).toList(), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1051,14 +1086,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceEmptyIgnoreAutoGenerateStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_IGNORE_AUTO_GENERATE_STREAM, () -> {
             var ids = List.of(100, 101);
             pets.insert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1076,12 +1113,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceEmptyStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_STREAM, () -> {
             pets.insert(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(PetSequenceEmpty::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1100,14 +1139,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceIgnoreAutoGenerateBatch() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_IGNORE_AUTO_GENERATE_BATCH, () -> {
             var ids = List.of(100, 101);
             pets.insert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).toList(), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1125,14 +1166,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceIgnoreAutoGenerateStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_IGNORE_AUTO_GENERATE_STREAM, () -> {
             var ids = List.of(100, 101);
             pets.insert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1150,12 +1193,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertWithSequenceStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_STREAM, () -> {
             pets.insert(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(Pet::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1174,12 +1219,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchWithSequence() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE, () -> {
             var entity = pets.upsertAndFetch(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -1194,12 +1241,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchWithSequenceBatch() {
         assumeTrue(supportsSequences() && supportsBatchUpsertAndFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE_BATCH, () -> {
             var entities = pets.upsertAndFetch(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -1217,12 +1266,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchWithSequenceEmpty() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE_EMPTY, () -> {
             var entity = pets.upsertAndFetch(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -1237,12 +1288,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchWithSequenceEmptyBatch() {
         assumeTrue(supportsSequences() && supportsBatchUpsertAndFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE_EMPTY_BATCH, () -> {
             var entities = pets.upsertAndFetch(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -1260,12 +1313,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequence() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE, () -> {
             pets.upsert(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(Pet::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -1281,12 +1336,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmpty() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY, () -> {
             pets.upsert(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(PetSequenceEmpty::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -1302,14 +1359,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmptyExisting() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_EXISTING, () -> {
             var id = 1;
             pets.upsert(PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             var entity = pets.getById(id);
             assertEquals(id, entity.id());
@@ -1325,14 +1384,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmptyExistingBatch() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_EXISTING_BATCH, () -> {
             var ids = List.of(1, 2);
             pets.upsert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).toList());
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1350,14 +1411,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmptyExistingStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_EXISTING_STREAM, () -> {
             var ids = List.of(1, 2);
             pets.upsert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()));
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1375,6 +1438,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmptyNewBatch() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_NEW_BATCH, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
@@ -1382,8 +1447,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType_.builder().id(1).name(null).build())
-                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                            .type(type)
+                            .owner(owner)
                             .build()).toList()));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1394,6 +1459,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmptyNewStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_NEW_STREAM, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
@@ -1401,8 +1468,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType_.builder().id(1).name(null).build())
-                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                            .type(type)
+                            .owner(owner)
                             .build())));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1413,12 +1480,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceEmptyStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_STREAM, () -> {
             pets.upsert(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(PetSequenceEmpty::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1437,14 +1506,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceExisting() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EXISTING, () -> {
             var id = 1;
             pets.upsert(Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build());
             var entity = pets.getById(id);
             assertEquals(id, entity.id());
@@ -1460,14 +1531,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceExistingBatch() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EXISTING_BATCH, () -> {
             var ids = List.of(1, 2);
             pets.upsert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).toList());
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1485,14 +1558,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceExistingStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EXISTING_STREAM, () -> {
             var ids = List.of(1, 2);
             pets.upsert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()));
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1510,6 +1585,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceNew() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_NEW, () -> {
             var id = 100;
             var e = assertThrows(PersistenceException.class, () ->
@@ -1517,8 +1594,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType_.builder().id(1).name(null).build())
-                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                            .type(type)
+                            .owner(owner)
                             .build()));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1529,6 +1606,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceNewBatch() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_NEW_BATCH, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
@@ -1536,8 +1615,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType_.builder().id(1).name(null).build())
-                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                            .type(type)
+                            .owner(owner)
                             .build()).toList()));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1548,6 +1627,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceNewStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_NEW_STREAM, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
@@ -1555,8 +1636,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType_.builder().id(1).name(null).build())
-                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                            .type(type)
+                            .owner(owner)
                             .build())));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1567,12 +1648,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertWithSequenceStream() {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_STREAM, () -> {
             pets.upsert(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType_.builder().id(1).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .type(type)
+                    .owner(owner)
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(Pet::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1719,11 +1802,13 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchWithSequenceExisting() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var inserted = pets.insertAndFetch(Pet_.builder()
                 .name("Buddy")
                 .birthDate(LocalDate.of(2020, 1, 1))
-                .type(PetType_.builder().id(1).name(null).build())
-                .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                .type(type)
+                .owner(owner)
                 .build());
         assertNotNull(inserted.id());
         // The key is no longer the sequence default, so the upsert has to route to an update.
@@ -1736,17 +1821,19 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchWithSequenceExistingBatch() {
         assumeTrue(supportsSequences() && supportsBatchUpsertAndFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var insertedIds = pets.insertAndFetchIds(List.of(
                 Pet_.builder().name("Buddy").birthDate(LocalDate.of(2020, 1, 1))
-                        .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build(),
+                        .type(type).owner(owner).build(),
                 Pet_.builder().name("Rex").birthDate(LocalDate.of(2020, 2, 1))
-                        .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build()));
+                        .type(type).owner(owner).build()));
         assertEquals(2, insertedIds.size());
         var updated = pets.upsertAndFetch(List.of(
                         Pet_.builder().id(insertedIds.get(0)).name("Max").birthDate(LocalDate.of(2020, 1, 1))
-                                .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build(),
+                                .type(type).owner(owner).build(),
                         Pet_.builder().id(insertedIds.get(1)).name("Bella").birthDate(LocalDate.of(2020, 2, 1))
-                                .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build()))
+                                .type(type).owner(owner).build()))
                 .stream().sorted(Comparator.comparingInt(Pet::id)).toList();
         assertEquals(2, updated.size());
         assertEquals("Max", updated.get(0).name());
@@ -1757,11 +1844,13 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchWithSequenceRefusedWhenUnsupported() {
         assumeTrue(supportsSequences() && !supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
+        var type = seededPetType();
+        var owner = seededOwner();
         var exception = assertThrows(PersistenceException.class, () -> pets.insertAndFetch(Pet_.builder()
                 .name("Buddy")
                 .birthDate(LocalDate.of(2020, 1, 1))
-                .type(PetType_.builder().id(1).name(null).build())
-                .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                .type(type)
+                .owner(owner)
                 .build()));
         assertNull(exception.getCause(), "Exception must be raised by storm.");
     }

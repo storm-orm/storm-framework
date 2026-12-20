@@ -7,17 +7,20 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import st.orm.Metamodel;
 import st.orm.PersistenceException;
+import st.orm.Ref;
 import st.orm.core.model.Address;
-import st.orm.core.model.Address_;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
@@ -208,25 +211,23 @@ public class MetamodelHelperTest {
     @Test
     public void testOfGetValueForeignKeyField() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner");
-        Owner owner = Owner_.builder().id(10).firstName("John").lastName("Doe")
-                .address(Address_.builder().address(null).build()).build();
-        Pet pet = Pet_.builder().id(1).owner(owner).name(null).birthDate(null).type(null).build();
+        Owner owner = owner(10, "John", "Doe");
+        Pet pet = pet(1, owner);
         assertEquals(owner, model.getValue(pet));
     }
 
     @Test
     public void testOfGetValueNestedField() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner.firstName");
-        Owner owner = Owner_.builder().id(10).firstName("Jane").lastName("Doe")
-                .address(Address_.builder().address(null).build()).build();
-        Pet pet = Pet_.builder().id(1).owner(owner).name(null).birthDate(null).type(null).build();
+        Owner owner = owner(10, "Jane", "Doe");
+        Pet pet = pet(1, owner);
         assertEquals("Jane", model.getValue(pet));
     }
 
     @Test
     public void testOfGetValueNullIntermediateReturnsNull() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner.firstName");
-        Pet pet = Pet_.builder().id(1).owner(null).name(null).birthDate(null).type(null).build();
+        Pet pet = pet(1, null);
         assertEquals(null, model.getValue(pet));
     }
 
@@ -251,46 +252,33 @@ public class MetamodelHelperTest {
     @Test
     public void testOfIsIdenticalForSameReference() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner");
-        Owner shared = Owner_.builder().id(1).firstName("F").lastName("L")
-                .address(Address_.builder().address(null).build()).build();
-        Pet petA = Pet_.builder().id(1).owner(shared).name(null).birthDate(null).type(null).build();
-        Pet petB = Pet_.builder().id(2).owner(shared).name(null).birthDate(null).type(null).build();
+        Owner shared = owner(1, "F", "L");
+        Pet petA = pet(1, shared);
+        Pet petB = pet(2, shared);
         assertTrue(model.isIdentical(petA, petB));
     }
 
     @Test
     public void testOfIsIdenticalFalseForDifferentReferences() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner");
-        Pet petA = Pet_.builder().id(1).owner(
-                Owner_.builder().id(1).firstName("F").lastName("L")
-                        .address(Address_.builder().address(null).build()).build()).name(null).birthDate(null).type(null).build();
-        Pet petB = Pet_.builder().id(2).owner(
-                Owner_.builder().id(1).firstName("F").lastName("L")
-                        .address(Address_.builder().address(null).build()).build()).name(null).birthDate(null).type(null).build();
+        Pet petA = pet(1, owner(1, "F", "L"));
+        Pet petB = pet(2, owner(1, "F", "L"));
         assertFalse(model.isIdentical(petA, petB));
     }
 
     @Test
     public void testOfIsSameForForeignKeyComparesById() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner");
-        Pet petA = Pet_.builder().id(1).owner(
-                Owner_.builder().id(10).firstName("A").lastName("B")
-                        .address(Address_.builder().address(null).build()).build()).name(null).birthDate(null).type(null).build();
-        Pet petB = Pet_.builder().id(2).owner(
-                Owner_.builder().id(10).firstName("C").lastName("D")
-                        .address(Address_.builder().address(null).build()).build()).name(null).birthDate(null).type(null).build();
+        Pet petA = pet(1, owner(10, "A", "B"));
+        Pet petB = pet(2, owner(10, "C", "D"));
         assertTrue(model.isSame(petA, petB));
     }
 
     @Test
     public void testOfIsSameFalseForDifferentForeignKeys() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner");
-        Pet petA = Pet_.builder().id(1).owner(
-                Owner_.builder().id(10).firstName("A").lastName("B")
-                        .address(Address_.builder().address(null).build()).build()).name(null).birthDate(null).type(null).build();
-        Pet petB = Pet_.builder().id(2).owner(
-                Owner_.builder().id(20).firstName("A").lastName("B")
-                        .address(Address_.builder().address(null).build()).build()).name(null).birthDate(null).type(null).build();
+        Pet petA = pet(1, owner(10, "A", "B"));
+        Pet petB = pet(2, owner(20, "A", "B"));
         assertFalse(model.isSame(petA, petB));
     }
 
@@ -393,8 +381,7 @@ public class MetamodelHelperTest {
 
     @Test
     public void testEntityIdForOwner() {
-        Owner owner = Owner_.builder().id(7).firstName("John").lastName("Doe")
-                .address(Address_.builder().address(null).build()).build();
+        Owner owner = owner(7, "John", "Doe");
         assertEquals(7, owner.id());
     }
 
@@ -413,7 +400,7 @@ public class MetamodelHelperTest {
 
     @Test
     public void testEntityIdForPet() {
-        Pet pet = Pet_.builder().id(99).name(null).birthDate(null).type(null).build();
+        Pet pet = pet(99, null);
         assertEquals(99, pet.id());
     }
 
@@ -467,10 +454,9 @@ public class MetamodelHelperTest {
     public void testKeyDelegateIsIdentical() {
         Metamodel<Pet, Object> model = Metamodel.of(Pet.class, "owner");
         Metamodel.Key<Pet, Object> key = Metamodel.key(model);
-        Owner shared = Owner_.builder().id(1).firstName("F").lastName("L")
-                .address(Address_.builder().address(null).build()).build();
-        Pet petA = Pet_.builder().id(1).owner(shared).name(null).birthDate(null).type(null).build();
-        Pet petB = Pet_.builder().id(2).owner(shared).name(null).birthDate(null).type(null).build();
+        Owner shared = owner(1, "F", "L");
+        Pet petA = pet(1, shared);
+        Pet petB = pet(2, shared);
         assertTrue(key.isIdentical(petA, petB));
     }
 
@@ -493,5 +479,24 @@ public class MetamodelHelperTest {
         Metamodel<City, ?> model = Metamodel.of(City.class, "name");
         Metamodel.Key<City, ?> key = Metamodel.key(model);
         assertEquals(model.toString(), key.toString());
+    }
+
+    private static Owner owner(int id, String firstName, String lastName) {
+        return Owner_.builder()
+                .id(id)
+                .firstName(firstName)
+                .lastName(lastName)
+                .address(new Address("638 Cardinal Ave.", new City(1, "Sun Paririe")))
+                .build();
+    }
+
+    private static Pet pet(int id, @Nullable Owner owner) {
+        return Pet_.builder()
+                .id(id)
+                .name("Leo")
+                .birthDate(LocalDate.of(2020, 9, 7))
+                .type(Ref.of(PetType.class, 0))
+                .owner(owner)
+                .build();
     }
 }

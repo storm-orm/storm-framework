@@ -24,7 +24,6 @@ import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Version;
 import st.orm.core.model.City;
-import st.orm.core.model.City_;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -89,13 +88,15 @@ public class EmbeddedConverterIntegrationTest {
 
     @Test
     void testInsertWithConverterOnEmbeddedComponentField() {
-        var owners = ORMTemplate.of(dataSource).entity(OwnerWithEmbeddedConverter.class);
+        var orm = ORMTemplate.of(dataSource);
+        var owners = orm.entity(OwnerWithEmbeddedConverter.class);
+        var city = orm.entity(City.class).getById(1);
         var owner = EmbeddedConverterIntegrationTest_.OwnerWithEmbeddedConverter_.builder()
                 .firstName("Ada")
                 .lastName("Lovelace")
                 .address(EmbeddedConverterIntegrationTest_.AddressWithConverter_.builder()
                         .street(new Street("42 Converter Lane"))
-                        .city(City_.builder().id(1).name(null).build())
+                        .city(city)
                         .build())
                 .telephone("6085551749")
                 .version(0)
@@ -112,10 +113,12 @@ public class EmbeddedConverterIntegrationTest {
 
     @Test
     void testWhereOnConverterInEmbeddedComponentConvertsTheValue() {
-        var owners = ORMTemplate.of(dataSource).entity(OwnerWithEmbeddedConverter.class);
+        var orm = ORMTemplate.of(dataSource);
+        var owners = orm.entity(OwnerWithEmbeddedConverter.class);
+        var city = orm.entity(City.class).getById(1);
         var address = EmbeddedConverterIntegrationTest_.AddressWithConverter_.builder()
                 .street(new Street("42 Converter Lane"))
-                .city(City_.builder().id(1).name(null).build())
+                .city(city)
                 .build();
         var inserted = owners.insertAndFetch(EmbeddedConverterIntegrationTest_.OwnerWithEmbeddedConverter_.builder()
                 .firstName("Ada")

@@ -57,19 +57,16 @@ import st.orm.SqlTemplateException;
 import st.orm.TemporalType;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
-import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
-import st.orm.core.model.PetType_;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Specialty;
 import st.orm.core.model.Vet;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
 import st.orm.core.model.VetSpecialtyPK_;
-import st.orm.core.model.VetSpecialty_;
 import st.orm.core.model.Vet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
@@ -399,11 +396,12 @@ public class TemplatePreparedStatementIntegrationTest {
                 DELETE x
                 FROM visit x
                 WHERE x.id = ?""";
+        var visit = ORMTemplate.of(dataSource).entity(Visit.class).getById(1);
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             try (var ignore = ORMTemplate.of(dataSource).query(raw("""
                     DELETE \0
                     FROM \0
-                    WHERE \0""", Visit.class, from(Visit.class, "x", true), where(Visit_.builder().id(1).visitDate(null).pet(null).build()))).prepare()) {
+                    WHERE \0""", Visit.class, from(Visit.class, "x", true), where(visit))).prepare()) {
                 Assertions.fail("Should not reach here");
             } catch (PersistenceException ignore) {
                 // Not supported in H2.
@@ -427,11 +425,12 @@ public class TemplatePreparedStatementIntegrationTest {
             DELETE v
             FROM visit v
             WHERE v.id = ?""";
+        var visit = ORMTemplate.of(dataSource).entity(Visit.class).getById(1);
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             try (var ignore = ORMTemplate.of(dataSource).query(raw("""
                     DELETE \0
                     FROM \0
-                    WHERE \0""", Visit.class, Visit.class, where(Visit_.builder().id(1).visitDate(null).pet(null).build()))).prepare()) {
+                    WHERE \0""", Visit.class, Visit.class, where(visit))).prepare()) {
                 Assertions.fail("Should not reach here");
             } catch (PersistenceException ignore) {
                 // Delete statements with alias are supported by many databases, but not by H2.
@@ -442,11 +441,12 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testDeleteWithWrongType() {
         // DELETE Visit but FROM Pet is a type mismatch; should throw SqlTemplateException.
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
         PersistenceException e = assertThrows(PersistenceException.class, () -> {
             try (var query = ORMTemplate.of(dataSource).query(raw("""
                     DELETE \0
                     FROM \0
-                    WHERE \0""", Visit.class, Pet.class, where(Pet_.builder().id(1).name(null).birthDate(null).type(null).build()))).prepare()) {
+                    WHERE \0""", Visit.class, Pet.class, where(pet))).prepare()) {
                 query.executeUpdate();
             }
         });
@@ -459,11 +459,12 @@ public class TemplatePreparedStatementIntegrationTest {
                 DELETE f
                 FROM visit f
                 WHERE f.id = ?""";
+        var visit = ORMTemplate.of(dataSource).entity(Visit.class).getById(1);
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             try (var ignore = ORMTemplate.of(dataSource).query(raw("""
                     DELETE \0
                     FROM \0
-                    WHERE \0""", Visit.class, from(Visit.class, "f", false), where(Visit_.builder().id(1).visitDate(null).pet(null).build()))).prepare()) {
+                    WHERE \0""", Visit.class, from(Visit.class, "f", false), where(visit))).prepare()) {
                 Assertions.fail("Should not reach here");
             } catch (PersistenceException ignore) {
                 // Delete statements with alias are supported by many databases, but not by H2.
@@ -479,11 +480,12 @@ public class TemplatePreparedStatementIntegrationTest {
             FROM visit v
             INNER JOIN pet p ON v.pet_id = p.id
             WHERE p.owner_id = ?""";
+        var owner = ORMTemplate.of(dataSource).entity(Owner.class).getById(1);
         observe(sql -> assertEquals(expectedSql, sql.statement()), () -> {
             try (var ignore = ORMTemplate.of(dataSource).query(raw("""
                     DELETE \0
                     FROM \0
-                    WHERE \0""", Visit.class, from(Visit.class, true), where(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()))).prepare()) {
+                    WHERE \0""", Visit.class, from(Visit.class, true), where(owner))).prepare()) {
                 Assertions.fail("Should not reach here");
             } catch (PersistenceException ignore) {
                 // Not supported in H2.
@@ -494,7 +496,8 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testSingleInsert() {
         // Insert a new visit for pet 1 (Leo) and verify it can be retrieved by description.
-        Visit visit = new Visit(LocalDate.now(), "test", Pet_.builder().id(1).name(null).birthDate(null).type(null).build());
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
+        Visit visit = new Visit(LocalDate.now(), "test", pet);
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 INSERT INTO \0
                 VALUES \0""", Visit.class, values(visit))).prepare()) {
@@ -516,10 +519,11 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testSingleInsertTypeMismatch() {
         // INSERT INTO Visit but values() contains a Pet; type mismatch should throw SqlTemplateException.
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
         var e = assertThrows(PersistenceException.class, () ->{
             try (var query = ORMTemplate.of(dataSource).query(raw("""
                     INSERT INTO \0
-                    VALUES \0""", Visit.class, values(Pet_.builder().id(1).name(null).birthDate(null).type(null).build()))).prepare()) {
+                    VALUES \0""", Visit.class, values(pet))).prepare()) {
                 query.executeUpdate();
             }
         });
@@ -530,7 +534,8 @@ public class TemplatePreparedStatementIntegrationTest {
     public void testSingleInsertMissingInsertType() {
         // INSERT INTO plain "visit" string (no type reference) with values(); framework cannot
         // resolve the table type for column mapping, so it throws SqlTemplateException.
-        Visit visit = new Visit(LocalDate.now(), "test", Pet_.builder().id(1).name(null).birthDate(null).type(null).build());
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
+        Visit visit = new Visit(LocalDate.now(), "test", pet);
         var e = assertThrows(PersistenceException.class, () ->{
             try (var query = ORMTemplate.of(dataSource).query(raw("""
                     INSERT INTO visit
@@ -544,8 +549,9 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testMultiInsert() {
         // Insert 2 visits using separate values() placeholders; verify both are retrievable.
-        Visit visit1 = new Visit(LocalDate.now(), "test1", Pet_.builder().id(1).name(null).birthDate(null).type(null).build());
-        Visit visit2 = new Visit(LocalDate.now(), "test2", Pet_.builder().id(1).name(null).birthDate(null).type(null).build());
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
+        Visit visit1 = new Visit(LocalDate.now(), "test1", pet);
+        Visit visit2 = new Visit(LocalDate.now(), "test2", pet);
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 INSERT INTO \0
                 VALUES \0, \0""", insert(Visit.class), values(visit1), values(visit2))).prepare()) {
@@ -567,8 +573,9 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testListInsert() {
         // Insert 2 visits using a single values() with varargs; verify both are retrievable.
-        Visit visit1 = new Visit(LocalDate.now(), "test1", Pet_.builder().id(1).name(null).birthDate(null).type(null).build());
-        Visit visit2 = new Visit(LocalDate.now(), "test2", Pet_.builder().id(1).name(null).birthDate(null).type(null).build());
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
+        Visit visit1 = new Visit(LocalDate.now(), "test1", pet);
+        Visit visit2 = new Visit(LocalDate.now(), "test2", pet);
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 INSERT INTO \0
                 VALUES \0""", Visit.class, values(visit1, visit2))).prepare()) {
@@ -590,10 +597,11 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testInsertInlined() {
         // Insert an owner with an inlined Address component and verify retrieval by first_name.
+        var city = ORMTemplate.of(dataSource).entity(City.class).getById(1);
         Owner owner = Owner_.builder()
                 .firstName("John")
                 .lastName("Doe")
-                .address(new Address("271 University Ave", City_.builder().id(1).name(null).build()))
+                .address(new Address("271 University Ave", city))
                 .telephone("1234567890")
                 .build();
         try (var query = ORMTemplate.of(dataSource).query(raw("""
@@ -680,10 +688,11 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testSelectWhereCompoundPk() {
         // Vet 2, specialty 1 exists in data.sql (vet_specialty). Exactly 1 row should match.
+        var vetSpecialty = ORMTemplate.of(dataSource).entity(VetSpecialty.class).getById(new VetSpecialtyPK(2, 1));
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 SELECT \0
                 FROM \0
-                WHERE \0""", VetSpecialty.class, VetSpecialty.class, where(VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(2).specialtyId(1).build()).vet(null).specialty(null).build()))).prepare();
+                WHERE \0""", VetSpecialty.class, VetSpecialty.class, where(vetSpecialty))).prepare();
              var stream = query.getResultStream(VetSpecialty.class)) {
             assertEquals(1, stream.count());
         }
@@ -692,11 +701,12 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testSelectWhereCompoundPks() {
         // Filtering by 2 compound PKs: (vet=2,spec=1) and (vet=3,spec=2). Both exist in data.sql.
+        var vetSpecialties = ORMTemplate.of(dataSource).entity(VetSpecialty.class)
+                .findAllById(List.of(new VetSpecialtyPK(2, 1), new VetSpecialtyPK(3, 2)));
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 SELECT \0
                 FROM \0
-                WHERE \0""", VetSpecialty.class, VetSpecialty.class, where(List.of(VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(2).specialtyId(1).build()).vet(null).specialty(null).build(),
-                VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(3).specialtyId(2).build()).vet(null).specialty(null).build())))).prepare();
+                WHERE \0""", VetSpecialty.class, VetSpecialty.class, where(vetSpecialties))).prepare();
              var stream = query.getResultStream(VetSpecialty.class)) {
             assertEquals(2, stream.count());
         }
@@ -730,7 +740,7 @@ public class TemplatePreparedStatementIntegrationTest {
         var list = ORMTemplate.of(dataSource).query(raw("""
                 SELECT \0
                 FROM \0
-                WHERE \0""", VetSpecialtyRefPk.class, VetSpecialtyRefPk.class, where(Ref.of(Vet_.builder().id(2).firstName(null).lastName(null).build()))))
+                WHERE \0""", VetSpecialtyRefPk.class, VetSpecialtyRefPk.class, where(Ref.of(Vet.class, 2))))
             .getResultList(VetSpecialtyRefPk.class);
         assertEquals(1, list.size());
     }
@@ -740,7 +750,7 @@ public class TemplatePreparedStatementIntegrationTest {
         // A primary key that is a reference identifies the row by the key the reference carries, so a repository
         // lookup binds that key rather than the reference object.
         var row = ORMTemplate.of(dataSource).entity(VetSpecialtyRefPk.class)
-                .getById(Ref.of(Vet_.builder().id(2).firstName(null).lastName(null).build()));
+                .getById(Ref.of(Vet_.builder().id(2).firstName("Helen").lastName("Leary").build()));
         assertEquals(2, row.id().id());
     }
 
@@ -851,11 +861,11 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testSingleUpdate() {
         // Rename pet 1 (Leo) to "Leona" and verify the update took effect.
-        var update = Pet_.builder().id(1).name(null).birthDate(null).type(null).build();
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 UPDATE \0
                 SET name = \0
-                WHERE \0""", Pet.class, "Leona", where(update))).prepare()) {
+                WHERE \0""", Pet.class, "Leona", where(pet))).prepare()) {
             assertEquals(1, query.executeUpdate());
         }
         try (var query = ORMTemplate.of(dataSource).query(raw("""
@@ -869,11 +879,11 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testSingleUpdateMetamodel() {
         // Same as testSingleUpdate but using Pet_.name metamodel path for the SET clause.
-        var update = Pet_.builder().id(1).name(null).birthDate(null).type(null).build();
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 UPDATE \0
                 SET \0 = \0
-                WHERE \0""", Pet.class, Pet_.name, "Leona", where(update))).prepare()) {
+                WHERE \0""", Pet.class, Pet_.name, "Leona", where(pet))).prepare()) {
             assertEquals(1, query.executeUpdate());
         }
         try (var query = ORMTemplate.of(dataSource).query(raw("""
@@ -887,7 +897,8 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testUpdateSetWhere() {
         // Full entity update using set() and where() template helpers. Renames pet 1 to "Leona".
-        var update = new Pet(1, "Leona", LocalDate.now(), Ref.of(PetType_.builder().id(1).name(null).build()), Owner_.builder().id(1).firstName(null).lastName(null).address(null).build());
+        var owner = ORMTemplate.of(dataSource).entity(Owner.class).getById(1);
+        var update = new Pet(1, "Leona", LocalDate.now(), Ref.of(PetType.class, 1), owner);
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 UPDATE \0
                 SET \0
@@ -908,7 +919,7 @@ public class TemplatePreparedStatementIntegrationTest {
         // Pet type is set to id=0 (cat), and name changed to "Leona".
         var update = Pet_.builder(petRepository.findById(1))
                 .name("Leona")
-                .type(Ref.of(PetType_.builder().id(1).name(null).build())).build();
+                .type(Ref.of(PetType.class, 1)).build();
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 UPDATE \0
                 SET \0
@@ -941,11 +952,13 @@ public class TemplatePreparedStatementIntegrationTest {
     public void testUpdateSetWhereWithAliasAndUpdatableType() {
         // PetWithUpdatable has @Persist(updatable = false) on birthDate, so birth_date is not updated.
         // Verify name changes to "Leona" but birthDate remains 2020-09-07 (Leo's original date).
+        var orm = ORMTemplate.of(dataSource);
+        var pet = orm.entity(Pet.class).getById(1);
         var update = TemplatePreparedStatementIntegrationTest_.PetWithUpdatable_.builder()
                 .id(1)
                 .name("Leona")
-                .petType(PetType_.builder().id(2).name(null).build())
-                .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                .petType(orm.entity(PetType.class).getById(2))
+                .owner(orm.entity(Owner.class).getById(1))
                 .birthDate(null).build();
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 UPDATE \0
@@ -959,7 +972,7 @@ public class TemplatePreparedStatementIntegrationTest {
                   INNER JOIN \0 ON p.type_id = pt.id
                   LEFT OUTER JOIN \0 ON p.owner_id = o.id
                   LEFT OUTER JOIN \0 ON o.city_id = c.id
-                WHERE \0""", Pet.class, table(Pet.class, "p"), table(PetType.class, "pt"), table(Owner.class, "o"), table(City.class, "c"), where(Pet_.builder().id(1).name(null).birthDate(null).type(null).build()))).prepare()) {
+                WHERE \0""", Pet.class, table(Pet.class, "p"), table(PetType.class, "pt"), table(Owner.class, "o"), table(City.class, "c"), where(pet))).prepare()) {
             var result = query.getSingleResult(Pet.class);
             assertEquals("Leona", result.name());
             assertEquals(LocalDate.of(2020, 9, 7), result.birthDate());
@@ -971,6 +984,7 @@ public class TemplatePreparedStatementIntegrationTest {
     public void testUpdateSetWhereWithAliasClash() {
         // When user-specified aliases ("o", "c") clash with auto-generated ones for Pet's
         // FK expansion (owner, city), the framework should suffix auto-aliases (o1, c1).
+        var pet = ORMTemplate.of(dataSource).entity(Pet.class).getById(1);
         String expectedSql = """
                 SELECT p.id, p.name, p.birth_date, p.type_id, p.owner_id, o1.first_name, o1.last_name, o1.address, o1.city_id, c1.name, o1.telephone, o1.version
                 FROM pet p
@@ -985,7 +999,7 @@ public class TemplatePreparedStatementIntegrationTest {
                     FROM \0
                     INNER JOIN \0 ON \0.owner_id = o.id
                     INNER JOIN \0 ON o.city_id = c.id
-                    WHERE \0""", Pet.class, Pet.class, table(Owner.class, "o"), Pet.class, table(City.class, "c"), where(Pet_.builder().id(1).name(null).birthDate(null).type(null).build()))).prepare()){
+                    WHERE \0""", Pet.class, Pet.class, table(Owner.class, "o"), Pet.class, table(City.class, "c"), where(pet))).prepare()){
                 var result = query.getSingleResult(Pet.class);
                 assertEquals("Leo", result.name());
                 assertEquals(0, result.type().id());
@@ -996,12 +1010,15 @@ public class TemplatePreparedStatementIntegrationTest {
     @Test
     public void testUpdateSetWhereWithAliasAndTypeMismatch() {
         // UPDATE Pet.class but set(PetWithUpdatable) is a different type; should throw SqlTemplateException.
+        var orm = ORMTemplate.of(dataSource);
+        var petType = orm.entity(PetType.class).getById(2);
+        var owner = orm.entity(Owner.class).getById(1);
         var e = assertThrows(PersistenceException.class, () -> {
             var update = TemplatePreparedStatementIntegrationTest_.PetWithUpdatable_.builder()
                     .id(1)
                     .name("Leona")
-                    .petType(PetType_.builder().id(2).name(null).build())
-                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                    .petType(petType)
+                    .owner(owner)
                     .birthDate(null).build();
             try (var query = ORMTemplate.of(dataSource).query(raw("""
                     UPDATE \0
@@ -1026,11 +1043,12 @@ public class TemplatePreparedStatementIntegrationTest {
     public void testUpdateSetWhereWithAliasAndUpdatableTypeWithoutPersist() {
         // PetWithoutPersist has @Persist(updatable = false) on birthDate but no @Persist on petType FK.
         // Without @Persist, FK columns default to updatable; so type_id should be updated to 2.
+        var orm = ORMTemplate.of(dataSource);
         var update = TemplatePreparedStatementIntegrationTest_.PetWithoutPersist_.builder()
                 .id(1)
                 .name("Leona")
-                .petType(PetType_.builder().id(2).name(null).build())
-                .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
+                .petType(orm.entity(PetType.class).getById(2))
+                .owner(orm.entity(Owner.class).getById(1))
                 .birthDate(null).build();
         try (var query = ORMTemplate.of(dataSource).query(raw("""
                 UPDATE \0

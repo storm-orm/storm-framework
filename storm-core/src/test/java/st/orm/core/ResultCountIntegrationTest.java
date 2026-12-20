@@ -34,7 +34,6 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Pageable;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
-import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
@@ -74,8 +73,9 @@ public class ResultCountIntegrationTest {
     @Test
     public void testCountWithWhere() {
         var orm = ORMTemplate.of(dataSource);
+        var owner = orm.entity(Owner.class).getById(1);
         var filtered = orm.selectFrom(Pet.class)
-                .where(Pet_.owner, Owner_.builder().id(1).firstName(null).lastName(null).address(null).build());
+                .where(Pet_.owner, owner);
         assertEquals(filtered.getResultList().size(), filtered.getResultCount());
     }
 
