@@ -640,3 +640,100 @@ orm.entity(Owner.class)
 </Tabs>
 
 The entity keeps one field for the name, which the query selects with its accents for display; the folded column stays out of every SELECT and INSERT, and the writes pay for the folding once per row.
+
+## Stemming and Relevance: the Database's Own Full-Text Search
+
+`search` matches each word as literal text: it does not stem, so `run` does not find "running", and it does not rank by relevance or tolerate typos. Most databases have a full-text search of their own that stems or ranks. Storm offers no match form for it, because what a full-text match finds depends on the database in ways the code would not show:
+
+| | PostgreSQL | MySQL, MariaDB | Oracle |
+|---|---|---|---|
+| `run` finds "running" | Yes, per language configuration | No | With the `$` operator |
+| Words of the input | All must match | Any may match | Read as one phrase unless joined with `AND` |
+| Without its index | Matches, reading every row | The statement fails | The statement fails |
+| A transaction finds the rows it wrote | Yes | Not before it commits | Not before the index synchronizes |
+
+The predicate of each composes with a query as it is: write it as a template in `where`, next to other conditions, joins, paging and scrolling.
+
+### PostgreSQL
+
+Index the text for one text search configuration, here `english`:
+
+```sql
+CREATE INDEX owner_bio_fts ON owner USING GIN (to_tsvector('english', bio));
+```
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val owners = orm.entity(Owner::class)
+    .select()
+    .where(sql { "to_tsvector('english', ${Owner_.bio}) @@ websearch_to_tsquery('english', $input)" })
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+List<Owner> owners = orm.entity(Owner.class)
+    .select()
+    .where(sql("to_tsvector('english', ${Owner_.bio}) @@ websearch_to_tsquery('english', ${input})"))
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+- **Name the configuration in the query as the index names it.** `to_tsvector(bio)` without it does not use the index, even where the default configuration is the same one.
+- **`websearch_to_tsquery` reads the input as a search box receives it:** every word must match, a quoted phrase matches as a phrase, and `-word` excludes rows. Operators and quotes in the input never cause a syntax error, which they do with `to_tsquery`.
+- **Relevance:** order by `ts_rank(to_tsvector('english', bio), websearch_to_tsquery('english', ?))`.
+
+### MySQL and MariaDB
+
+A `FULLTEXT` index on exactly the columns the predicate names:
+
+```sql
+ALTER TABLE owner ADD FULLTEXT INDEX owner_bio_ft (bio);
+```
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+.where(sql { "MATCH(${Owner_.bio}) AGAINST($input IN NATURAL LANGUAGE MODE)" })
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+.where(sql("MATCH(${Owner_.bio}) AGAINST(${input} IN NATURAL LANGUAGE MODE)"))
+```
+
+</TabItem>
+</Tabs>
+
+- **Natural language mode reads the input as plain words**, so it takes what the box received without a syntax error; any word may match. Boolean mode requires a word with `+`, but reads the input's own operators, so typed input can fail the statement.
+- **No stemming:** `runs` finds "runs", not "running".
+- **Short words and stop words match nothing:** words under three characters (`innodb_ft_min_token_size`) and words such as "the".
+- **The index sees committed rows only.** A transaction that inserts a row and then searches for it does not find it until it commits.
+- **Without the index, the statement fails.**
+
+### Oracle
+
+Oracle Text, which the slim container images leave out. Create the index with `SYNC (ON COMMIT)`: without it, a committed row is found only after `CTX_DDL.SYNC_INDEX` runs.
+
+```sql
+CREATE INDEX owner_bio_ctx ON owner(bio) INDEXTYPE IS CTXSYS.CONTEXT PARAMETERS ('SYNC (ON COMMIT)');
+```
+
+The predicate is `CONTAINS(bio, ?) > 0`. Its query has a language of its own, in which two plain words are a phrase and `(` is a syntax error: put each word of the input in braces and join them with `AND`, as `{kennel} AND {years}`. `$run` stems; `SCORE(1)`, with the label `1` passed as the third argument of `CONTAINS`, ranks.
+
+### SQL Server
+
+Full-Text Search is a component of its own, `mssql-server-fts` on Linux, which the SQL Server container image does not include. With it installed, a full-text catalog and a full-text index on the table serve the `CONTAINS` and `FREETEXT` predicates. The index fills in the background, so a new row is found after it is indexed.
+
+### A Search Engine Next to the Database
+
+Lucene, Elasticsearch or OpenSearch index outside the database, so their results come back as ids that no longer compose with the statement. Index from `tx.onCommit(...)` or from an outbox table that the transaction writes, query the engine for the ids, and load the rows with `findAllById`. Storm has no persistence context to notice a write, so every write path that changes the indexed columns, including updates through the query builder and SQL templates, updates the index as well.
