@@ -1177,10 +1177,10 @@ ${stormFieldHtml('home')}
 `;
 }
 
-const TITLE = 'ST/ORM · The type-safe Kotlin ORM';
+const TITLE = 'ST/ORM · The type-safe Kotlin ORM and Java ORM';
 const DESC =
-  'Storm is a type-safe, SQL-first Kotlin ORM built for agentic coding and performance. Immutable ' +
-  'data-class entities, one-line queries checked at compile time, no proxies, no N+1. ' +
+  'Storm is a type-safe, SQL-first ORM for Kotlin and Java, built for agentic coding and performance. ' +
+  'Immutable entities, one-line queries checked at compile time, no proxies, no N+1. ' +
   'Try it in 5 minutes.';
 
 export default function Home() {
@@ -1511,7 +1511,7 @@ export default function Home() {
         <link rel="canonical" href="https://orm.st/" />
         <meta
           name="keywords"
-          content="Kotlin ORM, type-safe ORM, SQL-first ORM, Kotlin database library, Hibernate alternative, JPA alternative, Exposed alternative, ORM for AI coding agents, agentic coding, MCP database server, Storm ORM"
+          content="Kotlin ORM, Java ORM, type-safe ORM, SQL-first ORM, Kotlin database library, Java database library, Hibernate alternative, JPA alternative, Exposed alternative, ORM for AI coding agents, agentic coding, MCP database server, Storm ORM"
         />
         {/* Open Graph / Twitter: default og:title is just the site name
             ("Storm Framework") and og:description is absent, so set the
@@ -1530,13 +1530,13 @@ export default function Home() {
             '@context': 'https://schema.org',
             '@type': 'SoftwareApplication',
             name: 'Storm',
-            alternateName: ['Storm ORM', 'Storm Kotlin ORM'],
+            alternateName: ['Storm ORM', 'Storm Kotlin ORM', 'Storm Java ORM'],
             applicationCategory: 'DeveloperApplication',
             operatingSystem: 'JVM (Kotlin, Java)',
             softwareVersion: version,
             license: 'https://www.apache.org/licenses/LICENSE-2.0',
             description:
-              'Storm is a type-safe, SQL-first Kotlin ORM. Define concise, immutable data-class entities and write one-line queries. Nested predicates and entity graphs compile to a single efficient query, eliminating accidental hidden N+1 queries. Drop to full SQL templates whenever you want; never locked in.',
+              'Storm is a type-safe, SQL-first ORM for Kotlin and Java. Define concise, immutable entities as data classes or records and write one-line queries. Nested predicates and entity graphs compile to a single efficient query, eliminating accidental hidden N+1 queries. Drop to full SQL templates whenever you want; never locked in.',
             featureList: [
               'Direct database control: every query explicit, no hidden N+1',
               'Stateless, immutable records: no proxies, no flush, no hidden state',
