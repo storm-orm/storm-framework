@@ -42,6 +42,11 @@ ${navHtml('templates')}
     <div class="td">The Java flavor on Java 21: immutable record entities, a metamodel query that navigates the foreign key, a Spring-managed transaction, and the same two tests. No JPA, no proxies, no persistence context.</div>
     <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>H2 or PostgreSQL</span></div>
   </a>
+  <a class="tcard" href="/templates/java-spring-boot-maven/">
+    <div class="tt">Starter template · Java + Spring Boot · Maven<span class="arrow">→</span></div>
+    <div class="td">The Java template built with Maven instead of Gradle: the Storm BOM in the pom, the metamodel processor and the compiler plugin on the annotation processor path, and the same slice and tests.</div>
+    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>Maven</span></div>
+  </a>
 </div>
 
 <div class="shead" id="whats-inside"><span class="mark">//</span>What is inside<span class="sdesc">The same slice in every template, so the language and the framework are the only difference.</span></div>
