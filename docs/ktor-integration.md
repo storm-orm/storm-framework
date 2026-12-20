@@ -3,6 +3,10 @@ import TabItem from '@theme/TabItem';
 
 # Ktor Integration
 
+:::note Kotlin only
+Ktor is a Kotlin framework, so this page has no Java version. A Java application integrates through [Spring](spring-integration.md), or with an `ORMTemplate` created from a `DataSource` in any other framework.
+:::
+
 Storm integrates with [Ktor](https://ktor.io/) through a dedicated plugin that handles DataSource lifecycle, configuration, and ORM access. Because Ktor is coroutine-first and Storm's Kotlin API already provides a suspend-friendly `transaction { }` function, the integration is lightweight: no custom transaction infrastructure or SPI providers are needed.
 
 The integration follows Ktor's plugin-based architecture. You `install(Storm)` like any other Ktor plugin, configure it through HOCON or programmatically, and access the ORM through extension properties on `Application`, `ApplicationCall`, and `RoutingContext`. Storm handles connection pooling, transaction propagation, and DataSource lifecycle automatically.

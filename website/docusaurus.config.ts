@@ -259,6 +259,9 @@ const config: Config = {
     ],
   ],
 
+  // One Kotlin/Java choice for the whole site: the language switches and ?lang= links.
+  clientModules: [require.resolve('./src/clientModules/languageChoice.js')],
+
   themeConfig: {
     // TODO(campaign): replace with a purpose-built 1200x630 social card.
     // The card a link to any page of the site unfurls with. Its source, and
@@ -323,6 +326,12 @@ const config: Config = {
           href: GITHUB_REPO,
           label: 'GitHub',
           position: 'right',
+        },
+        {
+          // The Kotlin/Java choice, wired by src/clientModules/languageChoice.js.
+          type: 'html',
+          position: 'right',
+          value: '<div class="lang" data-lang-switch role="group" aria-label="Language"><button type="button" class="lg" data-lang="kotlin" aria-pressed="true">Kotlin</button><button type="button" class="lg" data-lang="java" aria-pressed="false">Java</button></div>',
         },
         {
           type: 'docsVersionDropdown',

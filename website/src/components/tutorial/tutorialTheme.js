@@ -305,7 +305,7 @@ const BOARDS = {tutorials: 2, examples: 3, templates: 4, comparison: 4, benchmar
 
 export const navHtml = (active) => `
 <nav data-board="${BOARDS[active] ?? 1}"><div class="wrap nav">
-  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span></a><span class="tech-tag">Java 21+ · Kotlin 2.0+</span></div>
+  <div class="brand"><a class="bhome" href="/"><img class="logo" src="/img/storm-logo.png" alt="Storm" /><span>ST<span class="mark-slash">/</span>ORM</span></a><div class="lang" data-lang-switch role="group" aria-label="Language"><button type="button" class="lg" data-lang="kotlin" aria-pressed="true">Kotlin</button><button type="button" class="lg" data-lang="java" aria-pressed="false">Java</button></div></div>
   <input type="checkbox" id="storm-nav-toggle" class="nav-toggle-cb" aria-label="Toggle navigation menu" />
   <label for="storm-nav-toggle" class="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="nav-links">
@@ -391,7 +391,6 @@ export const TUT_CSS = `
   .storm-tut nav .brand{font-family:var(--display);font-size:22px;font-weight:900;letter-spacing:.02em}
   .storm-tut .brand .bhome{display:flex;align-items:center;gap:10px}
   .storm-tut .logo{height:26px;width:auto;display:block;position:relative;top:-1px}
-  .storm-tut .tech-tag{font-family:var(--mono);font-size:11px;font-weight:400;color:var(--faint);letter-spacing:.02em;border-left:1px solid var(--border);padding-left:12px}
   .storm-tut .nav-links{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:500;color:var(--muted)}
   .storm-tut .nav-links a{white-space:nowrap}
   .storm-tut .nav-links a:hover{color:var(--text)}
@@ -627,7 +626,6 @@ export const TUT_CSS = `
   .storm-tut footer{margin-top:70px}
   .storm-tut footer::before{content:"";display:block;height:1px;margin:0 3.8vw;background:var(--border)}
   .storm-tut footer .bigmark{margin-top:52px}
-  @media(max-width:1100px){.storm-tut .tech-tag{display:none}}
   /* Narrow screens: replace the row of links with a hamburger that drops down a
      full menu (CSS-only via a hidden checkbox, so no JS is needed on any page).
      The breakpoint is where the full row of links stops fitting beside the

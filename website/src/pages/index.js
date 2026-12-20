@@ -1290,6 +1290,10 @@ export default function Home() {
       if(langEl) langEl.classList.toggle('undecided',!decided);
       // The text written for one language follows the choice (.only-kotlin, .only-java).
       if(homeEl) homeEl.classList.toggle('lang-java',lang==='java');
+      // The rest of the site reads the choice from the root element (src/clientModules/languageChoice.js).
+      const root=document.documentElement;
+      root.dataset.lang=lang;
+      if(decided) root.dataset.langChosen='true'; else delete root.dataset.langChosen;
     };
     showLang();
     // A scene in the chosen language: its Java form where it has one.
