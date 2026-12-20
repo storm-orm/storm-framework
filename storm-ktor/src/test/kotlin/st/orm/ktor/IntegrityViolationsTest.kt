@@ -12,6 +12,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import org.junit.jupiter.api.Test
 import org.slf4j.helpers.NOPLogger
+import st.orm.DbIgnore
 import st.orm.Entity
 import st.orm.IntegrityViolation
 import st.orm.IntegrityViolation.Check
@@ -28,6 +29,9 @@ import java.sql.SQLException
 
 class IntegrityViolationsTest {
 
+    // Left out of schema validation: the plugin validates every indexed entity at startup, in every test, and only
+    // this test creates the table.
+    @DbIgnore
     data class Owner(@PK val id: Int = 0, val telephone: String) : Entity<Int>
 
     private val type = Owner::class.java
