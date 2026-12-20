@@ -80,6 +80,19 @@ const EXAMPLES = [
     chips: ['Java 21', 'Spring Boot 4', 'PostgreSQL'],
   },
   {
+    slug: 'kotlin-ktor-graalvm',
+    repo: 'storm-example-kotlin-ktor-graalvm',
+    title: 'Storm Movies · Ktor · GraalVM',
+    description:
+      'The Ktor movie browser as a native image: storm-core ships a GraalVM ' +
+      'feature that registers entities and repositories from the compile-time ' +
+      'type index, so the data layer needs no native configuration at all.',
+    chips: ['Kotlin', 'Ktor 3', 'GraalVM'],
+    // Deployed from this repository; the detail page links to it and credits
+    // the host.
+    live: {url: 'https://moviedome.org', host: 'freepod'},
+  },
+  {
     slug: 'kotlin-spring-boot-graalvm',
     repo: 'storm-example-kotlin-spring-boot-4-graalvm',
     title: 'Storm Movies · Kotlin + Spring Boot 4 · GraalVM',
@@ -100,19 +113,6 @@ const EXAMPLES = [
       'registered by Storm, startup in about a quarter of a second, and one ' +
       'small class for the hints the web stack needs.',
     chips: ['Java 21', 'Spring Boot 4', 'GraalVM'],
-  },
-  {
-    slug: 'kotlin-ktor-graalvm',
-    repo: 'storm-example-kotlin-ktor-graalvm',
-    title: 'Storm Movies · Ktor · GraalVM',
-    description:
-      'The Ktor movie browser as a native image: storm-core ships a GraalVM ' +
-      'feature that registers entities and repositories from the compile-time ' +
-      'type index, so the data layer needs no native configuration at all.',
-    chips: ['Kotlin', 'Ktor 3', 'GraalVM'],
-    // Deployed from this repository; the detail page links to it and credits
-    // the host.
-    live: {url: 'https://moviedome.org', host: 'freepod'},
   },
 ];
 
