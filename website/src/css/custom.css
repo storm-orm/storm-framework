@@ -679,3 +679,76 @@ article header h1 {
   margin: 0 14px;
   color: #5d6a73;
 }
+
+/* The Kotlin/Java switch of the site (src/clientModules/languageChoice.js): a pair
+   of buttons, the chosen one filled. Until the visitor has chosen, an accent
+   outline, a marker and a label below ask for the choice. The state is read from
+   the root element, data-lang and data-lang-chosen, which the script sets. The
+   landing page draws its own, the same way (src/pages/index.js). */
+[data-lang-switch].lang {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  margin-left: 4px;
+  border: 1px solid var(--border, #27333b);
+  font-family: var(--mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: .02em;
+  text-transform: none;
+}
+[data-lang-switch].lang .lg {
+  font: inherit;
+  white-space: nowrap;
+  color: var(--faint, #5d6a73);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 5px 9px;
+  cursor: pointer;
+  transition: color .12s, background-color .12s;
+}
+[data-lang-switch].lang .lg + .lg {
+  border-left: 1px solid var(--border, #27333b);
+}
+[data-lang-switch].lang .lg:hover {
+  color: var(--accent, #ffd60a);
+}
+html[data-lang-chosen]:not([data-lang='java']) [data-lang-switch].lang .lg[data-lang='kotlin'],
+html[data-lang-chosen][data-lang='java'] [data-lang-switch].lang .lg[data-lang='java'] {
+  color: var(--bg, #0a0f13);
+  background: var(--accent, #ffd60a);
+}
+html:not([data-lang-chosen]) [data-lang-switch].lang {
+  border-color: var(--accent, #ffd60a);
+}
+html:not([data-lang-chosen]) [data-lang-switch].lang .lg[data-lang='kotlin'] {
+  color: var(--text, #e9eef0);
+}
+html:not([data-lang-chosen]) [data-lang-switch].lang::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  background: var(--accent, #ffd60a);
+}
+html:not([data-lang-chosen]) [data-lang-switch].lang::before {
+  content: '↑ choose your language';
+  position: absolute;
+  top: calc(100% + 9px);
+  left: -1px;
+  white-space: nowrap;
+  padding: 3px 8px;
+  font-weight: 500;
+  color: var(--bg, #0a0f13);
+  background: var(--accent, #ffd60a);
+  z-index: 30;
+}
+
+/* Content written for one language. Kotlin shows until Java is chosen. */
+html:not([data-lang='java']) .only-java,
+html[data-lang='java'] .only-kotlin {
+  display: none !important;
+}

@@ -4,6 +4,10 @@ title: Kotlin API Reference
 
 # Kotlin API Reference
 
+:::note Kotlin only
+This page describes the Kotlin modules. The Java modules are described in the [Java API Reference](api-java.md).
+:::
+
 Storm's Kotlin API is organized into a set of focused modules. Each module has a specific role, from the core ORM engine with coroutine support to Spring Boot auto-configuration and validation. This page provides an overview of the module structure and links to detailed documentation for each concept.
 
 ## Module Overview

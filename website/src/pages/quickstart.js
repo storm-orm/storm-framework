@@ -16,7 +16,8 @@ import {
 
 // The 5-minute quickstart. Built in the landing/tutorial style (see
 // tutorialTheme.js) rather than as a docs page so it deploys live immediately
-// and is the target of every "Get started" button on the site. Kotlin-first.
+// and is the target of every "Get started" button on the site. It follows the
+// site's Kotlin/Java choice (src/clientModules/languageChoice.js).
 // The page offers the two routes the homepage leads with: a coding agent set up
 // through the Storm CLI (`init` for a project, `demo` for an empty directory),
 // then the numbered walkthrough by hand, which is also exactly the code the
@@ -62,7 +63,7 @@ function buildBody(version) {
     K('data class ') + T('Movie') + P('(\n') +
     P('    ') + A('@PK') + P(' ') + K('val ') + P('id: ') + T('Int') + P(' = ') + N('0') + P(',\n') +
     P('    ') + K('val ') + P('title: ') + T('String') + P(',\n') +
-    P('    ') + K('val ') + P('year: ') + T('Int') + P(',\n') +
+    P('    ') + K('val ') + P('releaseYear: ') + T('Int') + P(',\n') +
     P('    ') + K('val ') + P('rating: ') + T('Double') + P(',\n') +
     P('    ') + A('@FK') + P(' ') + K('val ') + P('director: ') + T('Director') + P(',\n') +
     P(') : ') + T('Entity') + P('<') + T('Int') + P('>');
@@ -85,7 +86,7 @@ function buildBody(version) {
       K('CREATE TABLE ') + P('movie (\n') +
       P('    id           ') + T(idType) + P(' ') + K(idClause) + P(',\n') +
       P('    title        ') + strCol(200) + P(',\n') +
-      P('    year         ') + T(intType) + P(',\n') +
+      P('    release_year ') + T(intType) + P(',\n') +
       P('    rating       ') + T(dblType) + P(',\n') +
       fkLines +
       P(');')
@@ -99,9 +100,9 @@ function buildBody(version) {
     C('// Insert returns a copy with the generated id.\n') +
     K('val ') + P('nolan = orm ') + K('insert ') + T('Director') + P('(name = ') + S('"Christopher Nolan"') + P(')\n') +
     K('val ') + P('villeneuve = orm ') + K('insert ') + T('Director') + P('(name = ') + S('"Denis Villeneuve"') + P(')\n\n') +
-    P('orm ') + K('insert ') + T('Movie') + P('(title = ') + S('"Interstellar"') + P(', year = ') + N('2014') + P(', rating = ') + N('8.7') + P(', director = nolan)\n') +
-    P('orm ') + K('insert ') + T('Movie') + P('(title = ') + S('"Oppenheimer"') + P(', year = ') + N('2023') + P(', rating = ') + N('8.3') + P(', director = nolan)\n') +
-    P('orm ') + K('insert ') + T('Movie') + P('(title = ') + S('"Dune: Part Two"') + P(', year = ') + N('2024') + P(', rating = ') + N('8.5') + P(', director = villeneuve)\n\n') +
+    P('orm ') + K('insert ') + T('Movie') + P('(title = ') + S('"Interstellar"') + P(', releaseYear = ') + N('2014') + P(', rating = ') + N('8.7') + P(', director = nolan)\n') +
+    P('orm ') + K('insert ') + T('Movie') + P('(title = ') + S('"Oppenheimer"') + P(', releaseYear = ') + N('2023') + P(', rating = ') + N('8.3') + P(', director = nolan)\n') +
+    P('orm ') + K('insert ') + T('Movie') + P('(title = ') + S('"Dune: Part Two"') + P(', releaseYear = ') + N('2024') + P(', rating = ') + N('8.5') + P(', director = villeneuve)\n\n') +
     C('// A repository for Movie: every CRUD method included, nothing to implement.\n') +
     K('val ') + P('movies = orm.') + F('entity') + P('<') + T('Movie') + P('>()\n\n') +
     C('// One type-safe line across the relation. Movie_ is generated at compile time,\n') +
@@ -112,13 +113,66 @@ function buildBody(version) {
 
   const querySql =
     QC('-- orm insert Movie(...)\n') +
-    QK('INSERT INTO') + ' movie (title, year, rating, director_id) ' + QK('VALUES') + ' (' + QQ('?') + ', ' + QQ('?') + ', ' + QQ('?') + ', ' + QQ('?') + ')\n\n' +
+    QK('INSERT INTO') + ' movie (title, release_year, rating, director_id) ' + QK('VALUES') + ' (' + QQ('?') + ', ' + QQ('?') + ', ' + QQ('?') + ', ' + QQ('?') + ')\n\n' +
     QC('-- movies.findAll(Movie_.director.name like "Chris%")\n') +
     QC('-- one statement, join included: the whole graph, no N+1\n') +
-    QK('SELECT') + ' m.id, m.title, m.year, m.rating, d.id, d.name\n' +
+    QK('SELECT') + ' m.id, m.title, m.release_year, m.rating, d.id, d.name\n' +
     QK('FROM') + ' movie m\n' +
     QK('INNER JOIN') + ' director d ' + QK('ON') + ' m.director_id = d.id\n' +
     QK('WHERE') + ' d.name ' + QK('LIKE') + ' ' + QQ('?');
+
+  // The same three steps in Java. The Storm Gradle plugin gives a Java project
+  // storm-java, the metamodel processor and the Java compiler plugin.
+  const installJava =
+    C('// build.gradle.kts\n') +
+    F('plugins') + P(' {\n') +
+    P('    ') + F('java') + P('\n') +
+    P('    ') + F('id') + P('(') + S('"st.orm"') + P(') version ') + S(`"${version}"`) + P('\n') +
+    P('}\n\n') +
+    F('java') + P(' {\n') +
+    P('    toolchain { languageVersion = ') + T('JavaLanguageVersion') + P('.') + F('of') + P('(') + N('21') + P(') }\n') +
+    P('}\n\n') +
+    F('dependencies') + P(' {\n') +
+    P('    ') + F('runtimeOnly') + P('(') + S('"st.orm:storm-h2"') + P(')          ') + C('// zero-setup in-memory database\n') +
+    P('    ') + F('runtimeOnly') + P('(') + S('"com.h2database:h2:2.3.232"') + P(')\n') +
+    P('}');
+
+  const entityJava =
+    C('// Entities.java: plain records. This is the whole data layer.\n') +
+    K('record ') + T('Director') + P('(\n') +
+    P('    ') + A('@PK') + P(' ') + T('Integer') + P(' id,\n') +
+    P('    ') + T('String') + P(' name\n') +
+    P(') ') + K('implements ') + T('Entity') + P('<') + T('Integer') + P('> {}\n\n') +
+    C('// A relation is a @FK field typed as the entity it points to.\n') +
+    K('record ') + T('Movie') + P('(\n') +
+    P('    ') + A('@PK') + P(' ') + T('Integer') + P(' id,\n') +
+    P('    ') + T('String') + P(' title,\n') +
+    P('    ') + K('int') + P(' releaseYear,\n') +
+    P('    ') + K('double') + P(' rating,\n') +
+    P('    ') + A('@FK') + P(' ') + T('Director') + P(' director\n') +
+    P(') ') + K('implements ') + T('Entity') + P('<') + T('Integer') + P('> {}');
+
+  const queryJava =
+    C('// Open an ORM on any JDBC DataSource. Thread-safe; create it once.\n') +
+    K('var ') + P('orm = ') + T('ORMTemplate') + P('.') + F('of') + P('(dataSource);\n\n') +
+    C('// A repository per entity: every CRUD method included, nothing to implement.\n') +
+    K('var ') + P('directors = orm.') + F('entity') + P('(') + T('Director') + P('.') + K('class') + P(');\n') +
+    K('var ') + P('movies = orm.') + F('entity') + P('(') + T('Movie') + P('.') + K('class') + P(');\n\n') +
+    C('// insertAndFetch returns the record with its generated id.\n') +
+    K('var ') + P('nolan = directors.') + F('insertAndFetch') + P('(') + K('new ') + T('Director') + P('(') + K('null') + P(', ') + S('"Christopher Nolan"') + P('));\n') +
+    K('var ') + P('villeneuve = directors.') + F('insertAndFetch') + P('(') + K('new ') + T('Director') + P('(') + K('null') + P(', ') + S('"Denis Villeneuve"') + P('));\n\n') +
+    P('movies.') + F('insert') + P('(') + K('new ') + T('Movie') + P('(') + K('null') + P(', ') + S('"Interstellar"') + P(', ') + N('2014') + P(', ') + N('8.7') + P(', nolan));\n') +
+    P('movies.') + F('insert') + P('(') + K('new ') + T('Movie') + P('(') + K('null') + P(', ') + S('"Oppenheimer"') + P(', ') + N('2023') + P(', ') + N('8.3') + P(', nolan));\n') +
+    P('movies.') + F('insert') + P('(') + K('new ') + T('Movie') + P('(') + K('null') + P(', ') + S('"Dune: Part Two"') + P(', ') + N('2024') + P(', ') + N('8.5') + P(', villeneuve));\n\n') +
+    C('// One type-safe line across the relation. Movie_ is generated at compile time,\n') +
+    C('// so a typo in the path fails to compile.\n') +
+    K('var ') + P('byChris = movies.') + F('findAll') + P('(') + F('where') + P('(Movie_.director.name, ') + T('LIKE') + P(', ') + S('"Chris%"') + P('));\n\n') +
+    C('// The director is loaded in the same query: no proxies, no N+1.\n') +
+    K('var ') + P('director = byChris.') + F('getFirst') + P('().') + F('director') + P('().') + F('name') + P('();');
+
+  const querySqlJava = querySql
+    .replace('-- orm insert Movie(...)', '-- movies.insert(new Movie(...))')
+    .replace('-- movies.findAll(Movie_.director.name like "Chris%")', '-- movies.findAll(where(Movie_.director.name, LIKE, "Chris%"))');
 
   return `
 ${navHtml('')}
@@ -126,8 +180,8 @@ ${navHtml('')}
 <div class="art">
   <div class="crumbs"><a href="/">Home</a><span class="sep">/</span>Quickstart</div>
   <h1>Zero to Storm<br><span class="grad"><span class="ol">in</span> 5 minutes.</span></h1>
-  <p class="dek">Install Storm, define two linked entities as plain data classes, and query across the relation in one type-safe line. No persistence context, no proxies, no XML. Hand the path to your coding agent, or take it by hand: both end at the same code.</p>
-  <div class="meta"><span>Kotlin</span><span>~5 min</span><span>JDK 21+</span></div>
+  <p class="dek">Install Storm, define two linked entities as plain <span class="only-kotlin">data classes</span><span class="only-java">records</span>, and query across the relation in one type-safe line. No persistence context, no proxies, no XML. Hand the path to your coding agent, or take it by hand: both end at the same code.</p>
+  <div class="meta"><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span><span>~5 min</span><span>JDK 21+</span></div>
 
   <div class="agentpath">
   <h2>With a coding agent</h2>
@@ -145,19 +199,21 @@ ${navHtml('')}
   </div>
 
   <h2><span class="hno">1</span>Set up</h2>
-  <p>Apply the Storm Gradle plugin. It imports the BOM and wires the core dependencies, the metamodel processor, and the Kotlin compiler plugin, so all that is left for a runnable project is an in-memory H2 database.</p>
-  ${editor({
+  <p>Apply the Storm Gradle plugin. It imports the BOM and wires the core dependencies, the metamodel processor, and the <span class="only-kotlin">Kotlin</span><span class="only-java">Java</span> compiler plugin, so all that is left for a runnable project is an in-memory H2 database.</p>
+  <div class="only-kotlin">${editor({
     file: 'build.gradle.kts',
     tag: 'Gradle · Kotlin DSL',
     copy: true,
     variants: KOTLIN_VARIANTS.map((v) => ({label: v.label, code: installFor(v), selected: v.selected})),
-  })}
-  <p>The plugin generates the type-safe metamodel (<code>Movie_</code>) through KSP and makes SQL templates injection-safe by default through the compiler plugin, with no extra dependencies to declare. On a real database, swap <code>storm-h2</code> for your dialect and add its JDBC driver. See the <a class="tlink" href="/docs/installation">installation guide</a> for all options.</p>
+  })}</div>
+  <div class="only-java">${editor({file: 'build.gradle.kts', tag: 'Gradle · Java', code: installJava, copy: true})}</div>
+  <p>The plugin generates the type-safe metamodel (<code>Movie_</code>) through <span class="only-kotlin">KSP</span><span class="only-java">an annotation processor</span> and makes SQL templates injection-safe by default through the compiler plugin, with no extra dependencies to declare. On a real database, swap <code>storm-h2</code> for your dialect and add its JDBC driver. See the <a class="tlink" href="/docs/installation">installation guide</a> for all options.</p>
   <p>Starting a project rather than reading along? A <a class="tlink" href="/templates/">starter template</a> is this build file with an application already around it: two entities and their migration, a repository query, a service, two endpoints and their tests, on Ktor or Spring Boot, in Kotlin or Java. Press <b>Use this template</b> on GitHub and it runs on H2 before you change a line.</p>
 
   <h2><span class="hno">2</span>Define two linked entities</h2>
-  <p>Entities are plain immutable data classes that implement <code>Entity&lt;ID&gt;</code>. Field names map to columns automatically (camelCase to snake_case), and a relation is just a <code>@FK</code> field typed as the entity it points to. There is no base class to extend and no generated draft type to route through: the classes you write are the objects you get back.</p>
-  ${editor({file: 'Entities.kt', tag: 'Kotlin', code: entity, copy: true})}
+  <p>Entities are plain immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span> that implement <code>Entity&lt;ID&gt;</code>. Field names map to columns automatically (camelCase to snake_case), and a relation is just a <code>@FK</code> field typed as the entity it points to. There is no base class to extend and no generated draft type to route through: the classes you write are the objects you get back.</p>
+  <div class="only-kotlin">${editor({file: 'Entities.kt', tag: 'Kotlin', code: entity, copy: true})}</div>
+  <div class="only-java">${editor({file: 'Entities.java', tag: 'Java', code: entityJava, copy: true})}</div>
   <p>Storm maps to an existing schema rather than creating one, so define the tables with your migration tool (Flyway, Liquibase) or a one-off DDL script; pick your database in the block below. Storm can verify at startup that your entities match it with <code>validateSchema()</code>.</p>
   ${editor({
     file: 'schema.sql',
@@ -168,7 +224,8 @@ ${navHtml('')}
 
   <h2><span class="hno">3</span>Query across the relation</h2>
   <p>Open an <code>ORMTemplate</code> on your <code>DataSource</code>, insert a few records, and filter movies by their director's name in one type-safe line. Toggle <b>Show SQL</b> to see exactly what Storm runs: a single statement with the join included, fully parameterized, no N+1.</p>
-  ${editor({file: 'Main.kt', tag: 'Kotlin', code: query, sql: querySql, copy: true})}
+  <div class="only-kotlin">${editor({file: 'Main.kt', tag: 'Kotlin', code: query, sql: querySql, copy: true})}</div>
+  <div class="only-java">${editor({file: 'Main.java', tag: 'Java', code: queryJava, sql: querySqlJava, copy: true})}</div>
   <p>That is the core loop. Insert, <code>findById</code>, <code>update</code>, and <code>remove</code> all come for free on the repository; add your own one-line queries whenever you need them.</p>
 
   <h2><span class="hno">4</span>Where to next</h2>
