@@ -97,6 +97,11 @@ public class TypeIndexProcessor extends AbstractProcessor {
                 if (typeFqName.equals(GENERATE_METAMODEL_TYPE)) {
                     continue;
                 }
+                // The repository index lists repository interfaces, which the runtime creates and scans; a class that
+                // implements one, such as Storm's own implementation, is no repository to create.
+                if (INDEXED_INTERFACE_TYPES.contains(typeFqName) && typeElement.getKind() != ElementKind.INTERFACE) {
+                    continue;
+                }
                 // A sealed Data interface is a type of its own: a sealed entity, or the target of a polymorphic
                 // foreign key, which the runtime and the native-image feature find through the index.
                 boolean allowInterfaces = INDEXED_INTERFACE_TYPES.contains(typeFqName)

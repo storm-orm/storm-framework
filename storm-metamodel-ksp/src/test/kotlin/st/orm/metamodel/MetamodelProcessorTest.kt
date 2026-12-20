@@ -217,6 +217,29 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `type index lists repository interfaces but not the classes that implement them`() {
+        val compilation = compilation(
+            """
+            package com.example
+
+            import st.orm.repository.Repository
+
+            interface OwnerRepository : Repository
+
+            class OwnerRepositoryImpl : OwnerRepository
+            """.trimIndent(),
+        )
+        compilation.sources += SourceFile.kotlin("Repository.kt", "package st.orm.repository\n\ninterface Repository\n")
+        compilation.symbolProcessorProviders.add(TypeIndexProcessorProvider())
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        val index = compilation.kspSourcesDir.walkTopDown()
+            .first { it.isFile && it.name == "st.orm.repository.Repository.idx" }.readText()
+        assertTrue("com.example.OwnerRepository\n" in index) { "expected the repository interface in the index:\n$index" }
+        assertFalse("OwnerRepositoryImpl" in index) { "a class implementing a repository is no repository:\n$index" }
+    }
+
+    @Test
     fun `type index lists sealed Data interfaces with their subtypes`() {
         val compilation = compilation(
             """
