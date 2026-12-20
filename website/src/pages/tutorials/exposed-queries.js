@@ -91,6 +91,7 @@ ${navHtml('tutorials')}
   <h1>Queries and <span class="grad">full SQL</span></h1>
   <p class="dek">Everyday Exposed queries translate to Storm almost line by line, and the row mapping step goes away. The larger difference is in queries written as SQL text.</p>
   <div class="meta"><span>Series · Exposed to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. The <a class="tlink" href="/tutorials/">JPA to Storm series</a> covers the same Storm features with Java examples.</div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Three query shapes cover most of a data layer: a filter, an aggregate, and a query the team writes as SQL text, here a report that ranks cities by population.</p>

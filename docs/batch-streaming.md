@@ -60,11 +60,11 @@ orm update updatedUsers
 </TabItem>
 <TabItem value="java" label="Java">
 
-Since Java records are immutable, you create new record instances with the modified values. Storm batches the resulting UPDATE statements.
+Since Java records are immutable, you create modified copies, here with Lombok's `toBuilder()`. Storm batches the resulting UPDATE statements.
 
 ```java
 List<User> updatedUsers = users.stream()
-    .map(u -> new User(u.id(), u.email(), u.name(), true, u.city()))
+    .map(u -> u.toBuilder().active(true).build())
     .toList();
 
 orm.entity(User.class).update(updatedUsers);
@@ -298,7 +298,7 @@ transaction(tx -> {
         .windows(1000)
         .forEach(window ->
             users.update(window.content().stream()
-                .map(user -> new User(user.id(), user.email().toLowerCase(), user.birthDate(), user.street(), user.postalCode(), user.city()))
+                .map(user -> user.toBuilder().email(user.email().toLowerCase()).build())
                 .toList()));
     return null;
 });

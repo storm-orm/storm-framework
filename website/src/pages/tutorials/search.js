@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, M, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, M, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/search/Search.java?raw';
 
 // Tutorial: search and suggest on the database the application already has.
 // Storm-way how-to; content verified against docs/search.md, the Kotlin
@@ -141,16 +142,18 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Search and suggest</div>
   <h1>Search and suggest on <span class="grad">your own database</span></h1>
   <p class="dek">A search page and a type-ahead box need two predicates and an index. Storm's <code>search</code> and <code>suggest</code> take the input as the user typed it, match it the same way on every database, and find rows through related tables. There is no second system to run or keep in sync.</p>
-  <div class="meta"><span>Series · The Storm way</span><span>7 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · The Storm way</span><span>7 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>The front desk of a pet clinic looks up owners all day. It has two boxes. The search page takes a few words, such as <code>davis madison</code>, and lists every owner they match. The box at the top suggests owners while the receptionist types, six at a time.</p>
   <p>Both boxes receive raw input: several words, any case, sometimes a quote or a stray <code>%</code>. Written by hand, that means splitting the words, lowering them, escaping the <code>LIKE</code> wildcards, building an <code>OR</code> per column and an <code>AND</code> per word, and handling the empty box. It also means a query that reads the whole table once the data grows. The model for this tutorial:</p>
-  ${editor({file: 'Model.kt', tag: 'Kotlin · Storm', code: CODE_MODEL})}
+  ${editor({file: 'Model.kt', tag: 'Kotlin · Storm', code: CODE_MODEL,
+    java: {file: 'Model.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'model')}})}
 
   <h2><span class="hno">02</span>The search page</h2>
   <p><code>search</code> takes the input as the box received it and the columns to match. It returns a predicate, so it goes in <code>where</code> and combines with other conditions through <code>and</code> and <code>or</code>:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_SEARCH, sql: SQL_SEARCH})}
+  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_SEARCH, sql: SQL_SEARCH,
+    java: {file: 'OwnerRepository.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'search')}})}
   <p>Every word has to occur in at least one of the columns. Matching ignores case and treats the input as literal text, so <code>50%</code> looks for a percent sign. The city name sits on another table; the path <code>Owner_.address.city.name</code> joins it. The statement is the same on every database Storm supports.</p>
   <table class="cmp">
     <tr><th>Input</th><th>Words</th></tr>
@@ -162,7 +165,8 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">03</span>Suggestions while typing</h2>
   <p>A type-ahead box queries on inputs like <code>da</code> and <code>van b</code>, far more often than a search page, so each query has to stay cheap. <code>suggest</code> takes the same input and columns and matches every word at the start of a word: <code>van b</code> finds "Van den Berg" and not "Sullivan". A word starts at the beginning of the value or after a space, hyphen, apostrophe, parenthesis, slash, colon, period or comma, so <code>marie</code> finds "Anne-Marie" and <code>brien</code> finds "O'Brien". <code>orderFirst</code> puts the closest matches on top:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_SUGGEST, sql: SQL_SUGGEST})}
+  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_SUGGEST, sql: SQL_SUGGEST,
+    java: {file: 'OwnerRepository.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'suggest')}})}
   <p>The two functions read input the same way and differ in what an empty or very short box means:</p>
   <table class="cmp">
     <tr><th>Input</th><th><code>search</code></th><th><code>suggest</code></th></tr>
@@ -175,12 +179,14 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">04</span>Finding owners through their pets</h2>
   <p>The receptionist often remembers the dog, not the owner. Semi-join the pets and name the pet's column next to the owner's. Each owner comes back once, however many pets match, and an owner without pets is still found by name:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_RELATED, sql: SQL_RELATED})}
+  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_RELATED, sql: SQL_RELATED,
+    java: {file: 'OwnerRepository.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'related')}})}
   <p>Each word is matched on its own, so <code>leo max</code> finds the owner of both a Leo and a Max. A word renders as an <code>IN</code> over a <code>UNION</code> with a branch per table, so the database reads each table through its own index instead of joining owners to every pet. A further <code>semiJoin&lt;Visit&gt;().on&lt;Pet&gt;()</code> with <code>Visit_.description</code> finds owners by what their pets came in for.</p>
 
   <h2><span class="hno">05</span>Match forms and noise words</h2>
   <p>Each column can state how a word matches it: <code>anywhere</code>, <code>wordStart</code>, <code>prefix</code> or <code>exact</code>, plus <code>IgnoreCase</code> variants of the last two. Some words narrow nothing. In a Dutch clinic, <code>van</code> starts a large share of last names and also occurs inside "Sullivan", so it costs the most to test and drops owners who lack it. Pass a set of words to ignore after the input:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_FORMS})}
+  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · Storm', code: CODE_FORMS,
+    java: {file: 'OwnerRepository.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'forms')}})}
   <p>With that box, <code>van berg</code> matches on <code>berg</code> alone, and a quoted <code>"van"</code> still counts. A telephone number matches only whole, which an ordinary index serves. <code>withoutFallback()</code> keeps the pets out of the statement until a word reaches three characters: for <code>le</code>, the query reads only the owners, and pets join in at <code>leo</code>. Two letters of a pet name narrow little, and reading the pets is the expensive part.</p>
 
   <h2><span class="hno">06</span>The index that keeps it fast</h2>

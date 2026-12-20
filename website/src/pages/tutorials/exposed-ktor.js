@@ -69,6 +69,7 @@ ${navHtml('tutorials')}
   <h1>Ktor services, <span class="grad">side by side</span></h1>
   <p class="dek">Both libraries are written for Kotlin and run in coroutine-based Ktor services. They differ in where transactions are required and in how the data layer reaches the routes.</p>
   <div class="meta"><span>Series · Exposed to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. The <a class="tlink" href="/tutorials/">JPA to Storm series</a> covers the same Storm features with Java examples.</div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>A Ktor service with a read endpoint and a write endpoint: fetch a user by id, and register a pet together with its first visit in one transaction, sending a welcome mail only after the commit.</p>

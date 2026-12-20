@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/auditing/Auditing.java?raw';
 
 // Tutorial: auditing with entity callbacks. Storm-way how-to; verified against
 // st.orm.EntityCallback (before* returns the entity, beforeUpsert defaults to
@@ -63,26 +64,29 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Auditing</div>
   <h1>Auditing with <span class="grad">entity callbacks</span></h1>
   <p class="dek">Most tables carry createdAt and updatedAt, and service code should not set them by hand. An EntityCallback runs on the write path. Entities are immutable, so the callback returns a changed copy instead of mutating the one it was given.</p>
-  <div class="meta"><span>Series · The Storm way</span><span>4 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · The Storm way</span><span>4 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Stamp audit timestamps on every insert and update of an owner, refuse an owner without a last name, and keep both out of the service code that writes owners.</p>
 
   <h2><span class="hno">02</span>The audit callback</h2>
   <p><code>EntityCallback&lt;E&gt;</code> is typed to the entity it applies to, with a hook before and after each insert, update, upsert and remove. The before-hooks for insert, update and upsert return the entity that is written:</p>
-  ${editor({file: 'AuditCallback.kt', tag: 'Kotlin · Storm', code: CODE_CALLBACK})}
+  ${editor({file: 'AuditCallback.kt', tag: 'Kotlin · Storm', code: CODE_CALLBACK,
+    java: {file: 'AuditCallback.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'callback')}})}
   <p><code>@Persist(updatable = false)</code> keeps <code>createdAt</code> out of every UPDATE, so an update from a form that does not carry it leaves the stored value alone. An upsert runs <code>beforeInsert</code> unless the callback overrides <code>beforeUpsert</code>, and its update branch skips <code>createdAt</code> for the same reason.</p>
 
   <h2><span class="hno">03</span>Registration</h2>
   <p>Register the callback on a template. <code>withEntityCallback</code> returns a new template that applies it; the original is unchanged:</p>
-  ${editor({file: 'Setup.kt', tag: 'Kotlin · Storm', code: CODE_REGISTER})}
+  ${editor({file: 'Setup.kt', tag: 'Kotlin · Storm', code: CODE_REGISTER,
+    java: {file: 'Setup.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'register')}})}
   <p>The entity can declare it instead, with <code>@EntityCallbacks(AuditCallback::class)</code>, and then it applies on every template. With the Spring Boot starter a callback bean is registered for you; the Ktor plugin takes <code>entityCallback(AuditCallback())</code> in its configuration.</p>
   <p>The after-hooks receive what the call returns: <code>insert</code> passes the entity as sent, without a generated id; <code>insertAndFetchId</code> adds the id; <code>insertAndFetch</code>, which Kotlin's <code>orm insert</code> calls, passes the row as read back.</p>
   <p>The <code>update()</code> query builder sets columns on rows it does not read, so no callback fires for it. Write <code>set(Owner_.updatedAt, ...)</code> into the builder yourself.</p>
 
   <h2><span class="hno">04</span>Validation</h2>
   <p>A before-hook runs before the statement, so it can also refuse a write with an error in domain terms. Several callbacks fire in the order they were registered:</p>
-  ${editor({file: 'Callbacks.kt', tag: 'Kotlin · Storm', code: CODE_VALIDATION})}
+  ${editor({file: 'Callbacks.kt', tag: 'Kotlin · Storm', code: CODE_VALIDATION,
+    java: {file: 'Callbacks.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'validation') + '\n\n' + javaSnippet(JAVA, 'validation-use')}})}
   <p>To audit many entity types with one callback, register an <code>EntityCallback&lt;Entity&lt;*&gt;&gt;</code> that handles a shared <code>Auditable</code> interface. The <a class="tlink" href="/docs/entity-lifecycle">lifecycle docs</a> show that pattern and how callbacks route for upserts.</p>
 
   <h2><span class="hno">05</span>Keep going</h2>

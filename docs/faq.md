@@ -96,11 +96,7 @@ var updated = user.toBuilder().email("new@example.com").build();
 orm.entity(User.class).update(updated);
 ```
 
-**Canonical constructor:** Call the record constructor directly. This works but becomes unwieldy as the number of fields grows.
-
-```java
-var updated = new User(user.id(), "new@example.com", user.name(), user.city());
-```
+The canonical constructor works too, but it repeats every field of the record for each change, which is why the examples use the builder.
 
 **Future: JEP 468 (Derived Record Creation):** Java has proposed language-level support through [JEP 468](https://openjdk.org/jeps/468), which would allow concise copy-with-modification syntax without any external tooling:
 

@@ -103,6 +103,7 @@ ${navHtml('tutorials')}
   <h1>One model instead of <span class="grad">three</span></h1>
   <p class="dek">Exposed and Storm are both type-safe Kotlin data layers. They differ in where joins and row mappings live. Exposed writes them with each query; Storm declares them once, in the data class, and every query reuses them.</p>
   <div class="meta"><span>Series · Exposed to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. The <a class="tlink" href="/tutorials/">JPA to Storm series</a> covers the same Storm features with Java examples.</div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Two tables, pets and owners, with one foreign key. One query lists the pets of the owners named Davis with the owner's name, a second filters pets on name, and a service returns typed results that a controller serializes.</p>

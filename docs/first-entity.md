@@ -198,7 +198,7 @@ val updatedUser = orm update user.copy(name = "Alice Johnson")
 <TabItem value="java" label="Java">
 
 ```java
-users.update(new User(user.id(), user.email(), "Alice Johnson", user.city()));
+users.update(user.toBuilder().name("Alice Johnson").build());
 ```
 
 </TabItem>

@@ -568,6 +568,7 @@ data class Visit(
 Use `@Version` for optimistic locking:
 
 ```java
+@Builder(toBuilder = true)
 record Owner(@PK Integer id,
              String firstName,
              String lastName,
@@ -641,7 +642,7 @@ owners.update(owner.copy(lastName = form.lastName, version = form.version))
 Owner owner = owners.getById(ownerId);
 
 // PUT: the version comes back with the edit, and a stale one fails.
-owners.update(new Owner(owner.id(), owner.firstName(), form.lastName(), form.version()));
+owners.update(owner.toBuilder().lastName(form.lastName()).version(form.version()).build());
 ```
 
 </TabItem>
