@@ -39,10 +39,12 @@ import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Entity;
+import st.orm.FK;
+import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.TransactionOptions;
 import st.orm.core.model.DesignModel.Chain0;
-import st.orm.core.model.DesignModel.ChainRoot;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
@@ -264,12 +266,18 @@ public class AdviceLogIntegrationTest {
         assertTrue(line.endsWith("\t\tsee: https://orm.st/docs/advice#entity-budget"), line);
     }
 
+    /**
+     * An entity over the design budget that the type index does not list, as it is private: the first template does
+     * not check it, so it is checked when its model is first built.
+     */
+    private record UnlistedChainRoot(@PK Integer id, @FK Chain0 next) implements Entity<Integer> {}
+
     @Test
-    public void designAdviceIsReportedWhenAnEntityIsFirstUsed() {
+    public void designAdviceIsReportedWhenAnUnlistedEntityIsFirstUsed() {
         AdviceLog.development();
-        var events = capture(Level.INFO, () -> ORMTemplate.of(dataSource).model(ChainRoot.class));
+        var events = capture(Level.INFO, () -> ORMTemplate.of(dataSource).model(UnlistedChainRoot.class));
         assertEquals(1, events.size(), events.toString());
-        assertTrue(events.getFirst().getFormattedMessage().startsWith("SQL advice (design ChainRoot)"));
+        assertTrue(events.getFirst().getFormattedMessage().startsWith("SQL advice (design UnlistedChainRoot)"));
     }
 
     @Test
