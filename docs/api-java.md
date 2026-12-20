@@ -76,6 +76,27 @@ The `storm-metamodel-processor` annotation processor generates type-safe metamod
 
 See [Metamodel](metamodel.md) for setup and usage.
 
+## Differences from the Kotlin API
+
+The Java and Kotlin APIs offer the same capabilities, and a page with Kotlin and Java tabs shows each language's form. Where the forms differ, the difference is deliberate:
+
+| | Kotlin | Java |
+|---|---|---|
+| Predicate as a value | `User_.city eq city`, combined with `and` / `or` | `Predicates.where(User_.city, EQUALS, city)`, combined with `.and()` / `.or()` |
+| Predicate inside a query | `whereBuilder { ... }` | `where(it -> it.where(...))` |
+| Assign `NULL` in an update | `set(field, null)` | `setNull(field)`; `set(field, null)` is ambiguous between the overloads |
+| Lazy results | `Flow`, closed when it completes | `Stream`, closed by the caller with try-with-resources |
+| Fetching writes from a stream | `insertAndFetch(Flow)` returns a `Flow` | `insertAndFetch(Stream, batchSize)` returns a `List` |
+| Transactions | `transaction { }`, with named arguments; also in coroutines | `transaction(tx -> { ... })`, with a `TransactionOptions` record |
+| Global transaction defaults | `setGlobalTransactionOptions(isolation = ...)` | `setGlobalTransactionOptions(TransactionOptions.defaults().withIsolation(...))` |
+| A template | a lambda, `{ "... $value" }`, or `sql { }` as a value | `sql("... ${value}")` |
+| Without the compiler plugin | `t(value)` in the lambda; `storm.validation.interpolation_mode` decides | `template("... \0", value)`; `sql(...)` throws |
+| Copying a record | `copy(...)` | Lombok's `toBuilder()`, or the canonical constructor |
+
+A Java `Stream` is not a `Flow`: nothing collects it for the caller, so a write that ran only when its result stream is read could be lost. The stream forms of the fetching writes therefore write their input batch by batch and return a list. See [Batch Processing and Streaming](batch-streaming.md).
+
+Some Kotlin features rest on the language and have no Java counterpart: suspend functions and coroutine-aware transactions, reified type parameters such as `orm.findAll<User>()`, the `select { }` block form, and the [Ktor integration](ktor-integration.md). The Java tab of a page shows the Java way to the same result.
+
 ## Javadoc
 
 The aggregated Javadoc covers all Java modules in the Storm framework:
