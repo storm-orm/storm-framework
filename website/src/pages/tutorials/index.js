@@ -19,20 +19,25 @@ ${navHtml('tutorials')}
 
 <div class="pagehero">
   <h1><span class="ol">Familiar Tasks.</span><br><span class="grad">Simpler Solutions.</span></h1>
-  <p class="sub">Task-focused tutorials for engineers coming from JPA, Hibernate, or Exposed, plus how-to recipes for Storm itself. Each comparison takes a persistence task you already know, shows both approaches side by side, and lets you inspect the SQL they produce.</p>
+  <p class="sub">Task-focused tutorials for engineers coming from JPA, Hibernate<span class="only-kotlin">, or Exposed</span>, plus how-to recipes for Storm itself. Each comparison takes a persistence task you already know, shows both approaches side by side, and lets you inspect the SQL they produce.</p>
   <div class="catnav">
-    <a href="" class="on" data-all="1" aria-current="true">All<b>27</b></a>
+    <a href="" class="on" data-all="1" aria-current="true">All<b><span class="only-kotlin">27</span><span class="only-java">20</span></b></a>
     <a href="#start-here">Start here<b>1</b></a>
     <a href="#from-jpa">From JPA<b>10</b></a>
-    <a href="#from-exposed">From Exposed<b>7</b></a>
+    <a href="#from-exposed" class="only-kotlin">From Exposed<b>7</b></a>
     <a href="#storm-way">The Storm way<b>9</b></a>
   </div>
   ${stormFieldHtml('tutorials')}
 </div>
 
-<div class="shead" id="start-here"><span class="mark">//</span>Start here<span class="sdesc">New to Storm? Build a complete REST API from an empty project, then use the task recipes below as you go.</span></div>
+<div class="shead" id="start-here"><span class="mark">//</span>Start here<span class="sdesc"><span class="only-kotlin">New to Storm? Build a complete REST API from an empty project, then use the task recipes below as you go.</span><span class="only-java">New to Storm? Start from a working Spring Boot application, then use the task recipes below as you go.</span></span></div>
 <div class="cards">
-  <a class="tcard" href="/tutorials/build-a-rest-api" style="grid-column:1 / -1">
+  <a class="tcard only-java" href="/templates/java-spring-boot/" style="grid-column:1 / -1">
+    <div class="tt">Start from the Java + Spring Boot template<span class="arrow">→</span></div>
+    <div class="td">A runnable application with one vertical slice: two entities, a metamodel query that navigates the foreign key, a Spring-managed transaction, two endpoints, and the tests that cover them. Use it as a GitHub template and replace the schema.</div>
+    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>Template</span></div>
+  </a>
+  <a class="tcard only-kotlin" href="/tutorials/build-a-rest-api" style="grid-column:1 / -1">
     <div class="tt">Build a REST API from scratch<span class="arrow">→</span></div>
     <div class="td">Empty project to a running, tested API: two entities, their relationship loaded in one query, CRUD routes on Ktor, and a test that asserts on the SQL. About twenty minutes.</div>
     <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>~20 min</span></div>
@@ -93,8 +98,8 @@ ${navHtml('tutorials')}
   </a>
 </div>
 
-<div class="shead" id="from-exposed"><span class="mark">//</span>From Exposed<span class="sdesc">You know and like JetBrains Exposed, with good reason. Same format: the Exposed way next to the Storm way.</span></div>
-<div class="cards">
+<div class="shead only-kotlin" id="from-exposed"><span class="mark">//</span>From Exposed<span class="sdesc">You know and like JetBrains Exposed, with good reason. Same format: the Exposed way next to the Storm way.</span></div>
+<div class="cards only-kotlin">
   <a class="tcard" href="/tutorials/exposed-entities">
     <div class="tt">One model instead of three<span class="arrow">→</span></div>
     <div class="td">Exposed and Storm are both type-safe Kotlin data layers. They differ in where joins and row mappings live: Exposed writes them with each query, Storm declares them once in the data class.</div>

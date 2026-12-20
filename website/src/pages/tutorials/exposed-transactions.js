@@ -100,7 +100,7 @@ ${navHtml('tutorials')}
   <h1>Transactions translate <span class="grad">almost one to one</span></h1>
   <p class="dek">Exposed and Storm agree that a transaction is an explicit block of code. If you know one API you nearly know the other. This page maps the concepts and marks where they differ.</p>
   <div class="meta"><span>Series · Exposed to Storm</span><span>5 min read</span><span>Kotlin</span></div>
-  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. The <a class="tlink" href="/tutorials/">JPA to Storm series</a> covers the same Storm features with Java examples.</div>
+  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. For Java, <a class="tlink" href="/tutorials/transactions">Transactions as blocks</a> covers the same Storm features.</div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Write an order and an inventory change atomically, set isolation and a timeout, rerun on a deadlock, nest blocks, send a confirmation only after the commit, and do it from coroutine code.</p>
