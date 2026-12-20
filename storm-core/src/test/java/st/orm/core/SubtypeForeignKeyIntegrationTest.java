@@ -60,7 +60,8 @@ public class SubtypeForeignKeyIntegrationTest {
     }
 
     @DbTable("joined_adoption")
-    public record JoinedCatAdoption(@PK Integer id, @FK JoinedCat animal) implements Entity<Integer> {
+    // Private, so validation at startup leaves it to this test.
+    private record JoinedCatAdoption(@PK Integer id, @FK JoinedCat animal) implements Entity<Integer> {
     }
 
     @DbTable("joined_adoption")

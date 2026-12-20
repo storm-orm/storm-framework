@@ -16,7 +16,6 @@
 package st.orm.core.model;
 
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.FK;
@@ -27,7 +26,6 @@ import st.orm.Ref;
 /**
  * Simple business object representing a pet.
  */
-@Builder(toBuilder = true)
 public record Pet(
         @PK Integer id,
         String name,

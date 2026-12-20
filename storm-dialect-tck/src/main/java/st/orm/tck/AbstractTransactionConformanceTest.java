@@ -53,6 +53,7 @@ import st.orm.core.spi.TransactionRunner;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.tck.model.Vet;
+import st.orm.tck.model.Vet_;
 
 /**
  * Read-only transaction conformance: a write Storm recognises is refused inside a read-only transaction before it
@@ -355,7 +356,7 @@ public abstract class AbstractTransactionConformanceTest {
     }
 
     private static @Nullable Object insertVet(ORMTemplate orm) {
-        orm.entity(Vet.class).insert(Vet.builder().firstName("Read").lastName(INSERTED_LAST_NAME).build());
+        orm.entity(Vet.class).insert(Vet_.builder().firstName("Read").lastName(INSERTED_LAST_NAME).build());
         return null;
     }
 

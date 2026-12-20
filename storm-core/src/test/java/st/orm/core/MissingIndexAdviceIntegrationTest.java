@@ -85,16 +85,20 @@ public class MissingIndexAdviceIntegrationTest {
     public record Purchase(@PK Integer id, @FK Customer customer, int amount) implements Entity<Integer> {
     }
 
-    /** A type without a primary key, which no entity model can be built for. */
-    public record Unmodeled(Integer id) implements Entity<Integer> {
+    /**
+     * A type without a primary key, which no entity model can be built for. Private, so validation at startup leaves it
+     * to this test.
+     */
+    private record Unmodeled(Integer id) implements Entity<Integer> {
     }
 
     @DbIgnore
     public record Ignored(@PK Integer id) implements Entity<Integer> {
     }
 
+    // Private, so loadSchema() leaves it out with the other private types, and the test loads its schema itself.
     @DbTable(value = "customer_archive", schema = "sales")
-    public record ArchivedCustomer(@PK Integer id, String lastName) implements Entity<Integer> {
+    private record ArchivedCustomer(@PK Integer id, String lastName) implements Entity<Integer> {
     }
 
     private static final Metamodel<ArchivedCustomer, String> ARCHIVED_LAST_NAME =

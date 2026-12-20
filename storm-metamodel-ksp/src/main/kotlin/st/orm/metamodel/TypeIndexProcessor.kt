@@ -38,8 +38,9 @@ class TypeIndexProcessor(
         resolver.getAllFiles().forEach { file ->
             file.declarations
                 .filterIsInstance<KSClassDeclaration>()
+                .flatMap { sequenceOf(it) + it.nestedClasses() }
                 .forEach { clazz ->
-                    val fqName = clazz.qualifiedName?.asString() ?: return@forEach
+                    val fqName = clazz.binaryName() ?: return@forEach
                     INDEXED_SUPERTYPES.forEach supertypes@{ typeFqName ->
                         // The repository index lists repository interfaces, which the runtime creates and scans; a
                         // class that implements one, such as Storm's own implementation, is no repository to create.
@@ -68,6 +69,21 @@ class TypeIndexProcessor(
                 }
         }
         return emptyList()
+    }
+
+    /**
+     * The classes nested in the class, at any depth. A private class is listed too: the runtime loads it by name, so a
+     * native image registers it, while validation at startup leaves it out.
+     */
+    private fun KSClassDeclaration.nestedClasses(): Sequence<KSClassDeclaration> = declarations.filterIsInstance<KSClassDeclaration>().flatMap { sequenceOf(it) + it.nestedClasses() }
+
+    /** The name the runtime loads the class by: the nested names joined by `$` (`Outer$Inner`). */
+    private fun KSClassDeclaration.binaryName(): String? {
+        val qualifiedName = qualifiedName?.asString() ?: return null
+        val packageName = packageName.asString()
+        val nestedName = if (packageName.isEmpty()) qualifiedName else qualifiedName.removePrefix("$packageName.")
+        val binaryNestedName = nestedName.replace('.', '$')
+        return if (packageName.isEmpty()) binaryNestedName else "$packageName.$binaryNestedName"
     }
 
     override fun finish() {

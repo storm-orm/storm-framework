@@ -22,14 +22,20 @@ import st.orm.OptimisticLockException;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
-import st.orm.core.model.Address;
+import st.orm.core.model.Address_;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.PetType_;
+import st.orm.core.model.Pet_;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
+import st.orm.core.model.VetSpecialtyPK_;
 import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -53,7 +59,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var cities = orm.entity(City.class);
         // City has auto-generated PK (IDENTITY). Inserting with an explicit non-default PK should fail.
         assertThrows(PersistenceException.class,
-                () -> cities.insert(City.builder().id(999).name("Explicit PK").build()));
+                () -> cities.insert(City_.builder().id(999).name("Explicit PK").build()));
     }
 
     @Test
@@ -62,7 +68,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var cities = orm.entity(City.class);
         long before = cities.count();
         // City with null PK (default for Integer) should succeed for auto-gen PK.
-        cities.insert(City.builder().name("Auto Gen City").build());
+        cities.insert(City_.builder().name("Auto Gen City").build());
         assertEquals(before + 1, cities.count());
     }
 
@@ -74,7 +80,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var cities = orm.entity(City.class);
         // When ignoreAutoGenerate=true, PK must be set (non-default).
         assertThrows(PersistenceException.class,
-                () -> cities.insert(City.builder().name("No PK").build(), true));
+                () -> cities.insert(City_.builder().name("No PK").build(), true));
     }
 
     @Test
@@ -82,7 +88,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         long before = cities.count();
-        cities.insert(City.builder().id(500).name("Explicit").build(), true);
+        cities.insert(City_.builder().id(500).name("Explicit").build(), true);
         assertEquals(before + 1, cities.count());
         assertEquals("Explicit", cities.getById(500).name());
     }
@@ -95,7 +101,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var cities = orm.entity(City.class);
         // Updating a city with PK=0 (default for Integer) should fail validation.
         assertThrows(PersistenceException.class,
-                () -> cities.update(City.builder().id(0).name("Zero PK Update").build()));
+                () -> cities.update(City_.builder().id(0).name("Zero PK Update").build()));
     }
 
     // Delete validation: PK must be set
@@ -106,7 +112,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var cities = orm.entity(City.class);
         // Deleting a city with PK=0 (default) should fail validation.
         assertThrows(PersistenceException.class,
-                () -> cities.remove(City.builder().id(0).name("No PK Delete").build()));
+                () -> cities.remove(City_.builder().id(0).name("No PK Delete").build()));
     }
 
     // Non-auto-generated PK: VetSpecialty uses @PK(generation = NONE)
@@ -117,7 +123,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var vetSpecialties = orm.entity(VetSpecialty.class);
         // VetSpecialty has @PK(generation = NONE) with compound key.
         // Vet id=6 exists, specialty id=1 exists. Insert a new combination.
-        VetSpecialtyPK pk = VetSpecialtyPK.builder().vetId(6).specialtyId(1).build();
+        VetSpecialtyPK pk = VetSpecialtyPK_.builder().vetId(6).specialtyId(1).build();
         vetSpecialties.insert(new VetSpecialty(pk));
         // Verify it exists.
         VetSpecialty fetched = vetSpecialties.getById(pk);
@@ -131,7 +137,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var vetSpecialties = orm.entity(VetSpecialty.class);
         // Inserting VetSpecialty with default (all-zero) compound PK should fail for NONE generation.
-        VetSpecialtyPK defaultPk = VetSpecialtyPK.builder().vetId(0).specialtyId(0).build();
+        VetSpecialtyPK defaultPk = VetSpecialtyPK_.builder().vetId(0).specialtyId(0).build();
         assertThrows(PersistenceException.class,
                 () -> vetSpecialties.insert(new VetSpecialty(defaultPk)));
     }
@@ -141,7 +147,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var vetSpecialties = orm.entity(VetSpecialty.class);
         // For non-auto-gen PK, upsert requires PK to be set.
-        VetSpecialtyPK defaultPk = VetSpecialtyPK.builder().vetId(0).specialtyId(0).build();
+        VetSpecialtyPK defaultPk = VetSpecialtyPK_.builder().vetId(0).specialtyId(0).build();
         assertThrows(PersistenceException.class,
                 () -> vetSpecialties.upsert(new VetSpecialty(defaultPk)));
     }
@@ -156,10 +162,10 @@ public class EntityRepositoryValidationIntegrationTest {
         Owner owner = owners.getById(1);
         assertEquals(0, owner.version());
         // Update to increment version in the DB.
-        owners.update(owner.toBuilder().firstName("Updated Once").build());
+        owners.update(Owner_.builder(owner).firstName("Updated Once").build());
         // Now try updating with the stale version (version=0). Should throw optimistic lock.
         assertThrows(OptimisticLockException.class,
-                () -> owners.update(owner.toBuilder().firstName("Stale Update").build()));
+                () -> owners.update(Owner_.builder(owner).firstName("Stale Update").build()));
     }
 
     @Test
@@ -168,7 +174,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var owners = orm.entity(Owner.class);
         Owner owner = owners.getById(1);
         // Update to increment version.
-        owners.update(owner.toBuilder().firstName("Updated").build());
+        owners.update(Owner_.builder(owner).firstName("Updated").build());
         // Deleting with stale version should throw PersistenceException.
         assertThrows(PersistenceException.class,
                 () -> owners.remove(owner));
@@ -180,7 +186,7 @@ public class EntityRepositoryValidationIntegrationTest {
     public void testInsertAndFetch() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        City result = cities.insertAndFetch(City.builder().name("FetchAfterInsert").build());
+        City result = cities.insertAndFetch(City_.builder().name("FetchAfterInsert").build());
         assertNotNull(result);
         assertNotNull(result.id());
         assertTrue(result.id() > 0);
@@ -193,7 +199,7 @@ public class EntityRepositoryValidationIntegrationTest {
     public void testInsertAndFetchId() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        Integer id = cities.insertAndFetchId(City.builder().name("FetchIdCity").build());
+        Integer id = cities.insertAndFetchId(City_.builder().name("FetchIdCity").build());
         assertNotNull(id);
         assertTrue(id > 0);
         assertEquals("FetchIdCity", cities.getById(id).name());
@@ -205,7 +211,7 @@ public class EntityRepositoryValidationIntegrationTest {
     public void testUpdateAndFetch() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        City updated = cities.updateAndFetch(City.builder().id(1).name("FetchAfterUpdate").build());
+        City updated = cities.updateAndFetch(City_.builder().id(1).name("FetchAfterUpdate").build());
         assertNotNull(updated);
         assertEquals(1, updated.id());
         assertEquals("FetchAfterUpdate", updated.name());
@@ -218,7 +224,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         assertThrows(PersistenceException.class,
-                () -> cities.remove(City.builder().id(99999).name("NonExistent").build()));
+                () -> cities.remove(City_.builder().id(99999).name("NonExistent").build()));
     }
 
     // Batch insert with auto-gen PK
@@ -229,8 +235,8 @@ public class EntityRepositoryValidationIntegrationTest {
         var cities = orm.entity(City.class);
         long before = cities.count();
         cities.insert(List.of(
-                City.builder().name("BatchCity1").build(),
-                City.builder().name("BatchCity2").build()
+                City_.builder().name("BatchCity1").build(),
+                City_.builder().name("BatchCity2").build()
         ));
         assertEquals(before + 2, cities.count());
     }
@@ -240,8 +246,8 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         var ids = cities.insertAndFetchIds(List.of(
-                City.builder().name("FetchBatch1").build(),
-                City.builder().name("FetchBatch2").build()
+                City_.builder().name("FetchBatch1").build(),
+                City_.builder().name("FetchBatch2").build()
         ));
         assertEquals(2, ids.size());
         assertEquals("FetchBatch1", cities.getById(ids.get(0)).name());
@@ -255,8 +261,8 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         cities.update(List.of(
-                City.builder().id(1).name("Updated Sun Prairie").build(),
-                City.builder().id(2).name("Updated McFarland").build()
+                City_.builder().id(1).name("Updated Sun Prairie").build(),
+                City_.builder().id(2).name("Updated McFarland").build()
         ));
         assertEquals("Updated Sun Prairie", cities.getById(1).name());
         assertEquals("Updated McFarland", cities.getById(2).name());
@@ -268,12 +274,12 @@ public class EntityRepositoryValidationIntegrationTest {
     public void testBatchRemove() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("TempDel1").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("TempDel2").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("TempDel1").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("TempDel2").build());
         long before = cities.count();
         cities.remove(List.of(
-                City.builder().id(id1).name("TempDel1").build(),
-                City.builder().id(id2).name("TempDel2").build()
+                City_.builder().id(id1).name("TempDel1").build(),
+                City_.builder().id(id2).name("TempDel2").build()
         ));
         assertEquals(before - 2, cities.count());
     }
@@ -296,7 +302,7 @@ public class EntityRepositoryValidationIntegrationTest {
                 log.add("afterInsert:" + entity.name());
             }
         });
-        orm.entity(City.class).insert(City.builder().name("reentrancy test").build());
+        orm.entity(City.class).insert(City_.builder().name("reentrancy test").build());
         assertEquals(2, log.size());
         assertEquals("beforeInsert:reentrancy test", log.get(0));
         assertEquals("afterInsert:reentrancy test", log.get(1));
@@ -320,11 +326,11 @@ public class EntityRepositoryValidationIntegrationTest {
             }
         });
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("DelCbA").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("DelCbB").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("DelCbA").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("DelCbB").build());
         cities.remove(Stream.of(
-                City.builder().id(id1).name("DelCbA").build(),
-                City.builder().id(id2).name("DelCbB").build()
+                City_.builder().id(id1).name("DelCbA").build(),
+                City_.builder().id(id2).name("DelCbB").build()
         ));
         assertEquals(List.of("DelCbA", "DelCbB"), beforeLog);
         assertEquals(List.of("DelCbA", "DelCbB"), afterLog);
@@ -339,13 +345,13 @@ public class EntityRepositoryValidationIntegrationTest {
             @Override
             public City beforeInsert(City entity) {
                 beforeLog.add(entity.name());
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return City_.builder(entity).name(entity.name().toUpperCase()).build();
             }
         });
         var cities = orm.entity(City.class);
         var ids = cities.insertAndFetchIds(List.of(
-                City.builder().name("cb fetch a").build(),
-                City.builder().name("cb fetch b").build()
+                City_.builder().name("cb fetch a").build(),
+                City_.builder().name("cb fetch b").build()
         ));
         assertEquals(2, ids.size());
         assertEquals(List.of("cb fetch a", "cb fetch b"), beforeLog);
@@ -373,7 +379,7 @@ public class EntityRepositoryValidationIntegrationTest {
             }
         });
         var cities = orm.entity(City.class);
-        cities.update(City.builder().id(1).name("Callback Updated").build());
+        cities.update(City_.builder().id(1).name("Callback Updated").build());
         assertEquals(1, beforeLog.size());
         assertEquals("Callback Updated", beforeLog.get(0));
         assertEquals(1, afterLog.size());
@@ -488,7 +494,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         var model = cities.model();
-        City city = City.builder().id(42).name("TestCity").build();
+        City city = City_.builder().id(42).name("TestCity").build();
         var values = model.declaredValues(city);
         assertEquals(2, values.size());
     }
@@ -509,12 +515,12 @@ public class EntityRepositoryValidationIntegrationTest {
     public void testStreamBasedRemove() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        var id1 = cities.insertAndFetchId(City.builder().name("StreamDel1").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("StreamDel2").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("StreamDel1").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("StreamDel2").build());
         long before = cities.count();
         cities.remove(Stream.of(
-                City.builder().id(id1).name("StreamDel1").build(),
-                City.builder().id(id2).name("StreamDel2").build()
+                City_.builder().id(id1).name("StreamDel1").build(),
+                City_.builder().id(id2).name("StreamDel2").build()
         ));
         assertEquals(before - 2, cities.count());
     }
@@ -527,8 +533,8 @@ public class EntityRepositoryValidationIntegrationTest {
         var cities = orm.entity(City.class);
         long before = cities.count();
         cities.insert(Stream.of(
-                City.builder().name("StreamIns1").build(),
-                City.builder().name("StreamIns2").build()
+                City_.builder().name("StreamIns1").build(),
+                City_.builder().name("StreamIns2").build()
         ));
         assertEquals(before + 2, cities.count());
     }
@@ -540,8 +546,8 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         cities.update(Stream.of(
-                City.builder().id(1).name("StreamUpd Sun Prairie").build(),
-                City.builder().id(2).name("StreamUpd McFarland").build()
+                City_.builder().id(1).name("StreamUpd Sun Prairie").build(),
+                City_.builder().id(2).name("StreamUpd McFarland").build()
         ));
         assertEquals("StreamUpd Sun Prairie", cities.getById(1).name());
         assertEquals("StreamUpd McFarland", cities.getById(2).name());
@@ -555,7 +561,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var petTypes = orm.entity(PetType.class);
         // PetType has @PK(generation = NONE), so inserting with an explicit PK should succeed.
         assertDoesNotThrow(
-                () -> petTypes.insert(PetType.builder().id(99).name("Explicit").build()));
+                () -> petTypes.insert(PetType_.builder().id(99).name("Explicit").build()));
     }
 
     @Test
@@ -565,7 +571,7 @@ public class EntityRepositoryValidationIntegrationTest {
         // PetType has @PK(generation = NONE) and the schema has no auto_increment.
         // Inserting with null PK fails at the database level.
         assertThrows(PersistenceException.class,
-                () -> petTypes.insert(PetType.builder().name("New Type").build()));
+                () -> petTypes.insert(PetType_.builder().name("New Type").id(null).build()));
     }
 
     // Foreign key default value validation
@@ -575,14 +581,14 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(Pet.class);
         // Owner uses IDENTITY generation, so a default PK value (0) indicates an unsaved entity.
-        var unsavedOwner = Owner.builder()
+        var unsavedOwner = Owner_.builder()
                 .id(0)
                 .firstName("John")
                 .lastName("Doe")
-                .address(Address.builder().address("123 Main St").city(City.builder().id(1).build()).build())
+                .address(Address_.builder().address("123 Main St").city(City_.builder().id(1).name(null).build()).build())
                 .build();
         assertThrows(PersistenceException.class,
-                () -> pets.insert(Pet.builder()
+                () -> pets.insert(Pet_.builder()
                         .name("Buddy")
                         .birthDate(java.time.LocalDate.of(2020, 1, 1))
                         .type(Ref.of(PetType.class, 0))
@@ -596,7 +602,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var pets = orm.entity(Pet.class);
         // Null FK is allowed (nullable owner).
         assertDoesNotThrow(
-                () -> pets.insert(Pet.builder()
+                () -> pets.insert(Pet_.builder()
                         .name("Buddy")
                         .birthDate(java.time.LocalDate.of(2020, 1, 1))
                         .type(Ref.of(PetType.class, 0))
@@ -609,14 +615,14 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(Pet.class);
         // Owner with a non-default PK should pass validation.
-        var savedOwner = Owner.builder()
+        var savedOwner = Owner_.builder()
                 .id(1)
                 .firstName("Jane")
                 .lastName("Doe")
-                .address(Address.builder().address("456 Oak Ave").city(City.builder().id(1).build()).build())
+                .address(Address_.builder().address("456 Oak Ave").city(City_.builder().id(1).name(null).build()).build())
                 .build();
         assertDoesNotThrow(
-                () -> pets.insert(Pet.builder()
+                () -> pets.insert(Pet_.builder()
                         .name("Rex")
                         .birthDate(java.time.LocalDate.of(2021, 6, 15))
                         .type(Ref.of(PetType.class, 1))
@@ -630,7 +636,7 @@ public class EntityRepositoryValidationIntegrationTest {
         var pets = orm.entity(Pet.class);
         // PetType uses NONE generation, so a PK value of 0 is valid (not treated as unsaved).
         assertDoesNotThrow(
-                () -> pets.insert(Pet.builder()
+                () -> pets.insert(Pet_.builder()
                         .name("Kitty")
                         .birthDate(java.time.LocalDate.of(2022, 3, 10))
                         .type(Ref.of(PetType.class, 0))
@@ -643,14 +649,14 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var visits = orm.entity(Visit.class);
         // Pet uses IDENTITY generation, so a default PK value (0) indicates an unsaved entity.
-        var unsavedPet = Pet.builder()
+        var unsavedPet = Pet_.builder()
                 .id(0)
                 .name("Ghost")
                 .birthDate(java.time.LocalDate.of(2020, 1, 1))
                 .type(Ref.of(PetType.class, 0))
                 .build();
         assertThrows(PersistenceException.class,
-                () -> visits.insert(Visit.builder()
+                () -> visits.insert(Visit_.builder()
                         .visitDate(java.time.LocalDate.of(2024, 1, 1))
                         .description("Checkup")
                         .pet(unsavedPet)
@@ -663,14 +669,14 @@ public class EntityRepositoryValidationIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(Pet.class);
         // Update should also validate FK default values.
-        var unsavedOwner = Owner.builder()
+        var unsavedOwner = Owner_.builder()
                 .id(0)
                 .firstName("John")
                 .lastName("Doe")
-                .address(Address.builder().address("123 Main St").city(City.builder().id(1).build()).build())
+                .address(Address_.builder().address("123 Main St").city(City_.builder().id(1).name(null).build()).build())
                 .build();
         assertThrows(PersistenceException.class,
-                () -> pets.update(Pet.builder()
+                () -> pets.update(Pet_.builder()
                         .id(1)
                         .name("Buddy")
                         .birthDate(java.time.LocalDate.of(2020, 1, 1))
@@ -698,7 +704,7 @@ public class EntityRepositoryValidationIntegrationTest {
                 return entity;
             }
         });
-        orm.entity(City.class).insert(City.builder().name("intermediate callback").build());
+        orm.entity(City.class).insert(City_.builder().name("intermediate callback").build());
         assertEquals(1, log.size());
         assertEquals("intermediate callback", log.get(0));
     }
@@ -720,7 +726,7 @@ public class EntityRepositoryValidationIntegrationTest {
                 return entity;
             }
         });
-        orm.entity(City.class).insert(City.builder().name("superclass callback").build());
+        orm.entity(City.class).insert(City_.builder().name("superclass callback").build());
         assertEquals(1, log.size());
         assertEquals("superclass callback", log.get(0));
     }
@@ -739,7 +745,7 @@ public class EntityRepositoryValidationIntegrationTest {
             }
         });
         // Insert a City; the Owner callback should NOT fire.
-        orm.entity(City.class).insert(City.builder().name("no callback city").build());
+        orm.entity(City.class).insert(City_.builder().name("no callback city").build());
         assertTrue(log.isEmpty(), "Owner callback should not trigger for City insert");
     }
 
@@ -848,7 +854,7 @@ public class EntityRepositoryValidationIntegrationTest {
                 return entity;
             }
         });
-        orm.entity(City.class).insert(City.builder().name("parameterized callback").build());
+        orm.entity(City.class).insert(City_.builder().name("parameterized callback").build());
         assertEquals(1, log.size());
         assertEquals("parameterized callback", log.get(0));
     }

@@ -795,9 +795,12 @@ class IntegrityViolationsTest {
     /** A compound key with a part that may be absent from a row. */
     public record OptionalPartKey(@Nullable Integer tenant, Integer number) {}
 
-    /** A record whose compound key may be incomplete in a row, and whose constructor refuses a blank code. */
+    /**
+     * A record whose compound key may be incomplete in a row, and whose constructor refuses a blank code. Private, so
+     * the metamodel processor, which warns about a nullable key part, leaves it to this test.
+     */
     @DbTable("iv_compound")
-    public record StrictOptionalKey(@PK(generation = NONE) OptionalPartKey id, String code) implements Entity<OptionalPartKey> {
+    private record StrictOptionalKey(@PK(generation = NONE) OptionalPartKey id, String code) implements Entity<OptionalPartKey> {
         public StrictOptionalKey {
             if (code.isBlank()) {
                 throw new IllegalArgumentException("Code must not be blank.");

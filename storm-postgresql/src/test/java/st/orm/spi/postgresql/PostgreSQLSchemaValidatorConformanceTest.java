@@ -70,8 +70,9 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
         }
     }
 
+    // Private, so validation at startup leaves it to this test.
     @DbTable("partitioned_visit")
-    public record PartitionedVisit(@PK Integer id, Vet vet, @Nullable String description) implements Entity<Integer> {}
+    private record PartitionedVisit(@PK Integer id, Vet vet, @Nullable String description) implements Entity<Integer> {}
 
     @Test
     public void testAPartitionedTableIsValidatedAsATable() throws SQLException {

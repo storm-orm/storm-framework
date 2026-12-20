@@ -9,7 +9,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,10 +26,14 @@ import st.orm.Ref;
 import st.orm.Version;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
 
 
@@ -56,7 +59,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var cities = orm.entity(City.class);
         // City has auto-generated PK; inserting with an explicit PK should throw.
         assertThrows(PersistenceException.class,
-                () -> cities.insert(City.builder().id(999).name("Explicit").build()));
+                () -> cities.insert(City_.builder().id(999).name("Explicit").build()));
     }
 
     @Test
@@ -66,7 +69,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
         // Updating with null PK (default) should throw.
         // The null PK causes a NullPointerException when looking up the entity in cache.
         assertThrows(NullPointerException.class,
-                () -> cities.update(City.builder().name("NoPK").build()));
+                () -> cities.update(City_.builder().name("NoPK").build()));
     }
 
     @Test
@@ -75,7 +78,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var cities = orm.entity(City.class);
         // Deleting with null PK should throw.
         assertThrows(PersistenceException.class,
-                () -> cities.remove(City.builder().name("NoPK").build()));
+                () -> cities.remove(City_.builder().name("NoPK").build()));
     }
 
     // insert with ignoreAutoGenerate
@@ -86,7 +89,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var cities = orm.entity(City.class);
         // Insert with explicit PK using ignoreAutoGenerate=true.
         long countBefore = cities.count();
-        cities.insert(City.builder().id(9990).name("ExplicitPK").build(), true);
+        cities.insert(City_.builder().id(9990).name("ExplicitPK").build(), true);
         assertEquals(countBefore + 1, cities.count());
         City fetched = cities.getById(9990);
         assertEquals("ExplicitPK", fetched.name());
@@ -100,7 +103,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var cities = orm.entity(City.class);
         // Insert with ignoreAutoGenerate=true but null PK should throw.
         assertThrows(PersistenceException.class,
-                () -> cities.insert(City.builder().name("NoPK").build(), true));
+                () -> cities.insert(City_.builder().name("NoPK").build(), true));
     }
 
     // deleteAll
@@ -145,7 +148,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
                 callbackLog.add("afterInsert:" + entity.name());
             }
         });
-        orm.entity(City.class).insert(City.builder().name("ReEntrant").build());
+        orm.entity(City.class).insert(City_.builder().name("ReEntrant").build());
         // Callbacks should fire exactly once (not recursively).
         assertEquals(2, callbackLog.size());
         assertEquals("beforeInsert:ReEntrant", callbackLog.get(0));
@@ -160,10 +163,10 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var owners = orm.entity(Owner.class);
         Owner original = owners.getById(1);
         // Update the owner to increment the version.
-        owners.update(original.toBuilder().firstName("Updated").build());
+        owners.update(Owner_.builder(original).firstName("Updated").build());
         // Now try to update with the old version - should throw OptimisticLockException.
         assertThrows(OptimisticLockException.class,
-                () -> owners.update(original.toBuilder().firstName("Stale").build()));
+                () -> owners.update(Owner_.builder(original).firstName("Stale").build()));
     }
 
     // Version-aware update on Visit (Instant version)
@@ -174,9 +177,8 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var visits = orm.entity(Visit.class);
         Visit original = visits.getById(1);
         assertNotNull(original);
-        Visit updated = original.toBuilder()
-                .description("Version test update")
-                .build();
+        Visit updated = Visit_.builder(original)
+                .description("Version test update").build();
         visits.update(updated);
         Visit fetched = visits.getById(1);
         assertEquals("Version test update", fetched.description());
@@ -188,7 +190,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
     public void testDeleteQueryBuilder() {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
-        Integer insertedId = cities.insertAndFetchId(City.builder().name("ToDeleteViaBuilder").build());
+        Integer insertedId = cities.insertAndFetchId(City_.builder().name("ToDeleteViaBuilder").build());
         long countBefore = cities.count();
         cities.delete()
                 .where(insertedId)
@@ -198,7 +200,6 @@ public class EntityRepositoryAdditionalIntegrationTest {
 
     // Version-aware entity with Long version type
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithLongVersion(
             @PK Integer id,
@@ -216,9 +217,8 @@ public class EntityRepositoryAdditionalIntegrationTest {
         OwnerWithLongVersion original = owners.getById(1);
         assertNotNull(original);
         long originalVersion = original.version();
-        OwnerWithLongVersion updated = original.toBuilder()
-                .firstName("LongVersionBetty")
-                .build();
+        OwnerWithLongVersion updated = EntityRepositoryAdditionalIntegrationTest_.OwnerWithLongVersion_.builder(original)
+                .firstName("LongVersionBetty").build();
         owners.update(updated);
         OwnerWithLongVersion fetched = owners.getById(1);
         assertEquals("LongVersionBetty", fetched.firstName());
@@ -233,7 +233,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var pets = orm.entity(Pet.class);
         long countBefore = pets.count();
         Owner owner = orm.entity(Owner.class).getById(1);
-        Pet newPet = Pet.builder()
+        Pet newPet = Pet_.builder()
                 .name("TestPet")
                 .birthDate(LocalDate.of(2024, 1, 1))
                 .type(Ref.of(PetType.class, 0))
@@ -326,7 +326,7 @@ public class EntityRepositoryAdditionalIntegrationTest {
                 return entity;
             }
         });
-        orm.entity(City.class).insert(City.builder().name("SupertypeCb").build());
+        orm.entity(City.class).insert(City_.builder().name("SupertypeCb").build());
         // The callback should fire because City extends Entity.
         assertTrue(log.contains("supertype:beforeInsert"));
     }
@@ -338,10 +338,10 @@ public class EntityRepositoryAdditionalIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         // Just verify operations work fine without callbacks.
-        Integer insertedId = cities.insertAndFetchId(City.builder().name("NoCb").build());
+        Integer insertedId = cities.insertAndFetchId(City_.builder().name("NoCb").build());
         assertNotNull(insertedId);
-        cities.update(City.builder().id(insertedId).name("NoCbUpdated").build());
-        cities.remove(City.builder().id(insertedId).name("NoCbUpdated").build());
+        cities.update(City_.builder().id(insertedId).name("NoCbUpdated").build());
+        cities.remove(City_.builder().id(insertedId).name("NoCbUpdated").build());
     }
 
     // Batch update with joined entities and callbacks

@@ -40,6 +40,9 @@ import st.orm.core.template.SqlTemplate.PositionalParameter;
  */
 class RecordValidationTest {
 
+    // The models this test refuses are private: validation at startup leaves them out, so the runtime validates them
+    // only where a test asks for it.
+
     // Valid entity types
 
     public record SimpleEntity(
@@ -59,12 +62,12 @@ class RecordValidationTest {
 
     // Invalid entity types
 
-    public record NoPkEntity(
+    private record NoPkEntity(
             String name
     ) implements Entity<Void> {}
 
     // We need a separate class to test multiple PKs
-    public record MultiplePkEntity(
+    private record MultiplePkEntity(
             @PK Integer id,
             @PK Integer id2,
             String name
@@ -81,12 +84,12 @@ class RecordValidationTest {
 
     // Invalid PK type
 
-    public record FloatPkEntity(
+    private record FloatPkEntity(
             @PK Float id,
             String name
     ) implements Entity<Float> {}
 
-    public record DoublePkTypeEntity(
+    private record DoublePkTypeEntity(
             @PK Double id,
             String name
     ) implements Entity<Double> {}
@@ -115,29 +118,29 @@ class RecordValidationTest {
             String name
     ) implements Entity<SnapshotPk> {}
 
-    public record OffsetDateTimePkEntity(
+    private record OffsetDateTimePkEntity(
             @PK OffsetDateTime at,
             String name
     ) implements Entity<OffsetDateTime> {}
 
-    public record ZonedDateTimePkEntity(
+    private record ZonedDateTimePkEntity(
             @PK ZonedDateTime at,
             String name
     ) implements Entity<ZonedDateTime> {}
 
-    public record LocalTimePkEntity(
+    private record LocalTimePkEntity(
             @PK LocalTime at,
             String name
     ) implements Entity<LocalTime> {}
 
-    public record DatePkEntity(
+    private record DatePkEntity(
             @PK Date at,
             String name
     ) implements Entity<Date> {}
 
     public record OffsetPk(int accountId, OffsetDateTime at) {}
 
-    public record OffsetCompoundPkEntity(
+    private record OffsetCompoundPkEntity(
             @PK OffsetPk id,
             String name
     ) implements Entity<OffsetPk> {}
@@ -161,7 +164,7 @@ class RecordValidationTest {
 
     // FK inlined (invalid)
 
-    public record InlinedFkEntity(
+    private record InlinedFkEntity(
             @PK Integer id,
             @FK @Inline InlineData address
     ) implements Entity<Integer> {}
@@ -174,7 +177,7 @@ class RecordValidationTest {
             @Version int version
     ) implements Entity<Integer> {}
 
-    public record MultipleVersionEntity(
+    private record MultipleVersionEntity(
             @PK Integer id,
             @Version int version1,
             @Version int version2
@@ -182,14 +185,14 @@ class RecordValidationTest {
 
     // Ref without FK
 
-    public record RefWithoutFk(
+    private record RefWithoutFk(
             @PK Integer id,
             Ref<ReferencedEntity> ref
     ) implements Entity<Integer> {}
 
     // Entity inside entity without FK
 
-    public record EntityInsideEntity(
+    private record EntityInsideEntity(
             @PK Integer id,
             ReferencedEntity nested
     ) implements Entity<Integer> {}
@@ -201,7 +204,7 @@ class RecordValidationTest {
             String name
     ) implements Entity<Integer> {}
 
-    public record EntityWithInlineHavingPk(
+    private record EntityWithInlineHavingPk(
             @PK Integer id,
             InlineWithPk nested
     ) implements Entity<Integer> {}
@@ -213,7 +216,7 @@ class RecordValidationTest {
             String name
     ) implements Projection<Integer> {}
 
-    public record ProjectionInsideProjection(
+    private record ProjectionInsideProjection(
             @PK Integer id,
             SimpleProjection nested
     ) implements Projection<Integer> {}
@@ -229,7 +232,7 @@ class RecordValidationTest {
             String name
     ) implements Projection<Void> {}
 
-    public record VoidProjectionWithPk(
+    private record VoidProjectionWithPk(
             @PK Integer id,
             String name
     ) implements Projection<Void> {}
@@ -238,7 +241,7 @@ class RecordValidationTest {
             String name
     ) implements Projection<Integer> {}
 
-    public record MismatchedIdProjection(
+    private record MismatchedIdProjection(
             @PK Long id,
             String name
     ) implements Projection<Integer> {}
@@ -253,7 +256,7 @@ class RecordValidationTest {
             String name
     ) implements Projection<Integer> {}
 
-    public record MismatchedFkPkProjection(
+    private record MismatchedFkPkProjection(
             @PK @FK ReferencedEntity ref,
             String name
     ) implements Projection<ReferencedEntity> {}
@@ -270,7 +273,7 @@ class RecordValidationTest {
             String name
     ) implements Projection<CompoundKey> {}
 
-    public record MismatchedCompoundPkProjection(
+    private record MismatchedCompoundPkProjection(
             @PK CompoundKey key,
             String name
     ) implements Projection<Integer> {}
@@ -282,7 +285,7 @@ class RecordValidationTest {
             String name
     ) implements GenericView<Integer> {}
 
-    public record MismatchedIndirectIdProjection(
+    private record MismatchedIndirectIdProjection(
             @PK Long id,
             String name
     ) implements GenericView<Integer> {}
@@ -302,13 +305,13 @@ class RecordValidationTest {
     ) implements Projection<Integer> {}
 
     @ProjectionQuery("")
-    public record EmptyProjectionQuery(
+    private record EmptyProjectionQuery(
             @PK Integer id,
             String name
     ) implements Projection<Integer> {}
 
     @ProjectionQuery("SELECT id, name FROM simple_entity")
-    public record ProjectionQueryOnEntity(
+    private record ProjectionQueryOnEntity(
             @PK Integer id,
             String name
     ) implements Entity<Integer> {}
@@ -325,14 +328,14 @@ class RecordValidationTest {
 
     // FK that's not a Data or Ref
 
-    public record FkWithInvalidType(
+    private record FkWithInvalidType(
             @PK Integer id,
             @FK String invalid
     ) implements Entity<Integer> {}
 
     // Inline non-record
 
-    public record InlineNonRecord(
+    private record InlineNonRecord(
             @PK Integer id,
             @Inline String invalid
     ) implements Entity<Integer> {}
@@ -600,7 +603,7 @@ class RecordValidationTest {
             String name
     ) implements Entity<Integer> {}
 
-    public record FkWithAutoGeneratedPk(
+    private record FkWithAutoGeneratedPk(
             @PK(generation = GenerationStrategy.IDENTITY) @FK Ref<FkTarget> id,
             String name
     ) implements Entity<Ref<FkTarget>> {}
@@ -611,7 +614,7 @@ class RecordValidationTest {
                 () -> RecordValidation.validateDataType(FkWithAutoGeneratedPk.class));
     }
 
-    public record EntityWithProjectionInside(
+    private record EntityWithProjectionInside(
             @PK Integer id,
             SimpleProjection nested
     ) implements Entity<Integer> {}
@@ -644,7 +647,7 @@ class RecordValidationTest {
             String value
     ) implements Entity<Integer> {}
 
-    public record EntityWithInlinedPk(
+    private record EntityWithInlinedPk(
             @PK Integer id,
             InlineWithPrimaryKey nested
     ) implements Entity<Integer> {}
@@ -655,7 +658,7 @@ class RecordValidationTest {
                 () -> RecordValidation.validateDataType(EntityWithInlinedPk.class));
     }
 
-    public record ExtEntityInsideEntity(
+    private record ExtEntityInsideEntity(
             @PK Integer id,
             FkTarget nested
     ) implements Entity<Integer> {}
@@ -668,7 +671,7 @@ class RecordValidationTest {
 
     public record CompoundPkWithFloat(float x, float y) {}
 
-    public record EntityWithInvalidCompoundPk(
+    private record EntityWithInvalidCompoundPk(
             @PK CompoundPkWithFloat pk,
             String name
     ) implements Entity<CompoundPkWithFloat> {}
@@ -679,11 +682,11 @@ class RecordValidationTest {
                 () -> RecordValidation.validateDataType(EntityWithInvalidCompoundPk.class));
     }
 
-    public record InvalidFkTarget(
+    private record InvalidFkTarget(
             String name
     ) implements Entity<Void> {}
 
-    public record EntityWithInvalidFkTarget(
+    private record EntityWithInvalidFkTarget(
             @PK Integer id,
             @FK InvalidFkTarget fkTarget
     ) implements Entity<Integer> {}
@@ -715,7 +718,7 @@ class RecordValidationTest {
         assertDoesNotThrow(() -> RecordValidation.validateDataType(ExtDataWrappingEntity.class, false));
     }
 
-    public record OuterProjection(
+    private record OuterProjection(
             @PK Integer id,
             SimpleProjection nested
     ) implements Projection<Integer> {}

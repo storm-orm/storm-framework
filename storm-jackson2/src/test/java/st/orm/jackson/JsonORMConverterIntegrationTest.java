@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +30,7 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.jackson.model.Address;
 import st.orm.jackson.model.Owner;
+import st.orm.jackson.model.Owner_;
 import st.orm.jackson.model.Specialty;
 import st.orm.jackson.model.Vet;
 import st.orm.jackson.model.VetSpecialty;
@@ -92,7 +92,7 @@ public class JsonORMConverterIntegrationTest {
         var orm = of(dataSource);
         var repository = orm.entity(Owner.class);
         var address = new Address("271 University Ave", "Palo Alto");
-        var owner = Owner.builder().firstName("Simon").lastName("McDonald").address(address).telephone("555-555-5555").build();
+        var owner = Owner_.builder().firstName("Simon").lastName("McDonald").address(address).telephone("555-555-5555").build();
         var inserted = repository.insertAndFetch(owner);
         assertEquals(address, inserted.address());
     }
@@ -105,14 +105,13 @@ public class JsonORMConverterIntegrationTest {
         var repository = orm.entity(Owner.class);
         var owner = repository.getById(1);
         var address = new Address("271 University Ave", "Palo Alto");
-        repository.update(owner.toBuilder().address(address).build());
+        repository.update(Owner_.builder(owner).address(address).build());
         var updated = repository.getById(1);
         assertEquals(address, updated.address());
     }
 
     public record Person(String firstName, String lastName) {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithJsonPerson(
             @PK Integer id,
@@ -132,7 +131,6 @@ public class JsonORMConverterIntegrationTest {
         assertEquals(10, owner.size());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithJsonMapAddress(
             @PK Integer id,
@@ -153,7 +151,6 @@ public class JsonORMConverterIntegrationTest {
         assertEquals(10, owner.size());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithInlineJsonMapAddress(
             @PK Integer id,
@@ -258,7 +255,6 @@ public class JsonORMConverterIntegrationTest {
     // @JsonTypeName("PersonB")
     public record PersonB(String firstName, String lastName) implements PolymorphicPerson {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithPolymorphicPerson(
             @PK Integer id,
@@ -268,7 +264,6 @@ public class JsonORMConverterIntegrationTest {
     ) implements Entity<Integer> {
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithNullableAddress(
             @PK Integer id,
@@ -285,7 +280,7 @@ public class JsonORMConverterIntegrationTest {
         // and fromDatabase should return null when reading from the database.
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithNullableAddress.class);
-        var owner = OwnerWithNullableAddress.builder()
+        var owner = JsonORMConverterIntegrationTest_.OwnerWithNullableAddress_.builder()
                 .firstName("NullAddr")
                 .lastName("Test")
                 .address(null)
@@ -306,7 +301,6 @@ public class JsonORMConverterIntegrationTest {
         assertNull(result.address());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithFailOnUnknown(
             @PK Integer id,
@@ -326,7 +320,6 @@ public class JsonORMConverterIntegrationTest {
         assertNotNull(result.address());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithFailOnMissing(
             @PK Integer id,
@@ -387,7 +380,6 @@ public class JsonORMConverterIntegrationTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithCustomSerializers(
             @PK Integer id,
@@ -408,7 +400,7 @@ public class JsonORMConverterIntegrationTest {
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithCustomSerializers.class);
         var address = new Address("123 Main St", "Springfield");
-        var owner = OwnerWithCustomSerializers.builder()
+        var owner = JsonORMConverterIntegrationTest_.OwnerWithCustomSerializers_.builder()
                 .firstName("Test")
                 .lastName("User")
                 .address(address)
@@ -429,7 +421,6 @@ public class JsonORMConverterIntegrationTest {
         assertEquals("\"123 Main St | Springfield\"", row.address());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithCustomDeserializerOnly(
             @PK Integer id,
@@ -554,7 +545,6 @@ public class JsonORMConverterIntegrationTest {
     @com.fasterxml.jackson.annotation.JsonTypeName("B")
     public record NamedPersonB(String firstName, String lastName) implements NamedPerson {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithNamedPolymorphicPerson(
             @PK Integer id,
@@ -601,7 +591,6 @@ public class JsonORMConverterIntegrationTest {
             Ref<Owner> owner
     ) {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithSnapshot(
             @PK Integer id,
@@ -640,7 +629,6 @@ public class JsonORMConverterIntegrationTest {
 
     public record Phone(String number) {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithSharedSerializer(
             @PK Integer id,
@@ -662,7 +650,7 @@ public class JsonORMConverterIntegrationTest {
         // the serializer registered for its own type.
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithSharedSerializer.class);
-        var owner = OwnerWithSharedSerializer.builder()
+        var owner = JsonORMConverterIntegrationTest_.OwnerWithSharedSerializer_.builder()
                 .firstName("Shared")
                 .lastName("Serializer")
                 .address(new Address("1 Way", "Town"))
@@ -677,7 +665,6 @@ public class JsonORMConverterIntegrationTest {
 
     // Sealed element type inside a container.
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithPolymorphicPersonList(
             @PK Integer id,
@@ -705,7 +692,7 @@ public class JsonORMConverterIntegrationTest {
     public void polymorphicJsonListShouldRoundTripThroughDatabase() {
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithPolymorphicPersonList.class);
-        var owner = OwnerWithPolymorphicPersonList.builder()
+        var owner = JsonORMConverterIntegrationTest_.OwnerWithPolymorphicPersonList_.builder()
                 .address(List.of(new PersonA("Jane", "Doe"), new PersonB("John", "Doe")))
                 .telephone("555")
                 .build();
@@ -713,7 +700,6 @@ public class JsonORMConverterIntegrationTest {
         assertEquals(List.of(new PersonA("Jane", "Doe"), new PersonB("John", "Doe")), inserted.address());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithPolymorphicAddress(
             @PK Integer id,
@@ -725,7 +711,7 @@ public class JsonORMConverterIntegrationTest {
     public void polymorphicJsonFieldShouldRoundTripThroughDatabase() {
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithPolymorphicAddress.class);
-        var owner = OwnerWithPolymorphicAddress.builder()
+        var owner = JsonORMConverterIntegrationTest_.OwnerWithPolymorphicAddress_.builder()
                 .address(new PersonB("Jane", "Doe"))
                 .telephone("555")
                 .build();
@@ -733,7 +719,6 @@ public class JsonORMConverterIntegrationTest {
         assertEquals(new PersonB("Jane", "Doe"), inserted.address());
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithPolymorphicPersonMap(
             @PK Integer id,
@@ -748,7 +733,7 @@ public class JsonORMConverterIntegrationTest {
         var persons = Map.of(
                 "primary", (PolymorphicPerson) new PersonA("Jane", "Doe"),
                 "secondary", new PersonB("John", "Doe"));
-        var owner = OwnerWithPolymorphicPersonMap.builder()
+        var owner = JsonORMConverterIntegrationTest_.OwnerWithPolymorphicPersonMap_.builder()
                 .address(persons)
                 .telephone("555")
                 .build();

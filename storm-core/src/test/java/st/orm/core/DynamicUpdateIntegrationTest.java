@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,6 +27,7 @@ import st.orm.FK;
 import st.orm.PK;
 import st.orm.Version;
 import st.orm.core.model.Pet;
+import st.orm.core.model.Pet_;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.Sql;
 
@@ -41,7 +41,6 @@ public class DynamicUpdateIntegrationTest {
     private DataSource dataSource;
 
     @DynamicUpdate(OFF)
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitOffDefault(
             @PK Integer id,
@@ -52,7 +51,6 @@ public class DynamicUpdateIntegrationTest {
     ) implements Entity<Integer> {}
 
     @DynamicUpdate(value = OFF, dirtyCheck = VALUE)
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitOffValue(
             @PK Integer id,
@@ -63,7 +61,6 @@ public class DynamicUpdateIntegrationTest {
     ) implements Entity<Integer> {}
 
     @DynamicUpdate(ENTITY)
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitEntityDefault(
             @PK Integer id,
@@ -74,7 +71,6 @@ public class DynamicUpdateIntegrationTest {
     ) implements Entity<Integer> {}
 
     @DynamicUpdate(value = ENTITY, dirtyCheck = VALUE)
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitEntityValue(
             @PK Integer id,
@@ -85,7 +81,6 @@ public class DynamicUpdateIntegrationTest {
     ) implements Entity<Integer> {}
 
     @DynamicUpdate(FIELD)
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitFieldDefault(
             @PK Integer id,
@@ -96,7 +91,6 @@ public class DynamicUpdateIntegrationTest {
     ) implements Entity<Integer> {}
 
     @DynamicUpdate(value = FIELD, dirtyCheck = VALUE)
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitFieldValue(
             @PK Integer id,
@@ -126,7 +120,7 @@ public class DynamicUpdateIntegrationTest {
         var visit = repo.getById(1);
 
         // No changes, but OFF must still update.
-        var update = visit.toBuilder().build();
+        var update = DynamicUpdateIntegrationTest_.VisitOffDefault_.builder(visit).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -138,7 +132,7 @@ public class DynamicUpdateIntegrationTest {
         var repo = ORMTemplate.of(dataSource).entity(VisitOffValue.class);
         var visit = repo.getById(1);
 
-        var update = visit.toBuilder().build();
+        var update = DynamicUpdateIntegrationTest_.VisitOffValue_.builder(visit).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -155,7 +149,7 @@ public class DynamicUpdateIntegrationTest {
         var visit = repo.getById(1);
 
         // Same values + same references.
-        var update = visit.toBuilder().build();
+        var update = DynamicUpdateIntegrationTest_.VisitEntityDefault_.builder(visit).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNull(sql);
@@ -166,7 +160,7 @@ public class DynamicUpdateIntegrationTest {
         var repo = ORMTemplate.of(dataSource).entity(VisitEntityValue.class);
         var visit = repo.getById(1);
 
-        var update = visit.toBuilder().build();
+        var update = DynamicUpdateIntegrationTest_.VisitEntityValue_.builder(visit).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNull(sql);
@@ -178,7 +172,7 @@ public class DynamicUpdateIntegrationTest {
         var visit = repo.getById(1);
 
         var pet2 = ORMTemplate.of(dataSource).entity(Pet.class).getById(2);
-        var update = visit.toBuilder().pet(pet2).build();
+        var update = DynamicUpdateIntegrationTest_.VisitEntityDefault_.builder(visit).pet(pet2).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -191,7 +185,7 @@ public class DynamicUpdateIntegrationTest {
         var visit = repo.getById(1);
 
         var pet2 = ORMTemplate.of(dataSource).entity(Pet.class).getById(2);
-        var update = visit.toBuilder().pet(pet2).build();
+        var update = DynamicUpdateIntegrationTest_.VisitEntityValue_.builder(visit).pet(pet2).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -204,8 +198,8 @@ public class DynamicUpdateIntegrationTest {
         var visit = repo.getById(1);
 
         // Same FK id, different instance => DEFAULT(instance) considers it dirty.
-        var petSameIdDifferentInstance = visit.pet().toBuilder().name("Simon").build();
-        var update = visit.toBuilder().pet(petSameIdDifferentInstance).build();
+        var petSameIdDifferentInstance = Pet_.builder(visit.pet()).name("Simon").build();
+        var update = DynamicUpdateIntegrationTest_.VisitEntityDefault_.builder(visit).pet(petSameIdDifferentInstance).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -217,8 +211,8 @@ public class DynamicUpdateIntegrationTest {
         var repo = ORMTemplate.of(dataSource).entity(VisitEntityValue.class);
         var visit = repo.getById(1);
 
-        var petSameIdDifferentInstance = visit.pet().toBuilder().name("Simon").build();
-        var update = visit.toBuilder().pet(petSameIdDifferentInstance).build();
+        var petSameIdDifferentInstance = Pet_.builder(visit.pet()).name("Simon").build();
+        var update = DynamicUpdateIntegrationTest_.VisitEntityValue_.builder(visit).pet(petSameIdDifferentInstance).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNull(sql);
@@ -233,7 +227,7 @@ public class DynamicUpdateIntegrationTest {
         var repo = ORMTemplate.of(dataSource).entity(VisitFieldDefault.class);
         var visit = repo.getById(1);
 
-        var update = visit.toBuilder().build();
+        var update = DynamicUpdateIntegrationTest_.VisitFieldDefault_.builder(visit).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNull(sql);
@@ -244,7 +238,7 @@ public class DynamicUpdateIntegrationTest {
         var repo = ORMTemplate.of(dataSource).entity(VisitFieldValue.class);
         var visit = repo.getById(1);
 
-        var update = visit.toBuilder().build();
+        var update = DynamicUpdateIntegrationTest_.VisitFieldValue_.builder(visit).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNull(sql);
@@ -256,7 +250,7 @@ public class DynamicUpdateIntegrationTest {
         var visit = repo.getById(1);
 
         var pet2 = ORMTemplate.of(dataSource).entity(Pet.class).getById(2);
-        var update = visit.toBuilder().pet(pet2).build();
+        var update = DynamicUpdateIntegrationTest_.VisitFieldDefault_.builder(visit).pet(pet2).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -269,7 +263,7 @@ public class DynamicUpdateIntegrationTest {
         var visit = repo.getById(1);
 
         var pet2 = ORMTemplate.of(dataSource).entity(Pet.class).getById(2);
-        var update = visit.toBuilder().pet(pet2).build();
+        var update = DynamicUpdateIntegrationTest_.VisitFieldValue_.builder(visit).pet(pet2).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -283,8 +277,8 @@ public class DynamicUpdateIntegrationTest {
 
         // Same FK id, different instance => DEFAULT(instance) considers it dirty,
         // so Storm updates the FK column even though its value is the same.
-        var petSameIdDifferentInstance = visit.pet().toBuilder().name("Simon").build();
-        var update = visit.toBuilder().pet(petSameIdDifferentInstance).build();
+        var petSameIdDifferentInstance = Pet_.builder(visit.pet()).name("Simon").build();
+        var update = DynamicUpdateIntegrationTest_.VisitFieldDefault_.builder(visit).pet(petSameIdDifferentInstance).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql);
@@ -296,8 +290,8 @@ public class DynamicUpdateIntegrationTest {
         var repo = ORMTemplate.of(dataSource).entity(VisitFieldValue.class);
         var visit = repo.getById(1);
 
-        var petSameIdDifferentInstance = visit.pet().toBuilder().name("Simon").build();
-        var update = visit.toBuilder().pet(petSameIdDifferentInstance).build();
+        var petSameIdDifferentInstance = Pet_.builder(visit.pet()).name("Simon").build();
+        var update = DynamicUpdateIntegrationTest_.VisitFieldValue_.builder(visit).pet(petSameIdDifferentInstance).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNull(sql);

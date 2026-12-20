@@ -117,8 +117,8 @@ public class MetamodelTest {
     @Test
     public void testSameWithSameIdSameValues() {
         // isSame compares PKs only. Two Pets with same id=1 should be "same" regardless of other fields.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Pet b = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
         Metamodel<Pet, ?> model = Metamodel.root(Pet.class);
         assertTrue(model.isSame(a, b));
     }
@@ -126,8 +126,8 @@ public class MetamodelTest {
     @Test
     public void testSameWithSameIdDifferentValues() {
         // isSame inspects PK only. Different owner ids (1 vs 2) don't affect sameness.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Pet b = Pet.builder().id(1).owner(Owner.builder().id(2).build()).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(Owner_.builder().id(2).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
         Metamodel<Pet, ?> model = Metamodel.root(Pet.class);
         assertTrue(model.isSame(a, b));
     }
@@ -135,7 +135,7 @@ public class MetamodelTest {
     @Test
     public void testIdenticalWithSameInstance() {
         // isIdentical uses reference identity (==). Same instance should be identical.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
         Pet b = a;
         Metamodel<Pet, ?> model = Metamodel.root(Pet.class);
         assertTrue(model.isIdentical(a, b));
@@ -144,8 +144,8 @@ public class MetamodelTest {
     @Test
     public void testIdenticalWithDifferentInstance() {
         // isIdentical uses reference identity (==). Different instances, even with equal values, are not identical.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Pet b = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
         Metamodel<Pet, ?> model = Metamodel.root(Pet.class);
         assertFalse(model.isIdentical(a, b));
     }
@@ -153,8 +153,8 @@ public class MetamodelTest {
     @Test
     public void testSameOwnerWithSameIdSameValues() {
         // isSame on the "owner" sub-path compares the owner PKs. Both have owner id=1; same.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Pet b = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
         Metamodel<Pet, ?> model = Metamodel.of(Pet.class, "owner");
         assertTrue(model.isSame(a, b));
     }
@@ -162,8 +162,8 @@ public class MetamodelTest {
     @Test
     public void testSameOwnerWithSameIdDifferentValues() {
         // isSame on "owner" compares owner PKs. Owner id=1 vs id=2: not same.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Pet b = Pet.builder().id(1).owner(Owner.builder().id(2).build()).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(Owner_.builder().id(2).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
         Metamodel<Pet, ?> model = Metamodel.of(Pet.class, "owner");
         assertFalse(model.isSame(a, b));
     }
@@ -171,9 +171,9 @@ public class MetamodelTest {
     @Test
     public void testIdenticalOwnerWithSameInstance() {
         // isIdentical on "owner" checks reference identity of the Owner field. Same instance: identical.
-        Owner owner = Owner.builder().id(1).build();
-        Pet a = Pet.builder().id(1).owner(owner).build();
-        Pet b = Pet.builder().id(1).owner(owner).build();
+        Owner owner = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
+        Pet a = Pet_.builder().id(1).owner(owner).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(owner).name(null).birthDate(null).type(null).build();
         Metamodel<Pet, ?> model = Metamodel.of(Pet.class, "owner");
         assertTrue(model.isIdentical(a, b));
     }
@@ -181,10 +181,10 @@ public class MetamodelTest {
     @Test
     public void testIdenticalOwnerWithDifferentInstance() {
         // isIdentical on "owner" checks reference identity. Different instances: not identical.
-        Owner ownerA = Owner.builder().id(1).build();
-        Owner ownerB = Owner.builder().id(1).build();
-        Pet a = Pet.builder().id(1).owner(ownerA).build();
-        Pet b = Pet.builder().id(1).owner(ownerB).build();
+        Owner ownerA = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
+        Owner ownerB = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
+        Pet a = Pet_.builder().id(1).owner(ownerA).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(ownerB).name(null).birthDate(null).type(null).build();
         Metamodel<Pet, ?> model = Metamodel.of(Pet.class, "owner");
         assertFalse(model.isIdentical(a, b));
     }
@@ -192,20 +192,20 @@ public class MetamodelTest {
     @Test
     public void testSamePetWithSameIdSameValues() {
         // Visit_.pet.isSame compares the Pet PKs within Visit. Both pets have id=1: same.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Pet b = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Visit visitA = Visit.builder().id(1).pet(a).build();
-        Visit visitB = Visit.builder().id(1).pet(b).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Visit visitA = Visit_.builder().id(1).pet(a).visitDate(null).build();
+        Visit visitB = Visit_.builder().id(1).pet(b).visitDate(null).build();
         assertTrue(Visit_.pet.isSame(visitA, visitB));
     }
 
     @Test
     public void testSamePetWithSameIdDifferentValues() {
         // Visit_.pet.isSame inspects Pet PK only. Both pets have id=1, so same despite different owners.
-        Pet a = Pet.builder().id(1).owner(Owner.builder().id(1).build()).build();
-        Pet b = Pet.builder().id(1).owner(Owner.builder().id(2).build()).build();
-        Visit visitA = Visit.builder().id(1).pet(a).build();
-        Visit visitB = Visit.builder().id(1).pet(b).build();
+        Pet a = Pet_.builder().id(1).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(Owner_.builder().id(2).firstName(null).lastName(null).address(null).build()).name(null).birthDate(null).type(null).build();
+        Visit visitA = Visit_.builder().id(1).pet(a).visitDate(null).build();
+        Visit visitB = Visit_.builder().id(1).pet(b).visitDate(null).build();
         assertTrue(Visit_.pet.isSame(visitA, visitB));
     }
 
@@ -213,23 +213,23 @@ public class MetamodelTest {
     public void testPetOwnerWithSameInstance() {
         // Visit_.pet.owner.isIdentical checks reference identity of the Owner within Visit's pet.
         // Same Owner instance shared by both Pets: identical.
-        Owner owner = Owner.builder().id(1).build();
-        Pet a = Pet.builder().id(1).owner(owner).build();
-        Pet b = Pet.builder().id(1).owner(owner).build();
-        Visit visitA = Visit.builder().id(1).pet(a).build();
-        Visit visitB = Visit.builder().id(1).pet(b).build();
+        Owner owner = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
+        Pet a = Pet_.builder().id(1).owner(owner).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(owner).name(null).birthDate(null).type(null).build();
+        Visit visitA = Visit_.builder().id(1).pet(a).visitDate(null).build();
+        Visit visitB = Visit_.builder().id(1).pet(b).visitDate(null).build();
         assertTrue(Visit_.pet.owner.isIdentical(visitA, visitB));
     }
 
     @Test
     public void testIdenticalPetWithDifferentInstance() {
         // Visit_.pet.owner.isIdentical checks reference identity. Different Owner instances: not identical.
-        Owner ownerA = Owner.builder().id(1).build();
-        Owner ownerB = Owner.builder().id(1).build();
-        Pet a = Pet.builder().id(1).owner(ownerA).build();
-        Pet b = Pet.builder().id(1).owner(ownerB).build();
-        Visit visitA = Visit.builder().id(1).pet(a).build();
-        Visit visitB = Visit.builder().id(1).pet(b).build();
+        Owner ownerA = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
+        Owner ownerB = Owner_.builder().id(1).firstName(null).lastName(null).address(null).build();
+        Pet a = Pet_.builder().id(1).owner(ownerA).name(null).birthDate(null).type(null).build();
+        Pet b = Pet_.builder().id(1).owner(ownerB).name(null).birthDate(null).type(null).build();
+        Visit visitA = Visit_.builder().id(1).pet(a).visitDate(null).build();
+        Visit visitB = Visit_.builder().id(1).pet(b).visitDate(null).build();
         assertFalse(Visit_.pet.owner.isIdentical(visitA, visitB));
     }
 
@@ -327,7 +327,7 @@ public class MetamodelTest {
         assertTrue(key.isNullable());
 
         // Create an entity where one constituent field of the compound key is null.
-        var entity = EntityWithNullableUK.builder().id(1)
+        var entity = EntityWithNullableUK_.builder().id(1)
                 .uniqueKey(new NullableCompoundUK(null, "test@example.com")).build();
 
         var leaves = key.flatten();
@@ -345,9 +345,9 @@ public class MetamodelTest {
         Metamodel.Key<VetSpecialty, ?> key = VetSpecialty_.id;
         assertFalse(key.isNullable());
 
-        var entity = VetSpecialty.builder()
+        var entity = VetSpecialty_.builder()
                 .id(new VetSpecialtyPK(1, 2))
-                .build();
+                .vet(null).specialty(null).build();
 
         var leaves = key.flatten();
         assertFalse(leaves.isEmpty());

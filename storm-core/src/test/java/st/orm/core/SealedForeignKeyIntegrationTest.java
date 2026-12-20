@@ -570,12 +570,13 @@ public class SealedForeignKeyIntegrationTest {
     }
 
     @Discriminator
-    sealed interface BrokenHierarchy extends Entity<Integer> permits BrokenKind, OtherBrokenKind {
+    // Private, so validation at startup leaves it to this test.
+    private sealed interface BrokenHierarchy extends Entity<Integer> permits BrokenKind, OtherBrokenKind {
         @Override
         Integer id();
     }
 
-    record BrokenKind(@PK Integer id) implements BrokenHierarchy {}
+    private record BrokenKind(@PK Integer id) implements BrokenHierarchy {}
 
     @Test
     public void whereOnSealedMetamodelBeyondRefJoinsTheReferencedTable() {
@@ -615,7 +616,7 @@ public class SealedForeignKeyIntegrationTest {
         assertInstanceOf(JoinedSurgery.class, ofDogs.getFirst());
     }
 
-    record OtherBrokenKind(@PK(generation = NONE) Integer id) implements BrokenHierarchy {}
+    private record OtherBrokenKind(@PK(generation = NONE) Integer id) implements BrokenHierarchy {}
 
     // Joined Table.
 

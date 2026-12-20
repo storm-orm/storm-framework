@@ -148,7 +148,7 @@ public class QueryColumnIntegrationTest {
     @Test
     public void insertLeavesTheQueryColumnOut() {
         Owner inserted = observed(() -> orm().entity(Owner.class).insertAndFetch(
-                Owner.builder().firstName("Ada").lastName("Lovelace").address(
+                Owner_.builder().firstName("Ada").lastName("Lovelace").address(
                         orm().entity(Owner.class).select().where(Owner_.id, EQUALS, 1).getSingleResult().address()).version(0).build()));
         assertFalse(statements.getFirst().contains("last_name_folded"), statements.getFirst());
         assertEquals(List.of("Ada"), firstNames(orm().entity(Owner.class).select()
@@ -183,7 +183,8 @@ public class QueryColumnIntegrationTest {
     }
 
     @QueryColumn(field = "name", type = String.class)
-    public record ComponentNamedQueryColumn(@PK Integer id, String name) implements Entity<Integer> {}
+    // Private, so the metamodel processor, which refuses this model, leaves it to the runtime check.
+    private record ComponentNamedQueryColumn(@PK Integer id, String name) implements Entity<Integer> {}
 
     @Test
     public void queryColumnNamedAsAComponentIsRefused() {

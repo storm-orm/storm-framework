@@ -31,7 +31,9 @@ public class DefaultORMReflectionImplTest {
             @jakarta.annotation.Nullable String jakartaNullable
     ) implements Entity<Integer> {}
 
-    sealed interface SealedData extends Data permits SubData1, SubData2 {}
+    // Private, so the metamodel processor and validation at startup, which refuse this model, leave it to the runtime
+    // check.
+    private sealed interface SealedData extends Data permits SubData1, SubData2 {}
     record SubData1(int id) implements SealedData {}
     record SubData2(int id) implements SealedData {}
 

@@ -12,7 +12,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,20 +54,17 @@ public class PostgreSQLEntityRepositoryTest {
         this.dataSource = dataSource;
     }
 
-    @Builder(toBuilder = true)
     public record Vet(
             @PK Integer id,
             String firstName,
             String lastName
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Address(
             String address,
             String city
     ) {}
 
-    @Builder(toBuilder = true)
     public record Owner(
             @PK Integer id,
             String firstName,
@@ -84,13 +80,13 @@ public class PostgreSQLEntityRepositoryTest {
         var repo = orm.entity(Owner.class);
         var template = repo.getById(1);
         // Insert path: id 0 is the default value, so the upsert inserts and reports the generated key.
-        var fresh = template.toBuilder().id(0).firstName("WriteSetIds").build();
+        var fresh = PostgreSQLEntityRepositoryTest_.Owner_.builder(template).id(0).firstName("WriteSetIds").build();
         Integer freshId = orm.writeSet().upsertAndFetchId(fresh);
         assertFalse(freshId == 0 || freshId.equals(template.id()));
         assertEquals("WriteSetIds", repo.getById(freshId).firstName());
         // Mixed batch: the persisted row takes the update path, the new row the insert path, ids in input order.
-        var amended = repo.getById(freshId).toBuilder().lastName("Amended").build();
-        var second = template.toBuilder().id(0).firstName("WriteSetIds2").build();
+        var amended = PostgreSQLEntityRepositoryTest_.Owner_.builder(repo.getById(freshId)).lastName("Amended").build();
+        var second = PostgreSQLEntityRepositoryTest_.Owner_.builder(template).id(0).firstName("WriteSetIds2").build();
         List<Integer> ids = orm.writeSet().upsertAndFetchIds(List.of(amended, second));
         assertEquals(2, ids.size());
         assertEquals(freshId, ids.get(0));
@@ -99,26 +95,22 @@ public class PostgreSQLEntityRepositoryTest {
         assertEquals("WriteSetIds2", repo.getById(ids.get(1)).firstName());
     }
 
-    @Builder(toBuilder = true)
     public record PetType(
             @PK Integer id,
             String name,
             @Nullable String description
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record Specialty(
             @PK(generation = NONE) Integer id,
             String name
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialtyPK(
             int vetId,
             int specialtyId
     ) {}
 
-    @Builder(toBuilder = true)
     public record VetSpecialty(
             @PK(generation = NONE) VetSpecialtyPK id,  // Implicitly @Inlined
             @Persist(insertable = false, updatable = false) @FK Vet vet,
@@ -129,7 +121,6 @@ public class PostgreSQLEntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record Pet(
             @PK(generation = SEQUENCE, sequence = "pet_id_seq") Integer id,
@@ -139,7 +130,6 @@ public class PostgreSQLEntityRepositoryTest {
             @Nullable @FK Owner owner
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetSequenceEmpty(
             @PK(generation = SEQUENCE) Integer id,
@@ -196,7 +186,6 @@ public class PostgreSQLEntityRepositoryTest {
         }
     }
 
-    @Builder(toBuilder = true)
     @DbTable("version_long_entity")
     public record VersionLongEntity(
             @PK Integer id,
@@ -204,7 +193,6 @@ public class PostgreSQLEntityRepositoryTest {
             @Version long version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("version_instant_entity")
     public record VersionInstantEntity(
             @PK Integer id,
@@ -212,13 +200,11 @@ public class PostgreSQLEntityRepositoryTest {
             @Version @Nullable Instant version
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("pk_only_entity")
     public record PkOnlyEntity(
             @PK(generation = NONE) Integer id
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("seq_entity")
     public record SeqEntity(
             @PK(generation = SEQUENCE, sequence = "seq_entity_id_seq") Integer id,
@@ -228,7 +214,6 @@ public class PostgreSQLEntityRepositoryTest {
 
     // UUID support
 
-    @Builder(toBuilder = true)
     @DbTable("api_key")
     public record ApiKey(
             @PK(generation = NONE) UUID id,

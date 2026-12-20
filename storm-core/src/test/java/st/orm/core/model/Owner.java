@@ -15,7 +15,6 @@
  */
 package st.orm.core.model;
 
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.PK;
@@ -26,7 +25,6 @@ import st.orm.Version;
  * Simple domain object representing an owner.
  *
  */
-@Builder(toBuilder = true)
 @QueryColumn(field = "lastNameFolded", type = String.class)
 @QueryColumn(field = "lastNameUpper", type = String.class, function = "upper")
 public record Owner(

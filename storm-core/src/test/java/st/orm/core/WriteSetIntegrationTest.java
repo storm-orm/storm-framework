@@ -24,21 +24,27 @@ import st.orm.PK;
 import st.orm.Persist;
 import st.orm.PersistenceException;
 import st.orm.Ref;
-import st.orm.core.model.Address;
+import st.orm.core.model.Address_;
 import st.orm.core.model.Appointment;
 import st.orm.core.model.AppointmentReport;
 import st.orm.core.model.AppointmentReportReview;
-import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
 import st.orm.core.model.OwnerPrimaryPet;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetOwnerRef;
+import st.orm.core.model.PetOwnerRef_;
 import st.orm.core.model.PetType;
-import st.orm.core.model.Specialty;
+import st.orm.core.model.PetType_;
+import st.orm.core.model.Pet_;
+import st.orm.core.model.Specialty_;
 import st.orm.core.model.Vet;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
+import st.orm.core.model.Vet_;
 import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.repository.EntityRepository;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.SqlInterceptor;
@@ -57,10 +63,10 @@ public class WriteSetIntegrationTest {
     }
 
     private Owner newOwner(String firstName, String lastName) {
-        return Owner.builder()
+        return Owner_.builder()
                 .firstName(firstName)
                 .lastName(lastName)
-                .address(Address.builder().address("110 W. Liberty St.").city(City.builder().id(1).name("Sun Paririe").build()).build())
+                .address(Address_.builder().address("110 W. Liberty St.").city(City_.builder().id(1).name("Sun Paririe").build()).build())
                 .telephone("6085551023")
                 .build();
     }
@@ -73,8 +79,8 @@ public class WriteSetIntegrationTest {
     public void testInsertThreeLevelGraphWithSharedParent() {
         var orm = orm();
         var owner = newOwner("Alice", "WriteSet");
-        var wolfie = Pet.builder().name("Wolfie").birthDate(LocalDate.of(2024, 1, 1)).type(dogType()).owner(owner).build();
-        var rex = Pet.builder().name("Rex").birthDate(LocalDate.of(2024, 2, 2)).type(dogType()).owner(owner).build();
+        var wolfie = Pet_.builder().name("Wolfie").birthDate(LocalDate.of(2024, 1, 1)).type(dogType()).owner(owner).build();
+        var rex = Pet_.builder().name("Rex").birthDate(LocalDate.of(2024, 2, 2)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 7, 14), "Check-up", wolfie);
         List<String> inserts = new ArrayList<>();
         SqlInterceptor.observe(
@@ -102,7 +108,7 @@ public class WriteSetIntegrationTest {
     public void testInsertDiscoveryPullsInUnsavedParents() {
         var orm = orm();
         var owner = newOwner("Discovery", "Only");
-        var pet = Pet.builder().name("Shadow").birthDate(LocalDate.of(2023, 3, 3)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("Shadow").birthDate(LocalDate.of(2023, 3, 3)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 1, 1), "Discovery visit", pet);
         // Only the visit is passed; pet and owner join via insert discovery.
         orm.writeSet().insert(List.of(visit));
@@ -119,7 +125,7 @@ public class WriteSetIntegrationTest {
     public void testInsertAndFetchIdsReturnsKeysInInputOrder() {
         var orm = orm();
         var owner = newOwner("Ids", "Order");
-        var pet = Pet.builder().name("Keys").birthDate(LocalDate.of(2022, 4, 4)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("Keys").birthDate(LocalDate.of(2022, 4, 4)).type(dogType()).owner(owner).build();
         var first = new Visit(LocalDate.of(2026, 3, 3), "Ids first", pet);
         var second = new Visit(LocalDate.of(2026, 3, 4), "Ids second", pet);
         List<String> statements = new ArrayList<>();
@@ -138,7 +144,7 @@ public class WriteSetIntegrationTest {
     public void testInsertAndFetchIdsReportsExplicitMembersOnly() {
         var orm = orm();
         var owner = newOwner("Ids", "Discovery");
-        var pet = Pet.builder().name("Hidden").birthDate(LocalDate.of(2021, 5, 5)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("Hidden").birthDate(LocalDate.of(2021, 5, 5)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 4, 4), "Ids discovery", pet);
         // Only the visit is passed; pet and owner join via insert discovery but are not reported.
         List<Integer> ids = orm.writeSet().insertAndFetchIds(List.of(visit));
@@ -153,7 +159,7 @@ public class WriteSetIntegrationTest {
     public void testInsertAndFetchIdSingleEntity() {
         var orm = orm();
         var owner = newOwner("Ids", "Single");
-        var pet = Pet.builder().name("Solo").birthDate(LocalDate.of(2020, 6, 6)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("Solo").birthDate(LocalDate.of(2020, 6, 6)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 5, 5), "Ids single", pet);
         Integer id = orm.writeSet().insertAndFetchId(visit);
         assertEquals("Ids single", orm.entity(Visit.class).getById(id).description());
@@ -163,7 +169,7 @@ public class WriteSetIntegrationTest {
     public void testUpsertAndFetchIdsUnsavedRequiresDialectSupport() {
         var orm = orm();
         var owner = newOwner("UpsertIds", "Dialect");
-        var pet = Pet.builder().name("NoDialect").birthDate(LocalDate.of(2022, 7, 7)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("NoDialect").birthDate(LocalDate.of(2022, 7, 7)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 6, 6), "UpsertIds dialect", pet);
         // An unsaved explicit member needs a real upsert, which the default dialect lacks; the ids
         // variant reports it the same way upsertAndFetch does. The PostgreSQL module covers the
@@ -175,10 +181,10 @@ public class WriteSetIntegrationTest {
     public void testUpsertAndFetchIdsUpdatesExistingEntity() {
         var orm = orm();
         var owner = newOwner("UpsertIds", "Update");
-        var pet = Pet.builder().name("Known").birthDate(LocalDate.of(2021, 8, 8)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("Known").birthDate(LocalDate.of(2021, 8, 8)).type(dogType()).owner(owner).build();
         var visit = orm.writeSet().insertAndFetch(new Visit(LocalDate.of(2026, 7, 7), "Before amend", pet));
         // The visit carries its key: the upsert takes the update path and reports that same key.
-        var amended = visit.toBuilder().description("After amend").build();
+        var amended = Visit_.builder(visit).description("After amend").build();
         Integer id = orm.writeSet().upsertAndFetchId(amended);
         assertEquals(visit.id(), id);
         assertEquals("After amend", orm.entity(Visit.class).getById(id).description());
@@ -188,7 +194,7 @@ public class WriteSetIntegrationTest {
     public void testInsertAndFetchReturnsInputOrder() {
         var orm = orm();
         var owner = newOwner("Fetch", "Order");
-        var pet = Pet.builder().name("First").birthDate(LocalDate.of(2022, 1, 1)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("First").birthDate(LocalDate.of(2022, 1, 1)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 2, 2), "Fetch visit", pet);
         var fetched = orm.writeSet().insertAndFetch(List.of(visit, pet));
         assertEquals(2, fetched.size());
@@ -207,10 +213,10 @@ public class WriteSetIntegrationTest {
     public void testInsertUnsavedParentThroughInlineComponent() {
         var orm = orm();
         // The new city sits inside the owner's inline address component.
-        var owner = Owner.builder()
+        var owner = Owner_.builder()
                 .firstName("Inline")
                 .lastName("City")
-                .address(Address.builder().address("1 Inline Way").city(City.builder().name("Graphville").build()).build())
+                .address(Address_.builder().address("1 Inline Way").city(City_.builder().name("Graphville").build()).build())
                 .build();
         orm.writeSet().insert(List.of(owner));
         var fetched = orm.entity(Owner.class).select().getResultList().stream()
@@ -226,10 +232,10 @@ public class WriteSetIntegrationTest {
     public void testInsertUnsavedParentThroughWrappedRef() {
         var orm = orm();
         var owner = newOwner("Wrapped", "Ref");
-        var pet = PetOwnerRef.builder()
+        var pet = PetOwnerRef_.builder()
                 .name("RefPet")
                 .birthDate(LocalDate.of(2021, 5, 5))
-                .petType(PetType.builder().id(1).name("dog").build())
+                .petType(PetType_.builder().id(1).name("dog").build())
                 .owner(Ref.of(owner))
                 .build();
         orm.writeSet().insert(List.of(pet));
@@ -244,8 +250,8 @@ public class WriteSetIntegrationTest {
     @Test
     public void testInsertOrdersKeyedMembersByForeignKey() {
         var orm = orm();
-        var ferretType = PetType.builder().id(7).name("ferret").build();
-        var pet = PetOwnerRef.builder()
+        var ferretType = PetType_.builder().id(7).name("ferret").build();
+        var pet = PetOwnerRef_.builder()
                 .name("Ferry")
                 .birthDate(LocalDate.of(2020, 6, 6))
                 .petType(ferretType)
@@ -267,10 +273,10 @@ public class WriteSetIntegrationTest {
     @Test
     public void testInsertIdOnlyRefWithDefaultIdFails() {
         var orm = orm();
-        var pet = PetOwnerRef.builder()
+        var pet = PetOwnerRef_.builder()
                 .name("Dangling")
                 .birthDate(LocalDate.of(2020, 7, 7))
-                .petType(PetType.builder().id(1).name("dog").build())
+                .petType(PetType_.builder().id(1).name("dog").build())
                 .owner(Ref.of(Owner.class, 0))
                 .build();
         var exception = assertThrows(PersistenceException.class, () -> orm.writeSet().insert(List.of(pet)));
@@ -281,11 +287,11 @@ public class WriteSetIntegrationTest {
     @Test
     public void testInsertJunctionPropagatesGeneratedKeyIntoCompositePk() {
         var orm = orm();
-        var vet = Vet.builder().firstName("New").lastName("JunctionVet").build();
+        var vet = Vet_.builder().firstName("New").lastName("JunctionVet").build();
         var vetSpecialty = new VetSpecialty(
                 new VetSpecialtyPK(0, 1),
                 vet,
-                Specialty.builder().id(1).name("radiology").build());
+                Specialty_.builder().id(1).name("radiology").build());
         List<String> inserts = new ArrayList<>();
         SqlInterceptor.observe(
                 sql -> { if (sql.statement().toUpperCase().startsWith("INSERT")) inserts.add(sql.statement()); },
@@ -306,11 +312,11 @@ public class WriteSetIntegrationTest {
     @Test
     public void testInsertJunctionRowsSharingUnsavedParent() {
         var orm = orm();
-        var vet = Vet.builder().firstName("Shared").lastName("JunctionParent").build();
+        var vet = Vet_.builder().firstName("Shared").lastName("JunctionParent").build();
         var radiology = new VetSpecialty(new VetSpecialtyPK(0, 1), vet,
-                Specialty.builder().id(1).name("radiology").build());
+                Specialty_.builder().id(1).name("radiology").build());
         var surgery = new VetSpecialty(new VetSpecialtyPK(0, 2), vet,
-                Specialty.builder().id(2).name("surgery").build());
+                Specialty_.builder().id(2).name("surgery").build());
         List<String> inserts = new ArrayList<>();
         SqlInterceptor.observe(
                 sql -> { if (sql.statement().toUpperCase().startsWith("INSERT")) inserts.add(sql.statement()); },
@@ -332,11 +338,11 @@ public class WriteSetIntegrationTest {
         // Both junction rows carry the same transient key (0, 1) until their parents' keys are propagated; the
         // write set correlates by instance identity, so each row binds its own parent.
         var first = new VetSpecialty(new VetSpecialtyPK(0, 1),
-                Vet.builder().firstName("First").lastName("TransientKey").build(),
-                Specialty.builder().id(1).name("radiology").build());
+                Vet_.builder().firstName("First").lastName("TransientKey").build(),
+                Specialty_.builder().id(1).name("radiology").build());
         var second = new VetSpecialty(new VetSpecialtyPK(0, 1),
-                Vet.builder().firstName("Second").lastName("TransientKey").build(),
-                Specialty.builder().id(1).name("radiology").build());
+                Vet_.builder().firstName("Second").lastName("TransientKey").build(),
+                Specialty_.builder().id(1).name("radiology").build());
         orm.writeSet().insert(List.of(first, second));
         var vets = orm.entity(Vet.class).select().getResultList().stream()
                 .filter(candidate -> "TransientKey".equals(candidate.lastName()))
@@ -350,9 +356,9 @@ public class WriteSetIntegrationTest {
     @Test
     public void testInsertAndFetchJunctionReturnsCompleteKey() {
         var orm = orm();
-        var vet = Vet.builder().firstName("Fetched").lastName("JunctionVet").build();
+        var vet = Vet_.builder().firstName("Fetched").lastName("JunctionVet").build();
         var vetSpecialty = new VetSpecialty(new VetSpecialtyPK(0, 3), vet,
-                Specialty.builder().id(3).name("dentistry").build());
+                Specialty_.builder().id(3).name("dentistry").build());
         var fetched = orm.writeSet().insertAndFetch(vetSpecialty);
         assertNotEquals(0, fetched.id().vetId());
         assertEquals(fetched.id().vetId(), (int) fetched.vet().id());
@@ -364,7 +370,7 @@ public class WriteSetIntegrationTest {
     public void testInsertAndFetchJunctionWithEntityTypedPrimaryKey() {
         var orm = orm();
         var owner = newOwner("EntityPk", "Junction");
-        var pet = Pet.builder().name("EntityPkJunctionPet").birthDate(LocalDate.of(2024, 4, 4)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("EntityPkJunctionPet").birthDate(LocalDate.of(2024, 4, 4)).type(dogType()).owner(owner).build();
         // The junction's primary key is the owner entity itself, and its join graph reaches the owner table
         // twice (owner and pet.owner); the fetch-back must resolve the propagated ids against the primary-key
         // path rather than by type.
@@ -435,14 +441,14 @@ public class WriteSetIntegrationTest {
         var orm = orm();
         // The badge's vet_id column is neither insertable nor carried by a primary key component, so an unsaved
         // vet behind it cannot be discovered.
-        var badge = new VetBadge(null, "Unsupported", Vet.builder().firstName("New").lastName("Vet").build());
+        var badge = new VetBadge(null, "Unsupported", Vet_.builder().firstName("New").lastName("Vet").build());
         var exception = assertThrows(PersistenceException.class, () -> orm.writeSet().insert(List.of(badge)));
         assertTrue(exception.getMessage().contains("not insertable"));
     }
 
     public interface PetGraphRepository extends EntityRepository<Pet, Integer> {
         default List<Entity<?>> insertPetWithOwner(Owner owner, String petName) {
-            var pet = Pet.builder().name(petName).birthDate(LocalDate.of(2024, 3, 3))
+            var pet = Pet_.builder().name(petName).birthDate(LocalDate.of(2024, 3, 3))
                     .type(Ref.of(PetType.class, 1)).owner(owner).build();
             return writeSet().insertAndFetch(List.of(pet));
         }
@@ -470,14 +476,14 @@ public class WriteSetIntegrationTest {
     public void testSingleRootConvenienceVariants() {
         var orm = orm();
         var owner = newOwner("Single", "Root");
-        var pet = Pet.builder().name("SingleRootPet").birthDate(LocalDate.of(2024, 7, 7)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("SingleRootPet").birthDate(LocalDate.of(2024, 7, 7)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 5, 5), "Single root visit", pet);
         // Typed single-root variants: the whole graph goes in, the typed root comes out.
         Visit inserted = orm.writeSet().insertAndFetch(visit);
         assertEquals("Single root visit", inserted.description());
         assertNotEquals(0, inserted.pet().id());
         assertNotNull(inserted.pet().owner());
-        Visit renamed = orm.writeSet().updateAndFetch(inserted.toBuilder().description("Renamed visit").build());
+        Visit renamed = orm.writeSet().updateAndFetch(Visit_.builder(inserted).description("Renamed visit").build());
         assertEquals("Renamed visit", renamed.description());
         orm.writeSet().remove(renamed);
         assertTrue(orm.entity(Visit.class).findById(renamed.id()).isEmpty());
@@ -490,8 +496,8 @@ public class WriteSetIntegrationTest {
         var secondTwin = newOwner("Twin", "Identity");
         // The two owners are equal as values but distinct instances: they describe two prospective rows.
         assertEquals(firstTwin, secondTwin);
-        var wolfie = Pet.builder().name("TwinPetA").birthDate(LocalDate.of(2024, 5, 5)).type(dogType()).owner(firstTwin).build();
-        var rex = Pet.builder().name("TwinPetB").birthDate(LocalDate.of(2024, 6, 6)).type(dogType()).owner(secondTwin).build();
+        var wolfie = Pet_.builder().name("TwinPetA").birthDate(LocalDate.of(2024, 5, 5)).type(dogType()).owner(firstTwin).build();
+        var rex = Pet_.builder().name("TwinPetB").birthDate(LocalDate.of(2024, 6, 6)).type(dogType()).owner(secondTwin).build();
         orm.writeSet().insert(List.of(wolfie, rex));
         var owners = orm.entity(Owner.class).select().getResultList().stream()
                 .filter(candidate -> "Identity".equals(candidate.lastName()))
@@ -505,9 +511,9 @@ public class WriteSetIntegrationTest {
         var orm = orm();
         var pet = orm.entity(Pet.class).getById(1);
         assertNotNull(pet.owner());
-        var mutatedOwner = pet.owner().toBuilder().firstName("Mutated").build();
+        var mutatedOwner = Owner_.builder(pet.owner()).firstName("Mutated").build();
         // The pet's foreign key value (the owner's id) is unchanged, so only the pet row is written.
-        orm.writeSet().update(List.of(pet.toBuilder().name("TouchedPet").owner(mutatedOwner).build()));
+        orm.writeSet().update(List.of(Pet_.builder(pet).name("TouchedPet").owner(mutatedOwner).build()));
         assertEquals("TouchedPet", orm.entity(Pet.class).getById(1).name());
         assertNotEquals("Mutated", orm.entity(Owner.class).getById(pet.owner().id()).firstName());
     }
@@ -516,7 +522,7 @@ public class WriteSetIntegrationTest {
     public void testRemoveDoesNotRemoveReferencedEntities() {
         var orm = orm();
         var owner = newOwner("Keep", "Me");
-        var pet = Pet.builder().name("Kept").birthDate(LocalDate.of(2020, 2, 2)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("Kept").birthDate(LocalDate.of(2020, 2, 2)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 4, 4), "Only removed member", pet);
         var inserted = orm.writeSet().insertAndFetch(List.of(visit));
         // Only the visit is an explicit member; the pet and owner it references must survive.
@@ -533,8 +539,8 @@ public class WriteSetIntegrationTest {
     @Test
     public void testUpdateMixedTypes() {
         var orm = orm();
-        var owner = orm.entity(Owner.class).getById(1).toBuilder().telephone("0000000000").build();
-        var pet = orm.entity(Pet.class).getById(1).toBuilder().name("Renamed").build();
+        var owner = Owner_.builder(orm.entity(Owner.class).getById(1)).telephone("0000000000").build();
+        var pet = Pet_.builder(orm.entity(Pet.class).getById(1)).name("Renamed").build();
         orm.writeSet().update(List.of(owner, pet));
         assertEquals("0000000000", orm.entity(Owner.class).getById(1).telephone());
         assertEquals("Renamed", orm.entity(Pet.class).getById(1).name());
@@ -544,7 +550,7 @@ public class WriteSetIntegrationTest {
     public void testUpdateAndFetchReflectsDatabaseState() {
         var orm = orm();
         var owner = orm.entity(Owner.class).getById(1);
-        var updated = orm.writeSet().updateAndFetch(List.of(owner.toBuilder().telephone("1111111111").build()));
+        var updated = orm.writeSet().updateAndFetch(List.of(Owner_.builder(owner).telephone("1111111111").build()));
         assertEquals(1, updated.size());
         var fetchedOwner = (Owner) updated.getFirst();
         assertEquals("1111111111", fetchedOwner.telephone());
@@ -567,7 +573,7 @@ public class WriteSetIntegrationTest {
         // resolved, showing the delegation reaches the per-type upsert unchanged.
         var orm = orm();
         var newOwner = newOwner("Upsert", "Fresh");
-        var pet = Pet.builder().name("Upserted").birthDate(LocalDate.of(2019, 9, 9)).type(dogType()).owner(newOwner).build();
+        var pet = Pet_.builder().name("Upserted").birthDate(LocalDate.of(2019, 9, 9)).type(dogType()).owner(newOwner).build();
         var exception = assertThrows(PersistenceException.class, () -> orm.writeSet().upsert(List.of(pet)));
         assertTrue(exception.getMessage().contains("Upsert is not available"), exception.getMessage());
         // The discovered member was inserted before the upsert of the passed member failed.
@@ -581,7 +587,7 @@ public class WriteSetIntegrationTest {
     public void testRemoveChildrenBeforeParents() {
         var orm = orm();
         var owner = newOwner("Remove", "Me");
-        var pet = Pet.builder().name("Removable").birthDate(LocalDate.of(2018, 8, 8)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("Removable").birthDate(LocalDate.of(2018, 8, 8)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 3, 3), "Remove visit", pet);
         var inserted = orm.writeSet().insertAndFetch(List.of(owner, pet, visit));
         var insertedOwner = (Owner) inserted.get(0);
@@ -606,7 +612,7 @@ public class WriteSetIntegrationTest {
     public void testVarargActionsAcceptEnumeratedEntities() {
         var orm = orm();
         var owner = newOwner("Vararg", "Actions");
-        var pet = Pet.builder().name("VarargPet").birthDate(LocalDate.of(2024, 4, 4)).type(dogType()).owner(owner).build();
+        var pet = Pet_.builder().name("VarargPet").birthDate(LocalDate.of(2024, 4, 4)).type(dogType()).owner(owner).build();
         var visit = new Visit(LocalDate.of(2026, 5, 5), "Vararg visit", pet);
         // Multi-argument calls resolve to the vararg overloads; single-argument calls keep resolving to the
         // typed single-root variants (see testSingleRootConvenienceVariants).
@@ -615,7 +621,7 @@ public class WriteSetIntegrationTest {
         var insertedPet = (Pet) inserted.get(0);
         var insertedVisit = (Visit) inserted.get(1);
         assertNotEquals(0, insertedPet.owner().id());
-        var renamedPet = insertedPet.toBuilder().name("VarargRenamed").build();
+        var renamedPet = Pet_.builder(insertedPet).name("VarargRenamed").build();
         orm.writeSet().update(renamedPet, insertedVisit);
         assertEquals("VarargRenamed", orm.entity(Pet.class).getById(insertedPet.id()).name());
         orm.writeSet().remove(insertedPet.owner(), renamedPet, insertedVisit);

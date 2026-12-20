@@ -179,7 +179,7 @@ Generation rules:
    - `dirtyCheck = VALUE` switches change detection from reference identity to `equals()`.
    - Semantics, trade-offs, and the foreign-key comparison rule: /storm-repository-java (Dirty Checking and Update Suppression).
 
-12. Java records are immutable. The metamodel processor generates a builder on each top-level record's `_` interface: `User_.builder()` creates a record (leave out the generated primary key; never pass `null` for it), `User_.builder(user)` copies one with some components changed. `build()` fails naming each missing required component. Nested records get no builder. Follow the project's own approach where it has one (Lombok, constructors); do not add Lombok for this. Derived record creation (JEP 468, `user with { ... }`) is the language's own copy form once a released JDK has it; do not use it before then.
+12. Java records are immutable. The metamodel processor generates a builder on each record's `_` interface (a nested record's is nested too: `Clinic_.Owner_.builder()` for `Clinic.Owner`): `User_.builder()` creates a record (leave out the generated primary key; never pass `null` for it), `User_.builder(user)` copies one with some components changed. `build()` fails naming each missing required component. A private record gets no builder; declare it package-private where code needs `X_.builder()`. Follow the project's own approach where it has one (Lombok, constructors); do not add Lombok for this. Derived record creation (JEP 468, `user with { ... }`) is the language's own copy form once a released JDK has it; do not use it before then.
 
 13. Use descriptive variable names, never abbreviated.
 

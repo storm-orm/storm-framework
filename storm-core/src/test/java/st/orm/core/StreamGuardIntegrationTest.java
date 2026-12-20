@@ -32,6 +32,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.PersistenceException;
 import st.orm.core.model.Pet;
 import st.orm.core.model.Vet;
+import st.orm.core.model.Vet_;
 import st.orm.core.spi.JdbcConnectionProviderImpl;
 import st.orm.core.spi.JdbcTransactionTemplateProviderImpl;
 import st.orm.core.template.ORMTemplate;
@@ -102,7 +103,7 @@ public class StreamGuardIntegrationTest {
             var vets = orm.entity(Vet.class);
             try (var stream = vets.select().getResultStream()) {
                 var exception = assertThrows(PersistenceException.class, () -> stream.forEach(vet ->
-                        vets.update(vet.toBuilder().lastName(vet.lastName() + " DVM").build())));
+                        vets.update(Vet_.builder(vet).lastName(vet.lastName() + " DVM").build())));
                 assertTrue(exception.getMessage().contains("Statement: UPDATE Vet"), exception.getMessage());
             }
         }
@@ -116,7 +117,7 @@ public class StreamGuardIntegrationTest {
             // The batched write executes its first batch while the stream still has rows to read.
             try (var stream = vets.select().getResultStream()) {
                 var exception = assertThrows(PersistenceException.class,
-                        () -> vets.update(stream.map(vet -> vet.toBuilder().lastName(vet.lastName() + " DVM").build()), 2));
+                        () -> vets.update(stream.map(vet -> Vet_.builder(vet).lastName(vet.lastName() + " DVM").build()), 2));
                 assertTrue(exception.getMessage().contains("result stream is still open"), exception.getMessage());
             }
         }
@@ -146,7 +147,7 @@ public class StreamGuardIntegrationTest {
             }
             // The same holds for a batched write fed by a stream it reads to the end before its first batch.
             try (var stream = vets.select().getResultStream()) {
-                vets.update(stream.map(vet -> vet.toBuilder().lastName(vet.lastName() + " DVM").build()));
+                vets.update(stream.map(vet -> Vet_.builder(vet).lastName(vet.lastName() + " DVM").build()));
             }
             assertTrue(vets.select().getResultList().stream().allMatch(vet -> vet.lastName().endsWith(" DVM")));
         }
@@ -254,7 +255,7 @@ public class StreamGuardIntegrationTest {
                 // A query and a batched write per window, on the connection the windows are read from.
                 assertEquals(6, vets.count());
                 vets.update(window.content().stream()
-                        .map(vet -> vet.toBuilder().lastName(vet.lastName() + " DVM").build())
+                        .map(vet -> Vet_.builder(vet).lastName(vet.lastName() + " DVM").build())
                         .toList());
                 windows.incrementAndGet();
             });

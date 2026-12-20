@@ -15,14 +15,12 @@
  */
 package st.orm.jackson.model;
 
-import lombok.Builder;
 import st.orm.Entity;
 import st.orm.PK;
 
 /**
  * Can be Cat, Dog, Hamster...
  */
-@Builder(toBuilder = true)
 public record PetType(
         @PK Integer id,
         String name

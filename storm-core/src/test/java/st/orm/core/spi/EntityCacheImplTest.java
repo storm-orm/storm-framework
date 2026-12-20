@@ -21,7 +21,8 @@ public class EntityCacheImplTest {
 
     record TestEntity(@PK Integer id, String name) implements Entity<Integer> {}
 
-    record TestEntityTag(@PK TestEntity entity, String tag) implements Entity<TestEntity> {}
+    // Private, so validation at startup leaves it to this test.
+    private record TestEntityTag(@PK TestEntity entity, String tag) implements Entity<TestEntity> {}
 
     @BeforeEach
     public void resetMetrics() {

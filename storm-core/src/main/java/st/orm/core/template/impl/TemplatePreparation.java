@@ -784,7 +784,9 @@ class TemplatePreparation {
 
     /** Renders a path the way a caller writes it, so the message names something they can paste back. */
     private static String describePath(Class<? extends Data> root, String path) {
-        String metamodel = root.getSimpleName() + "_";
+        // A nested type's metamodel is nested in its enclosing type's: Clinic_.Pet_ for Clinic.Pet.
+        String name = root.getName();
+        String metamodel = name.substring(name.lastIndexOf('.') + 1).replace("$", "_.") + "_";
         return path.isEmpty()
                 ? metamodel + "." + findPkField(root).map(RecordField::name).orElse("id")
                 : metamodel + "." + path;

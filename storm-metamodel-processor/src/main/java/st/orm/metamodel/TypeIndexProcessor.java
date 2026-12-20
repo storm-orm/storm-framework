@@ -86,33 +86,8 @@ public class TypeIndexProcessor extends AbstractProcessor {
             return false;
         }
         for (Element element : roundEnv.getRootElements()) {
-            if (!(element instanceof TypeElement typeElement)) {
-                continue;
-            }
-            String fqcn = elements.getBinaryName(typeElement).toString();
-            boolean indexedAsData = false;
-            for (Map.Entry<String, TypeMirror> entry : indexedTypeMirrors.entrySet()) {
-                String typeFqName = entry.getKey();
-                TypeMirror targetType = entry.getValue();
-                if (typeFqName.equals(GENERATE_METAMODEL_TYPE)) {
-                    continue;
-                }
-                // The repository index lists repository interfaces, which the runtime creates and scans; a class that
-                // implements one, such as Storm's own implementation, is no repository to create.
-                if (INDEXED_INTERFACE_TYPES.contains(typeFqName) && typeElement.getKind() != ElementKind.INTERFACE) {
-                    continue;
-                }
-                // A sealed Data interface is a type of its own: a sealed entity, or the target of a polymorphic
-                // foreign key, which the runtime and the native-image feature find through the index.
-                boolean allowInterfaces = INDEXED_INTERFACE_TYPES.contains(typeFqName)
-                        || (typeFqName.equals("st.orm.Data") && typeElement.getModifiers().contains(Modifier.SEALED));
-                if (isSubtypeOf(typeElement, targetType, allowInterfaces)) {
-                    indexEntries.get(typeFqName).add(fqcn);
-                    indexedAsData |= typeFqName.equals("st.orm.Data");
-                }
-            }
-            if (!indexedAsData && isAnnotatedRecord(typeElement, indexedTypeMirrors.get(GENERATE_METAMODEL_TYPE))) {
-                indexEntries.get(GENERATE_METAMODEL_TYPE).add(fqcn);
+            if (element instanceof TypeElement typeElement) {
+                indexType(typeElement);
             }
         }
         // After all rounds, write the index files.
@@ -124,6 +99,44 @@ public class TypeIndexProcessor extends AbstractProcessor {
             }
         }
         return false; // Do not claim any annotations.
+    }
+
+    /**
+     * Indexes the type and the types nested in it, at any depth, by binary name ({@code Outer$Inner}). A private type
+     * is indexed too: the runtime loads it by name, so a native image registers it, while validation at startup
+     * leaves it out.
+     */
+    private void indexType(TypeElement typeElement) {
+        String fqcn = elements.getBinaryName(typeElement).toString();
+        boolean indexedAsData = false;
+        for (Map.Entry<String, TypeMirror> entry : indexedTypeMirrors.entrySet()) {
+            String typeFqName = entry.getKey();
+            TypeMirror targetType = entry.getValue();
+            if (typeFqName.equals(GENERATE_METAMODEL_TYPE)) {
+                continue;
+            }
+            // The repository index lists repository interfaces, which the runtime creates and scans; a class that
+            // implements one, such as Storm's own implementation, is no repository to create.
+            if (INDEXED_INTERFACE_TYPES.contains(typeFqName) && typeElement.getKind() != ElementKind.INTERFACE) {
+                continue;
+            }
+            // A sealed Data interface is a type of its own: a sealed entity, or the target of a polymorphic
+            // foreign key, which the runtime and the native-image feature find through the index.
+            boolean allowInterfaces = INDEXED_INTERFACE_TYPES.contains(typeFqName)
+                    || (typeFqName.equals("st.orm.Data") && typeElement.getModifiers().contains(Modifier.SEALED));
+            if (isSubtypeOf(typeElement, targetType, allowInterfaces)) {
+                indexEntries.get(typeFqName).add(fqcn);
+                indexedAsData |= typeFqName.equals("st.orm.Data");
+            }
+        }
+        if (!indexedAsData && isAnnotatedRecord(typeElement, indexedTypeMirrors.get(GENERATE_METAMODEL_TYPE))) {
+            indexEntries.get(GENERATE_METAMODEL_TYPE).add(fqcn);
+        }
+        for (Element enclosed : typeElement.getEnclosedElements()) {
+            if (enclosed instanceof TypeElement nested) {
+                indexType(nested);
+            }
+        }
     }
 
     private boolean isAnnotatedRecord(TypeElement type, TypeMirror annotationType) {

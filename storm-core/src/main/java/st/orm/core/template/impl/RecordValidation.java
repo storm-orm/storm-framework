@@ -58,7 +58,6 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.Version;
-import st.orm.core.spi.TypeDiscovery;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.SqlTemplate.Parameter;
@@ -106,13 +105,13 @@ final class RecordValidation {
             }
             if ("none".equals(recordMode)) {
                 LOGGER.info("Skipping Data type validation. Set storm.validation.record_mode=fail to enable validation.");
-                DesignCheck.check(TypeDiscovery.getDataTypes());
+                DesignCheck.check(ExposedDataTypes.get());
                 validationCompleted = true;
                 return;
             }
             boolean warningsOnly = "warn".equals(recordMode);
             LOGGER.debug("Validating Data types for correctness.");
-            var dataTypes = TypeDiscovery.getDataTypes();
+            var dataTypes = ExposedDataTypes.get();
             var validationErrors = new AtomicReference<>(0);
             var firstError = new AtomicReference<String>();
             dataTypes.forEach(

@@ -14,6 +14,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.EntityCallback;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.template.ORMTemplate;
 
 @SuppressWarnings("ALL")
@@ -30,11 +31,11 @@ public class EntityCallbackIntegrationTest {
         var orm = ORMTemplate.of(dataSource).withEntityCallback(new EntityCallback<City>() {
             @Override
             public City beforeInsert(City entity) {
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return City_.builder(entity).name(entity.name().toUpperCase()).build();
             }
         });
         var cities = orm.entity(City.class);
-        cities.insert(City.builder().name("test city").build());
+        cities.insert(City_.builder().name("test city").build());
         // Verify the persisted city has the transformed (uppercased) name.
         var all = cities.select().getResultList();
         assertTrue(all.stream().anyMatch(c -> c.name().equals("TEST CITY")));
@@ -49,7 +50,7 @@ public class EntityCallbackIntegrationTest {
                 log.add("inserted:" + entity.name());
             }
         });
-        orm.entity(City.class).insert(City.builder().name("callback city").build());
+        orm.entity(City.class).insert(City_.builder().name("callback city").build());
         assertEquals(1, log.size());
         assertEquals("inserted:callback city", log.getFirst());
     }
@@ -59,12 +60,12 @@ public class EntityCallbackIntegrationTest {
         var orm = ORMTemplate.of(dataSource).withEntityCallback(new EntityCallback<City>() {
             @Override
             public City beforeUpdate(City entity) {
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return City_.builder(entity).name(entity.name().toUpperCase()).build();
             }
         });
         var cities = orm.entity(City.class);
         // City with id=1 exists as "Sun Paririe" in test data.
-        cities.update(City.builder().id(1).name("updated city").build());
+        cities.update(City_.builder().id(1).name("updated city").build());
         var fetched = cities.getById(1);
         assertEquals("UPDATED CITY", fetched.name());
     }
@@ -78,7 +79,7 @@ public class EntityCallbackIntegrationTest {
                 log.add("updated:" + entity.name());
             }
         });
-        orm.entity(City.class).update(City.builder().id(1).name("new name").build());
+        orm.entity(City.class).update(City_.builder().id(1).name("new name").build());
         assertEquals(1, log.size());
         assertEquals("updated:new name", log.getFirst());
     }
@@ -93,8 +94,8 @@ public class EntityCallbackIntegrationTest {
             }
         });
         // Insert a city with no FK references, then delete it.
-        var id = orm.entity(City.class).insertAndFetchId(City.builder().name("Deletable").build());
-        orm.entity(City.class).remove(City.builder().id(id).name("Deletable").build());
+        var id = orm.entity(City.class).insertAndFetchId(City_.builder().name("Deletable").build());
+        orm.entity(City.class).remove(City_.builder().id(id).name("Deletable").build());
         assertEquals(List.of("before:Deletable"), log);
     }
 
@@ -108,8 +109,8 @@ public class EntityCallbackIntegrationTest {
             }
         });
         // Insert a city with no FK references, then delete it.
-        var id = orm.entity(City.class).insertAndFetchId(City.builder().name("Deletable").build());
-        orm.entity(City.class).remove(City.builder().id(id).name("Deletable").build());
+        var id = orm.entity(City.class).insertAndFetchId(City_.builder().name("Deletable").build());
+        orm.entity(City.class).remove(City_.builder().id(id).name("Deletable").build());
         assertEquals(List.of("after:Deletable"), log);
     }
 
@@ -121,7 +122,7 @@ public class EntityCallbackIntegrationTest {
             @Override
             public City beforeInsert(City entity) {
                 beforeLog.add(entity.name());
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return City_.builder(entity).name(entity.name().toUpperCase()).build();
             }
 
             @Override
@@ -130,8 +131,8 @@ public class EntityCallbackIntegrationTest {
             }
         });
         orm.entity(City.class).insert(List.of(
-                City.builder().name("batch one").build(),
-                City.builder().name("batch two").build()
+                City_.builder().name("batch one").build(),
+                City_.builder().name("batch two").build()
         ));
         assertEquals(List.of("batch one", "batch two"), beforeLog);
         // afterInsert receives the original batch entities (before transformation)
@@ -151,7 +152,7 @@ public class EntityCallbackIntegrationTest {
             @Override
             public City beforeInsert(City entity) {
                 log.add("before:" + entity.name());
-                return entity.toBuilder().name(entity.name() + " [modified]").build();
+                return City_.builder(entity).name(entity.name() + " [modified]").build();
             }
 
             @Override
@@ -159,7 +160,7 @@ public class EntityCallbackIntegrationTest {
                 log.add("after:" + entity.name());
             }
         });
-        var id = orm.entity(City.class).insertAndFetchId(City.builder().name("fetch id city").build());
+        var id = orm.entity(City.class).insertAndFetchId(City_.builder().name("fetch id city").build());
         assertEquals(2, log.size());
         assertEquals("before:fetch id city", log.get(0));
         assertTrue(log.get(1).startsWith("after:"));

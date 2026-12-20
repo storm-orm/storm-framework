@@ -51,9 +51,9 @@ public class EntityRepositoryBatchIntegrationTest {
         long countBefore = cities.count();
 
         cities.insert(List.of(
-                City.builder().name("BatchCity1").build(),
-                City.builder().name("BatchCity2").build(),
-                City.builder().name("BatchCity3").build()
+                City_.builder().name("BatchCity1").build(),
+                City_.builder().name("BatchCity2").build(),
+                City_.builder().name("BatchCity3").build()
         ));
         assertEquals(countBefore + 3, cities.count());
     }
@@ -64,8 +64,8 @@ public class EntityRepositoryBatchIntegrationTest {
         var cities = orm.entity(City.class);
 
         List<Integer> ids = cities.insertAndFetchIds(List.of(
-                City.builder().name("FetchId1").build(),
-                City.builder().name("FetchId2").build()
+                City_.builder().name("FetchId1").build(),
+                City_.builder().name("FetchId2").build()
         ));
         assertEquals(2, ids.size());
         // Verify each returned ID corresponds to the correct inserted city.
@@ -80,8 +80,8 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        var insertedId = cities.insertAndFetchId(City.builder().name("BeforeUpdate").build());
-        cities.update(City.builder().id(insertedId).name("AfterUpdate").build());
+        var insertedId = cities.insertAndFetchId(City_.builder().name("BeforeUpdate").build());
+        cities.update(City_.builder().id(insertedId).name("AfterUpdate").build());
 
         assertEquals("AfterUpdate", cities.getById(insertedId).name());
     }
@@ -91,12 +91,12 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        var id1 = cities.insertAndFetchId(City.builder().name("BatchUpdate1").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("BatchUpdate2").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("BatchUpdate1").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("BatchUpdate2").build());
 
         cities.update(List.of(
-                City.builder().id(id1).name("Updated1").build(),
-                City.builder().id(id2).name("Updated2").build()
+                City_.builder().id(id1).name("Updated1").build(),
+                City_.builder().id(id2).name("Updated2").build()
         ));
 
         assertEquals("Updated1", cities.getById(id1).name());
@@ -110,10 +110,10 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        var insertedId = cities.insertAndFetchId(City.builder().name("ToDelete").build());
+        var insertedId = cities.insertAndFetchId(City_.builder().name("ToDelete").build());
         long countBefore = cities.count();
 
-        cities.remove(City.builder().id(insertedId).name("ToDelete").build());
+        cities.remove(City_.builder().id(insertedId).name("ToDelete").build());
         assertEquals(countBefore - 1, cities.count());
         // Verify the deleted city is actually gone.
         assertFalse(cities.findById(insertedId).isPresent());
@@ -124,7 +124,7 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        var insertedId = cities.insertAndFetchId(City.builder().name("RefDelete").build());
+        var insertedId = cities.insertAndFetchId(City_.builder().name("RefDelete").build());
         cities.removeByRef(Ref.of(City.class, insertedId));
 
         assertFalse(cities.findById(insertedId).isPresent());
@@ -135,13 +135,13 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        var id1 = cities.insertAndFetchId(City.builder().name("BatchDel1").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("BatchDel2").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("BatchDel1").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("BatchDel2").build());
         long countBefore = cities.count();
 
         cities.remove(List.of(
-                City.builder().id(id1).name("BatchDel1").build(),
-                City.builder().id(id2).name("BatchDel2").build()
+                City_.builder().id(id1).name("BatchDel1").build(),
+                City_.builder().id(id2).name("BatchDel2").build()
         ));
         assertEquals(countBefore - 2, cities.count());
         assertFalse(cities.findById(id1).isPresent());
@@ -153,8 +153,8 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        var id1 = cities.insertAndFetchId(City.builder().name("RefBatchDel1").build());
-        var id2 = cities.insertAndFetchId(City.builder().name("RefBatchDel2").build());
+        var id1 = cities.insertAndFetchId(City_.builder().name("RefBatchDel1").build());
+        var id2 = cities.insertAndFetchId(City_.builder().name("RefBatchDel2").build());
 
         cities.removeByRef(List.of(
                 Ref.of(City.class, id1),
@@ -251,7 +251,7 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        City fetched = cities.insertAndFetch(City.builder().name("InsertAndFetch").build());
+        City fetched = cities.insertAndFetch(City_.builder().name("InsertAndFetch").build());
         assertNotNull(fetched.id());
         assertTrue(fetched.id() > SEED_CITY_COUNT);
         assertEquals("InsertAndFetch", fetched.name());
@@ -264,9 +264,9 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
 
-        var insertedId = cities.insertAndFetchId(City.builder().name("BeforeUAF").build());
+        var insertedId = cities.insertAndFetchId(City_.builder().name("BeforeUAF").build());
         City updated = cities.updateAndFetch(
-                City.builder().id(insertedId).name("AfterUAF").build());
+                City_.builder().id(insertedId).name("AfterUAF").build());
         assertEquals("AfterUAF", updated.name());
         assertEquals(insertedId, updated.id());
     }
@@ -318,8 +318,8 @@ public class EntityRepositoryBatchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         // Insert two cities with the same name to create duplicate names.
-        cities.insert(City.builder().name("DuplicateName").build());
-        cities.insert(City.builder().name("DuplicateName").build());
+        cities.insert(City_.builder().name("DuplicateName").build());
+        cities.insert(City_.builder().name("DuplicateName").build());
 
         // Select all names (including duplicates).
         List<String> allNames = cities.select(String.class, TemplateString.of("name"))

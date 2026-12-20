@@ -28,32 +28,54 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import st.orm.Entity;
 import st.orm.EntityCallback;
+import st.orm.FK;
+import st.orm.GenerationStrategy;
 import st.orm.Metamodel;
+import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.core.template.PreparedStatementTemplate;
 import st.orm.core.template.Sql;
-import st.orm.tck.model.Address;
+import st.orm.tck.model.Address_;
 import st.orm.tck.model.ApiKey;
-import st.orm.tck.model.CycleA;
+import st.orm.tck.model.ApiKey_;
 import st.orm.tck.model.LocalSpecialtyNote;
+import st.orm.tck.model.LocalSpecialtyNote_;
 import st.orm.tck.model.NonAutoGenEntity;
+import st.orm.tck.model.NonAutoGenEntity_;
 import st.orm.tck.model.Owner;
+import st.orm.tck.model.Owner_;
 import st.orm.tck.model.Pet;
 import st.orm.tck.model.PetSequenceEmpty;
+import st.orm.tck.model.PetSequenceEmpty_;
 import st.orm.tck.model.PetType;
+import st.orm.tck.model.PetType_;
+import st.orm.tck.model.Pet_;
 import st.orm.tck.model.PkOnlyEntity;
+import st.orm.tck.model.PkOnlyEntity_;
 import st.orm.tck.model.SeqEntity;
+import st.orm.tck.model.SeqEntity_;
 import st.orm.tck.model.Specialty;
 import st.orm.tck.model.SpecialtyNote;
 import st.orm.tck.model.SpecialtyNoteHistory;
+import st.orm.tck.model.SpecialtyNoteHistory_;
+import st.orm.tck.model.SpecialtyNote_;
+import st.orm.tck.model.Specialty_;
 import st.orm.tck.model.VersionInstantEntity;
+import st.orm.tck.model.VersionInstantEntity_;
 import st.orm.tck.model.VersionLongEntity;
+import st.orm.tck.model.VersionLongEntity_;
 import st.orm.tck.model.Vet;
 import st.orm.tck.model.VetSpecialty;
 import st.orm.tck.model.VetSpecialtyNote;
 import st.orm.tck.model.VetSpecialtyNoteAudit;
+import st.orm.tck.model.VetSpecialtyNoteAudit_;
+import st.orm.tck.model.VetSpecialtyNote_;
 import st.orm.tck.model.VetSpecialtyPK;
+import st.orm.tck.model.VetSpecialtyPK_;
+import st.orm.tck.model.VetSpecialty_;
+import st.orm.tck.model.Vet_;
 
 /**
  * The repository behavior every dialect is expected to implement.
@@ -221,7 +243,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetch() {
         var vets = PreparedStatementTemplate.ORM(dataSource).entity(Vet.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH, () -> {
-            var vet = vets.insertAndFetch(Vet.builder().firstName("John").lastName("Doe").build());
+            var vet = vets.insertAndFetch(Vet_.builder().firstName("John").lastName("Doe").build());
             assertTrue(vet.id() > 0);
             assertEquals("John", vet.firstName());
             assertEquals("Doe", vet.lastName());
@@ -236,8 +258,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var vets = PreparedStatementTemplate.ORM(dataSource).entity(Vet.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_BATCH, () -> {
             var inserted = vets.insertAndFetch(List.of(
-                            Vet.builder().firstName("John").lastName("Doe").build(),
-                            Vet.builder().firstName("Jane").lastName("Doe").build()))
+                            Vet_.builder().firstName("John").lastName("Doe").build(),
+                            Vet_.builder().firstName("Jane").lastName("Doe").build()))
                     .stream().sorted(Comparator.comparingInt(Vet::id)).toList();
             assertEquals(2, inserted.size());
             assertEquals("John", inserted.getFirst().firstName());
@@ -252,8 +274,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchCompoundPk() {
         var vetSpecialties = PreparedStatementTemplate.ORM(dataSource).entity(VetSpecialty.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_COMPOUND_PK, () -> {
-            var entity = vetSpecialties.insertAndFetch(VetSpecialty.builder()
-                    .id(VetSpecialtyPK.builder().vetId(1).specialtyId(2).build()).build());
+            var entity = vetSpecialties.insertAndFetch(VetSpecialty_.builder()
+                    .id(VetSpecialtyPK_.builder().vetId(1).specialtyId(2).build()).vet(null).specialty(null).build());
             assertEquals(1, entity.id().vetId());
             assertEquals(2, entity.id().specialtyId());
         });
@@ -267,8 +289,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var vetSpecialties = PreparedStatementTemplate.ORM(dataSource).entity(VetSpecialty.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_BATCH_COMPOUND_PK, () -> {
             var entities = vetSpecialties.insertAndFetch(List.of(
-                            VetSpecialty.builder().id(VetSpecialtyPK.builder().vetId(1).specialtyId(2).build()).build(),
-                            VetSpecialty.builder().id(VetSpecialtyPK.builder().vetId(6).specialtyId(3).build()).build()))
+                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(1).specialtyId(2).build()).vet(null).specialty(null).build(),
+                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(6).specialtyId(3).build()).vet(null).specialty(null).build()))
                     .stream().sorted(Comparator.comparingInt(a -> a.id().vetId())).toList();
             assertEquals(2, entities.size());
             assertEquals(1, entities.getFirst().id().vetId());
@@ -283,8 +305,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchInline() {
         var owners = PreparedStatementTemplate.ORM(dataSource).entity(Owner.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_INLINE, () -> {
-            var entity = owners.insertAndFetch(Owner.builder().firstName("John").lastName("Doe")
-                    .address(Address.builder().address("243 Acalanes Dr").city("Sunnyvale").build()).build());
+            var entity = owners.insertAndFetch(Owner_.builder().firstName("John").lastName("Doe")
+                    .address(Address_.builder().address("243 Acalanes Dr").city("Sunnyvale").build()).build());
             assertTrue(entity.id() > 0);
             assertEquals("John", entity.firstName());
             assertEquals("Doe", entity.lastName());
@@ -303,10 +325,10 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var owners = PreparedStatementTemplate.ORM(dataSource).entity(Owner.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_INLINE_BATCH, () -> {
             var entities = owners.insertAndFetch(List.of(
-                            Owner.builder().firstName("John").lastName("Doe").address(
-                                    Address.builder().address("243 Acalanes Dr").city("Sunnyvale").build()).build(),
-                            Owner.builder().firstName("Jane").lastName("Doe").address(
-                                    Address.builder().address("243 Acalanes Dr").city("Sunnyvale").build()).build()))
+                            Owner_.builder().firstName("John").lastName("Doe").address(
+                                    Address_.builder().address("243 Acalanes Dr").city("Sunnyvale").build()).build(),
+                            Owner_.builder().firstName("Jane").lastName("Doe").address(
+                                    Address_.builder().address("243 Acalanes Dr").city("Sunnyvale").build()).build()))
                     .stream().sorted(Comparator.comparingInt(Owner::id)).toList();
             assertEquals(2, entities.size());
             assertEquals("John", entities.getFirst().firstName());
@@ -384,7 +406,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var owners = PreparedStatementTemplate.ORM(dataSource).entity(Owner.class);
         var entity = owners.getById(1);
         var sql = assertStatement(Statement.UPDATE_AND_FETCH_INLINE_VERSION, () -> {
-            var update = owners.updateAndFetch(entity.toBuilder().lastName("Smith").build());
+            var update = owners.updateAndFetch(Owner_.builder(entity).lastName("Smith").build());
             assertEquals("Betty", update.firstName());
             assertEquals("Smith", update.lastName());
             assertEquals("638 Cardinal Ave.", update.address().address());
@@ -406,8 +428,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var second = owners.getById(2);
         var sql = assertStatement(Statement.UPDATE_AND_FETCH_INLINE_VERSION_BATCH, () -> {
             var updated = owners.updateAndFetch(List.of(
-                            first.toBuilder().lastName("Smith").build(),
-                            second.toBuilder().lastName("Jones").build()))
+                            Owner_.builder(first).lastName("Smith").build(),
+                            Owner_.builder(second).lastName("Jones").build()))
                     .stream().sorted(Comparator.comparingInt(Owner::id)).toList();
             assertEquals(2, updated.size());
             assertEquals("Smith", updated.getFirst().lastName());
@@ -425,7 +447,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assertEquals("Alice", entity.name());
         assertEquals(0L, entity.version());
         observe(sql -> assertTrue(sql.versionAware()),
-                () -> entities.upsert(entity.toBuilder().name("Alice Updated").build()));
+                () -> entities.upsert(VersionLongEntity_.builder(entity).name("Alice Updated").build()));
         var updated = entities.getById(1);
         assertEquals("Alice Updated", updated.name());
         assertEquals(1L, updated.version());
@@ -437,8 +459,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var first = entities.getById(1);
         var second = entities.getById(2);
         entities.upsert(List.of(
-                first.toBuilder().name("Alice Batch").build(),
-                second.toBuilder().name("Bob Batch").build()));
+                VersionLongEntity_.builder(first).name("Alice Batch").build(),
+                VersionLongEntity_.builder(second).name("Bob Batch").build()));
         var updatedFirst = entities.getById(1);
         var updatedSecond = entities.getById(2);
         assertEquals("Alice Batch", updatedFirst.name());
@@ -457,7 +479,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         observe(sql -> {
             assertTrue(sql.versionAware());
             assertTrue(sql.statement().contains(currentTimestampExpression()));
-        }, () -> entities.upsert(entity.toBuilder().name("Alice Instant").build()));
+        }, () -> entities.upsert(VersionInstantEntity_.builder(entity).name("Alice Instant").build()));
         var updated = entities.getById(1);
         assertEquals("Alice Instant", updated.name());
         assertNotNull(updated.version());
@@ -482,7 +504,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var apiKeys = PreparedStatementTemplate.ORM(dataSource).entity(ApiKey.class);
         ApiKey key = apiKeys.getById(DEFAULT_KEY_ID);
         UUID newExternalReference = UUID.randomUUID();
-        apiKeys.update(key.toBuilder().name("Updated Key").externalReference(newExternalReference).build());
+        apiKeys.update(ApiKey_.builder(key).name("Updated Key").externalReference(newExternalReference).build());
         ApiKey fetched = apiKeys.getById(DEFAULT_KEY_ID);
         assertEquals("Updated Key", fetched.name());
         assertEquals(newExternalReference, fetched.externalReference());
@@ -524,12 +546,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsert() {
         var vets = PreparedStatementTemplate.ORM(dataSource).entity(Vet.class);
         var sql = assertStatement(Statement.UPSERT,
-                () -> vets.upsert(Vet.builder().firstName("John").lastName("Doe").build()));
+                () -> vets.upsert(Vet_.builder().firstName("John").lastName("Doe").build()));
         assertFalse(sql.versionAware());
         assertEquals("John", sql.parameters().get(0).dbValue());
         assertEquals("Doe", sql.parameters().get(1).dbValue());
         var entity = vets.select().where(Metamodel.of(Vet.class, "firstName"), EQUALS, "John").getSingleResult();
-        vets.upsert(entity.toBuilder().lastName("Smith").build());
+        vets.upsert(Vet_.builder(entity).lastName("Smith").build());
         var updated = vets.select().where(Metamodel.of(Vet.class, "firstName"), EQUALS, "John").getSingleResult();
         assertEquals(entity.id(), updated.id());
         assertEquals("John", updated.firstName());
@@ -540,11 +562,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertBatch() {
         var vets = PreparedStatementTemplate.ORM(dataSource).entity(Vet.class);
         var sql = assertStatement(Statement.UPSERT_BATCH, () -> vets.upsert(List.of(
-                Vet.builder().firstName("John").lastName("Doe").build(),
-                Vet.builder().firstName("Jane").lastName("Doe").build())));
+                Vet_.builder().firstName("John").lastName("Doe").build(),
+                Vet_.builder().firstName("Jane").lastName("Doe").build())));
         assertFalse(sql.versionAware());
         var entities = vets.select().where(Metamodel.of(Vet.class, "lastName"), EQUALS, "Doe").getResultList();
-        vets.upsert(entities.stream().map(entity -> entity.toBuilder().lastName("Smith").build()).toList());
+        vets.upsert(entities.stream().map(entity -> Vet_.builder(entity).lastName("Smith").build()).toList());
         var updated = vets.select().where(Metamodel.of(Vet.class, "lastName"), EQUALS, "Smith").getResultList();
         var none = vets.select().where(Metamodel.of(Vet.class, "lastName"), EQUALS, "Doe").getResultCount();
         assertEquals(2, updated.size());
@@ -567,8 +589,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var vets = PreparedStatementTemplate.ORM(dataSource).entity(Vet.class);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_BATCH, () -> {
             var entities = vets.upsertAndFetch(List.of(
-                            Vet.builder().id(1).firstName("John").lastName("Doe").build(),
-                            Vet.builder().id(2).firstName("Jane").lastName("Doe").build()))
+                            Vet_.builder().id(1).firstName("John").lastName("Doe").build(),
+                            Vet_.builder().id(2).firstName("Jane").lastName("Doe").build()))
                     .stream().sorted(Comparator.comparingInt(Vet::id)).toList();
             assertEquals(2, entities.size());
             assertEquals("John", entities.getFirst().firstName());
@@ -584,7 +606,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var owners = PreparedStatementTemplate.ORM(dataSource).entity(Owner.class);
         var entity = owners.getById(1);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_INLINE_VERSION, () -> {
-            var update = owners.upsertAndFetch(entity.toBuilder().lastName("Smith").build());
+            var update = owners.upsertAndFetch(Owner_.builder(entity).lastName("Smith").build());
             assertEquals("Betty", update.firstName());
             assertEquals("Smith", update.lastName());
             assertEquals("638 Cardinal Ave.", update.address().address());
@@ -602,7 +624,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var owners = PreparedStatementTemplate.ORM(dataSource).entity(Owner.class);
         var entities = owners.findAllById(List.of(1, 2));
         var sql = assertStatement(Statement.UPSERT_INLINE_VERSION_BATCH, () -> {
-            owners.upsert(entities.stream().map(entity -> entity.toBuilder().lastName("Smith").build()).toList());
+            owners.upsert(entities.stream().map(entity -> Owner_.builder(entity).lastName("Smith").build()).toList());
             var updates = owners.findAllById(List.of(1, 2)).stream()
                     .sorted(Comparator.comparingInt(Owner::id)).toList();
             assertEquals(2, updates.size());
@@ -626,9 +648,9 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var specialty2 = orm.entity(Specialty.class).getById(2);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_BATCH_EXISTING_COMPOUND_PK, () -> {
             var entities = vetSpecialties.upsertAndFetch(List.of(
-                            VetSpecialty.builder().id(VetSpecialtyPK.builder().vetId(2).specialtyId(1).build())
+                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(2).specialtyId(1).build())
                                     .vet(vet1).specialty(specialty1).build(),
-                            VetSpecialty.builder().id(VetSpecialtyPK.builder().vetId(3).specialtyId(2).build())
+                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(3).specialtyId(2).build())
                                     .vet(vet3).specialty(specialty2).build()))
                     .stream().sorted(Comparator.comparingInt(a -> a.id().vetId())).toList();
             assertEquals(2, entities.size());
@@ -650,8 +672,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     @Test
     public void testUpsertPkOnlyEntity() {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(PkOnlyEntity.class);
-        entities.upsert(PkOnlyEntity.builder().id(1).build());
-        entities.upsert(PkOnlyEntity.builder().id(3).build());
+        entities.upsert(PkOnlyEntity_.builder().id(1).build());
+        entities.upsert(PkOnlyEntity_.builder().id(3).build());
         assertEquals(3, entities.findAll().size());
     }
 
@@ -659,9 +681,9 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertBatchPkOnlyEntity() {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(PkOnlyEntity.class);
         entities.upsert(List.of(
-                PkOnlyEntity.builder().id(1).build(),
-                PkOnlyEntity.builder().id(2).build(),
-                PkOnlyEntity.builder().id(4).build()));
+                PkOnlyEntity_.builder().id(1).build(),
+                PkOnlyEntity_.builder().id(2).build(),
+                PkOnlyEntity_.builder().id(4).build()));
         assertEquals(3, entities.findAll().size());
     }
 
@@ -671,8 +693,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var first = entities.getById(1);
         var second = entities.getById(2);
         entities.upsert(List.of(
-                first.toBuilder().name("Alice Instant Batch").build(),
-                second.toBuilder().name("Bob Instant Batch").build()));
+                VersionInstantEntity_.builder(first).name("Alice Instant Batch").build(),
+                VersionInstantEntity_.builder(second).name("Bob Instant Batch").build()));
         assertEquals("Alice Instant Batch", entities.getById(1).name());
         assertEquals("Bob Instant Batch", entities.getById(2).name());
     }
@@ -681,7 +703,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertNonAutoGenerated() {
         var specialties = PreparedStatementTemplate.ORM(dataSource).entity(Specialty.class);
         var sql = assertStatement(Statement.UPSERT_NON_AUTO_GENERATED,
-                () -> specialties.upsert(Specialty.builder().id(4).name("anaesthetics").build()));
+                () -> specialties.upsert(Specialty_.builder().id(4).name("anaesthetics").build()));
         // A key the entity supplies takes the SQL-level upsert on every dialect, and the dialect recognizes its own
         // form of it, whatever keyword the statement starts with.
         assertTrue(sql.upsert());
@@ -690,7 +712,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assertEquals("anaesthetics", sql.parameters().get(1).dbValue());
         var entity = specialties.select()
                 .where(Metamodel.of(Specialty.class, "name"), EQUALS, "anaesthetics").getSingleResult();
-        specialties.upsert(entity.toBuilder().name("anaesthetist").build());
+        specialties.upsert(Specialty_.builder(entity).name("anaesthetist").build());
         var updated = specialties.select()
                 .where(Metamodel.of(Specialty.class, "name"), EQUALS, "anaesthetist").getSingleResult();
         assertEquals(entity.id(), updated.id());
@@ -701,8 +723,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchNonAutoGenerated() {
         var specialties = PreparedStatementTemplate.ORM(dataSource).entity(Specialty.class);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_NON_AUTO_GENERATED, () -> {
-            var entity = specialties.upsertAndFetch(Specialty.builder().id(4).name("anaesthetics").build());
-            var updated = specialties.upsertAndFetch(entity.toBuilder().name("anaesthetist").build());
+            var entity = specialties.upsertAndFetch(Specialty_.builder().id(4).name("anaesthetics").build());
+            var updated = specialties.upsertAndFetch(Specialty_.builder(entity).name("anaesthetist").build());
             assertEquals(entity.id(), updated.id());
             assertEquals("anaesthetist", updated.name());
         });
@@ -716,10 +738,10 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var specialties = PreparedStatementTemplate.ORM(dataSource).entity(Specialty.class);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_NON_AUTO_GENERATED_BATCH, () -> {
             var entities = specialties.upsertAndFetch(List.of(
-                    Specialty.builder().id(4).name("anaesthetics").build(),
-                    Specialty.builder().id(5).name("nurse").build()));
+                    Specialty_.builder().id(4).name("anaesthetics").build(),
+                    Specialty_.builder().id(5).name("nurse").build()));
             var updated = specialties.upsertAndFetch(entities.stream()
-                    .map(entity -> entity.toBuilder().name("%ss".formatted(entity.name())).build()).toList());
+                    .map(entity -> Specialty_.builder(entity).name("%ss".formatted(entity.name())).build()).toList());
             assertEquals(2, updated.size());
             assertTrue(updated.stream().allMatch(entity -> entity.name().endsWith("s")));
         });
@@ -731,7 +753,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var owners = PreparedStatementTemplate.ORM(dataSource).entity(Owner.class);
         var entity = owners.getById(1);
         var sql = assertStatement(Statement.UPSERT_INLINE_VERSION, () -> {
-            owners.upsert(entity.toBuilder().lastName("Smith").build());
+            owners.upsert(Owner_.builder(entity).lastName("Smith").build());
             var update = owners.getById(1);
             assertEquals("Betty", update.firstName());
             assertEquals("Smith", update.lastName());
@@ -752,9 +774,9 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var specialty3 = orm.entity(Specialty.class).getById(3);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_BATCH_NEW_COMPOUND_PK, () -> {
             var entities = vetSpecialties.upsertAndFetch(List.of(
-                            VetSpecialty.builder().id(VetSpecialtyPK.builder().vetId(1).specialtyId(2).build())
+                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(1).specialtyId(2).build())
                                     .vet(vet1).specialty(specialty2).build(),
-                            VetSpecialty.builder().id(VetSpecialtyPK.builder().vetId(6).specialtyId(3).build())
+                            VetSpecialty_.builder().id(VetSpecialtyPK_.builder().vetId(6).specialtyId(3).build())
                                     .vet(vet6).specialty(specialty3).build()))
                     .stream().sorted(Comparator.comparingInt(a -> a.id().vetId())).toList();
             assertEquals(2, entities.size());
@@ -770,13 +792,13 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertNonAutoGeneratedBatch() {
         var specialties = PreparedStatementTemplate.ORM(dataSource).entity(Specialty.class);
         var sql = assertStatement(Statement.UPSERT_NON_AUTO_GENERATED_BATCH, () -> specialties.upsert(List.of(
-                Specialty.builder().id(4).name("anaesthetics").build(),
-                Specialty.builder().id(5).name("nurse").build())));
+                Specialty_.builder().id(4).name("anaesthetics").build(),
+                Specialty_.builder().id(5).name("nurse").build())));
         assertFalse(sql.versionAware());
         var entities = specialties.select()
                 .where(Metamodel.of(Specialty.class, "id"), GREATER_THAN_OR_EQUAL, 4).getResultList();
         specialties.upsert(entities.stream()
-                .map(entity -> entity.toBuilder().name("%ss".formatted(entity.name())).build()).toList());
+                .map(entity -> Specialty_.builder(entity).name("%ss".formatted(entity.name())).build()).toList());
         var updated = specialties.select()
                 .where(Metamodel.of(Specialty.class, "id"), GREATER_THAN_OR_EQUAL, 4).getResultList();
         assertEquals(2, updated.size());
@@ -787,8 +809,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertBatchNonAutoGen() {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(NonAutoGenEntity.class);
         entities.upsert(List.of(
-                NonAutoGenEntity.builder().id(1).name("First Batch").version(0).build(),
-                NonAutoGenEntity.builder().id(5).name("Fifth").version(0).build()));
+                NonAutoGenEntity_.builder().id(1).name("First Batch").version(0).build(),
+                NonAutoGenEntity_.builder().id(5).name("Fifth").version(0).build()));
         assertEquals("First Batch", entities.getById(1).name());
         assertEquals("Fifth", entities.getById(5).name());
     }
@@ -797,15 +819,15 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchIdNonAutoGen() {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(NonAutoGenEntity.class);
         assertEquals(4, entities.upsertAndFetchId(
-                NonAutoGenEntity.builder().id(4).name("Fourth").version(0).build()));
+                NonAutoGenEntity_.builder().id(4).name("Fourth").version(0).build()));
     }
 
     @Test
     public void testUpsertAndFetchIdsBatchNonAutoGen() {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(NonAutoGenEntity.class);
         var ids = entities.upsertAndFetchIds(List.of(
-                NonAutoGenEntity.builder().id(1).name("First FetchIds").version(0).build(),
-                NonAutoGenEntity.builder().id(6).name("Sixth").version(0).build()));
+                NonAutoGenEntity_.builder().id(1).name("First FetchIds").version(0).build(),
+                NonAutoGenEntity_.builder().id(6).name("Sixth").version(0).build()));
         assertEquals(2, ids.size());
         assertTrue(ids.contains(1));
         assertTrue(ids.contains(6));
@@ -816,11 +838,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE, () -> {
-            var entity = pets.insertAndFetch(Pet.builder()
+            var entity = pets.insertAndFetch(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -836,12 +858,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_NEW, () -> {
             // Asking for a sequence without naming one is the dialect's own error, not the driver's.
-            var exception = assertThrows(PersistenceException.class, () -> pets.upsert(PetSequenceEmpty.builder()
+            var exception = assertThrows(PersistenceException.class, () -> pets.upsert(PetSequenceEmpty_.builder()
                     .id(100)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()));
             assertNull(exception.getCause(), "Exception must be raised by storm.");
         });
@@ -853,11 +875,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_BATCH, () -> {
-            var entities = pets.insertAndFetch(nCopies(2, Pet.builder()
+            var entities = pets.insertAndFetch(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -876,11 +898,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_EMPTY, () -> {
-            var entity = pets.insertAndFetch(PetSequenceEmpty.builder()
+            var entity = pets.insertAndFetch(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -896,11 +918,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_EMPTY_BATCH, () -> {
-            var entities = pets.insertAndFetch(nCopies(2, PetSequenceEmpty.builder()
+            var entities = pets.insertAndFetch(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -919,12 +941,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.INSERT_AND_FETCH_WITH_SEQUENCE_IGNORE_AUTO_GENERATE, () -> {
-            pets.insert(Pet.builder()
+            pets.insert(Pet_.builder()
                     .id(100)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build(), true);
             var entity = pets.getById(100);
             assertNotNull(entity.id());
@@ -941,11 +963,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE, () -> {
-            pets.insert(Pet.builder()
+            pets.insert(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(Pet::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -962,11 +984,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY, () -> {
-            pets.insert(PetSequenceEmpty.builder()
+            pets.insert(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(PetSequenceEmpty::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -983,12 +1005,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_IGNORE_AUTO_GENERATE, () -> {
-            pets.insert(PetSequenceEmpty.builder()
+            pets.insert(PetSequenceEmpty_.builder()
                     .id(100)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build(), true);
             var entity = pets.getById(100);
             assertNotNull(entity.id());
@@ -1006,12 +1028,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_IGNORE_AUTO_GENERATE_BATCH, () -> {
             var ids = List.of(100, 101);
-            pets.insert(ids.stream().map(id -> PetSequenceEmpty.builder()
+            pets.insert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).toList(), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1031,12 +1053,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_IGNORE_AUTO_GENERATE_STREAM, () -> {
             var ids = List.of(100, 101);
-            pets.insert(ids.stream().map(id -> PetSequenceEmpty.builder()
+            pets.insert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1055,11 +1077,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_EMPTY_STREAM, () -> {
-            pets.insert(nCopies(2, PetSequenceEmpty.builder()
+            pets.insert(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(PetSequenceEmpty::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1080,12 +1102,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_IGNORE_AUTO_GENERATE_BATCH, () -> {
             var ids = List.of(100, 101);
-            pets.insert(ids.stream().map(id -> Pet.builder()
+            pets.insert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).toList(), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1105,12 +1127,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_IGNORE_AUTO_GENERATE_STREAM, () -> {
             var ids = List.of(100, 101);
-            pets.insert(ids.stream().map(id -> Pet.builder()
+            pets.insert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()), true);
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1129,11 +1151,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.INSERT_WITH_SEQUENCE_STREAM, () -> {
-            pets.insert(nCopies(2, Pet.builder()
+            pets.insert(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(Pet::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1153,11 +1175,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE, () -> {
-            var entity = pets.upsertAndFetch(Pet.builder()
+            var entity = pets.upsertAndFetch(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -1173,11 +1195,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsBatchUpsertAndFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE_BATCH, () -> {
-            var entities = pets.upsertAndFetch(nCopies(2, Pet.builder()
+            var entities = pets.upsertAndFetch(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -1196,11 +1218,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE_EMPTY, () -> {
-            var entity = pets.upsertAndFetch(PetSequenceEmpty.builder()
+            var entity = pets.upsertAndFetch(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             assertNotNull(entity.id());
             assertEquals("Buddy", entity.name());
@@ -1216,11 +1238,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsBatchUpsertAndFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_AND_FETCH_WITH_SEQUENCE_EMPTY_BATCH, () -> {
-            var entities = pets.upsertAndFetch(nCopies(2, PetSequenceEmpty.builder()
+            var entities = pets.upsertAndFetch(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build())).stream().distinct().toList();
             assertEquals(2, entities.size());
             for (var entity : entities) {
@@ -1239,11 +1261,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE, () -> {
-            pets.upsert(Pet.builder()
+            pets.upsert(Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(Pet::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -1260,11 +1282,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY, () -> {
-            pets.upsert(PetSequenceEmpty.builder()
+            pets.upsert(PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             var entity = pets.findAll().stream().max(Comparator.comparingInt(PetSequenceEmpty::id)).orElseThrow();
             assertNotNull(entity.id());
@@ -1282,12 +1304,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_EXISTING, () -> {
             var id = 1;
-            pets.upsert(PetSequenceEmpty.builder()
+            pets.upsert(PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             var entity = pets.getById(id);
             assertEquals(id, entity.id());
@@ -1305,12 +1327,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_EXISTING_BATCH, () -> {
             var ids = List.of(1, 2);
-            pets.upsert(ids.stream().map(id -> PetSequenceEmpty.builder()
+            pets.upsert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).toList());
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1330,12 +1352,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_EXISTING_STREAM, () -> {
             var ids = List.of(1, 2);
-            pets.upsert(ids.stream().map(id -> PetSequenceEmpty.builder()
+            pets.upsert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()));
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1356,12 +1378,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_NEW_BATCH, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
-                    pets.upsert(ids.stream().map(id -> PetSequenceEmpty.builder()
+                    pets.upsert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType.builder().id(1).build())
-                            .owner(Owner.builder().id(1).build())
+                            .type(PetType_.builder().id(1).name(null).build())
+                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                             .build()).toList()));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1375,12 +1397,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_NEW_STREAM, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
-                    pets.upsert(ids.stream().map(id -> PetSequenceEmpty.builder()
+                    pets.upsert(ids.stream().map(id -> PetSequenceEmpty_.builder()
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType.builder().id(1).build())
-                            .owner(Owner.builder().id(1).build())
+                            .type(PetType_.builder().id(1).name(null).build())
+                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                             .build())));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1392,11 +1414,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(PetSequenceEmpty.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EMPTY_STREAM, () -> {
-            pets.upsert(nCopies(2, PetSequenceEmpty.builder()
+            pets.upsert(nCopies(2, PetSequenceEmpty_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(PetSequenceEmpty::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1417,12 +1439,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EXISTING, () -> {
             var id = 1;
-            pets.upsert(Pet.builder()
+            pets.upsert(Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build());
             var entity = pets.getById(id);
             assertEquals(id, entity.id());
@@ -1440,12 +1462,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EXISTING_BATCH, () -> {
             var ids = List.of(1, 2);
-            pets.upsert(ids.stream().map(id -> Pet.builder()
+            pets.upsert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).toList());
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1465,12 +1487,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_EXISTING_STREAM, () -> {
             var ids = List.of(1, 2);
-            pets.upsert(ids.stream().map(id -> Pet.builder()
+            pets.upsert(ids.stream().map(id -> Pet_.builder()
                     .id(id)
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()));
             ids.forEach(id -> {
                 var entity = pets.getById(id);
@@ -1491,12 +1513,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_NEW, () -> {
             var id = 100;
             var e = assertThrows(PersistenceException.class, () ->
-                    pets.upsert(Pet.builder()
+                    pets.upsert(Pet_.builder()
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType.builder().id(1).build())
-                            .owner(Owner.builder().id(1).build())
+                            .type(PetType_.builder().id(1).name(null).build())
+                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                             .build()));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1510,12 +1532,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_NEW_BATCH, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
-                    pets.upsert(ids.stream().map(id -> Pet.builder()
+                    pets.upsert(ids.stream().map(id -> Pet_.builder()
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType.builder().id(1).build())
-                            .owner(Owner.builder().id(1).build())
+                            .type(PetType_.builder().id(1).name(null).build())
+                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                             .build()).toList()));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1529,12 +1551,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_NEW_STREAM, () -> {
             var ids = List.of(100, 101);
             var e = assertThrows(PersistenceException.class, () ->
-                    pets.upsert(ids.stream().map(id -> Pet.builder()
+                    pets.upsert(ids.stream().map(id -> Pet_.builder()
                             .id(id)
                             .name("Buddy")
                             .birthDate(LocalDate.of(2020, 1, 1))
-                            .type(PetType.builder().id(1).build())
-                            .owner(Owner.builder().id(1).build())
+                            .type(PetType_.builder().id(1).name(null).build())
+                            .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                             .build())));
             assertNull(e.getCause(), "Exception must be raised by storm.");
         });
@@ -1546,11 +1568,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var sql = assertStatement(Statement.UPSERT_WITH_SEQUENCE_STREAM, () -> {
-            pets.upsert(nCopies(2, Pet.builder()
+            pets.upsert(nCopies(2, Pet_.builder()
                     .name("Buddy")
                     .birthDate(LocalDate.of(2020, 1, 1))
-                    .type(PetType.builder().id(1).build())
-                    .owner(Owner.builder().id(1).build())
+                    .type(PetType_.builder().id(1).name(null).build())
+                    .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                     .build()).stream());
             var entities = pets.findAll().stream().sorted(Comparator.comparingInt(Pet::id)).skip(13).toList();
             assertEquals(2, entities.size());
@@ -1572,12 +1594,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var localNotes = orm.entity(LocalSpecialtyNote.class);
         // 02:30 on the day the clocks go forward does not exist in the zones that skip that hour.
         var written = LocalDateTime.of(2026, 3, 29, 2, 30);
-        localNotes.insert(LocalSpecialtyNote.builder().specialty(specialty).note("local").updatedAt(written).build());
+        localNotes.insert(LocalSpecialtyNote_.builder().specialty(specialty).note("local").updatedAt(written).build());
         assertEquals(written, localNotes.getById(specialty).updatedAt());
         // An Instant is stored as its UTC date and time, so the same column read as one shows the stored fields.
         assertEquals(written.toInstant(ZoneOffset.UTC), orm.entity(SpecialtyNote.class).getById(specialty).updatedAt());
         var updated = written.plusDays(1);
-        localNotes.update(LocalSpecialtyNote.builder().specialty(specialty).note("local").updatedAt(updated).build());
+        localNotes.update(LocalSpecialtyNote_.builder().specialty(specialty).note("local").updatedAt(updated).build());
         assertEquals(updated, localNotes.getById(specialty).updatedAt());
         assertEquals(1, localNotes.select().where(Metamodel.of(LocalSpecialtyNote.class, "updatedAt"), EQUALS, updated).getResultCount());
     }
@@ -1587,14 +1609,14 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var orm = PreparedStatementTemplate.ORM(dataSource);
         var specialty = orm.entity(Specialty.class).getById(1);
         var notes = orm.entity(SpecialtyNote.class);
-        notes.upsert(SpecialtyNote.builder()
+        notes.upsert(SpecialtyNote_.builder()
                 .specialty(specialty)
                 .note("first")
                 .updatedAt(Instant.parse("2026-01-01T10:00:00Z"))
                 .build());
         var stored = notes.getById(specialty);
         assertEquals("first", stored.note());
-        notes.upsert(stored.toBuilder()
+        notes.upsert(SpecialtyNote_.builder(stored)
                 .note("second")
                 .updatedAt(Instant.parse("2026-01-02T10:00:00Z"))
                 .build());
@@ -1609,13 +1631,13 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var specialties = orm.entity(Specialty.class);
         var notes = orm.entity(SpecialtyNote.class);
         var pending = List.of(
-                SpecialtyNote.builder().specialty(specialties.getById(2)).note("surgery note")
+                SpecialtyNote_.builder().specialty(specialties.getById(2)).note("surgery note")
                         .updatedAt(Instant.parse("2026-01-01T10:00:00Z")).build(),
-                SpecialtyNote.builder().specialty(specialties.getById(3)).note("dentistry note")
+                SpecialtyNote_.builder().specialty(specialties.getById(3)).note("dentistry note")
                         .updatedAt(Instant.parse("2026-01-01T10:00:00Z")).build());
         notes.upsert(pending);
         notes.upsert(pending.stream()
-                .map(note -> note.toBuilder().note("%s updated".formatted(note.note())).build()).toList());
+                .map(note -> SpecialtyNote_.builder(note).note("%s updated".formatted(note.note())).build()).toList());
         assertEquals("surgery note updated", notes.getById(specialties.getById(2)).note());
         assertEquals("dentistry note updated", notes.getById(specialties.getById(3)).note());
     }
@@ -1624,9 +1646,9 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertCompoundForeignKeyAsPrimaryKey() {
         var notes = PreparedStatementTemplate.ORM(dataSource).entity(VetSpecialtyNote.class);
         var vetSpecialty = new VetSpecialty(new VetSpecialtyPK(2, 1));
-        notes.upsert(VetSpecialtyNote.builder().vetSpecialty(vetSpecialty).note("first").build());
+        notes.upsert(VetSpecialtyNote_.builder().vetSpecialty(vetSpecialty).note("first").build());
         assertEquals("first", notes.getById(vetSpecialty).note());
-        notes.upsert(VetSpecialtyNote.builder().vetSpecialty(vetSpecialty).note("second").build());
+        notes.upsert(VetSpecialtyNote_.builder().vetSpecialty(vetSpecialty).note("second").build());
         assertEquals("second", notes.getById(vetSpecialty).note());
     }
 
@@ -1635,16 +1657,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var orm = PreparedStatementTemplate.ORM(dataSource);
         var notes = orm.entity(VetSpecialtyNote.class);
         var vetSpecialty = new VetSpecialty(new VetSpecialtyPK(3, 2));
-        notes.upsert(VetSpecialtyNote.builder().vetSpecialty(vetSpecialty).note("base note").build());
+        notes.upsert(VetSpecialtyNote_.builder().vetSpecialty(vetSpecialty).note("base note").build());
         var note = notes.getById(vetSpecialty);
         var audits = orm.entity(VetSpecialtyNoteAudit.class);
-        audits.insert(VetSpecialtyNoteAudit.builder().note(note).remark("created").build());
+        audits.insert(VetSpecialtyNoteAudit_.builder().note(note).remark("created").build());
         var stored = audits.getById(note);
         assertEquals("created", stored.remark());
         assertEquals(vetSpecialty.id(), stored.note().vetSpecialty().id());
-        audits.update(stored.toBuilder().remark("updated").build());
+        audits.update(VetSpecialtyNoteAudit_.builder(stored).remark("updated").build());
         assertEquals("updated", audits.getById(note).remark());
-        audits.remove(stored.toBuilder().remark("updated").build());
+        audits.remove(VetSpecialtyNoteAudit_.builder(stored).remark("updated").build());
         assertTrue(audits.findById(note).isEmpty());
     }
 
@@ -1653,12 +1675,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var orm = PreparedStatementTemplate.ORM(dataSource);
         var notes = orm.entity(VetSpecialtyNote.class);
         var vetSpecialty = new VetSpecialty(new VetSpecialtyPK(4, 2));
-        notes.upsert(VetSpecialtyNote.builder().vetSpecialty(vetSpecialty).note("base note").build());
+        notes.upsert(VetSpecialtyNote_.builder().vetSpecialty(vetSpecialty).note("base note").build());
         var note = notes.getById(vetSpecialty);
         var audits = orm.entity(VetSpecialtyNoteAudit.class);
-        audits.upsert(VetSpecialtyNoteAudit.builder().note(note).remark("created").build());
+        audits.upsert(VetSpecialtyNoteAudit_.builder().note(note).remark("created").build());
         assertEquals("created", audits.getById(note).remark());
-        audits.upsert(VetSpecialtyNoteAudit.builder().note(note).remark("revised").build());
+        audits.upsert(VetSpecialtyNoteAudit_.builder().note(note).remark("revised").build());
         assertEquals("revised", audits.getById(note).remark());
     }
 
@@ -1667,18 +1689,24 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var orm = PreparedStatementTemplate.ORM(dataSource);
         var specialty = orm.entity(Specialty.class).getById(3);
         var notes = orm.entity(SpecialtyNote.class);
-        notes.upsert(SpecialtyNote.builder()
+        notes.upsert(SpecialtyNote_.builder()
                 .specialty(specialty)
                 .note("dentistry note")
                 .updatedAt(Instant.parse("2026-01-01T10:00:00Z"))
                 .build());
         var note = notes.getById(specialty);
         var history = orm.entity(SpecialtyNoteHistory.class);
-        history.upsert(SpecialtyNoteHistory.builder().note(note).remark("created").build());
+        history.upsert(SpecialtyNoteHistory_.builder().note(note).remark("created").build());
         assertEquals("created", history.getById(note).remark());
-        history.upsert(SpecialtyNoteHistory.builder().note(note).remark("revised").build());
+        history.upsert(SpecialtyNoteHistory_.builder().note(note).remark("revised").build());
         assertEquals("revised", history.getById(note).remark());
     }
+
+    // A key chain that references itself, which the model must refuse to flatten. Private, so the metamodel
+    // processor, which refuses this model, leaves it to the runtime check.
+    private record CycleA(@PK(generation = GenerationStrategy.NONE) @FK CycleB other) implements Entity<CycleB> {}
+
+    private record CycleB(@PK(generation = GenerationStrategy.NONE) @FK CycleA other) implements Entity<CycleA> {}
 
     @Test
     public void testCircularKeyChainFailsFast() {
@@ -1691,15 +1719,15 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertAndFetchWithSequenceExisting() {
         assumeTrue(supportsSequences() && supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
-        var inserted = pets.insertAndFetch(Pet.builder()
+        var inserted = pets.insertAndFetch(Pet_.builder()
                 .name("Buddy")
                 .birthDate(LocalDate.of(2020, 1, 1))
-                .type(PetType.builder().id(1).build())
-                .owner(Owner.builder().id(1).build())
+                .type(PetType_.builder().id(1).name(null).build())
+                .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                 .build());
         assertNotNull(inserted.id());
         // The key is no longer the sequence default, so the upsert has to route to an update.
-        var updated = pets.upsertAndFetch(inserted.toBuilder().name("Max").build());
+        var updated = pets.upsertAndFetch(Pet_.builder(inserted).name("Max").build());
         assertEquals(inserted.id(), updated.id());
         assertEquals("Max", updated.name());
     }
@@ -1709,16 +1737,16 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences() && supportsBatchUpsertAndFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
         var insertedIds = pets.insertAndFetchIds(List.of(
-                Pet.builder().name("Buddy").birthDate(LocalDate.of(2020, 1, 1))
-                        .type(PetType.builder().id(1).build()).owner(Owner.builder().id(1).build()).build(),
-                Pet.builder().name("Rex").birthDate(LocalDate.of(2020, 2, 1))
-                        .type(PetType.builder().id(1).build()).owner(Owner.builder().id(1).build()).build()));
+                Pet_.builder().name("Buddy").birthDate(LocalDate.of(2020, 1, 1))
+                        .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build(),
+                Pet_.builder().name("Rex").birthDate(LocalDate.of(2020, 2, 1))
+                        .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build()));
         assertEquals(2, insertedIds.size());
         var updated = pets.upsertAndFetch(List.of(
-                        Pet.builder().id(insertedIds.get(0)).name("Max").birthDate(LocalDate.of(2020, 1, 1))
-                                .type(PetType.builder().id(1).build()).owner(Owner.builder().id(1).build()).build(),
-                        Pet.builder().id(insertedIds.get(1)).name("Bella").birthDate(LocalDate.of(2020, 2, 1))
-                                .type(PetType.builder().id(1).build()).owner(Owner.builder().id(1).build()).build()))
+                        Pet_.builder().id(insertedIds.get(0)).name("Max").birthDate(LocalDate.of(2020, 1, 1))
+                                .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build(),
+                        Pet_.builder().id(insertedIds.get(1)).name("Bella").birthDate(LocalDate.of(2020, 2, 1))
+                                .type(PetType_.builder().id(1).name(null).build()).owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build()).build()))
                 .stream().sorted(Comparator.comparingInt(Pet::id)).toList();
         assertEquals(2, updated.size());
         assertEquals("Max", updated.get(0).name());
@@ -1729,11 +1757,11 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testInsertAndFetchWithSequenceRefusedWhenUnsupported() {
         assumeTrue(supportsSequences() && !supportsFetchWithSequences());
         var pets = PreparedStatementTemplate.ORM(dataSource).entity(Pet.class);
-        var exception = assertThrows(PersistenceException.class, () -> pets.insertAndFetch(Pet.builder()
+        var exception = assertThrows(PersistenceException.class, () -> pets.insertAndFetch(Pet_.builder()
                 .name("Buddy")
                 .birthDate(LocalDate.of(2020, 1, 1))
-                .type(PetType.builder().id(1).build())
-                .owner(Owner.builder().id(1).build())
+                .type(PetType_.builder().id(1).name(null).build())
+                .owner(Owner_.builder().id(1).firstName(null).lastName(null).address(null).build())
                 .build()));
         assertNull(exception.getCause(), "Exception must be raised by storm.");
     }
@@ -1742,7 +1770,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     public void testUpsertUniqueKey() {
         var petTypes = PreparedStatementTemplate.ORM(dataSource).entity(PetType.class);
         var sql = assertStatement(Statement.UPSERT_UNIQUE_KEY,
-                () -> petTypes.upsert(PetType.builder().name("dragon").description("description").build()));
+                () -> petTypes.upsert(PetType_.builder().name("dragon").description("description").build()));
         assertFalse(sql.versionAware());
         assertEquals("dragon", sql.parameters().get(0).dbValue());
         assertEquals("description", sql.parameters().get(1).dbValue());
@@ -1750,13 +1778,13 @@ public abstract class AbstractEntityRepositoryConformanceTest {
                 .where(Metamodel.of(PetType.class, "name"), EQUALS, "dragon").getSingleResult();
         assertEquals("description", stored.description());
         if (upsertMatchesAnyUniqueKey()) {
-            petTypes.upsert(PetType.builder().name("dragon").description(null).build());
+            petTypes.upsert(PetType_.builder().name("dragon").description(null).build());
             var updated = petTypes.select()
                     .where(Metamodel.of(PetType.class, "name"), EQUALS, "dragon").getSingleResult();
             assertNull(updated.description());
         } else {
             var exception = assertThrows(PersistenceException.class, () -> petTypes.upsert(
-                    PetType.builder().name("dragon").description("description").build()));
+                    PetType_.builder().name("dragon").description("description").build()));
             // The database rejected it rather than Storm, which is what distinguishes this from a refusal.
             assertNotNull(exception.getCause());
         }
@@ -1776,12 +1804,12 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         }
         var petTypes = orm.entity(PetType.class);
         var name = Metamodel.of(PetType.class, "name");
-        petTypes.upsert(PetType.builder().name("dragon").description("first").build());
+        petTypes.upsert(PetType_.builder().name("dragon").description("first").build());
         int dragon = petTypes.select().where(name, EQUALS, "dragon").getSingleResult().id();
-        petTypes.upsert(PetType.builder().name("dragon").description("second").build());
-        petTypes.upsert(PetType.builder().name("dragon").description("third").build());
+        petTypes.upsert(PetType_.builder().name("dragon").description("second").build());
+        petTypes.upsert(PetType_.builder().name("dragon").description("third").build());
         assertEquals("third", petTypes.select().where(name, EQUALS, "dragon").getSingleResult().description());
-        int griffin = petTypes.insertAndFetchId(PetType.builder().name("griffin").description("new").build());
+        int griffin = petTypes.insertAndFetchId(PetType_.builder().name("griffin").description("new").build());
         assertEquals(orm.dialect().upsertTakesGeneratedKeyOnUpdate(), griffin > dragon + 1,
                 "dragon " + dragon + ", griffin " + griffin);
     }
@@ -1791,13 +1819,13 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(SeqEntity.class);
         if (supportsFetchWithSequences()) {
-            var id = entities.insertAndFetchId(SeqEntity.builder().name("Gamma").version(0).build());
+            var id = entities.insertAndFetchId(SeqEntity_.builder().name("Gamma").version(0).build());
             assertNotNull(id);
             assertTrue(id > 0);
         } else {
             // The dialect cannot read back a key the sequence produced, and says so itself.
             var exception = assertThrows(PersistenceException.class,
-                    () -> entities.insertAndFetchId(SeqEntity.builder().name("Gamma").version(0).build()));
+                    () -> entities.insertAndFetchId(SeqEntity_.builder().name("Gamma").version(0).build()));
             assertNull(exception.getCause(), "Exception must be raised by storm.");
         }
     }
@@ -1807,8 +1835,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(SeqEntity.class);
         var pending = List.of(
-                SeqEntity.builder().name("Delta").version(0).build(),
-                SeqEntity.builder().name("Epsilon").version(0).build());
+                SeqEntity_.builder().name("Delta").version(0).build(),
+                SeqEntity_.builder().name("Epsilon").version(0).build());
         if (supportsFetchWithSequences()) {
             var ids = entities.insertAndFetchIds(pending);
             assertEquals(2, ids.size());
@@ -1825,8 +1853,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         assumeTrue(supportsSequences());
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(SeqEntity.class);
         var pending = List.of(
-                SeqEntity.builder().name("Eta").version(0).build(),
-                SeqEntity.builder().name("Theta").version(0).build());
+                SeqEntity_.builder().name("Eta").version(0).build(),
+                SeqEntity_.builder().name("Theta").version(0).build());
         if (supportsBatchUpsertAndFetchWithSequences()) {
             var ids = entities.upsertAndFetchIds(pending);
             assertEquals(2, ids.size());
@@ -1844,7 +1872,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(SeqEntity.class);
         var existing = entities.findAll();
         var ids = entities.upsertAndFetchIds(existing.stream()
-                .map(entity -> entity.toBuilder().name(entity.name() + " Updated").build()).toList());
+                .map(entity -> SeqEntity_.builder(entity).name(entity.name() + " Updated").build()).toList());
         assertEquals(existing.size(), ids.size());
         for (int index = 0; index < ids.size(); index++) {
             assertEquals(existing.get(index).id(), ids.get(index));
@@ -1857,8 +1885,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(SeqEntity.class);
         var existing = entities.getById(1);
         var ids = entities.upsertAndFetchIds(List.of(
-                SeqEntity.builder().name("Iota").version(0).build(),
-                existing.toBuilder().name("Alpha Updated").build()));
+                SeqEntity_.builder().name("Iota").version(0).build(),
+                SeqEntity_.builder(existing).name("Alpha Updated").build()));
         assertEquals(2, ids.size());
         assertEquals(existing.id(), ids.get(1));
     }
@@ -1866,7 +1894,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     @Test
     public void testUpsertNewEntityRoutesToInsert() {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(VersionLongEntity.class);
-        entities.upsert(VersionLongEntity.builder().name("New Entity").version(0L).build());
+        entities.upsert(VersionLongEntity_.builder().name("New Entity").version(0L).build());
         assertTrue(entities.findAll().stream().anyMatch(entity -> "New Entity".equals(entity.name())));
     }
 
@@ -1877,7 +1905,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var orm = PreparedStatementTemplate.ORM(dataSource).withEntityCallback(new EntityCallback<SeqEntity>() {
             @Override
             public SeqEntity beforeInsert(SeqEntity entity) {
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return SeqEntity_.builder(entity).name(entity.name().toUpperCase()).build();
             }
 
             @Override
@@ -1887,7 +1915,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         });
         var entities = orm.entity(SeqEntity.class);
         // Reading the key back is dialect-specific, and must still run the callbacks with the key it produced.
-        var id = entities.insertAndFetchId(SeqEntity.builder().name("callback seq").version(0).build());
+        var id = entities.insertAndFetchId(SeqEntity_.builder().name("callback seq").version(0).build());
         assertEquals("CALLBACK SEQ", entities.getById(id).name());
         assertEquals(1, observed.size());
         assertEquals(id, observed.getFirst().id());
@@ -1897,9 +1925,9 @@ public abstract class AbstractEntityRepositoryConformanceTest {
     @Test
     public void testUpsertNonAutoGeneratedPk() {
         var entities = PreparedStatementTemplate.ORM(dataSource).entity(NonAutoGenEntity.class);
-        entities.upsert(NonAutoGenEntity.builder().id(1).name("First Updated").version(0).build());
+        entities.upsert(NonAutoGenEntity_.builder().id(1).name("First Updated").version(0).build());
         assertEquals("First Updated", entities.getById(1).name());
-        entities.upsert(NonAutoGenEntity.builder().id(3).name("Third").version(0).build());
+        entities.upsert(NonAutoGenEntity_.builder().id(3).name("Third").version(0).build());
         assertEquals("Third", entities.getById(3).name());
     }
 
@@ -1910,7 +1938,7 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var orm = PreparedStatementTemplate.ORM(dataSource).withEntityCallback(new EntityCallback<SeqEntity>() {
             @Override
             public SeqEntity beforeInsert(SeqEntity entity) {
-                return entity.toBuilder().name(entity.name().toUpperCase()).build();
+                return SeqEntity_.builder(entity).name(entity.name().toUpperCase()).build();
             }
 
             @Override
@@ -1920,8 +1948,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         });
         var entities = orm.entity(SeqEntity.class);
         var ids = entities.insertAndFetchIds(List.of(
-                SeqEntity.builder().name("cb batch one").version(0).build(),
-                SeqEntity.builder().name("cb batch two").version(0).build()));
+                SeqEntity_.builder().name("cb batch one").version(0).build(),
+                SeqEntity_.builder().name("cb batch two").version(0).build()));
         assertEquals(2, ids.size());
         assertEquals("CB BATCH ONE", entities.getById(ids.get(0)).name());
         assertEquals(ids, observed.stream().map(SeqEntity::id).toList());
@@ -1939,8 +1967,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
             }
         });
         var ids = orm.entity(SeqEntity.class).upsertAndFetchIds(List.of(
-                SeqEntity.builder().name("upsert callback one").version(0).build(),
-                SeqEntity.builder().name("upsert callback two").version(0).build()));
+                SeqEntity_.builder().name("upsert callback one").version(0).build(),
+                SeqEntity_.builder().name("upsert callback two").version(0).build()));
         assertEquals(2, ids.size());
         assertEquals(ids, observed.stream().map(SeqEntity::id).toList());
     }

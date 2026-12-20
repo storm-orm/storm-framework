@@ -108,7 +108,7 @@ public class BuilderPreparedStatementIntegrationTest {
         var list = ORMTemplate.of(dataSource)
                 .selectFrom(Pet.class)
                 .innerJoin(Visit.class).on(Pet.class)
-                .where(it -> it.where(Visit.builder().id(1).build()))
+                .where(it -> it.where(Visit_.builder().id(1).visitDate(null).pet(null).build()))
                 .getResultList();
          assertEquals(1, list.size());
          assertEquals(7, list.getFirst().id());
@@ -121,7 +121,7 @@ public class BuilderPreparedStatementIntegrationTest {
             ORMTemplate.of(dataSource)
                     .selectFrom(Pet.class)
                     .innerJoin(Visit.class).on(Pet.class)
-                    .where(it -> it.where(Vet.builder().id(1).build()))
+                    .where(it -> it.where(Vet_.builder().id(1).firstName(null).lastName(null).build()))
                     .getResultStream()
                     .count();
         });

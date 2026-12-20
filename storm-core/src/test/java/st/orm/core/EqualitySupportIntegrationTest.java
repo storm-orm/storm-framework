@@ -11,7 +11,6 @@ import static st.orm.core.template.TemplateString.raw;
 
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,7 +47,6 @@ public class EqualitySupportIntegrationTest {
     // Entity with various primitive types for testing dirty checking
 
     @DynamicUpdate(value = FIELD, dirtyCheck = VALUE)
-    @Builder(toBuilder = true)
     @DbTable("primitive_test")
     public record PrimitiveEntity(
             @PK Integer id,
@@ -63,7 +61,6 @@ public class EqualitySupportIntegrationTest {
     ) implements Entity<Integer> {}
 
     @DynamicUpdate(FIELD)
-    @Builder(toBuilder = true)
     @DbTable("primitive_test")
     public record PrimitiveEntityDefault(
             @PK Integer id,
@@ -128,7 +125,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(entity);
 
         // Rebuild with identical values.
-        var update = inserted.toBuilder().build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNull(sql, "No UPDATE should be generated when all primitive fields are unchanged");
@@ -144,7 +141,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder().intVal(99).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).intVal(99).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when intVal changes");
@@ -161,7 +158,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder().longVal(999L).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).longVal(999L).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when longVal changes");
@@ -178,7 +175,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder().boolVal(true).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).boolVal(true).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when boolVal changes");
@@ -195,7 +192,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder().byteVal((byte) 127).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).byteVal((byte) 127).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when byteVal changes");
@@ -212,7 +209,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder().shortVal((short) 32000).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).shortVal((short) 32000).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when shortVal changes");
@@ -229,7 +226,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder().floatVal(9.99f).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).floatVal(9.99f).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when floatVal changes");
@@ -246,7 +243,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder().doubleVal(99.99).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).doubleVal(99.99).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when doubleVal changes");
@@ -263,7 +260,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "original"));
 
-        var update = inserted.toBuilder().stringVal("changed").build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).stringVal("changed").build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated when stringVal changes");
@@ -280,7 +277,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 10, 20L, false, (byte) 1, (short) 2, 1.0f, 2.0, "test"));
 
-        var update = inserted.toBuilder()
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted)
                 .intVal(11)
                 .longVal(21L)
                 .boolVal(true)
@@ -307,7 +304,7 @@ public class EqualitySupportIntegrationTest {
         // For primitives, toBuilder().build() creates new wrapper objects but same primitive values.
         // DEFAULT dirty check uses identity for reference types, but primitive fields are compared by value
         // via EqualitySupport.compileIsIdentical which delegates to compileIsSame for primitives.
-        var update = inserted.toBuilder().build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntityDefault_.builder(inserted).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         // String field uses a different instance, so identity-based check considers it dirty.
@@ -325,7 +322,7 @@ public class EqualitySupportIntegrationTest {
         var inserted = repo.insertAndFetch(
                 new PrimitiveEntity(null, 1, 2L, false, (byte) 3, (short) 4, 5.5f, 6.6, "before"));
 
-        var update = inserted.toBuilder()
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted)
                 .intVal(100)
                 .longVal(200L)
                 .boolVal(true)
@@ -360,7 +357,7 @@ public class EqualitySupportIntegrationTest {
                 new PrimitiveEntity(null, 0, 0L, false, (byte) 0, (short) 0, Float.NaN, 0.0, null));
 
         // Rebuild with same NaN - should be considered equal.
-        var update = inserted.toBuilder().floatVal(Float.NaN).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).floatVal(Float.NaN).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         // NaN == NaN via Float.floatToIntBits comparison should return true (same),
@@ -378,7 +375,7 @@ public class EqualitySupportIntegrationTest {
                 new PrimitiveEntity(null, 0, 0L, false, (byte) 0, (short) 0, 0.0f, Double.NaN, null));
 
         // Rebuild with same NaN.
-        var update = inserted.toBuilder().doubleVal(Double.NaN).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).doubleVal(Double.NaN).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         // NaN == NaN via Double.doubleToLongBits comparison should return true (same).
@@ -395,7 +392,7 @@ public class EqualitySupportIntegrationTest {
                 new PrimitiveEntity(null, 0, 0L, false, (byte) 0, (short) 0, 0.0f, 0.0, null));
 
         // -0.0f has different bit pattern from 0.0f.
-        var update = inserted.toBuilder().floatVal(-0.0f).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).floatVal(-0.0f).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated because Float.floatToIntBits(0.0f) != Float.floatToIntBits(-0.0f)");
@@ -413,7 +410,7 @@ public class EqualitySupportIntegrationTest {
                 new PrimitiveEntity(null, 0, 0L, false, (byte) 0, (short) 0, 0.0f, 0.0, null));
 
         // -0.0 has different bit pattern from 0.0.
-        var update = inserted.toBuilder().doubleVal(-0.0).build();
+        var update = EqualitySupportIntegrationTest_.PrimitiveEntity_.builder(inserted).doubleVal(-0.0).build();
 
         var sql = captureFirstUpdateSql(() -> repo.updateAndFetch(update));
         assertNotNull(sql, "UPDATE should be generated because Double.doubleToLongBits(0.0) != Double.doubleToLongBits(-0.0)");

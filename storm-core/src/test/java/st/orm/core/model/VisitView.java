@@ -17,7 +17,6 @@ package st.orm.core.model;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import st.orm.FK;
 import st.orm.Projection;
@@ -26,7 +25,6 @@ import st.orm.Version;
 /**
  * Simple domain object representing a visit.
  */
-@Builder(toBuilder = true)
 public record VisitView(
         LocalDate visitDate,
         @Nullable String description,

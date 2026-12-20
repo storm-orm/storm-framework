@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.annotation.Nonnull;
+import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.URISyntaxException;
@@ -29,6 +31,8 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic;
@@ -37,6 +41,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -722,6 +727,106 @@ class MetamodelProcessorTest {
         assertTrue(invoke(compilation, "explicitNull").startsWith("OwnerRow[id=null, firstName=null, lastName=Davis"));
     }
 
+    @Test
+    void nestedEntityMetamodelIsNestedInTheMetamodelOfItsEnclosingType() throws Exception {
+        Compilation compilation = compile("Clinic.java", """
+                import st.orm.Entity;
+                import st.orm.FK;
+                import st.orm.PK;
+                import st.orm.Ref;
+
+                public class Clinic {
+                    public record Owner(@PK Integer id, String name) implements Entity<Integer> {}
+
+                    public record Pet(@PK Integer id, String name, @FK Owner owner, @FK Ref<Vet> vet)
+                            implements Entity<Integer> {}
+
+                    public record Vet(@PK Integer id, String name) implements Entity<Integer> {}
+
+                    private record Hidden(@PK Integer id) implements Entity<Integer> {}
+                }
+
+                class Ward {
+                    public record Owner(@PK Integer id, String name) implements Entity<Integer> {}
+                }
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String clinicInterface = compilation.generatedSource("Clinic_.java");
+        assertTrue(clinicInterface.contains("public interface Clinic_ {"),
+                "a plain class gets an interface that holds the nested ones:\n" + clinicInterface);
+        assertTrue(clinicInterface.contains("    public interface Pet_ extends Metamodel<Clinic.Pet, Clinic.Pet>"),
+                clinicInterface);
+        assertTrue(clinicInterface.contains("Clinic_OwnerMetamodel<Clinic.Pet> owner"), clinicInterface);
+        assertTrue(clinicInterface.contains("Clinic_VetRefMetamodel<Clinic.Pet> vet"), clinicInterface);
+        assertTrue(clinicInterface.contains("static Builder builder()"), clinicInterface);
+        assertFalse(clinicInterface.contains("Hidden"), "a private record gets no metamodel:\n" + clinicInterface);
+        assertTrue(compilation.generated("Clinic_PetInstantiator.java"), "a nested record gets an instantiator");
+        assertTrue(compilation.generatedSource("Ward_.java").contains("public interface Owner_"),
+                "two nested records of the same name stay apart");
+        String index = Files.readString(compilation.classes().resolve("META-INF/storm/st.orm.Data.idx"));
+        assertTrue(index.contains("Clinic$Pet\n"), "a nested entity is indexed by its binary name:\n" + index);
+        assertTrue(index.contains("Clinic$Hidden\n"), "a private nested entity is indexed too:\n" + index);
+        assertTrue(Files.exists(compilation.classes().resolve("Clinic_$Pet_.class")),
+                "expected the generated metamodels to compile");
+    }
+
+    @Test
+    void sealedInterfaceWithNestedSubtypesGetsMetamodels() throws Exception {
+        Compilation compilation = compile("Pet.java", """
+                import st.orm.Entity;
+                import st.orm.PK;
+
+                public sealed interface Pet extends Entity<Integer> {
+                    String name();
+
+                    record Cat(@PK Integer id, String name, boolean indoor) implements Pet {}
+
+                    record Dog(@PK Integer id, String name, int weight) implements Pet {}
+                }
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String petInterface = compilation.generatedSource("Pet_.java");
+        assertTrue(petInterface.contains("public interface Pet_ extends Metamodel<Pet, Pet>"), petInterface);
+        assertTrue(petInterface.contains("    public interface Cat_ extends Metamodel<Pet.Cat, Pet.Cat>"), petInterface);
+        assertTrue(Files.exists(compilation.classes().resolve("Pet_$Dog_.class")),
+                "expected the generated metamodels to compile");
+    }
+
+    @Test
+    void referencedTypeFromAnotherModuleKeepsTheMetamodelThatModuleGenerated() throws Exception {
+        Compilation library = compile("Clinic.java", """
+                import st.orm.Entity;
+                import st.orm.PK;
+
+                public class Clinic {
+                    public record Vet(@PK Integer id, String name) implements Entity<Integer> {}
+                }
+                """);
+        assertTrue(library.success(), library.errors());
+        assertTrue(library.generated("Clinic_VetMetamodel.java"));
+        Path libraryClasses = tempDir.resolve("library-classes");
+        Files.move(library.classes(), libraryClasses);
+        try (Stream<Path> generated = Files.walk(library.generatedSources())) {
+            for (Path path : generated.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
+        Compilation application = compile("Visit.java", """
+                import st.orm.Entity;
+                import st.orm.FK;
+                import st.orm.PK;
+
+                public record Visit(@PK Integer id, @FK Clinic.Vet vet) implements Entity<Integer> {}
+                """,
+                jarOf(Nonnull.class) + File.pathSeparator
+                        + jarOf(Nullable.class) + File.pathSeparator + libraryClasses,
+                tempDir.resolve("sourcepath"));
+        assertTrue(application.success(), application.errors());
+        assertFalse(application.generated("Clinic_VetMetamodel.java"),
+                "the metamodel of a type from another module is that module's");
+        assertTrue(application.generatedSource("VisitMetamodel.java").contains("Clinic_VetMetamodel<T> vet"));
+    }
+
     private static String invoke(Compilation compilation, String method) throws Exception {
         try (URLClassLoader loader = new URLClassLoader(new URL[] {compilation.classes().toUri().toURL()},
                 MetamodelProcessorTest.class.getClassLoader())) {
@@ -734,8 +839,8 @@ class MetamodelProcessorTest {
         Path sourcePath = Files.createDirectories(tempDir.resolve("sourcepath"));
         copyFoundationSources(sourcePath);
         return compile(fileName, source,
-                jarOf(jakarta.annotation.Nonnull.class) + java.io.File.pathSeparator
-                        + jarOf(org.jspecify.annotations.Nullable.class),
+                jarOf(Nonnull.class) + File.pathSeparator
+                        + jarOf(Nullable.class),
                 sourcePath);
     }
 
@@ -749,7 +854,7 @@ class MetamodelProcessorTest {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         try (StandardJavaFileManager fileManager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
-            List<String> options = new java.util.ArrayList<>(List.of(
+            List<String> options = new ArrayList<>(List.of(
                     "-d", classes.toString(),
                     "-s", generatedSources.toString(),
                     "-classpath", classPath));
@@ -808,7 +913,7 @@ class MetamodelProcessorTest {
             }
             List<String> options = List.of(
                     "-d", foundationClasses.toString(),
-                    "-classpath", jarOf(org.jspecify.annotations.Nullable.class));
+                    "-classpath", jarOf(Nullable.class));
             boolean success = compiler.getTask(null, fileManager, diagnostics, options, null,
                     fileManager.getJavaFileObjectsFromPaths(sources)).call();
             assertTrue(success, "foundation sources failed to compile:\n" + diagnostics.getDiagnostics());
@@ -875,7 +980,7 @@ class MetamodelProcessorTest {
     }
 
     @Test
-    void skipsARecordNestedInTheRecord() throws Exception {
+    void includesARecordNestedInTheRecord() throws Exception {
         Compilation compilation = compile("Owner.java", """
                 import st.orm.Convert;
                 import st.orm.Converter;
@@ -893,8 +998,8 @@ class MetamodelProcessorTest {
                 """);
         assertTrue(compilation.success(), compilation.errors());
         String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
-        assertFalse(ownerMetamodel.contains("address"),
-                "a record nested in the record is skipped like one nested in a class:\n" + ownerMetamodel);
+        assertTrue(ownerMetamodel.contains("Owner_AddressMetamodel<T> address"),
+                "a record nested in the record gets a metamodel named after both:\n" + ownerMetamodel);
         assertTrue(ownerMetamodel.contains("<T, Owner.Street, Owner.Street> street"),
                 "a converted nested record is a column named by its qualified name:\n" + ownerMetamodel);
         assertTrue(Files.exists(compilation.classes().resolve("OwnerMetamodel.class")),
@@ -933,8 +1038,8 @@ class MetamodelProcessorTest {
     void readsDefaultConvertersFromTheConverterIndexOnTheClassPath() throws Exception {
         Path sourcePath = Files.createDirectories(tempDir.resolve("sourcepath"));
         copyFoundationSources(sourcePath);
-        String libraries = jarOf(jakarta.annotation.Nonnull.class) + java.io.File.pathSeparator
-                + jarOf(org.jspecify.annotations.Nullable.class);
+        String libraries = jarOf(Nonnull.class) + File.pathSeparator
+                + jarOf(Nullable.class);
         Compilation library = compile("MoneyConverter.java", """
                 import java.math.BigDecimal;
                 import st.orm.Converter;
@@ -956,7 +1061,7 @@ class MetamodelProcessorTest {
 
                 @GenerateMetamodel
                 public record Product(String name, Money price) {}
-                """, library.classes() + java.io.File.pathSeparator + libraries, sourcePath);
+                """, library.classes() + File.pathSeparator + libraries, sourcePath);
         assertTrue(compilation.success(), compilation.errors());
         String productMetamodel = compilation.generatedSource("ProductMetamodel.java");
         assertTrue(productMetamodel.contains("<T, Money, Money> price"),

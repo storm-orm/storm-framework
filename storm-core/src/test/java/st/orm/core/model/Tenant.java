@@ -15,7 +15,6 @@
  */
 package st.orm.core.model;
 
-import lombok.Builder;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
@@ -27,7 +26,6 @@ import st.orm.PK;
  * <p>Used to exercise alias path resolution when the {@code SELECT} target's expanded column tree
  * references a table that is reachable through multiple paths from the {@code FROM} table.</p>
  */
-@Builder(toBuilder = true)
 public record Tenant(
         @PK Integer id,
         String name,

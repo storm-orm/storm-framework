@@ -24,8 +24,9 @@ import st.orm.Entity;
  * Checks entities against the design budget and reports the ones that exceed it to the advice log, once per entity.
  *
  * <p>What the model alone shows is checked in advance: a read that exceeds the budget does so however the
- * application uses the entity. Every entity the type index lists is checked with the rest of the model when the first
- * template is created; an entity it does not list is checked when its model is first built. Whether a read within
+ * application uses the entity. Every entity the type index lists, other than a private one, is checked with the rest of
+ * the model when the first template is created; a private entity, or one the index does not list, is checked when its
+ * model is first built. Whether a read within
  * the budget is too wide shows only in real use, so the slow statement log advises on it instead.</p>
  *
  * @since 1.16

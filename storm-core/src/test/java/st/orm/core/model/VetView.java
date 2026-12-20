@@ -15,7 +15,6 @@
  */
 package st.orm.core.model;
 
-import lombok.Builder;
 import st.orm.PK;
 import st.orm.Projection;
 import st.orm.ProjectionQuery;
@@ -23,7 +22,6 @@ import st.orm.ProjectionQuery;
 /**
  * Simple domain object representing a veterinarian.
  */
-@Builder(toBuilder = true)
 @ProjectionQuery("SELECT * FROM vet")
 public record VetView(
         @PK Integer id,

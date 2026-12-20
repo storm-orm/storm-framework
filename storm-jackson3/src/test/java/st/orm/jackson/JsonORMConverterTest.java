@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.template.ORMTemplate.of;
 
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +18,7 @@ import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.jackson.model.Address;
 import st.orm.jackson.model.Owner;
+import st.orm.jackson.model.Owner_;
 import st.orm.test.StormTest;
 
 @StormTest(scripts = "/data.sql")
@@ -31,7 +31,6 @@ public class JsonORMConverterTest {
         this.dataSource = dataSource;
     }
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithFailOnUnknown(
             @PK Integer id,
@@ -41,7 +40,6 @@ public class JsonORMConverterTest {
             @Nullable String telephone
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithFailOnMissing(
             @PK Integer id,
@@ -51,7 +49,6 @@ public class JsonORMConverterTest {
             @Nullable String telephone
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithBothFailOptions(
             @PK Integer id,
@@ -61,7 +58,6 @@ public class JsonORMConverterTest {
             @Nullable String telephone
     ) implements Entity<Integer> {}
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithNullableAddress(
             @PK Integer id,
@@ -104,7 +100,7 @@ public class JsonORMConverterTest {
         var orm = of(dataSource);
         var repository = orm.entity(Owner.class);
         var address = new Address("271 University Ave", "Palo Alto");
-        var owner = Owner.builder()
+        var owner = Owner_.builder()
                 .firstName("Simon")
                 .lastName("McDonald")
                 .address(address)
@@ -121,7 +117,7 @@ public class JsonORMConverterTest {
         // Tests the toDatabase path when the JSON field is null (nullable address).
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithNullableAddress.class);
-        var owner = OwnerWithNullableAddress.builder()
+        var owner = JsonORMConverterTest_.OwnerWithNullableAddress_.builder()
                 .firstName("Test")
                 .lastName("NullAddress")
                 .address(null)
@@ -136,7 +132,7 @@ public class JsonORMConverterTest {
         // Fetch an owner whose address was set to null.
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithNullableAddress.class);
-        var owner = OwnerWithNullableAddress.builder()
+        var owner = JsonORMConverterTest_.OwnerWithNullableAddress_.builder()
                 .firstName("Null")
                 .lastName("Address")
                 .address(null)
@@ -191,7 +187,7 @@ public class JsonORMConverterTest {
         var repository = orm.entity(Owner.class);
         var owner = repository.getById(1);
         var newAddress = new Address("100 Main St", "Springfield");
-        repository.update(owner.toBuilder().address(newAddress).build());
+        repository.update(Owner_.builder(owner).address(newAddress).build());
         var updated = repository.getById(1);
         assertEquals("100 Main St", updated.address().address());
         assertEquals("Springfield", updated.address().city());
@@ -203,7 +199,7 @@ public class JsonORMConverterTest {
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithNullableAddress.class);
         var address = new Address("test", "city");
-        var owner = OwnerWithNullableAddress.builder()
+        var owner = JsonORMConverterTest_.OwnerWithNullableAddress_.builder()
                 .firstName("Round")
                 .lastName("Trip")
                 .address(address)
@@ -213,12 +209,12 @@ public class JsonORMConverterTest {
         assertNotNull(inserted.address());
 
         // Update to null address.
-        repository.update(inserted.toBuilder().address(null).build());
+        repository.update(JsonORMConverterTest_.OwnerWithNullableAddress_.builder(inserted).address(null).build());
         var withNullAddress = repository.getById(inserted.id());
         assertNull(withNullAddress.address());
 
         // Update back to non-null address.
-        repository.update(withNullAddress.toBuilder().address(new Address("new", "addr")).build());
+        repository.update(JsonORMConverterTest_.OwnerWithNullableAddress_.builder(withNullAddress).address(new Address("new", "addr")).build());
         var restored = repository.getById(inserted.id());
         assertNotNull(restored.address());
         assertEquals("new", restored.address().address());
@@ -229,7 +225,7 @@ public class JsonORMConverterTest {
         // Directly query for a row with NULL address via raw SQL to exercise fromDatabase null path.
         var orm = of(dataSource);
         var repository = orm.entity(OwnerWithNullableAddress.class);
-        var owner = OwnerWithNullableAddress.builder()
+        var owner = JsonORMConverterTest_.OwnerWithNullableAddress_.builder()
                 .firstName("Direct")
                 .lastName("Null")
                 .address(null)

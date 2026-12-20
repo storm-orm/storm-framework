@@ -616,7 +616,8 @@ public final class MetamodelFactory {
     ) {
         try {
             Metamodel<T, ?> current = (Metamodel<T, ?>) Class.forName(
-                            rootTable.getName() + "Metamodel", true, rootTable.getClassLoader())
+                            // A nested record's metamodel joins the enclosing names with an underscore.
+                            rootTable.getName().replace('$', '_') + "Metamodel", true, rootTable.getClassLoader())
                     .getMethod("instance")
                     .invoke(null);
             for (String segment : path.split("\\.")) {

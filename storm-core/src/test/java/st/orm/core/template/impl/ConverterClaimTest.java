@@ -24,11 +24,13 @@ import st.orm.mapping.RecordField;
  */
 class ConverterClaimTest {
 
-    record Contested(@PK Integer id, ContestedValue value) implements Entity<Integer> {}
+    // Private, so validation at startup leaves it to this test.
+    private record Contested(@PK Integer id, ContestedValue value) implements Entity<Integer> {}
 
     record Favourites(List<String> clinics) {}
 
-    record Preferences(@PK Integer id, @Json Favourites favourites) implements Entity<Integer> {}
+    // Private, so validation at startup leaves it to this test.
+    private record Preferences(@PK Integer id, @Json Favourites favourites) implements Entity<Integer> {}
 
     record Resolved(@PK Integer id,
                     @Convert(converter = ContestedTextConverter.class) ContestedValue value) implements Entity<Integer> {}

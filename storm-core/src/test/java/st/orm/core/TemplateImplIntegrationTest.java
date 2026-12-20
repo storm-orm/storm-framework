@@ -16,7 +16,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
-import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,10 +34,14 @@ import st.orm.Ref;
 import st.orm.Version;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.model.polymorphic.Adoption;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
@@ -66,7 +69,6 @@ public class TemplateImplIntegrationTest {
 
     // SetProcessor.compileVersion: BigInteger version type
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithBigIntegerVersion(
             @PK Integer id,
@@ -88,7 +90,7 @@ public class TemplateImplIntegrationTest {
         // Now use the BigInteger-version entity to perform an update.
         var bigIntOwners = orm.entity(OwnerWithBigIntegerVersion.class);
         var sql = captureFirstUpdateSql(() -> {
-            bigIntOwners.update(OwnerWithBigIntegerVersion.builder()
+            bigIntOwners.update(TemplateImplIntegrationTest_.OwnerWithBigIntegerVersion_.builder()
                     .id(original.id())
                     .firstName(original.firstName())
                     .lastName("BigIntTest")
@@ -105,7 +107,6 @@ public class TemplateImplIntegrationTest {
 
     // SetProcessor.compileVersion: Integer (boxed) version type
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithBoxedIntegerVersion(
             @PK Integer id,
@@ -123,7 +124,7 @@ public class TemplateImplIntegrationTest {
         OwnerWithBoxedIntegerVersion original = owners.getById(1);
         assertNotNull(original);
         var sql = captureFirstUpdateSql(() ->
-                owners.updateAndFetch(original.toBuilder().firstName("BoxedBetty").build()));
+                owners.updateAndFetch(TemplateImplIntegrationTest_.OwnerWithBoxedIntegerVersion_.builder(original).firstName("BoxedBetty").build()));
         assertNotNull(sql);
         assertTrue(sql.statement().contains("version = version + 1"),
                 "Expected version + 1 in SQL: " + sql.statement());
@@ -131,7 +132,6 @@ public class TemplateImplIntegrationTest {
 
     // SetProcessor.compileVersion: Long (boxed) version type
 
-    @Builder(toBuilder = true)
     @DbTable("owner")
     public record OwnerWithBoxedLongVersion(
             @PK Integer id,
@@ -149,7 +149,7 @@ public class TemplateImplIntegrationTest {
         OwnerWithBoxedLongVersion original = owners.getById(1);
         assertNotNull(original);
         var sql = captureFirstUpdateSql(() ->
-                owners.updateAndFetch(original.toBuilder().firstName("BoxedLongBetty").build()));
+                owners.updateAndFetch(TemplateImplIntegrationTest_.OwnerWithBoxedLongVersion_.builder(original).firstName("BoxedLongBetty").build()));
         assertNotNull(sql);
         assertTrue(sql.statement().contains("version = version + 1"),
                 "Expected version + 1 in SQL: " + sql.statement());
@@ -157,7 +157,6 @@ public class TemplateImplIntegrationTest {
 
     // SetProcessor.compileVersion: java.util.Date version type
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithDateVersion(
             @PK Integer id,
@@ -173,7 +172,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var visits = orm.entity(VisitWithDateVersion.class);
         var pet = orm.entity(Pet.class).getById(1);
-        var inserted = visits.insertAndFetch(VisitWithDateVersion.builder()
+        var inserted = visits.insertAndFetch(TemplateImplIntegrationTest_.VisitWithDateVersion_.builder()
                 .visitDate(LocalDate.of(2024, 1, 1))
                 .description("DateVersion")
                 .pet(pet)
@@ -181,7 +180,7 @@ public class TemplateImplIntegrationTest {
                 .build());
         assertNotNull(inserted);
         var sql = captureFirstUpdateSql(() ->
-                visits.updateAndFetch(inserted.toBuilder().description("DateVersionUpdated").build()));
+                visits.updateAndFetch(TemplateImplIntegrationTest_.VisitWithDateVersion_.builder(inserted).description("DateVersionUpdated").build()));
         assertNotNull(sql);
         assertTrue(sql.statement().contains("CURRENT_TIMESTAMP"),
                 "Expected CURRENT_TIMESTAMP in SQL: " + sql.statement());
@@ -189,7 +188,6 @@ public class TemplateImplIntegrationTest {
 
     // SetProcessor.compileVersion: Calendar version type
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithCalendarVersion(
             @PK Integer id,
@@ -206,7 +204,7 @@ public class TemplateImplIntegrationTest {
         var visits = orm.entity(VisitWithCalendarVersion.class);
         var pet = orm.entity(Pet.class).getById(1);
         Calendar cal = Calendar.getInstance();
-        var inserted = visits.insertAndFetch(VisitWithCalendarVersion.builder()
+        var inserted = visits.insertAndFetch(TemplateImplIntegrationTest_.VisitWithCalendarVersion_.builder()
                 .visitDate(LocalDate.of(2024, 2, 1))
                 .description("CalVersion")
                 .pet(pet)
@@ -214,7 +212,7 @@ public class TemplateImplIntegrationTest {
                 .build());
         assertNotNull(inserted);
         var sql = captureFirstUpdateSql(() ->
-                visits.updateAndFetch(inserted.toBuilder().description("CalVersionUpdated").build()));
+                visits.updateAndFetch(TemplateImplIntegrationTest_.VisitWithCalendarVersion_.builder(inserted).description("CalVersionUpdated").build()));
         assertNotNull(sql);
         assertTrue(sql.statement().contains("CURRENT_TIMESTAMP"),
                 "Expected CURRENT_TIMESTAMP in SQL: " + sql.statement());
@@ -222,7 +220,6 @@ public class TemplateImplIntegrationTest {
 
     // SetProcessor.compileVersion: java.sql.Timestamp version type
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithSqlTimestampVersion(
             @PK Integer id,
@@ -238,7 +235,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var visits = orm.entity(VisitWithSqlTimestampVersion.class);
         var pet = orm.entity(Pet.class).getById(1);
-        var inserted = visits.insertAndFetch(VisitWithSqlTimestampVersion.builder()
+        var inserted = visits.insertAndFetch(TemplateImplIntegrationTest_.VisitWithSqlTimestampVersion_.builder()
                 .visitDate(LocalDate.of(2024, 3, 1))
                 .description("TsVersion")
                 .pet(pet)
@@ -246,7 +243,7 @@ public class TemplateImplIntegrationTest {
                 .build());
         assertNotNull(inserted);
         var sql = captureFirstUpdateSql(() ->
-                visits.updateAndFetch(inserted.toBuilder().description("TsVersionUpdated").build()));
+                visits.updateAndFetch(TemplateImplIntegrationTest_.VisitWithSqlTimestampVersion_.builder(inserted).description("TsVersionUpdated").build()));
         assertNotNull(sql);
         assertTrue(sql.statement().contains("CURRENT_TIMESTAMP"),
                 "Expected CURRENT_TIMESTAMP in SQL: " + sql.statement());
@@ -255,7 +252,6 @@ public class TemplateImplIntegrationTest {
     // ModelImpl.map: OffsetDateTime column value mapping
     // Tests the OffsetDateTime -> Timestamp conversion branch.
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithOffsetDateTime(
             @PK Integer id,
@@ -270,7 +266,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var visits = orm.entity(VisitWithOffsetDateTime.class);
         var pet = orm.entity(Pet.class).getById(1);
-        var newVisit = VisitWithOffsetDateTime.builder()
+        var newVisit = TemplateImplIntegrationTest_.VisitWithOffsetDateTime_.builder()
                 .visitDate(LocalDate.of(2024, 6, 15))
                 .description("OffsetDT test")
                 .pet(pet)
@@ -282,7 +278,6 @@ public class TemplateImplIntegrationTest {
 
     // ModelImpl.map: LocalDateTime column value mapping
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithLocalDateTime(
             @PK Integer id,
@@ -297,7 +292,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var visits = orm.entity(VisitWithLocalDateTime.class);
         var pet = orm.entity(Pet.class).getById(1);
-        var newVisit = VisitWithLocalDateTime.builder()
+        var newVisit = TemplateImplIntegrationTest_.VisitWithLocalDateTime_.builder()
                 .visitDate(LocalDate.of(2024, 7, 20))
                 .description("LocalDT test")
                 .pet(pet)
@@ -309,7 +304,6 @@ public class TemplateImplIntegrationTest {
 
     // ModelImpl.map: Calendar field value mapping
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithCalendar(
             @PK Integer id,
@@ -326,7 +320,7 @@ public class TemplateImplIntegrationTest {
         var pet = orm.entity(Pet.class).getById(1);
         Calendar cal = Calendar.getInstance();
         cal.set(2024, Calendar.AUGUST, 10, 9, 0, 0);
-        var newVisit = VisitWithCalendar.builder()
+        var newVisit = TemplateImplIntegrationTest_.VisitWithCalendar_.builder()
                 .visitDate(LocalDate.of(2024, 8, 10))
                 .description("Calendar test")
                 .pet(pet)
@@ -338,7 +332,6 @@ public class TemplateImplIntegrationTest {
 
     // ModelImpl.map: java.util.Date field value mapping
 
-    @Builder(toBuilder = true)
     @DbTable("visit")
     public record VisitWithUtilDate(
             @PK Integer id,
@@ -353,7 +346,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var visits = orm.entity(VisitWithUtilDate.class);
         var pet = orm.entity(Pet.class).getById(1);
-        var newVisit = VisitWithUtilDate.builder()
+        var newVisit = TemplateImplIntegrationTest_.VisitWithUtilDate_.builder()
                 .visitDate(LocalDate.of(2024, 9, 1))
                 .description("Date test")
                 .pet(pet)
@@ -369,7 +362,6 @@ public class TemplateImplIntegrationTest {
         cat, dog, lizard, snake, bird, hamster
     }
 
-    @Builder(toBuilder = true)
     @DbTable("pet")
     public record PetWithOrdinalEnum(
             @PK Integer id,
@@ -384,7 +376,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(PetWithOrdinalEnum.class);
         var owner = orm.entity(Owner.class).getById(1);
-        Integer insertedId = pets.insertAndFetchId(PetWithOrdinalEnum.builder()
+        Integer insertedId = pets.insertAndFetchId(TemplateImplIntegrationTest_.PetWithOrdinalEnum_.builder()
                 .name("EnumPet")
                 .birthDate(LocalDate.of(2024, 1, 1))
                 .type(PetTypeEnum.dog)
@@ -397,7 +389,6 @@ public class TemplateImplIntegrationTest {
 
     // ModelImpl.map: Enum with default NAME mapping
 
-    @Builder(toBuilder = true)
     @DbTable("animal")
     public record AnimalWithNameEnum(
             @PK Integer id,
@@ -524,7 +515,7 @@ public class TemplateImplIntegrationTest {
         var owners = orm.entity(Owner.class);
         City city = orm.entity(City.class).getById(1);
         long countBefore = owners.count();
-        owners.insert(Owner.builder()
+        owners.insert(Owner_.builder()
                 .firstName("InlineTest")
                 .lastName("User")
                 .address(new Address("123 Inline St", city))
@@ -540,16 +531,14 @@ public class TemplateImplIntegrationTest {
         var owners = orm.entity(Owner.class);
         Owner original = owners.getById(1);
         City newCity = orm.entity(City.class).getById(3);
-        Owner updated = original.toBuilder()
-                .address(new Address("456 New St", newCity))
-                .build();
+        Owner updated = Owner_.builder(original)
+                .address(new Address("456 New St", newCity)).build();
         owners.update(updated);
         Owner fetched = owners.getById(1);
         assertEquals("456 New St", fetched.address().address());
     }
 
     // OwnerNullableAddress: the owner shape with a nullable Address, over a table whose address columns allow NULL.
-    @Builder(toBuilder = true)
     @DbTable("owner_nullable_address")
     public record OwnerNullableAddress(
             @PK Integer id,
@@ -566,7 +555,7 @@ public class TemplateImplIntegrationTest {
         var owners = orm.entity(OwnerNullableAddress.class);
         // Address is inline; inserting with null address should set address/city columns to null.
         long countBefore = owners.count();
-        owners.insert(OwnerNullableAddress.builder()
+        owners.insert(TemplateImplIntegrationTest_.OwnerNullableAddress_.builder()
                 .firstName("NullAddr")
                 .lastName("User")
                 .address(null)
@@ -585,7 +574,7 @@ public class TemplateImplIntegrationTest {
         var pets = orm.entity(Pet.class);
         Owner owner = orm.entity(Owner.class).getById(1);
         long countBefore = pets.count();
-        Pet newPet = Pet.builder()
+        Pet newPet = Pet_.builder()
                 .name("DataFkPet")
                 .birthDate(LocalDate.of(2024, 3, 15))
                 .type(Ref.of(PetType.class, 0))
@@ -605,7 +594,7 @@ public class TemplateImplIntegrationTest {
         var pets = orm.entity(Pet.class);
         Owner owner = orm.entity(Owner.class).getById(2);
         long countBefore = pets.count();
-        Pet newPet = Pet.builder()
+        Pet newPet = Pet_.builder()
                 .name("RefFkPet")
                 .birthDate(LocalDate.of(2024, 4, 20))
                 .type(Ref.of(PetType.class, 1))
@@ -623,7 +612,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(Pet.class);
         long countBefore = pets.count();
-        Pet newPet = Pet.builder()
+        Pet newPet = Pet_.builder()
                 .name("OrphanPet")
                 .birthDate(LocalDate.of(2024, 5, 10))
                 .type(Ref.of(PetType.class, 2))
@@ -664,9 +653,9 @@ public class TemplateImplIntegrationTest {
         long countBefore = cities.count();
         // Insert 3 records to trigger multi-value SQL.
         cities.insert(List.of(
-                City.builder().name("ValProc1").build(),
-                City.builder().name("ValProc2").build(),
-                City.builder().name("ValProc3").build()
+                City_.builder().name("ValProc1").build(),
+                City_.builder().name("ValProc2").build(),
+                City_.builder().name("ValProc3").build()
         ));
         assertEquals(countBefore + 3, cities.count());
     }
@@ -679,7 +668,7 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         // Single insert with explicit ID.
-        cities.insert(City.builder().id(8888).name("ExplicitId").build(), true);
+        cities.insert(City_.builder().id(8888).name("ExplicitId").build(), true);
         City fetched = cities.getById(8888);
         assertEquals("ExplicitId", fetched.name());
     }
@@ -689,8 +678,8 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         cities.insert(List.of(
-                City.builder().id(8801).name("ExBatch1").build(),
-                City.builder().id(8802).name("ExBatch2").build()
+                City_.builder().id(8801).name("ExBatch1").build(),
+                City_.builder().id(8802).name("ExBatch2").build()
         ), true);
         assertEquals("ExBatch1", cities.getById(8801).name());
         assertEquals("ExBatch2", cities.getById(8802).name());
@@ -704,7 +693,7 @@ public class TemplateImplIntegrationTest {
         var visits = orm.entity(Visit.class);
         Pet pet = orm.entity(Pet.class).getById(1);
         long countBefore = visits.count();
-        Visit newVisit = Visit.builder()
+        Visit newVisit = Visit_.builder()
                 .visitDate(LocalDate.of(2024, 12, 25))
                 .description("LocalDate mapping test")
                 .pet(pet)
@@ -727,7 +716,7 @@ public class TemplateImplIntegrationTest {
         var visits = orm.entity(Visit.class);
         Pet pet = orm.entity(Pet.class).getById(2);
         var sql = captureFirstInsertSql(() ->
-                visits.insertAndFetchId(Visit.builder()
+                visits.insertAndFetchId(Visit_.builder()
                         .visitDate(LocalDate.of(2025, 1, 1))
                         .description("Instant version insert")
                         .pet(pet)
@@ -787,7 +776,7 @@ public class TemplateImplIntegrationTest {
         var owners = orm.entity(Owner.class);
         Owner original = owners.getById(2);
         int originalVersion = original.version();
-        owners.update(original.toBuilder().firstName("VersionTest").build());
+        owners.update(Owner_.builder(original).firstName("VersionTest").build());
         Owner fetched = owners.getById(2);
         assertEquals(originalVersion + 1, fetched.version());
         assertEquals("VersionTest", fetched.firstName());
@@ -800,9 +789,9 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<Integer> ids = cities.insertAndFetchIds(List.of(
-                City.builder().name("FetchId1").build(),
-                City.builder().name("FetchId2").build(),
-                City.builder().name("FetchId3").build()
+                City_.builder().name("FetchId1").build(),
+                City_.builder().name("FetchId2").build(),
+                City_.builder().name("FetchId3").build()
         ));
         assertEquals(3, ids.size());
         for (Integer id : ids) {
@@ -816,8 +805,8 @@ public class TemplateImplIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cities = orm.entity(City.class);
         List<City> fetched = cities.insertAndFetch(List.of(
-                City.builder().name("FetchEnt1").build(),
-                City.builder().name("FetchEnt2").build()
+                City_.builder().name("FetchEnt1").build(),
+                City_.builder().name("FetchEnt2").build()
         ));
         assertEquals(2, fetched.size());
         for (City city : fetched) {

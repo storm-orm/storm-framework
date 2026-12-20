@@ -25,6 +25,7 @@ import st.orm.NoResultException;
 import st.orm.PK;
 import st.orm.Ref;
 import st.orm.core.model.City;
+import st.orm.core.model.City_;
 import st.orm.core.model.polymorphic.JoinedAnimal;
 import st.orm.core.model.polymorphic.JoinedCat;
 import st.orm.core.model.polymorphic.JoinedDog;
@@ -373,11 +374,11 @@ public class JoinedEntityCallbackIntegrationTest {
                 // Attempt a re-entrant insert within afterInsert.
                 // Due to CALLBACK_ACTIVE guard, callbacks should NOT fire for this nested insert.
                 if (entity.name().equals("Primary")) {
-                    baseOrm.entity(City.class).insert(City.builder().name("Nested").build());
+                    baseOrm.entity(City.class).insert(City_.builder().name("Nested").build());
                 }
             }
         });
-        orm.entity(City.class).insert(City.builder().name("Primary").build());
+        orm.entity(City.class).insert(City_.builder().name("Primary").build());
         // "before:Primary" and "after:Primary" should fire.
         assertTrue(log.contains("before:Primary"));
         assertTrue(log.contains("after:Primary"));
@@ -399,7 +400,7 @@ public class JoinedEntityCallbackIntegrationTest {
                     }
                 });
         // City callback should fire for City inserts.
-        orm.entity(City.class).insert(City.builder().name("CbSpecific").build());
+        orm.entity(City.class).insert(City_.builder().name("CbSpecific").build());
         assertTrue(log.contains("cityCallback:CbSpecific"));
     }
 
@@ -416,7 +417,7 @@ public class JoinedEntityCallbackIntegrationTest {
                         return entity;
                     }
                 });
-        orm.entity(City.class).insert(City.builder().name("GenericCb").build());
+        orm.entity(City.class).insert(City_.builder().name("GenericCb").build());
         assertTrue(log.contains("genericCallback"));
     }
 

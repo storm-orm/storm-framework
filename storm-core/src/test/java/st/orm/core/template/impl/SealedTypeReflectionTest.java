@@ -27,6 +27,9 @@ import st.orm.mapping.RecordField;
  */
 class SealedTypeReflectionTest {
 
+    // The models this test refuses are private: validation at startup leaves them out, so the runtime validates them
+    // only where a test asks for it.
+
     // Test model types
 
     // Single-Table (default for sealed Entity)
@@ -128,8 +131,8 @@ class SealedTypeReflectionTest {
 
     // Missing @Discriminator on sealed Entity
     @DbTable("no_disc")
-    sealed interface NoDiscriminator extends Entity<Integer> permits NoDiscSub {}
-    record NoDiscSub(@PK Integer id, String name) implements NoDiscriminator {}
+    private sealed interface NoDiscriminator extends Entity<Integer> permits NoDiscSub {}
+    private record NoDiscSub(@PK Integer id, String name) implements NoDiscriminator {}
 
     @Test
     void missingDiscriminatorThrows() {
@@ -218,9 +221,9 @@ class SealedTypeReflectionTest {
 
     // Mismatched PK generation strategy
     @Discriminator
-    sealed interface MismatchedGen extends Entity<Integer> permits MismatchedGenSub1, MismatchedGenSub2 {}
-    record MismatchedGenSub1(@PK Integer id, String name) implements MismatchedGen {}
-    record MismatchedGenSub2(@PK(generation = GenerationStrategy.NONE) Integer id, String name) implements MismatchedGen {}
+    private sealed interface MismatchedGen extends Entity<Integer> permits MismatchedGenSub1, MismatchedGenSub2 {}
+    private record MismatchedGenSub1(@PK Integer id, String name) implements MismatchedGen {}
+    private record MismatchedGenSub2(@PK(generation = GenerationStrategy.NONE) Integer id, String name) implements MismatchedGen {}
 
     @Test
     void mismatchedPkGenerationStrategyFailsValidation() {
@@ -230,9 +233,9 @@ class SealedTypeReflectionTest {
 
     // Duplicate discriminator values
     @Discriminator
-    sealed interface DuplicateDisc extends Entity<Integer> permits DupDiscSub1, DupDiscSub2 {}
-    @Discriminator("Same") record DupDiscSub1(@PK Integer id) implements DuplicateDisc {}
-    @Discriminator("Same") record DupDiscSub2(@PK Integer id) implements DuplicateDisc {}
+    private sealed interface DuplicateDisc extends Entity<Integer> permits DupDiscSub1, DupDiscSub2 {}
+    @Discriminator("Same") private record DupDiscSub1(@PK Integer id) implements DuplicateDisc {}
+    @Discriminator("Same") private record DupDiscSub2(@PK Integer id) implements DuplicateDisc {}
 
     @Test
     void duplicateDiscriminatorValueFailsValidation() {
@@ -243,8 +246,8 @@ class SealedTypeReflectionTest {
 
     // @Discriminator(value) on sealed interface
     @Discriminator("Cat")
-    sealed interface DiscValueOnInterface extends Entity<Integer> permits DiscValSub {}
-    record DiscValSub(@PK Integer id) implements DiscValueOnInterface {}
+    private sealed interface DiscValueOnInterface extends Entity<Integer> permits DiscValSub {}
+    private record DiscValSub(@PK Integer id) implements DiscValueOnInterface {}
 
     @Test
     void discriminatorValueOnSealedInterfaceFailsValidation() {
@@ -255,8 +258,8 @@ class SealedTypeReflectionTest {
 
     // @Discriminator(column) on subtype
     @Discriminator
-    sealed interface DiscColumnOnSubtype extends Entity<Integer> permits DiscColSub {}
-    @Discriminator(column = "col") record DiscColSub(@PK Integer id) implements DiscColumnOnSubtype {}
+    private sealed interface DiscColumnOnSubtype extends Entity<Integer> permits DiscColSub {}
+    @Discriminator(column = "col") private record DiscColSub(@PK Integer id) implements DiscColumnOnSubtype {}
 
     @Test
     void discriminatorColumnOnSubtypeFailsValidation() {
@@ -267,7 +270,7 @@ class SealedTypeReflectionTest {
 
     // @Discriminator on Polymorphic FK sealed interface
     @Discriminator
-    sealed interface DiscOnPolyFK extends Data permits DiscPolyFKSub {}
+    private sealed interface DiscOnPolyFK extends Data permits DiscPolyFKSub {}
     record DiscPolyFKSub(@PK Integer id) implements DiscOnPolyFK, Entity<Integer> {}
 
     @Test
@@ -279,7 +282,7 @@ class SealedTypeReflectionTest {
 
     // @Polymorphic on non-Entity sealed Data interface
     @Polymorphic(JOINED)
-    sealed interface PolyOnNonEntity extends Data permits PolyNESub {}
+    private sealed interface PolyOnNonEntity extends Data permits PolyNESub {}
     record PolyNESub(@PK Integer id) implements PolyOnNonEntity, Entity<Integer> {}
 
     @Test
@@ -291,8 +294,8 @@ class SealedTypeReflectionTest {
 
     // @DbTable on single-table subtype
     @Discriminator
-    sealed interface DbTableOnSTSub extends Entity<Integer> permits DbTableSTSub {}
-    @DbTable("sub_table") record DbTableSTSub(@PK Integer id) implements DbTableOnSTSub {}
+    private sealed interface DbTableOnSTSub extends Entity<Integer> permits DbTableSTSub {}
+    @DbTable("sub_table") private record DbTableSTSub(@PK Integer id) implements DbTableOnSTSub {}
 
     @Test
     void dbTableOnSingleTableSubtypeFailsValidation() {
@@ -342,7 +345,7 @@ class SealedTypeReflectionTest {
     }
 
     // Mismatched PK generation strategy in Polymorphic FK
-    sealed interface MismatchedGenPolyFK extends Data permits MismatchedGenPolySub1, MismatchedGenPolySub2 {}
+    private sealed interface MismatchedGenPolyFK extends Data permits MismatchedGenPolySub1, MismatchedGenPolySub2 {}
     record MismatchedGenPolySub1(@PK Integer id) implements MismatchedGenPolyFK, Entity<Integer> {}
     record MismatchedGenPolySub2(@PK(generation = GenerationStrategy.NONE) Integer id) implements MismatchedGenPolyFK, Entity<Integer> {}
 
@@ -494,9 +497,9 @@ class SealedTypeReflectionTest {
     // Near-miss Field Validation (B4/D12)
 
     @Discriminator
-    sealed interface NearMissFields extends Entity<Integer> permits NearMissSub1, NearMissSub2 {}
-    record NearMissSub1(@PK Integer id, String name) implements NearMissFields {}
-    record NearMissSub2(@PK Integer id, int name) implements NearMissFields {}
+    private sealed interface NearMissFields extends Entity<Integer> permits NearMissSub1, NearMissSub2 {}
+    private record NearMissSub1(@PK Integer id, String name) implements NearMissFields {}
+    private record NearMissSub2(@PK Integer id, int name) implements NearMissFields {}
 
     @Test
     void nearMissFieldTypeFailsValidation() {
@@ -517,7 +520,7 @@ class SealedTypeReflectionTest {
     @Discriminator
     @Polymorphic(JOINED)
     @DbTable("no_common_fields")
-    sealed interface NoCommonFields extends Entity<Integer> permits NoCommonFieldsSub1, NoCommonFieldsSub2 {}
+    private sealed interface NoCommonFields extends Entity<Integer> permits NoCommonFieldsSub1, NoCommonFieldsSub2 {}
     @DbTable("ncf_sub1") record NoCommonFieldsSub1(@PK Integer id, String alpha) implements NoCommonFields {}
     @DbTable("ncf_sub2") record NoCommonFieldsSub2(@PK Integer key, int beta) implements NoCommonFields {
         // Different PK field name than sub1 to eliminate all common fields.
@@ -533,7 +536,7 @@ class SealedTypeReflectionTest {
     // Polymorphic FK with @DbTable on interface (L1109)
 
     @DbTable("should_not_have_dbtable")
-    sealed interface PolyFkWithDbTable extends Data permits PolyFkWithDbTableSub {}
+    private sealed interface PolyFkWithDbTable extends Data permits PolyFkWithDbTableSub {}
     record PolyFkWithDbTableSub(@PK Integer id, String title) implements PolyFkWithDbTable, Entity<Integer> {}
 
     @Test
@@ -544,7 +547,7 @@ class SealedTypeReflectionTest {
 
     // Sealed Data with non-Entity subtype returns empty pattern (L689-690, L697)
 
-    sealed interface DataWithNonEntitySub extends Data permits DataWithNonEntitySubEntity, DataWithNonEntitySubData {}
+    private sealed interface DataWithNonEntitySub extends Data permits DataWithNonEntitySubEntity, DataWithNonEntitySubData {}
     record DataWithNonEntitySubEntity(@PK Integer id, String title) implements DataWithNonEntitySub, Entity<Integer> {}
     record DataWithNonEntitySubData(String title) implements DataWithNonEntitySub {}
 
@@ -565,8 +568,8 @@ class SealedTypeReflectionTest {
 
     // Polymorphic FK subtype without @PK (L1133-1134)
 
-    sealed interface PolyFkNoPk extends Data permits PolyFkNoPkSub {}
-    record PolyFkNoPkSub(Integer id, String title) implements PolyFkNoPk, Entity<Integer> {
+    private sealed interface PolyFkNoPk extends Data permits PolyFkNoPkSub {}
+    private record PolyFkNoPkSub(Integer id, String title) implements PolyFkNoPk, Entity<Integer> {
         // Missing @PK annotation on id field.
     }
 
@@ -578,7 +581,7 @@ class SealedTypeReflectionTest {
 
     // Polymorphic FK mismatched PK types (L1143-1144)
 
-    sealed interface PolyFkMismatchedPk extends Data permits PolyFkMismatchedPkSub1, PolyFkMismatchedPkSub2 {}
+    private sealed interface PolyFkMismatchedPk extends Data permits PolyFkMismatchedPkSub1, PolyFkMismatchedPkSub2 {}
     record PolyFkMismatchedPkSub1(@PK Integer id, String title) implements PolyFkMismatchedPk, Entity<Integer> {}
     record PolyFkMismatchedPkSub2(@PK Long id, String url) implements PolyFkMismatchedPk, Entity<Long> {}
 
@@ -591,8 +594,8 @@ class SealedTypeReflectionTest {
     // Missing @PK in sealed entity subtype (L1057-1058)
 
     @Discriminator
-    sealed interface SealedNoPk extends Entity<Integer> permits SealedNoPkSub {}
-    record SealedNoPkSub(Integer id, String name) implements SealedNoPk {
+    private sealed interface SealedNoPk extends Entity<Integer> permits SealedNoPkSub {}
+    private record SealedNoPkSub(Integer id, String name) implements SealedNoPk {
         // Missing @PK annotation.
     }
 
@@ -660,7 +663,7 @@ class SealedTypeReflectionTest {
     // Polymorphic FK with @Discriminator on interface (L1112-1115)
 
     @Discriminator
-    sealed interface PolyFkWithDiscriminator extends Data permits PolyFkWithDiscriminatorSub {}
+    private sealed interface PolyFkWithDiscriminator extends Data permits PolyFkWithDiscriminatorSub {}
     record PolyFkWithDiscriminatorSub(@PK Integer id, String title) implements PolyFkWithDiscriminator, Entity<Integer> {}
 
     @Test
@@ -672,7 +675,7 @@ class SealedTypeReflectionTest {
     // Polymorphic FK with @Polymorphic on interface (L1118-1121)
 
     @Polymorphic(Polymorphic.Strategy.SINGLE_TABLE)
-    sealed interface PolyFkWithPolymorphic extends Data permits PolyFkWithPolymorphicSub {}
+    private sealed interface PolyFkWithPolymorphic extends Data permits PolyFkWithPolymorphicSub {}
     record PolyFkWithPolymorphicSub(@PK Integer id, String title) implements PolyFkWithPolymorphic, Entity<Integer> {}
 
     @Test
@@ -683,7 +686,7 @@ class SealedTypeReflectionTest {
 
     // Polymorphic FK mismatched generation strategy (L1146-1148)
 
-    sealed interface PolyFkMismatchedGen extends Data permits PolyFkMismatchedGenSub1, PolyFkMismatchedGenSub2 {}
+    private sealed interface PolyFkMismatchedGen extends Data permits PolyFkMismatchedGenSub1, PolyFkMismatchedGenSub2 {}
     record PolyFkMismatchedGenSub1(@PK(generation = GenerationStrategy.IDENTITY) Integer id, String title)
             implements PolyFkMismatchedGen, Entity<Integer> {}
     record PolyFkMismatchedGenSub2(@PK(generation = GenerationStrategy.NONE) Integer id, String url)
