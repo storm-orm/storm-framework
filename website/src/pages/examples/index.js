@@ -97,9 +97,14 @@ ${navHtml('examples')}
 <div class="shead" id="graalvm"><span class="mark">//</span>GraalVM native images<span class="sdesc">The same applications compiled to native binaries: sub-second startup, the data layer registered by Storm itself, verified by the same Playwright suites.</span></div>
 <div class="cards">
   <a class="tcard" href="/examples/kotlin-spring-boot-graalvm/">
-    <div class="tt">Storm Movies · Spring Boot 4 · GraalVM<span class="arrow">→</span></div>
+    <div class="tt">Storm Movies · Kotlin + Spring Boot 4 · GraalVM<span class="arrow">→</span></div>
     <div class="td">The Spring Boot movie browser as a native image: entities and scanned repositories registered automatically through Storm's Spring AOT hints, startup around a quarter of a second, and the full Playwright suite running against the native binary.</div>
     <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span><span>GraalVM</span></div>
+  </a>
+  <a class="tcard" href="/examples/java-spring-boot-graalvm/">
+    <div class="tt">Storm Movies · Java + Spring Boot 4 · GraalVM<span class="arrow">→</span></div>
+    <div class="td">The Java movie browser as a native image: entities, scanned repositories and the result records its queries select into registered by Storm, startup in about a quarter of a second, and one small class for the hints the web stack needs.</div>
+    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>GraalVM</span></div>
   </a>
   <a class="tcard" href="/examples/kotlin-ktor-graalvm/">
     <div class="tt">Storm Movies · Ktor · GraalVM<span class="arrow">→</span></div>

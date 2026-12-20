@@ -87,7 +87,9 @@ which requires GraalVM for JDK 23 or newer.
 The [Kotlin + Spring Boot 4 example](https://github.com/storm-orm/storm-example-kotlin-spring-boot-4-graalvm)
 is the complete movie browser compiled this way: repository scanning, suspend transactions, the
 full Thymeleaf UI, and the streaming dataset import all run natively, verified by the project's
-Playwright test suite against the native binary.
+Playwright test suite against the native binary. The
+[Java + Spring Boot 4 example](https://github.com/storm-orm/storm-example-java-spring-boot-4-graalvm)
+is the same application written in Java.
 
 ## Ktor
 
@@ -110,10 +112,13 @@ Storm covers the data layer: entities, projections, the result records annotated
 `@GenerateMetamodel`, and the types of `@Json` columns. Your application's own stack keeps its
 usual native-image requirements: template engines evaluate expressions reflectively against your
 view models, JSON serialization resolves serializers for your response types, and libraries without
-shipped metadata may need an entry or two. The example projects keep all of this in one commented
-metadata directory, small enough to read in a minute:
+shipped metadata may need an entry or two. Jackson, for example, resolves the element type of a
+`List<T>` component through the array class `T[]`, which a native image holds only when it is
+registered. The example projects keep all of this in one commented metadata directory, small enough
+to read in a minute:
 
-- [Spring Boot example metadata](https://github.com/storm-orm/storm-example-kotlin-spring-boot-4-graalvm/blob/main/src/main/kotlin/st/orm/demo/imdb/ApplicationRuntimeHints.kt)
+- [Spring Boot example metadata, Kotlin](https://github.com/storm-orm/storm-example-kotlin-spring-boot-4-graalvm/blob/main/src/main/kotlin/st/orm/demo/imdb/ApplicationRuntimeHints.kt)
+- [Spring Boot example metadata, Java](https://github.com/storm-orm/storm-example-java-spring-boot-4-graalvm/blob/main/src/main/java/st/orm/demo/imdb/ApplicationRuntimeHints.java)
 - [Ktor example metadata](https://github.com/storm-orm/storm-example-kotlin-ktor-graalvm/tree/main/src/main/resources/META-INF/native-image)
 
 ## What you get

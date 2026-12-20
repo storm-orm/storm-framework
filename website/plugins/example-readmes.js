@@ -82,13 +82,24 @@ const EXAMPLES = [
   {
     slug: 'kotlin-spring-boot-graalvm',
     repo: 'storm-example-kotlin-spring-boot-4-graalvm',
-    title: 'Storm Movies · Spring Boot 4 · GraalVM',
+    title: 'Storm Movies · Kotlin + Spring Boot 4 · GraalVM',
     description:
       'The Spring Boot movie browser compiled to a GraalVM native image: ' +
       'entities and scanned repositories registered automatically through ' +
       "Storm's Spring AOT hints, startup around a quarter of a second, and " +
       'the full Playwright suite running against the native binary.',
     chips: ['Kotlin', 'Spring Boot 4', 'GraalVM'],
+  },
+  {
+    slug: 'java-spring-boot-graalvm',
+    repo: 'storm-example-java-spring-boot-4-graalvm',
+    title: 'Storm Movies · Java + Spring Boot 4 · GraalVM',
+    description:
+      'The Java movie browser compiled to a GraalVM native image: entities, ' +
+      'scanned repositories and the result records its queries select into ' +
+      'registered by Storm, startup in about a quarter of a second, and one ' +
+      'small class for the hints the web stack needs.',
+    chips: ['Java 21', 'Spring Boot 4', 'GraalVM'],
   },
   {
     slug: 'kotlin-ktor-graalvm',
