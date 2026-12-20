@@ -77,17 +77,17 @@ ${navHtml('examples')}
 
 <div class="shead" id="projects"><span class="mark">//</span>Example projects<span class="sdesc">Server-rendered movie browsers: entities, repositories, projections, pagination, transactions, and tests in a working application. Written to be read, not to be started from.</span></div>
 <div class="cards">
-  <a class="tcard" href="/examples/kotlin-ktor/">
+  <a class="tcard only-kotlin" href="/examples/kotlin-ktor/">
     <div class="tt">Storm Movies · Kotlin + Ktor<span class="arrow">→</span></div>
     <div class="td">A server-rendered movie browser on Ktor 3 with the Storm plugin: automatic repository registration, service wiring with ktor-server-di, coroutine-native transactions, kotlinx.serialization for the JSON APIs, and Playwright-driven interface tests.</div>
     <div class="tm"><span>Kotlin</span><span>Ktor 3</span></div>
   </a>
-  <a class="tcard" href="/examples/kotlin-spring-boot/">
+  <a class="tcard only-kotlin" href="/examples/kotlin-spring-boot/">
     <div class="tt">Storm Movies · Kotlin + Spring Boot 4<span class="arrow">→</span></div>
     <div class="td">The same movie browser on Spring Boot 4 with immutable data-class entities, metamodel-based queries, coroutine-native transactions, and schema validation. PostgreSQL with Flyway migrations; repository tests on H2 with storm-test.</div>
     <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span></div>
   </a>
-  <a class="tcard" href="/examples/java-spring-boot/">
+  <a class="tcard only-java" href="/examples/java-spring-boot/">
     <div class="tt">Storm Movies · Java + Spring Boot 4<span class="arrow">→</span></div>
     <div class="td">The Java flavor on Java 21: immutable record entities, metamodel-based queries, Spring-managed transactions, and schema validation. No JPA, no proxies, no persistence context.</div>
     <div class="tm"><span>Java 21</span><span>Spring Boot 4</span></div>
@@ -96,17 +96,17 @@ ${navHtml('examples')}
 
 <div class="shead" id="graalvm"><span class="mark">//</span>GraalVM native images<span class="sdesc">The same applications compiled to native binaries: sub-second startup, the data layer registered by Storm itself, verified by the same Playwright suites.</span></div>
 <div class="cards">
-  <a class="tcard" href="/examples/kotlin-ktor-graalvm/">
+  <a class="tcard only-kotlin" href="/examples/kotlin-ktor-graalvm/">
     <div class="tt">Storm Movies · Ktor · GraalVM<span class="arrow">→</span></div>
     <div class="td">The Ktor movie browser as a native image: storm-core ships a GraalVM feature that registers entities and repositories from the compile-time type index, so the data layer needs no native configuration at all. Extended into Moviedome, running live at moviedome.org.</div>
     <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>GraalVM</span><span>Live</span></div>
   </a>
-  <a class="tcard" href="/examples/kotlin-spring-boot-graalvm/">
+  <a class="tcard only-kotlin" href="/examples/kotlin-spring-boot-graalvm/">
     <div class="tt">Storm Movies · Kotlin + Spring Boot 4 · GraalVM<span class="arrow">→</span></div>
     <div class="td">The Spring Boot movie browser as a native image: entities and scanned repositories registered automatically through Storm's Spring AOT hints, startup around a quarter of a second, and the full Playwright suite running against the native binary.</div>
     <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span><span>GraalVM</span></div>
   </a>
-  <a class="tcard" href="/examples/java-spring-boot-graalvm/">
+  <a class="tcard only-java" href="/examples/java-spring-boot-graalvm/">
     <div class="tt">Storm Movies · Java + Spring Boot 4 · GraalVM<span class="arrow">→</span></div>
     <div class="td">The Java movie browser as a native image: entities, scanned repositories and the result records its queries select into registered by Storm, startup in about a quarter of a second, and one small class for the hints the web stack needs.</div>
     <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>GraalVM</span></div>
@@ -117,7 +117,7 @@ ${navHtml('examples')}
 <div class="cards">
   <a class="tcard" href="/templates/">
     <div class="tt">Starter templates<span class="arrow">→</span></div>
-    <div class="td">The same three stacks at their smallest: two entities, one repository query, one service, two endpoints and their tests, around three hundred lines. Each is a GitHub template that runs on H2 the moment you clone it.</div>
+    <div class="td">The same stacks at their smallest: two entities, one repository query, one service, two endpoints and their tests, around three hundred lines. Each is a GitHub template that runs on H2 the moment you clone it.</div>
   </a>
 </div>
 

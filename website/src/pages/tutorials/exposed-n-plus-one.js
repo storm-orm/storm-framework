@@ -87,7 +87,7 @@ ${navHtml('tutorials')}
   <h1>Eager loading and <span class="grad">N+1</span></h1>
   <p class="dek">Exposed batches lazy references with one call, <code>.with()</code>, made at each call site. Storm decides loading once, in the model, and every query follows it.</p>
   <div class="meta"><span>Series · Exposed to Storm</span><span>5 min read</span><span>Kotlin</span></div>
-  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. The <a class="tlink" href="/tutorials/">JPA to Storm series</a> covers the same Storm features with Java examples.</div>
+  <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. For Java, <a class="tlink" href="/tutorials/n-plus-one">Solving the N+1 problem</a> covers the same Storm features.</div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Render 50 pets with the last name of each pet's owner. Two tables, one foreign key. The question is when the owner loads.</p>

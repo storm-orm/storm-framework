@@ -27,33 +27,33 @@ ${navHtml('templates')}
 
 <div class="shead" id="templates"><span class="mark">//</span>Starter templates<span class="sdesc">GitHub template repositories. Press <b>Use this template</b>, rename the package, replace the schema, and the project is yours. Working with a coding agent? Run <code>npx @storm-orm/cli init</code> in the new project and the agent knows Storm too.</span></div>
 <div class="cards">
-  <a class="tcard" href="/templates/kotlin-ktor/">
+  <a class="tcard only-kotlin" href="/templates/kotlin-ktor/">
     <div class="tt">Starter template · Kotlin + Ktor<span class="arrow">→</span></div>
     <div class="td">A Ktor application wired by one <code>install(Storm)</code>: the connection pool, the repositories, the Flyway migration and entity validation at startup. Coroutine-native transactions in the service, JSON endpoints, and tests on H2.</div>
     <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>H2 or PostgreSQL</span></div>
   </a>
-  <a class="tcard" href="/templates/kotlin-spring-boot/">
+  <a class="tcard only-kotlin" href="/templates/kotlin-spring-boot/">
     <div class="tt">Starter template · Kotlin + Spring Boot<span class="arrow">→</span></div>
     <div class="td">The same slice on Spring Boot 4: the starter builds the <code>ORMTemplate</code>, registers the repositories as beans, bridges Storm's transactions with Spring's, and validates every entity against the live schema at startup.</div>
     <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span><span>H2 or PostgreSQL</span></div>
   </a>
-  <a class="tcard" href="/templates/java-spring-boot/">
+  <a class="tcard only-java" href="/templates/java-spring-boot/">
     <div class="tt">Starter template · Java + Spring Boot<span class="arrow">→</span></div>
     <div class="td">The Java flavor on Java 21: immutable record entities, a metamodel query that navigates the foreign key, a Spring-managed transaction, and the same two tests. No JPA, no proxies, no persistence context.</div>
     <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>H2 or PostgreSQL</span></div>
   </a>
-  <a class="tcard" href="/templates/java-spring-boot-maven/">
+  <a class="tcard only-java" href="/templates/java-spring-boot-maven/">
     <div class="tt">Starter template · Java + Spring Boot · Maven<span class="arrow">→</span></div>
     <div class="td">The Java template built with Maven instead of Gradle: the Storm BOM in the pom, the metamodel processor and the compiler plugin on the annotation processor path, and the same slice and tests.</div>
     <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>Maven</span></div>
   </a>
 </div>
 
-<div class="shead" id="whats-inside"><span class="mark">//</span>What is inside<span class="sdesc">The same slice in every template, so the language and the framework are the only difference.</span></div>
+<div class="shead" id="whats-inside"><span class="mark">//</span>What is inside<span class="sdesc">The same slice in every template, so the language, the framework and the build tool are the only difference.</span></div>
 <div class="cards">
   <a class="tcard" href="/docs/entities">
     <div class="tt">Two entities and a migration<span class="arrow">→</span></div>
-    <div class="td">City and User as immutable records or data classes, with <code>@PK</code> and <code>@FK</code>, and the Flyway migration they map to. Storm checks the two against each other at startup, so a mismatch fails the application rather than the first request.</div>
+    <div class="td">City and User as immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span>, with <code>@PK</code> and <code>@FK</code>, and the Flyway migration they map to. Storm checks the two against each other at startup, so a mismatch fails the application rather than the first request.</div>
   </a>
   <a class="tcard" href="/docs/queries">
     <div class="tt">A repository, a service, two endpoints<span class="arrow">→</span></div>
