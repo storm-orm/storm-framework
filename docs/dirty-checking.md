@@ -637,11 +637,13 @@ Storm uses compile-time generated metamodel classes for dirty checking operation
 
 Ensure your build is configured to run the KSP (Kotlin) or annotation processor (Java) to generate metamodel classes. If the metamodel is not available, Storm falls back to reflection.
 
-### 5. Joined Table Inheritance Always Writes
+### 5. Sealed Entities Are Checked per Table
 
-Entities in a [Joined Table hierarchy](polymorphism.md#joined-table-inheritance) are not dirty-checked. Their updates write both the base and extension tables and always execute; update suppression and field-level updates do not apply to them.
+A Single-Table entity is dirty-checked like any other entity, whether it is written through the repository of its sealed type or of a subtype.
 
-A Single-Table entity is dirty-checked like any other entity, whether it is written through the repository of its sealed type or of a subtype. An entity written as another subtype than it was read as writes its full row, since the columns of the previous subtype go and those of the new one come.
+An entity in a [Joined Table hierarchy](polymorphism.md#joined-table-inheritance) lives in a base table and an extension table, and an update writes them with two statements. Each table is checked on its own: an unchanged entity writes nothing, and a change in one table writes that table only. In `ENTITY` mode a table with a changed column is written in full, in `FIELD` mode with its changed columns. A `@Version` lives in the base table and guards the whole entity, so for a versioned entity the base table is written whenever anything is.
+
+An entity written as another subtype than it was read as writes in full, since the columns of the previous subtype go and those of the new one come.
 
 ---
 

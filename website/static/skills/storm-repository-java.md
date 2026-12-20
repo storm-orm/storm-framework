@@ -407,7 +407,7 @@ List<User> found = users.findAllByRef(List.of(ref1, ref2));
 - **Nothing changed: no SQL at all.** `users.update(user)` with an unmodified instance executes no statement, so read-modify-write code can pass entities back unconditionally.
 - **Anything changed: full-row UPDATE** (default `ENTITY` mode). One stable SQL shape per entity keeps JDBC batching effective.
 
-**Treat the skipped UPDATE as an optimization, not a guarantee.** Suppression applies inside a transaction, to entities read in that same transaction, through entity-repository updates. Outside a transaction, for an entity constructed rather than read, or once the observed state is gone, Storm falls back to a full-row UPDATE: a redundant write, never a wrong one. Joined-inheritance entities (`@Polymorphic(JOINED)` hierarchies) are the exception: their multi-table updates always write and are not dirty-checked.
+**Treat the skipped UPDATE as an optimization, not a guarantee.** Suppression applies inside a transaction, to entities read in that same transaction, through entity-repository updates. Outside a transaction, for an entity constructed rather than read, or once the observed state is gone, Storm falls back to a full-row UPDATE: a redundant write, never a wrong one. Joined-inheritance entities (`@Polymorphic(JOINED)` hierarchies) are checked per table: an unchanged entity writes nothing and a change in the base or the extension table writes that table only.
 
 **Delete-and-reinsert and dirty checking are mutually exclusive.** Inserts are never dirty-checked, and freshly constructed rows carry no observed state, so clearing rows and re-inserting the desired set writes every row every time.
 

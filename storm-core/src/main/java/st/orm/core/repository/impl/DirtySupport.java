@@ -368,6 +368,16 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
             return CLEAN;
         }
         dirtyCheckMetrics.recordDirty();
+        return Optional.of(dirtyFields(dirtyFields));
+    }
+
+    /**
+     * Returns the fields of the given dirty columns, with the version field when the entity has one.
+     *
+     * @param dirtyFields the dirty columns, by their zero-based index in {@link Model#columns()}.
+     * @return the fields an update of these columns writes.
+     */
+    private Set<Metamodel<?, ?>> dirtyFields(BitSet dirtyFields) {
         // A map lookup does not retain its key, so the mutable bit set probes the cache directly; the defensive
         // copy and the new-shape bookkeeping are only needed when the shape is actually inserted. Put-if-absent
         // keeps the new-shape metric exact when two threads race on the same shape: only the winning insert
@@ -390,7 +400,133 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
                 fields = existing;
             }
         }
-        return Optional.of(fields);
+        return fields;
+    }
+
+    /**
+     * What an update of a Joined Table entity writes. The entity lives in two tables that are written by two
+     * statements, so each table has a dirty state of its own, read as the result of {@link #getDirty}: empty when the
+     * table is not written, an empty set when it is written in full, and otherwise the fields that are written.
+     *
+     * @param base the dirty state of the base table.
+     * @param extension the dirty state of the extension table of the entity's subtype.
+     * @param observed whether the entity was read as this subtype in this transaction. When it was not, the state is
+     *                 unknown: both tables are written in full and the write finds out which subtype the row holds.
+     */
+    record JoinedDirty(Optional<Set<Metamodel<?, ?>>> base,
+                       Optional<Set<Metamodel<?, ?>>> extension,
+                       boolean observed) {
+
+        private static final JoinedDirty UNOBSERVED = new JoinedDirty(DIRTY, DIRTY, false);
+        private static final JoinedDirty UNCHANGED = new JoinedDirty(CLEAN, CLEAN, true);
+
+        /** Both tables written in full, for an entity whose state in this transaction is not known. */
+        static JoinedDirty unobserved() {
+            return UNOBSERVED;
+        }
+
+        /** Whether neither table is written. */
+        boolean isClean() {
+            return base.isEmpty() && extension.isEmpty();
+        }
+    }
+
+    /**
+     * Returns what an update of the given Joined Table entity writes to its base table and to the extension table of
+     * its subtype, compared with the state the entity was read with in this transaction.
+     *
+     * <p>In {@link UpdateMode#ENTITY} a table with a changed column is written in full and a table without one is not
+     * written. In {@link UpdateMode#FIELD} each table is written with its changed columns. The version lives in the
+     * base table and guards the whole entity, so for a versioned entity the base table is written whenever anything
+     * is.</p>
+     *
+     * @param entity the entity to check.
+     * @param cache the entity cache holding the previously observed state.
+     * @param subtypeModel the model of the entity's subtype, which holds the columns of its extension table.
+     * @return what the update writes.
+     */
+    @SuppressWarnings("unchecked")
+    JoinedDirty getJoinedDirty(E entity, @Nullable EntityCache<E, ID> cache, Model<?, ?> subtypeModel) {
+        if (updateMode == OFF) {
+            dirtyCheckMetrics.recordDirty();
+            return JoinedDirty.UNOBSERVED;
+        }
+        var cached = cache == null ? null : cache.get(entity.id()).orElse(null);
+        if (cached == null) {
+            dirtyCheckMetrics.recordDirtyCacheMiss();
+            return JoinedDirty.UNOBSERVED;
+        }
+        if (cached == entity) {
+            dirtyCheckMetrics.recordCleanIdentityMatch();
+            return JoinedDirty.UNCHANGED;
+        }
+        if (cached.getClass() != entity.getClass()) {
+            // Written as another subtype than it was read as: the write moves the row to the other extension table.
+            dirtyCheckMetrics.recordDirty();
+            return JoinedDirty.UNOBSERVED;
+        }
+        recordModeAndStrategy();
+        boolean fieldMode = updateMode == FIELD;
+        // The base table: the updatable columns of the sealed type's model.
+        boolean baseChanged = false;
+        BitSet baseFields = fieldMode ? new BitSet() : null;
+        List<Column> columns = model.declaredColumns();
+        Metamodel<Data, ?>[] metamodels = subtypeMetamodels.computeIfAbsent(entity.getClass(), this::subtypeMetamodels);
+        for (int i = 0; i < columns.size(); i++) {
+            Column column = columns.get(i);
+            Metamodel<Data, ?> metamodel = metamodels[i];
+            if (!column.updatable() || metamodel == null) {
+                continue;   // Not written by an update, the discriminator, or a column of the extension table.
+            }
+            if (fieldsEqual(metamodel, entity, cached)) {
+                dirtyCheckMetrics.recordFieldClean();
+                continue;
+            }
+            dirtyCheckMetrics.recordFieldDirty();
+            baseChanged = true;
+            if (baseFields != null) {
+                baseFields.set(column.index() - 1);
+            }
+        }
+        // The extension table: the updatable columns of the subtype's model.
+        boolean extensionChanged = false;
+        Set<Metamodel<?, ?>> extensionFields = fieldMode ? new HashSet<>() : null;
+        for (Column column : subtypeModel.declaredColumns()) {
+            if (!column.updatable()) {
+                continue;   // The primary key, or a column of the base table.
+            }
+            if (fieldsEqual(column.metamodel(), entity, cached)) {
+                dirtyCheckMetrics.recordFieldClean();
+                continue;
+            }
+            dirtyCheckMetrics.recordFieldDirty();
+            extensionChanged = true;
+            if (extensionFields != null) {
+                extensionFields.add(column.metamodel());
+            }
+        }
+        if (!baseChanged && !extensionChanged) {
+            dirtyCheckMetrics.recordClean();
+            return JoinedDirty.UNCHANGED;
+        }
+        dirtyCheckMetrics.recordDirty();
+        Optional<Set<Metamodel<?, ?>>> base;
+        if (baseChanged) {
+            base = baseFields == null ? DIRTY : Optional.of(dirtyFields(baseFields));
+        } else if (versionColumn == null) {
+            base = CLEAN;
+        } else {
+            // Only the extension table changed. The version is in the base table, so the base statement runs to
+            // check and increment it.
+            base = baseFields == null ? DIRTY : Optional.of(Set.of(versionColumn.metamodel()));
+        }
+        Optional<Set<Metamodel<?, ?>>> extension;
+        if (!extensionChanged) {
+            extension = CLEAN;
+        } else {
+            extension = extensionFields == null ? DIRTY : Optional.of(Set.copyOf(extensionFields));
+        }
+        return new JoinedDirty(base, extension, true);
     }
 
     /**
