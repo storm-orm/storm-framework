@@ -96,11 +96,6 @@
                     </compilerArgs>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>org.projectlombok</groupId>
-                            <artifactId>lombok</artifactId>
-                            <version>1.18.48</version>
-                        </path>
-                        <path>
                             <groupId>st.orm</groupId>
                             <artifactId>storm-metamodel-processor</artifactId>
                             <version>${project.version}</version>
@@ -159,9 +154,16 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.projectlombok</groupId>
-            <artifactId>lombok</artifactId>
-            <version>1.18.48</version>
+            <!-- Converts the @Json fields of the JSON column tutorial's entities. -->
+            <groupId>st.orm</groupId>
+            <artifactId>storm-jackson3</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>3.0.4</version>
             <scope>test</scope>
         </dependency>
         <dependency>

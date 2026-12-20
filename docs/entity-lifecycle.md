@@ -108,7 +108,7 @@ data class Article(@PK val id: Int = 0, val title: String, val createdAt: Instan
 public class ArticleAuditCallback implements EntityCallback<Article> {
     @Override
     public Article beforeInsert(Article entity) {
-        return entity.toBuilder().createdAt(Instant.now()).build();
+        return Article_.builder(entity).createdAt(Instant.now()).build();
     }
 }
 
@@ -162,7 +162,7 @@ val orm = dataSource.orm.withEntityCallback(callback)
 EntityCallback<Article> callback = new EntityCallback<>() {
     @Override
     public Article beforeInsert(Article entity) {
-        return entity.toBuilder().createdAt(Instant.now()).build();
+        return Article_.builder(entity).createdAt(Instant.now()).build();
     }
 };
 
@@ -202,7 +202,7 @@ public class AuditConfig {
         return new EntityCallback<>() {
             @Override
             public Article beforeInsert(Article entity) {
-                return entity.toBuilder().createdAt(Instant.now()).build();
+                return Article_.builder(entity).createdAt(Instant.now()).build();
             }
         };
     }
@@ -419,12 +419,12 @@ public class AuditCallback implements EntityCallback<Article> {
     @Override
     public Article beforeInsert(Article entity) {
         Instant now = Instant.now();
-        return entity.toBuilder().createdAt(now).updatedAt(now).build();
+        return Article_.builder(entity).createdAt(now).updatedAt(now).build();
     }
 
     @Override
     public Article beforeUpdate(Article entity) {
-        return entity.toBuilder().updatedAt(Instant.now()).build();
+        return Article_.builder(entity).updatedAt(Instant.now()).build();
     }
 }
 ```

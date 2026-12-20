@@ -401,7 +401,7 @@ transaction {
 ```java
 @Transactional
 public void createUser(String email) {
-    orm.entity(User.class).insert(new User(null, email, null, null, null));
+    orm.entity(User.class).insert(User_.builder().email(email).build());
 }
 ```
 
@@ -596,7 +596,7 @@ public class CustomerService {
         legacyCustomerRepository.save(customer);
 
         // Storm insert in the same transaction
-        var profile = new CustomerProfile(null, customer.getId(), bio, null);
+        var profile = CustomerProfile_.builder().customerId(customer.getId()).bio(bio).build();
         customerProfileRepository.insert(profile);
         return profile;
     }

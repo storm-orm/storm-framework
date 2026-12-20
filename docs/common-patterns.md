@@ -128,7 +128,6 @@ data class Article(
 <TabItem value="java" label="Java">
 
 ```java
-@Builder(toBuilder = true)
 public record Article(
     @PK Integer id,
     String title,
@@ -182,12 +181,12 @@ public class AuditTimestampCallback implements EntityCallback<Article> {
     @Override
     public Article beforeInsert(Article entity) {
         var now = Instant.now();
-        return entity.toBuilder().createdAt(now).updatedAt(now).build();
+        return Article_.builder(entity).createdAt(now).updatedAt(now).build();
     }
 
     @Override
     public Article beforeUpdate(Article entity) {
-        return entity.toBuilder().updatedAt(Instant.now()).build();
+        return Article_.builder(entity).updatedAt(Instant.now()).build();
     }
 }
 ```
@@ -239,7 +238,6 @@ data class Customer(
 <TabItem value="java" label="Java">
 
 ```java
-@Builder(toBuilder = true)
 public record Customer(
     @PK int id,
     String name,
@@ -303,14 +301,14 @@ public interface CustomerRepository extends EntityRepository<Customer, Integer> 
 
     /** Soft-delete a customer by setting the deletedAt timestamp. */
     default Customer softDelete(Customer customer) {
-        var softDeleted = customer.toBuilder().deletedAt(Instant.now()).build();
+        var softDeleted = Customer_.builder(customer).deletedAt(Instant.now()).build();
         update(softDeleted);
         return softDeleted;
     }
 
     /** Restore a soft-deleted customer. */
     default Customer restore(Customer customer) {
-        var restored = customer.toBuilder().deletedAt(null).build();
+        var restored = Customer_.builder(customer).deletedAt(null).build();
         update(restored);
         return restored;
     }

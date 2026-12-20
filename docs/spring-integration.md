@@ -305,7 +305,7 @@ public class UserService {
     @Transactional
     public User createUser(String email, String name) {
         return orm.entity(User.class)
-            .insertAndFetch(new User(null, email, name, null, null));
+            .insertAndFetch(User_.builder().email(email).name(name).build());
     }
 
     @Transactional(readOnly = true)

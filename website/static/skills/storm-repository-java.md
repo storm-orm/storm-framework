@@ -165,7 +165,7 @@ users.delete().where(User_.postalCode, IS_NULL).executeUpdate();
 **The same split holds for updates.** `update(entity)` writes an entity you hold. The `update()` builder sets columns on the rows its conditions select, in one statement, without reading them. `set` names each column through the metamodel, so the table's own entity serves the write:
 ```java
 // update(entity): you read the entity in this transaction, write it back
-users.update(user.toBuilder().name("Alice Johnson").build());
+users.update(User_.builder(user).name("Alice Johnson").build());
 
 // update builder: set columns on rows you did not read
 pets.update()
@@ -254,11 +254,11 @@ List<UsersPerCity> perCity = users.select(UsersPerCity.class, sql("${User_.city}
 
 ```java
 // Insert
-users.insert(new User(null, "alice@example.com", "Alice", city));
+users.insert(User_.builder().email("alice@example.com").name("Alice").city(city).build());
 
 // Insert with fetch (returns entity with generated PK and DB defaults)
-User user = users.insertAndFetch(new User(null, "alice@example.com", "Alice", city));
-int id = users.insertAndFetchId(new User(null, "alice@example.com", "Alice", city));
+User user = users.insertAndFetch(User_.builder().email("alice@example.com").name("Alice").city(city).build());
+int id = users.insertAndFetchId(User_.builder().email("alice@example.com").name("Alice").city(city).build());
 
 // Read
 Optional<User> found = users.findById(user.id());        // nullable via Optional
@@ -267,8 +267,8 @@ Optional<User> found = users.findByRef(userRef);          // by Ref
 User fetched = users.getByRef(userRef);                   // throws if not found
 
 // Update
-users.update(user.toBuilder().name("Alice Johnson").build());
-User updated = users.updateAndFetch(user.toBuilder().name("Alice Johnson").build());
+users.update(User_.builder(user).name("Alice Johnson").build());
+User updated = users.updateAndFetch(User_.builder(user).name("Alice Johnson").build());
 
 // Upsert (insert or update), resolved on the primary key on every dialect; MySQL/MariaDB also on any unique key.
 // Generated key: null id inserts, a set id updates. A row identified by another unique column needs a SQL template.
@@ -284,7 +284,7 @@ users.removeById(List.of(1, 2, 3));     // bulk, an id without a row is skipped
 users.removeAll();
 ```
 
-Java records are immutable. Copy a record the way the project already does: Lombok `@Builder(toBuilder = true)`, the canonical constructor, or derived record creation (JEP 468) once a released JDK has it. Without an established approach, prefer Lombok when it is on the build over repeating every field through the constructor, and do not add hand-written `with` methods to an entity.
+Java records are immutable. Copy a record with the builder the metamodel processor generates, `User_.builder(user).name("Alice Johnson").build()`, and create one with `User_.builder()`, leaving out the generated primary key instead of passing `null`. Where the project already copies records another way (Lombok, constructors), follow it. Do not copy a record field by field through its constructor, and do not add hand-written `with` methods to an entity.
 
 ## Integrity Violations and Validation
 
@@ -421,7 +421,7 @@ List<User> found = users.findAllByRef(List.of(ref1, ref2));
 
 **The dirty check decides how a field compares.** Set it with `@DynamicUpdate(dirtyCheck = ...)` per entity or `storm.update.dirty_check` globally:
 
-- `INSTANCE` (default): a field is dirty when its reference changed. Rebuilding a record (Lombok `toBuilder()` or a constructor call) passes the untouched components through by reference, so unchanged fields compare clean at pointer cost.
+- `INSTANCE` (default): a field is dirty when its reference changed. Rebuilding a record (the generated builder or a constructor call) passes the untouched components through by reference, so unchanged fields compare clean at pointer cost.
 - `VALUE`: compares with `equals()`. It differs only when code rebuilds equal values in new instances, e.g. mapping the same data back from a form or DTO.
 
 **Foreign keys compare by id, not by content.** The dirty check follows the column.
@@ -454,7 +454,7 @@ public class PostAuditCallback implements EntityCallback<Post> {
     @Override
     public Post beforeInsert(Post entity) {
         // Entities are records: return the copy to persist.
-        return entity.toBuilder().createdAt(Instant.now()).build();
+        return Post_.builder(entity).createdAt(Instant.now()).build();
     }
 }
 ```
@@ -463,7 +463,6 @@ public class PostAuditCallback implements EntityCallback<Post> {
 
 ```java
 @EntityCallbacks(PostAuditCallback.class)
-@Builder(toBuilder = true)
 public record Post(@PK Integer id, String title, String author, Instant createdAt) implements Entity<Integer> {}
 ```
 
@@ -733,7 +732,7 @@ The performance log reports the pattern as `writes-without-transaction` advice. 
 import static st.orm.template.Transactions.transaction;
 import static st.orm.TransactionPropagation.REQUIRES_NEW;
 
-User created = transaction(tx -> userRepository.insertAndFetch(new User(null, email, "Alice", city)));
+User created = transaction(tx -> userRepository.insertAndFetch(User_.builder().email(email).name("Alice").city(city).build()));
 
 transaction(REQUIRES_NEW, tx -> {
     tx.onCommit(() -> log.info("audit committed"));
@@ -754,7 +753,7 @@ transaction(REQUIRES_NEW, tx -> {
 public class UserService {
     @Transactional
     public User createUser(String email, City city) {
-        return userRepository.insertAndFetch(new User(null, email, "Alice", city));
+        return userRepository.insertAndFetch(User_.builder().email(email).name("Alice").city(city).build());
     }
 }
 ```

@@ -295,7 +295,7 @@ transaction {
 ```java
 transaction(tx -> {
     Owner owner = owners.insertAndFetch(newOwner);
-    pets.insert(new Pet(null, "Leo", owner));
+    pets.insert(Pet_.builder().name("Leo").owner(owner).build());
     return null;
 });
 ```

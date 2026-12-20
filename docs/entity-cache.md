@@ -268,7 +268,7 @@ transaction {
 transaction(tx -> {
     var user = userRepository.getById(1);     // Cached
 
-    userRepository.update(user.toBuilder().name("New Name").build());
+    userRepository.update(User_.builder(user).name("New Name").build());
     // Cache entry invalidated
 
     var freshUser = userRepository.getById(1); // Database query
@@ -420,7 +420,7 @@ transaction(tx -> {
     var user = userRepository.getById(1);  // State observed and cached
 
     // Modify the entity
-    var updated = user.toBuilder().name("New Name").build();
+    var updated = User_.builder(user).name("New Name").build();
 
     // Storm compares against cached state
     userRepository.update(updated);

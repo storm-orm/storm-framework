@@ -4,7 +4,6 @@ import static st.orm.template.Transactions.transaction;
 
 import java.util.List;
 import java.util.stream.Stream;
-import lombok.Builder;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
@@ -12,7 +11,6 @@ import st.orm.template.ORMTemplate;
 
 record City(@PK Integer id, String name) implements Entity<Integer> {}
 
-@Builder(toBuilder = true)
 record User(@PK Integer id, String email, @FK City city) implements Entity<Integer> {}
 
 /** The Java examples of the tutorial on streaming. */
@@ -48,7 +46,7 @@ class Streaming {
         var users = orm.entity(User.class);
         transaction(tx -> {
             try (var all = users.select().getResultStream()) {
-                all.forEach(user -> users.update(user.toBuilder().email(user.email().toLowerCase()).build()));
+                all.forEach(user -> users.update(User_.builder(user).email(user.email().toLowerCase()).build()));
                 // PersistenceException: a result stream is still open
             }
             return null;
@@ -65,7 +63,7 @@ class Streaming {
                 .where(User_.city, city)
                 .windows(1000)
                 .forEach(window -> users.update(window.content().stream()
-                    .map(user -> user.toBuilder().email(user.email().toLowerCase()).build())
+                    .map(user -> User_.builder(user).email(user.email().toLowerCase()).build())
                     .toList()));
             return null;
         });

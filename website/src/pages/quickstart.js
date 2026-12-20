@@ -158,12 +158,19 @@ function buildBody(version) {
     C('// A repository per entity: every CRUD method included, nothing to implement.\n') +
     K('var ') + P('directors = orm.') + F('entity') + P('(') + T('Director') + P('.') + K('class') + P(');\n') +
     K('var ') + P('movies = orm.') + F('entity') + P('(') + T('Movie') + P('.') + K('class') + P(');\n\n') +
-    C('// insertAndFetch returns the record with its generated id.\n') +
-    K('var ') + P('nolan = directors.') + F('insertAndFetch') + P('(') + K('new ') + T('Director') + P('(') + K('null') + P(', ') + S('"Christopher Nolan"') + P('));\n') +
-    K('var ') + P('villeneuve = directors.') + F('insertAndFetch') + P('(') + K('new ') + T('Director') + P('(') + K('null') + P(', ') + S('"Denis Villeneuve"') + P('));\n\n') +
-    P('movies.') + F('insert') + P('(') + K('new ') + T('Movie') + P('(') + K('null') + P(', ') + S('"Interstellar"') + P(', ') + N('2014') + P(', ') + N('8.7') + P(', nolan));\n') +
-    P('movies.') + F('insert') + P('(') + K('new ') + T('Movie') + P('(') + K('null') + P(', ') + S('"Oppenheimer"') + P(', ') + N('2023') + P(', ') + N('8.3') + P(', nolan));\n') +
-    P('movies.') + F('insert') + P('(') + K('new ') + T('Movie') + P('(') + K('null') + P(', ') + S('"Dune: Part Two"') + P(', ') + N('2024') + P(', ') + N('8.5') + P(', villeneuve));\n\n') +
+    C('// insertAndFetch returns the record with its generated id. The generated\n') +
+    C('// builder leaves the id out; the database assigns it.\n') +
+    K('var ') + P('nolan = directors.') + F('insertAndFetch') + P('(') + T('Director_') + P('.') + F('builder') + P('().') + F('name') + P('(') + S('"Christopher Nolan"') + P(').') + F('build') + P('));\n') +
+    K('var ') + P('villeneuve = directors.') + F('insertAndFetch') + P('(') + T('Director_') + P('.') + F('builder') + P('().') + F('name') + P('(') + S('"Denis Villeneuve"') + P(').') + F('build') + P('));\n\n') +
+    P('movies.') + F('insert') + P('(') + T('Movie_') + P('.') + F('builder') + P('()\n') +
+    P('    .') + F('title') + P('(') + S('"Interstellar"') + P(').') + F('releaseYear') + P('(') + N('2014') + P(').') + F('rating') + P('(') + N('8.7') + P(').') + F('director') + P('(nolan)\n') +
+    P('    .') + F('build') + P('));\n') +
+    P('movies.') + F('insert') + P('(') + T('Movie_') + P('.') + F('builder') + P('()\n') +
+    P('    .') + F('title') + P('(') + S('"Oppenheimer"') + P(').') + F('releaseYear') + P('(') + N('2023') + P(').') + F('rating') + P('(') + N('8.3') + P(').') + F('director') + P('(nolan)\n') +
+    P('    .') + F('build') + P('));\n') +
+    P('movies.') + F('insert') + P('(') + T('Movie_') + P('.') + F('builder') + P('()\n') +
+    P('    .') + F('title') + P('(') + S('"Dune: Part Two"') + P(').') + F('releaseYear') + P('(') + N('2024') + P(').') + F('rating') + P('(') + N('8.5') + P(').') + F('director') + P('(villeneuve)\n') +
+    P('    .') + F('build') + P('));\n\n') +
     C('// One type-safe line across the relation. Movie_ is generated at compile time,\n') +
     C('// so a typo in the path fails to compile.\n') +
     K('var ') + P('byChris = movies.') + F('findAll') + P('(') + F('where') + P('(Movie_.director.name, ') + T('LIKE') + P(', ') + S('"Chris%"') + P('));\n\n') +
@@ -171,7 +178,7 @@ function buildBody(version) {
     K('var ') + P('director = byChris.') + F('getFirst') + P('().') + F('director') + P('().') + F('name') + P('();');
 
   const querySqlJava = querySql
-    .replace('-- orm insert Movie(...)', '-- movies.insert(new Movie(...))')
+    .replace('-- orm insert Movie(...)', '-- movies.insert(Movie_.builder()...build())')
     .replace('-- movies.findAll(Movie_.director.name like "Chris%")', '-- movies.findAll(where(Movie_.director.name, LIKE, "Chris%"))');
 
   return `

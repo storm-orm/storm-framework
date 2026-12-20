@@ -170,7 +170,7 @@ record User(@PK Integer id,  // Database generates via auto-increment
 When inserting, Storm omits the PK column and retrieves the generated value:
 
 ```java
-var user = new User(null, "Alice");
+var user = User_.builder().name("Alice").build();
 var inserted = orm.entity(User.class).insert(user);  // Returns User with generated id
 ```
 
@@ -568,7 +568,6 @@ data class Visit(
 Use `@Version` for optimistic locking:
 
 ```java
-@Builder(toBuilder = true)
 record Owner(@PK Integer id,
              String firstName,
              String lastName,
@@ -642,7 +641,7 @@ owners.update(owner.copy(lastName = form.lastName, version = form.version))
 Owner owner = owners.getById(ownerId);
 
 // PUT: the version comes back with the edit, and a stale one fails.
-owners.update(owner.toBuilder().lastName(form.lastName()).version(form.version()).build());
+owners.update(Owner_.builder(owner).lastName(form.lastName()).version(form.version()).build());
 ```
 
 </TabItem>
@@ -759,21 +758,28 @@ Where a caller reads the value, map the column as a field with `@Persist(inserta
 
 ## Modifying Entities
 
-Since Storm entities are immutable, updating a field means creating a new instance with the changed value. Kotlin data classes have a built-in `copy()` method for this. Java records do not provide an equivalent, but Lombok's `@Builder(toBuilder = true)` annotation generates a builder that copies all fields from an existing instance:
+Since Storm entities are immutable, updating a field means creating a new instance with the changed value. Kotlin data classes have a built-in `copy()` method for this. For a Java record, the metamodel processor generates a builder on the record's metamodel, with nothing to annotate:
 
 ```java
-@Builder(toBuilder = true)
 record User(@PK Integer id,
             String email,
             String name,
             @FK City city
 ) implements Entity<Integer> {}
+
+// A copy with one component changed
+var updated = User_.builder(user).email("new@example.com").build();
+
+// A new record: the generated primary key is left out
+var created = User_.builder().email("alice@example.com").name("Alice").city(city).build();
 ```
 
-This enables `user.toBuilder().email("new@example.com").build()` to create a modified copy.
+The builder has a setter per record component. `User_.builder()` starts empty; `User_.builder(user)` starts from an existing record. `build()` refuses a builder that misses a component the record requires, and names each missing one. A component may be left out when it is a generated primary key, a `@Version` field, `@Nullable`, or primitive.
+
+The builder is generated on the `_` interface of every top-level record the processor handles: an entity's `User_` holds it next to the metamodel paths, and an inline record such as `Address` gets an `Address_` with only the builder. A record nested in another type gets no metamodel and no builder.
 
 :::note Your choice
-Storm reads and writes records however they are created, so how you copy one is up to you: Lombok's builder, the canonical constructor, or your own approach. The Java examples in these docs use Lombok because it is concise. Java has also proposed derived record creation ([JEP 468](https://openjdk.org/jeps/468)), `user with { email = "new@example.com"; }`, which copies a record without a library; once it is available in a released JDK, the examples move to it. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity).
+Storm reads and writes records however they are created, so the generated builder is an option, not a requirement: the canonical constructor, Lombok's builder or your own approach work just as well. Java has also proposed derived record creation ([JEP 468](https://openjdk.org/jeps/468)), `user with { email = "new@example.com"; }`, which copies a record in the language itself; once it is available in a released JDK, the examples that copy a record move to it. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity).
 :::
 
 ---

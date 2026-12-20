@@ -33,13 +33,11 @@ Non-nullable fields (like `city: City`) produce `INNER JOIN` queries. Nullable f
 <TabItem value="java" label="Java">
 
 ```java
-@Builder(toBuilder = true)
 record City(@PK Integer id,
             String name,
             long population
 ) implements Entity<Integer> {}
 
-@Builder(toBuilder = true)
 record User(@PK Integer id,
             String email,
             String name,
@@ -49,7 +47,7 @@ record User(@PK Integer id,
 
 In Java, record components are non-null by default, exactly like Kotlin. Mark nullable fields with `@Nullable` (JSpecify's `org.jspecify.annotations.Nullable` or `jakarta.annotation.Nullable`); see [Defining Entities](entities.md) for the full nullability rules.
 
-The `@Builder` annotation is from [Lombok](https://projectlombok.org/) and is optional. It generates a builder that lets you construct entities without specifying the primary key, and creates modified copies via `toBuilder()`. Without Lombok, you can pass `null` as the primary key (e.g., `new City(null, "Sunnyvale", 161_884)`) or define a convenience constructor that omits it. See [Modifying Entities](entities.md#modifying-entities) for details.
+The metamodel processor generates a builder for each entity, on its metamodel: `City_.builder().name("Sunnyvale").population(161_884).build()` creates a city without a primary key, which the database generates, and `City_.builder(city)` starts a modified copy. See [Modifying Entities](entities.md#modifying-entities) for details.
 
 </TabItem>
 </Tabs>
@@ -198,7 +196,7 @@ val updatedUser = orm update user.copy(name = "Alice Johnson")
 <TabItem value="java" label="Java">
 
 ```java
-users.update(user.toBuilder().name("Alice Johnson").build());
+users.update(User_.builder(user).name("Alice Johnson").build());
 ```
 
 </TabItem>

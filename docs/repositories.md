@@ -251,7 +251,7 @@ A stream is one open statement, and the connection it reads from is consume-only
 ```java
 userRepository.windows(1000).forEach(window ->
     userRepository.update(window.content().stream()
-        .map(user -> user.toBuilder().email(user.email().toLowerCase()).build())
+        .map(user -> User_.builder(user).email(user.email().toLowerCase()).build())
         .toList()));
 ```
 

@@ -441,7 +441,7 @@ for (var pet : all) {
 }
 
 // Insert a new Cat
-pets.insert(new Cat(null, "Bella", true));
+pets.insert(Cat_.builder().name("Bella").indoor(true).build());
 
 // Update
 pets.update(new Cat(1, "Sir Whiskers", true));
@@ -871,7 +871,7 @@ var pets = orm.entity(Pet.class);
 var all = pets.select().getResultList();
 
 // Insert a Cat - inserts into base table, then extension table
-pets.insert(new Cat(null, "Bella", true));
+pets.insert(Cat_.builder().name("Bella").indoor(true).build());
 
 // Update a Cat - updates both base and extension tables
 pets.update(new Cat(1, "Sir Whiskers", true));
@@ -1089,9 +1089,9 @@ pets.remove(listOf(someCat, someDog))
 ```java
 // Insert a mix of Cats and Dogs in one call
 pets.insert(List.of(
-    new Cat(null, "Whiskers", true),
-    new Dog(null, "Rex", 30),
-    new Cat(null, "Luna", false)
+    Cat_.builder().name("Whiskers").indoor(true).build(),
+    Dog_.builder().name("Rex").weight(30).build(),
+    Cat_.builder().name("Luna").indoor(false).build()
 ));
 
 // Update mixed subtypes
@@ -1276,7 +1276,7 @@ comments.insert(Comment(
 ```java
 // CRUD on subtypes - standard entity operations
 var posts = orm.entity(Post.class);
-var post = posts.insertAndFetch(new Post(null, "New Post"));
+var post = posts.insertAndFetch(Post_.builder().title("New Post").build());
 
 // Insert a comment referencing the post
 var comments = orm.entity(Comment.class);

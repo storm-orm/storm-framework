@@ -51,6 +51,7 @@ import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
@@ -86,6 +87,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private static final String CONVERTER_INDEX = "META-INF/storm/st.orm.Converter.idx";
     private static final String FOREIGN_KEY = "st.orm.FK";
     private static final String PRIMARY_KEY = "st.orm.PK";
+    private static final String VERSION = "st.orm.Version";
     private static final String UNIQUE_KEY = "st.orm.UK";
     private static final String QUERY_COLUMN = "st.orm.QueryColumn";
     private static final String QUERY_COLUMNS = "st.orm.QueryColumns";
@@ -651,7 +653,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     }
                 } else if (element.getKind() == ElementKind.INTERFACE
                         && element instanceof TypeElement typeElement
-                        && typeElement.getModifiers().contains(javax.lang.model.element.Modifier.SEALED)
+                        && typeElement.getModifiers().contains(Modifier.SEALED)
                         && implementsData(element)) {
                     List<ExecutableElement> declaredGetters = getDeclaredAbstractGetters(typeElement);
                     if (!declaredGetters.isEmpty()) {
@@ -893,9 +895,13 @@ public final class MetamodelProcessor extends AbstractProcessor {
             generateInstantiator(recordElement);
         }
 
-        // Only generate the interface for Data records.
-        if (isData && generatedMetamodelInterfaces.add(qn)) {
-            generateMetamodelInterface(recordElement);
+        // Data records get the full metamodel interface, which carries the builder; other records only the builder.
+        if (generatedMetamodelInterfaces.add(qn)) {
+            if (isData) {
+                generateMetamodelInterface(recordElement);
+            } else {
+                generateBuilderInterface(typeElement);
+            }
         }
 
         // Recurse into referenced record types only once per record type to avoid cycles.
@@ -1553,7 +1559,137 @@ public final class MetamodelProcessor extends AbstractProcessor {
         String recordName = recordElement.getSimpleName().toString();
         String metaInterfaceName = recordName + "_";
         writeMetamodelInterface(packageName, recordName, metaInterfaceName,
-                buildInterfaceFields(recordElement, packageName), recordElement);
+                buildInterfaceFields(recordElement, packageName) + buildBuilder(typeElement), recordElement);
+    }
+
+    /**
+     * Writes an interface that carries only the builder of a record that is not {@code Data}, such as
+     * {@code Address_} for an inline record.
+     */
+    private void generateBuilderInterface(TypeElement recordElement) {
+        String builder = buildBuilder(recordElement);
+        if (builder.isEmpty()) return;
+        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
+        String interfaceName = recordElement.getSimpleName() + "_";
+        writeSourceFile(packageName, interfaceName, recordElement, String.format("""
+            %simport javax.annotation.processing.Generated;
+
+            /**
+             * Builder for {@link %s}.
+             */
+            @Generated("%s")
+            public interface %s {
+            %s
+            }""",
+                (packageName.isEmpty() ? "" : "package " + packageName + ";\n\n"),
+                recordReference(recordElement, packageName),
+                getClass().getName(),
+                interfaceName,
+                builder
+        ));
+    }
+
+    /** The record's name relative to its package: {@code Owner}, or {@code Outer.Inner} for a nested record. */
+    private static String recordReference(TypeElement recordElement, String packageName) {
+        String qualifiedName = recordElement.getQualifiedName().toString();
+        return packageName.isEmpty() ? qualifiedName : qualifiedName.substring(packageName.length() + 1);
+    }
+
+    /**
+     * Renders the builder members of a record's metamodel interface: {@code builder()}, {@code builder(source)} and
+     * the {@code Builder} class. Empty for a Kotlin class, which has named arguments and {@code copy()} instead.
+     *
+     * <p>{@code build()} refuses a builder that misses a component the record requires. A component may be left
+     * out when it is a generated primary key, a {@code @Version} field, nullable, or primitive.</p>
+     */
+    private String buildBuilder(TypeElement recordElement) {
+        if (recordElement.getKind() != RECORD) return "";
+        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
+        String recordType = packageName.isEmpty()
+                ? recordElement.getQualifiedName().toString()
+                : packageName + "." + recordReference(recordElement, packageName);
+        String recordName = recordReference(recordElement, packageName);
+        StringBuilder fields = new StringBuilder();
+        StringBuilder copies = new StringBuilder();
+        StringBuilder setters = new StringBuilder();
+        StringBuilder checks = new StringBuilder();
+        List<String> arguments = new ArrayList<>();
+        for (RecordComponentElement component : recordElement.getRecordComponents()) {
+            String name = component.getSimpleName().toString();
+            TypeMirror type = component.asType();
+            String typeName = type.toString().replaceAll("@\\S+\\s+", "");
+            boolean primitive = type.getKind().isPrimitive();
+            boolean optional = primitive
+                    || isNullableField(recordElement, name)
+                    || isGeneratedPrimaryKey(component)
+                    || hasAnnotationOrMeta(component, VERSION);
+            String fieldType = primitive ? typeName : nullableReturnType(typeName);
+            String parameterType = primitive || !isNullableField(recordElement, name) ? typeName : fieldType;
+            fields.append("        private ").append(fieldType).append(' ').append(name).append(";\n");
+            copies.append("            this.").append(name).append(" = source.").append(name).append("();\n");
+            setters.append("\n        /** Sets {@link ").append(recordName).append("#").append(name).append("}. */\n")
+                    .append("        public Builder ").append(name).append('(').append(parameterType).append(' ')
+                    .append(name).append(") {\n")
+                    .append("            this.").append(name).append(" = ").append(name).append(";\n");
+            if (!optional) {
+                fields.append("        private boolean ").append(name).append("Set;\n");
+                copies.append("            this.").append(name).append("Set = true;\n");
+                setters.append("            this.").append(name).append("Set = true;\n");
+                checks.append("            if (!this.").append(name).append("Set) missing.add(\"").append(name)
+                        .append("\");\n");
+            }
+            setters.append("            return this;\n        }\n");
+            arguments.add("this." + name);
+        }
+        String build = checks.isEmpty()
+                ? "            return new " + recordType + "(" + String.join(", ", arguments) + ");\n"
+                : "            java.util.StringJoiner missing = new java.util.StringJoiner(\", \");\n"
+                        + checks
+                        + "            if (missing.length() > 0) {\n"
+                        + "                throw new java.lang.IllegalStateException(\"Cannot build " + recordName
+                        + ": no value for \" + missing + \".\");\n"
+                        + "            }\n"
+                        + "            return new " + recordType + "(" + String.join(", ", arguments) + ");\n";
+        return """
+
+                /**
+                 * Starts a new {@link %1$s}: set its components by name, then call {@link Builder#build()}.
+                 */
+                static Builder builder() {
+                    return new Builder();
+                }
+
+                /**
+                 * Starts from the components of an existing {@link %1$s}, to build a copy with some of them changed.
+                 */
+                static Builder builder(%2$s source) {
+                    return new Builder(source);
+                }
+
+                /**
+                 * Builds a {@link %1$s} by component name. {@link #build()} refuses a builder that misses a component the
+                 * record requires; a generated primary key, a version, a nullable and a primitive component may be left out.
+                 */
+                final class Builder {
+            %3$s
+                    private Builder() {
+                    }
+
+                    private Builder(%2$s source) {
+            %4$s        }
+            %5$s
+                    /** Builds the record. */
+                    public %2$s build() {
+            %6$s        }
+                }
+            """.formatted(recordName, recordType, fields, copies, setters, build);
+    }
+
+    /** Whether the component is a primary key the database generates: {@code @PK} without {@code generation = NONE}. */
+    private boolean isGeneratedPrimaryKey(RecordComponentElement component) {
+        if (isRecord(component.asType())) return false; // A compound key is never generated.
+        AnnotationMirror primaryKey = findAnnotation(component, PRIMARY_KEY);
+        return primaryKey != null && !"NONE".equals(String.valueOf(annotationAttribute(primaryKey, "generation")));
     }
 
     /**
@@ -2272,7 +2408,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return sealedInterface.getEnclosedElements().stream()
                 .filter(e -> e.getKind() == ElementKind.METHOD)
                 .map(e -> (ExecutableElement) e)
-                .filter(m -> m.getModifiers().contains(javax.lang.model.element.Modifier.ABSTRACT))
+                .filter(m -> m.getModifiers().contains(Modifier.ABSTRACT))
                 .filter(m -> m.getParameters().isEmpty())
                 .filter(m -> m.getReturnType().getKind() != TypeKind.VOID)
                 .toList();
