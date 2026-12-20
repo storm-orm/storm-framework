@@ -1,14 +1,33 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/OptimisticLocking.java?raw';
 
 // Tutorial: optimistic locking, JPA vs Storm. Storm facts verified against
 // docs/entities.md (lost updates, timestamp versions), docs/error-handling.md,
 // docs/transactions.md (retries), OptimisticLockException (a
 // TransientPersistenceException), TransactionRetries.isTransient and the
 // version SQL in PostgreSQLEntityRepositoryConformanceTest.
+
+// Examples of other libraries in Java. They are not compiled with the Storm examples.
+const JAVA_JPA_VERSION = `@Entity
+class Owner {
+    @Id @GeneratedValue Integer id;
+    String firstName = "";
+    String lastName = "";
+    @Version int version;
+    // getters and setters
+}
+
+@Transactional
+public void rename(int id, String lastName) {
+    var owner = ownerRepository.findById(id).orElseThrow();
+    owner.setLastName(lastName);
+    // the UPDATE and its version check run at flush, here at commit
+}`;
+
 
 const TITLE = 'Optimistic Locking with Immutable Entities: JPA vs Storm';
 const DESC =
@@ -90,34 +109,39 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Optimistic locking</div>
   <h1>Optimistic locking with <span class="grad">immutable entities</span></h1>
   <p class="dek">Two people edit the same record, and the second save must not overwrite the first. JPA and Storm both use a version column for this. They differ in when the check runs and in what you hold when it fails.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · JPA to Storm</span><span>5 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>An owner record is open in two browser tabs. Both tabs edit it and save. Without a guard, the later save overwrites the earlier one. A version column turns that into an error the application can handle.</p>
 
   <h2><span class="hno">02</span>The JPA way</h2>
   <p>JPA puts <code>@Version</code> on the entity and checks it in the UPDATE it writes:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · JPA', code: CODE_JPA_VERSION})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · JPA', code: CODE_JPA_VERSION,
+    java: {file: 'OwnerService.java', tag: 'Java · JPA', source: JAVA_JPA_VERSION}})}
   <p>Changing a managed entity schedules the UPDATE for the next flush. In a Spring <code>@Transactional</code> method that is usually the commit, after the method body has run, so the conflict surfaces as <code>ObjectOptimisticLockingFailureException</code> where the transaction ends. <code>saveAndFlush()</code> moves the check to the call. Across two requests, the version from the form reaches the check through a detached entity and <code>merge()</code>.</p>
 
   <h2><span class="hno">03</span>The Storm way</h2>
   <p>Storm has no persistence context. The update runs when you call it, and it checks the version that the entity value carries:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_VERSION, sql: SQL_STORM_VERSION})}
-  <p>The version travels to the client with the record and comes back with the edit. <code>copy()</code> puts it on the entity, and the UPDATE matches no row when another save got there first. <code>updateAndFetch()</code> returns the row with its new version, ready for the next edit.</p>
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_VERSION, sql: SQL_STORM_VERSION,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'owner') + '\n\n' + javaSnippet(JAVA, 'version')}})}
+  <p>The version travels to the client with the record and comes back with the edit. <code><span class="only-kotlin">copy()</span><span class="only-java">toBuilder()</span></code> puts it on the entity, and the UPDATE matches no row when another save got there first. <code>updateAndFetch()</code> returns the row with its new version, ready for the next edit.</p>
 
   <h2><span class="hno">04</span>Handling the conflict</h2>
   <p>The entity you tried to write and the row in the database are both plain values, so the handler can compare them field by field:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_CONFLICT})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_CONFLICT,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'conflict')}})}
   <p>With the Spring Boot starter, the exception arrives as Spring's <code>OptimisticLockingFailureException</code>, with Storm's exception as the cause.</p>
 
   <h2><span class="hno">05</span>Rerunning the transaction</h2>
   <p><code>OptimisticLockException</code> is a <code>TransientPersistenceException</code>, like a deadlock or a serialization failure: running the whole transaction again may succeed. <code>retries</code> on the transaction block does that, each attempt in a transaction of its own:</p>
-  ${editor({file: 'OwnerCleanup.kt', tag: 'Kotlin · Storm', code: CODE_STORM_RETRY})}
+  ${editor({file: 'OwnerCleanup.kt', tag: 'Kotlin · Storm', code: CODE_STORM_RETRY,
+    java: {file: 'OwnerCleanup.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'retry')}})}
   <p>A rerun helps when the block reads the row it writes. The form above brings its version from the client, so a rerun would send the same stale version and fail again; return the conflict instead. A change computed from a column's current value, such as a counter or a stock level, needs no version: set it in the database with the <a class="tlink" href="/docs/entities#lost-updates"><code>update()</code> builder</a>, which also increments <code>@Version</code> on the rows it sets.</p>
 
   <h2><span class="hno">06</span>Timestamp versions</h2>
   <p>If the table tracks a last-modified timestamp, it can serve as the version:</p>
-  ${editor({file: 'Visit.kt', tag: 'Kotlin · Storm', code: CODE_STORM_TIMESTAMP})}
+  ${editor({file: 'Visit.kt', tag: 'Kotlin · Storm', code: CODE_STORM_TIMESTAMP,
+    java: {file: 'Visit.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'timestamp')}})}
 
   <h2><span class="hno">07</span>Side by side</h2>
   <table class="cmp">

@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   TutorialPage, navHtml, FOOT_HTML, editor,
-  K, T, S, C, F, N, A, P, QK, QQ, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/Pagination.java?raw';
 
 // Tutorial: pagination and keyset scrolling, Spring Data JPA vs Storm.
 
@@ -19,6 +20,14 @@ const CODE_JPA_PAGE = [
   K('val '), P('owners = page.content\n'),
   K('val '), P('total = page.totalElements'),
 ].join('');
+
+// The Spring Data example in Java. It is not compiled with the Storm examples.
+const JAVA_JPA_PAGE = `var page = ownerRepository.findAll(
+    PageRequest.of(0, 10, Sort.by("lastName"))
+);
+
+var owners = page.getContent();
+var total = page.getTotalElements();`;
 
 const CODE_STORM_PAGE = [
   K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
@@ -89,31 +98,35 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Pagination and scrolling</div>
   <h1>Pagination and <span class="grad">keyset scrolling</span></h1>
   <p class="dek">An offset page costs more the deeper it is, and a total takes a count query. Storm reads pages and slices by offset, scrolls by keyset with cursors a client can send back, and tells you in the log when a count is slow or an offset is deep.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
   <p>Two screens read the same table of owners. The front desk shows numbered pages and a total. An API serves the list to a client that loads the next part as the list scrolls. The first reads by offset; the second should continue from the last row it returned.</p>
 
   <h2><span class="hno">02</span>The JPA way</h2>
   <p>Spring Data reads a page through a <code>Pageable</code>:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · JPA', code: CODE_JPA_PAGE})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · JPA', code: CODE_JPA_PAGE,
+    java: {file: 'OwnerService.java', tag: 'Java · JPA', source: JAVA_JPA_PAGE}})}
   <p>Spring Data runs the count only when the page is full, and a <code>Slice</code> result skips it. The sort names the property as a string, or through <code>TypedSort</code>. Since 3.1, a repository method that takes a <code>ScrollPosition</code> and returns a <code>Window</code> scrolls by keyset. The keyset position holds its keys as a map of property names to values, and encoding it for a client is left to the application.</p>
 
   <h2><span class="hno">03</span>Pages and slices</h2>
   <p>Storm's <code>page()</code> takes a <code>Pageable</code> that sorts by metamodel fields:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_PAGE, sql: SQL_STORM_PAGE})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_PAGE, sql: SQL_STORM_PAGE,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'page')}})}
   <p>The sort orders travel with the <code>Pageable</code>, so <code>next()</code> and <code>previous()</code> keep them. A page that is not full is its own total, so the count runs only for a full page. <code>page(pageable, totalCount)</code> reuses a total the application already has, and <code>slice(pageable)</code> reads one row beyond the page to report <code>hasNext()</code> and runs no count.</p>
   <p>Storm also reports what an offset costs. In development, a page read with an offset of a thousand rows or more gets <code>deep-offset</code> advice in the log, and a limit or offset without an <code>ORDER BY</code> gets <code>unordered-limit</code>, in production too, since the pages can repeat or skip rows. When the count behind a page is slow, the slow statement log adds <code>page-count</code> advice, which names <code>slice</code> as the read without it.</p>
 
   <h2><span class="hno">04</span>Keyset scrolling</h2>
   <p>A <code>Scrollable</code> states the ordering and the window size. <code>scroll()</code> returns a <code>Window</code> with the rows and the requests that continue after and before it:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_SCROLL, sql: SQL_STORM_SCROLL})}
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_SCROLL, sql: SQL_STORM_SCROLL,
+    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'scroll')}})}
   <p>The next window compares the sort fields and the key with the values of the last row read, so an index on <code>(last_name, id)</code> serves every window at the same cost. The key must be unique and not null, typically the primary key. Sort fields go before it in any number, each in its own direction, and may belong to any table the query joins. A nullable sort field is refused, since rows with a NULL would fall out of every window.</p>
   <p>The <code>Scrollable</code> owns the <code>ORDER BY</code>, so a scrolled query with its own <code>orderBy()</code> fails with a <code>PersistenceException</code>. <code>orderFirst</code>, which puts the rows matching a condition first, works with <code>scroll</code>. There is no total count; if a screen needs one, <code>resultCount</code> on the query builder runs it separately.</p>
 
   <h2><span class="hno">05</span>Cursors for REST APIs</h2>
   <p>A <code>Window</code> encodes its positions as opaque, URL-safe strings with <code>nextCursor()</code> and <code>previousCursor()</code>. <code>Scrollable.from(cursor)</code> puts a request at the position a client sends back:</p>
-  ${editor({file: 'OwnerController.kt', tag: 'Kotlin · Storm', code: CODE_STORM_CURSOR})}
+  ${editor({file: 'OwnerController.kt', tag: 'Kotlin · Storm', code: CODE_STORM_CURSOR,
+    java: {file: 'OwnerController.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'cursor')}})}
   <p>The cursor carries the position only. The ordering and the size stay in code, so a client can ask for a different size on the next request. A cursor that does not match the request's ordering throws <code>InvalidCursorException</code>, which a web layer maps to a fresh first window. The format is not signed; see <a class="tlink" href="/docs/cursors">Cursor Serialization</a> for the supported key types and how to protect cursors from tampering.</p>
 
   <h2><span class="hno">06</span>Side by side</h2>

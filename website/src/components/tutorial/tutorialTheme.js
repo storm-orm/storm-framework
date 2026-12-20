@@ -72,6 +72,57 @@ export const DATABASE_VARIANTS = [
   {label: 'SQLite', idType: 'INTEGER', idClause: 'PRIMARY KEY', strType: 'TEXT', strLen: false, intType: 'INTEGER', dblType: 'REAL', inlineFk: true},
 ];
 
+// Java examples are compiled test sources of storm-java (st.orm.tutorial), imported
+// as text through the java-snippets plugin. A snippet is the region of a file
+// between the lines `// snippet: <name>` and `// end`, dedented.
+export function javaSnippet(source, name) {
+  const lines = source.split('\n');
+  const start = lines.findIndex((line) => line.trim() === `// snippet: ${name}`);
+  if (start < 0) throw new Error(`No Java snippet named ${name}.`);
+  const end = lines.findIndex((line, index) => index > start && line.trim() === '// end');
+  if (end < 0) throw new Error(`The Java snippet ${name} has no end.`);
+  const body = lines.slice(start + 1, end);
+  const indent = Math.min(...body.filter((line) => line.trim()).map((line) => line.match(/^ */)[0].length));
+  return body.map((line) => line.slice(indent)).join('\n');
+}
+
+const JAVA_KEYWORDS = new Set(('abstract assert boolean break byte case catch char class const continue default do ' +
+  'double else enum extends final finally float for goto if implements import instanceof int interface long ' +
+  'native new package private protected public record return sealed short static strictfp super switch ' +
+  'synchronized this throw throws transient try var void volatile while yield permits non-sealed true false null')
+  .split(' '));
+
+// Highlights Java source with the token classes the hand-written snippets use:
+// keywords, types (capitalized names), strings, comments, calls, numbers and
+// annotations; everything else is plain.
+export function highlightJava(source) {
+  const out = [];
+  const pattern = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(@[A-Za-z_][\w.]*)|(\b\d[\d_]*(?:\.\d+)?[LlFfDd]?\b)|([A-Za-z_$][\w$]*)|([\s\S])/g;
+  let match;
+  let plain = '';
+  const flush = () => {
+    if (plain) out.push(P(plain));
+    plain = '';
+  };
+  while ((match = pattern.exec(source)) !== null) {
+    const [token, comment, string, annotation, number, word] = match;
+    if (comment) { flush(); out.push(C(comment)); continue; }
+    if (string) { flush(); out.push(S(string)); continue; }
+    if (annotation) { flush(); out.push(A(annotation)); continue; }
+    if (number) { flush(); out.push(N(number)); continue; }
+    if (word) {
+      if (JAVA_KEYWORDS.has(word)) { flush(); out.push(K(word)); continue; }
+      const next = source.slice(pattern.lastIndex).match(/^\s*(\(|<)/);
+      if (/^[A-Z]/.test(word) && !/^[A-Z0-9_]+$/.test(word)) { flush(); out.push(T(word)); continue; }
+      if (/^[A-Z0-9_]+$/.test(word) && word.length > 1) { flush(); out.push(T(word)); continue; }
+      if (next && next[1] === '(') { flush(); out.push(F(word)); continue; }
+    }
+    plain += token;
+  }
+  flush();
+  return out.join('');
+}
+
 // A titled code block. `code` and `sql` are pre-highlighted HTML built
 // with the token helpers above. When `sql` is present the block gets a
 // "Show SQL" toggle that reveals the generated SQL, like the landing editor.
@@ -81,7 +132,15 @@ export const DATABASE_VARIANTS = [
 // `variants` ([{label, code, copy?, selected?}]) replaces `code` with several
 // switchable snippets and puts a selector in the title bar; every variant is
 // pre-rendered as its own pane so switching is a pure display toggle.
-export function editor({file, tag, code, sql, copy, variants}) {
+export function editor({file, tag, code, sql, copy, variants, java}) {
+  // A block with a Java form renders both and shows the one the site's language
+  // choice names (src/clientModules/languageChoice.js). `java` is {file, tag, source, sql?},
+  // with the source as plain text, usually a javaSnippet.
+  if (java) {
+    return `<div class="only-kotlin">${editor({file, tag, code, sql, copy, variants})}</div>` +
+      `<div class="only-java">${editor({file: java.file, tag: java.tag, code: highlightJava(java.source),
+        sql: java.sql ?? sql, copy})}</div>`;
+  }
   // The highlighted HTML is entirely esc()'d text inside spans, so dropping
   // the tags and unescaping recovers the source text exactly.
   const toPlain = (html) => {
