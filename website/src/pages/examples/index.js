@@ -64,7 +64,7 @@ ${navHtml('examples')}
       <div class="app">
         <div class="tt"><a href="https://moviedome.org">moviedome.org<span class="arrow">↗</span></a></div>
         <div class="td">Moviedome started as the <a href="/examples/kotlin-ktor-graalvm/">Ktor GraalVM example</a> and grew into a free movie site, built to showcase the power of Storm: recommendations for tonight, what plays in cinemas, movie nights with friends, and a community around it. It runs in production on the public IMDb and TMDB datasets, and every page is a Storm query against PostgreSQL, served by a native binary.</div>
-        <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>GraalVM</span></div>
+        <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>GraalVM</span><span>PostgreSQL</span></div>
       </div>
       <div class="host">
         <div class="brand"><img class="logo" src="/img/partners/freepod.svg" alt="Freepod logo" width="32" height="32" /><div><div class="eyebrow">Hosted on</div><div class="name">Freepod</div></div></div>
@@ -80,17 +80,17 @@ ${navHtml('examples')}
   <a class="tcard only-kotlin" href="/examples/kotlin-ktor/">
     <div class="tt">Storm Movies · Kotlin + Ktor<span class="arrow">→</span></div>
     <div class="td">A server-rendered movie browser on Ktor 3 with the Storm plugin: automatic repository registration, service wiring with ktor-server-di, coroutine-native transactions, kotlinx.serialization for the JSON APIs, and Playwright-driven interface tests.</div>
-    <div class="tm"><span>Kotlin</span><span>Ktor 3</span></div>
+    <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>PostgreSQL</span></div>
   </a>
   <a class="tcard only-kotlin" href="/examples/kotlin-spring-boot/">
     <div class="tt">Storm Movies · Kotlin + Spring Boot 4<span class="arrow">→</span></div>
     <div class="td">The same movie browser on Spring Boot 4 with immutable data-class entities, metamodel-based queries, coroutine-native transactions, and schema validation. PostgreSQL with Flyway migrations; repository tests on H2 with storm-test.</div>
-    <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span></div>
+    <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span><span>PostgreSQL</span></div>
   </a>
   <a class="tcard only-java" href="/examples/java-spring-boot/">
     <div class="tt">Storm Movies · Java + Spring Boot 4<span class="arrow">→</span></div>
     <div class="td">The Java flavor on Java 21: immutable record entities, metamodel-based queries, Spring-managed transactions, and schema validation. No JPA, no proxies, no persistence context.</div>
-    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span></div>
+    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>PostgreSQL</span></div>
   </a>
 </div>
 
@@ -99,17 +99,17 @@ ${navHtml('examples')}
   <a class="tcard only-kotlin" href="/examples/kotlin-ktor-graalvm/">
     <div class="tt">Storm Movies · Ktor · GraalVM<span class="arrow">→</span></div>
     <div class="td">The Ktor movie browser as a native image: storm-core ships a GraalVM feature that registers entities and repositories from the compile-time type index, so the data layer needs no native configuration at all. Extended into Moviedome, running live at moviedome.org.</div>
-    <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>GraalVM</span><span>Live</span></div>
+    <div class="tm"><span>Kotlin</span><span>Ktor 3</span><span>GraalVM</span><span>PostgreSQL</span><span>Live</span></div>
   </a>
   <a class="tcard only-kotlin" href="/examples/kotlin-spring-boot-graalvm/">
     <div class="tt">Storm Movies · Kotlin + Spring Boot 4 · GraalVM<span class="arrow">→</span></div>
     <div class="td">The Spring Boot movie browser as a native image: entities and scanned repositories registered automatically through Storm's Spring AOT hints, startup around a quarter of a second, and the full Playwright suite running against the native binary.</div>
-    <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span><span>GraalVM</span></div>
+    <div class="tm"><span>Kotlin</span><span>Spring Boot 4</span><span>GraalVM</span><span>PostgreSQL</span></div>
   </a>
   <a class="tcard only-java" href="/examples/java-spring-boot-graalvm/">
     <div class="tt">Storm Movies · Java + Spring Boot 4 · GraalVM<span class="arrow">→</span></div>
     <div class="td">The Java movie browser as a native image: entities, scanned repositories and the result records its queries select into registered by Storm, startup in about a quarter of a second, and one small class for the hints the web stack needs.</div>
-    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>GraalVM</span></div>
+    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>GraalVM</span><span>PostgreSQL</span></div>
   </a>
 </div>
 

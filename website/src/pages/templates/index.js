@@ -45,7 +45,7 @@ ${navHtml('templates')}
   <a class="tcard only-java" href="/templates/java-spring-boot-maven/">
     <div class="tt">Starter template · Java + Spring Boot · Maven<span class="arrow">→</span></div>
     <div class="td">The Java template built with Maven instead of Gradle: the Storm BOM in the pom, the metamodel processor and the compiler plugin on the annotation processor path, and the same slice and tests.</div>
-    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>Maven</span></div>
+    <div class="tm"><span>Java 21</span><span>Spring Boot 4</span><span>Maven</span><span>H2 or PostgreSQL</span></div>
   </a>
 </div>
 
