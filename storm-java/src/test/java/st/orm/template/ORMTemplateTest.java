@@ -1471,7 +1471,10 @@ public class ORMTemplateTest {
 
     @Test
     public void testValidateSchemaOrThrowNoArgs() {
-        assertDoesNotThrow(() -> orm.validateSchemaOrThrow());
+        // Without arguments every entity on the class path is validated, the tutorial's among them; the test schema
+        // has no tables for those.
+        var exception = assertThrows(PersistenceException.class, () -> orm.validateSchemaOrThrow());
+        assertTrue(exception.getMessage().contains("Table 'user_role' not found"), exception.getMessage());
     }
 
     // ORMTemplate - loadSchema
