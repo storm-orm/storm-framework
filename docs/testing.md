@@ -186,7 +186,7 @@ class ItemRepositoryTest {
 
     @Test
     void shouldInsertAndRetrieve(ORMTemplate orm) {
-        orm.entity(Item.class).insert(new Item(0, "NewItem"));
+        orm.entity(Item.class).insert(Item_.builder().name("NewItem").build());
 
         var items = orm.entity(Item.class).findAll();
         assertEquals(4, items.size());
@@ -612,7 +612,10 @@ fun `bulk insert should use single statement`(orm: ORMTemplate, capture: SqlCapt
 ```java
 @Test
 void bulkInsertShouldUseSingleStatement(ORMTemplate orm, SqlCapture capture) {
-    var items = List.of(new Item(0, "A"), new Item(0, "B"), new Item(0, "C"));
+    var items = List.of(
+        Item_.builder().name("A").build(),
+        Item_.builder().name("B").build(),
+        Item_.builder().name("C").build());
     capture.record(() -> orm.entity(Item.class).insertAll(items));
 
     assertEquals(1, capture.count(Operation.INSERT));
@@ -665,7 +668,7 @@ class QueryCountTest {
 
     @Test
     void insertShouldGenerateOneStatement(ORMTemplate orm, SqlCapture capture) {
-        capture.record(() -> orm.entity(Item.class).insert(new Item(0, "Test")));
+        capture.record(() -> orm.entity(Item.class).insert(Item_.builder().name("Test").build()));
         assertEquals(1, capture.count(Operation.INSERT));
     }
 

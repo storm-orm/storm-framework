@@ -3,7 +3,7 @@ import {
   TutorialPage, navHtml, FOOT_HTML, editor,
   K, T, S, C, F, N, A, P, QK, QQ, QC, javaSnippet,
 } from '../../components/tutorial/tutorialTheme';
-import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/Upserts.java?raw';
+import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/upserts/Upserts.java?raw';
 
 // Tutorial: upserts, JPA vs Storm. Storm facts verified against
 // OnConflictEntityRepositoryImpl, MergeEntityRepositoryImpl, MySQLEntityRepositoryImpl

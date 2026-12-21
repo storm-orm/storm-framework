@@ -111,13 +111,16 @@ orm.entity(User::class).delete().unsafe().executeUpdate()
 </TabItem>
 <TabItem value="java" label="Java">
 
-Java CRUD operations use the fluent builder pattern. Since Java records are immutable, updates require constructing a new record instance with the changed field values.
+Java CRUD operations use the fluent builder pattern. Since Java records are immutable, an update passes a new record; the generated `User_.builder(user)` copies the record and changes only the fields you set.
 
 ```java
 // Insert
-User user = userRepository.insertAndFetch(new User(
-    null, "alice@example.com", "Alice", LocalDate.of(1990, 5, 15), city
-));
+User user = userRepository.insertAndFetch(User_.builder()
+    .email("alice@example.com")
+    .name("Alice")
+    .birthDate(LocalDate.of(1990, 5, 15))
+    .city(city)
+    .build());
 
 // Read
 Optional<User> found = userRepository.select()
@@ -129,9 +132,7 @@ List<User> all = userRepository.select()
     .getResultList();
 
 // Update
-userRepository.update(new User(
-    user.id(), "alice@example.com", "Alice Johnson", user.birthDate(), user.city()
-));
+userRepository.update(User_.builder(user).name("Alice Johnson").build());
 
 // Remove
 userRepository.remove(user);

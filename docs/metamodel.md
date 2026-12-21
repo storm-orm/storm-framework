@@ -776,7 +776,7 @@ val countryName = User_.city.country.name.getValue(user)  // "United States"
 <TabItem value="java" label="Java">
 
 ```java
-var user = new User(1, "alice@example.com", "Alice", someCity);
+var user = User_.builder().id(1).email("alice@example.com").name("Alice").city(someCity).build();
 
 // Extract the email value from the user record
 Object email = User_.email.getValue(user);  // "alice@example.com"

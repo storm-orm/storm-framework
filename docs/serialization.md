@@ -158,7 +158,7 @@ Because `PetType` has no `Ref` fields, the default kotlinx.serialization behavio
 ```java
 record PetType(@PK Integer id, String name) implements Entity<Integer> {}
 
-PetType petType = new PetType(1, "cat");
+PetType petType = PetType_.builder().id(1).name("cat").build();
 ObjectMapper mapper = new ObjectMapper();
 String json = mapper.writeValueAsString(petType);
 // {"id":1,"name":"cat"}

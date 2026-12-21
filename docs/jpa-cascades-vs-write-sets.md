@@ -147,10 +147,10 @@ orm.writeSet().insert(wolfie, rex, visit)
 <TabItem value="java" label="Java">
 
 ```java
-var owner = new Owner(0, "Alice", "Bond");
-var wolfie = new Pet(0, "Wolfie", birthDate, owner);
-var rex = new Pet(0, "Rex", birthDate, owner);
-var visit = new Visit(0, today, "Check-up", wolfie);
+var owner = Owner_.builder().firstName("Alice").lastName("Bond").build();
+var wolfie = Pet_.builder().name("Wolfie").birthDate(birthDate).owner(owner).build();
+var rex = Pet_.builder().name("Rex").birthDate(birthDate).owner(owner).build();
+var visit = Visit_.builder().visitDate(today).description("Check-up").pet(wolfie).build();
 
 orm.writeSet().insert(wolfie, rex, visit);
 ```

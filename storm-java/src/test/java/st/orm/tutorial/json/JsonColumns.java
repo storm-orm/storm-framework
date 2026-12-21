@@ -61,8 +61,11 @@ class JsonColumns {
     void basic(ORMTemplate orm) {
         // snippet: basic-use
         // Written as JSON, read back as a Map
-        var owner = orm.entity(Owner.class).insertAndFetch(new Owner(
-            null, "Betty", "Davis", Map.of("reminders", "email", "locale", "en")));
+        var owner = orm.entity(Owner.class).insertAndFetch(Owner_.builder()
+            .firstName("Betty")
+            .lastName("Davis")
+            .preferences(Map.of("reminders", "email", "locale", "en"))
+            .build());
         // end
     }
 }

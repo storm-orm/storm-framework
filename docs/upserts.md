@@ -66,8 +66,10 @@ record Country(@PK(generation = NONE) String code,  // Assigned by the source
                String name
 ) implements Entity<String> {}
 
-orm.entity(Country.class).upsert(new Country("NL", "Netherlands"));
+orm.entity(Country.class).upsert(Country_.builder().code("NL").name("Netherlands").build());
 ```
+
+The metamodel processor generates `Country_.builder()`, which sets components by name.
 
 If a country with code `NL` exists, its name is updated. Otherwise, a new country is inserted.
 
@@ -76,19 +78,8 @@ If a country with code `NL` exists, its name is updated. Otherwise, a new countr
 When you need the resulting entity with all database-generated values (such as default column values), use `upsertAndFetch`. This performs the upsert and returns the complete entity as it exists in the database after the operation. In Kotlin, `orm upsert` returns the entity by default, but the Java API separates `upsert` (void) from `upsertAndFetch` (returns entity) for clarity.
 
 ```java
-Country country = orm.entity(Country.class).upsertAndFetch(new Country("NL", "Netherlands"));
-```
-
-### With the Generated Builder
-
-The metamodel processor generates a builder for each entity on its metamodel. It sets components by name, which reads better than positional constructor arguments when an entity has many fields.
-
-```java
-Country country = orm.entity(Country.class).upsertAndFetch(Country_.builder()
-    .code("NL")
-    .name("Netherlands")
-    .build()
-);
+Country country = orm.entity(Country.class).upsertAndFetch(
+    Country_.builder().code("NL").name("Netherlands").build());
 ```
 
 ### Batch Upsert
@@ -97,8 +88,8 @@ Batch upserts process a list of entities in a single batched operation, combinin
 
 ```java
 List<Country> countries = List.of(
-    new Country("NL", "Netherlands"),
-    new Country("BE", "Belgium")
+    Country_.builder().code("NL").name("Netherlands").build(),
+    Country_.builder().code("BE").name("Belgium").build()
 );
 
 orm.entity(Country.class).upsert(countries);
@@ -111,8 +102,8 @@ Upserts participate in transactions like any other Storm operation. Wrap several
 ```java
 var countries = orm.entity(Country.class);
 transaction(tx -> {
-    countries.upsert(new Country("NL", "Netherlands"));
-    countries.upsert(new Country("BE", "Belgium"));
+    countries.upsert(Country_.builder().code("NL").name("Netherlands").build());
+    countries.upsert(Country_.builder().code("BE").name("Belgium").build());
     return null;
 });
 ```
@@ -218,7 +209,7 @@ fun saveCountry(code: String, name: String): Country {
 
 ```java
 Country saveCountry(String code, String name) {
-    return orm.entity(Country.class).upsertAndFetch(new Country(code, name));
+    return orm.entity(Country.class).upsertAndFetch(Country_.builder().code(code).name(name).build());
 }
 ```
 
@@ -247,7 +238,7 @@ fun syncCountriesFromExternalSource(externalCountries: List<ExternalCountry>) {
 ```java
 void syncCountriesFromExternalSource(List<ExternalCountry> externalCountries) {
     List<Country> countries = externalCountries.stream()
-        .map(external -> new Country(external.isoCode(), external.name()))
+        .map(external -> Country_.builder().code(external.isoCode()).name(external.name()).build())
         .toList();
     orm.entity(Country.class).upsert(countries);
 }
@@ -280,7 +271,7 @@ record Setting(@PK(generation = NONE) String key,
                String value
 ) implements Entity<String> {}
 
-orm.entity(Setting.class).upsert(new Setting("theme", "dark"));
+orm.entity(Setting.class).upsert(Setting_.builder().key("theme").value("dark").build());
 ```
 
 </TabItem>

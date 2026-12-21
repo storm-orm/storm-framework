@@ -444,7 +444,7 @@ for (var pet : all) {
 pets.insert(Cat_.builder().name("Bella").indoor(true).build());
 
 // Update
-pets.update(new Cat(1, "Sir Whiskers", true));
+pets.update(Cat_.builder().id(1).name("Sir Whiskers").indoor(true).build());
 
 // Remove
 pets.remove(somePet);
@@ -874,7 +874,7 @@ var all = pets.select().getResultList();
 pets.insert(Cat_.builder().name("Bella").indoor(true).build());
 
 // Update a Cat - updates both base and extension tables
-pets.update(new Cat(1, "Sir Whiskers", true));
+pets.update(Cat_.builder().id(1).name("Sir Whiskers").indoor(true).build());
 
 // Remove - deletes from extension table first, then base table
 pets.remove(somePet);
@@ -1045,7 +1045,7 @@ pets.update(Dog(id = existingCatId, name = "Rex", weight = 30))
 
 ```java
 // Convert a Cat to a Dog (same ID, different subtype)
-pets.update(new Dog(existingCatId, "Rex", 30));
+pets.update(Dog_.builder().id(existingCatId).name("Rex").weight(30).build());
 ```
 
 </TabItem>
