@@ -17,6 +17,14 @@ const DESC =
 // hub reads top to bottom in series order, starting from the origin post.
 const POSTS = [
   {
+    slug: 'keep-it-simple-search',
+    date: 'October 20, 2026',
+    tag: 'Feature',
+    title: 'K.I.S.S.: keep it simple, search',
+    blurb:
+      'You remember two things about a movie: Sergio Leone directed it, and the word ugly is somewhere in the title. You type ugly leone and find it. How much code should that take? One line, on the database you already have.',
+  },
+  {
     slug: 'mapping-not-management',
     date: 'July 24, 2026',
     tag: 'Opinion',
