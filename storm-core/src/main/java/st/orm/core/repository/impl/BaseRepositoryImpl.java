@@ -500,33 +500,6 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
         return null;
     }
 
-    /**
-     * Retrieves an entity by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the entity matching the given ref value, or empty if none exists.
-     * @param <V> the type of the referenced entity.
-     * @throws PersistenceException if the retrieval operation fails due to underlying database issues.
-     */
-    public <V extends Data> Optional<E> findByRef(Metamodel.Key<E, V> key, Ref<V> value) {
-        return select().where(key, value).getOptionalResult();
-    }
-
-    /**
-     * Retrieves an entity by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the entity matching the given ref value.
-     * @param <V> the type of the referenced entity.
-     * @throws NoResultException if no entity is found matching the given ref value.
-     * @throws PersistenceException if the retrieval operation fails due to underlying database issues.
-     */
-    public <V extends Data> E getByRef(Metamodel.Key<E, V> key, Ref<V> value) {
-        return select().where(key, value).getSingleResult();
-    }
-
     // List based methods.
 
     /**

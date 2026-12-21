@@ -32,6 +32,7 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -42,8 +43,8 @@ import st.orm.repository.EntityRepository;
 
 /**
  * A fetching stream write with a batch size executes one batch per that many entities, for a batch size above the
- * default of 1000 as below it, before it fetches. The writes run against a data source that counts the batches its
- * prepared statements execute.
+ * default of 1000 as below it, before it fetches; without a batch size it executes one batch per 1000 entities. The
+ * writes run against a data source that counts the batches its prepared statements execute.
  */
 class StreamBatchSizeTest {
 
@@ -51,6 +52,7 @@ class StreamBatchSizeTest {
     public record StreamItem(@PK Integer id, String name) implements Entity<Integer> {}
 
     private static final int ROWS = 2500;
+    private static final int DEFAULT_BATCH_SIZE = 1000;
 
     private final AtomicInteger batches = new AtomicInteger();
     private EntityRepository<StreamItem, Integer> items;
@@ -156,6 +158,45 @@ class StreamBatchSizeTest {
         var existing = existingItems();
         var upserted = assertBatches(batchSize, () -> items.upsertAndFetch(
                 existing.stream().map(item -> new StreamItem(item.id(), "upserted")), batchSize));
+        assertEquals(ROWS, upserted.size());
+        assertTrue(upserted.stream().allMatch(item -> item.name().equals("upserted")));
+    }
+
+    @Test
+    void insertAndFetchIdsWithoutABatchSizeTakesTheDefault() {
+        var ids = assertBatches(DEFAULT_BATCH_SIZE, () -> items.insertAndFetchIds(newItems().stream()));
+        assertEquals(ROWS, new HashSet<>(ids).size());
+    }
+
+    @Test
+    void insertAndFetchWithoutABatchSizeTakesTheDefault() {
+        var inserted = assertBatches(DEFAULT_BATCH_SIZE, () -> items.insertAndFetch(newItems().stream()));
+        assertEquals(ROWS, inserted.size());
+        assertTrue(inserted.stream().allMatch(item -> item.id() != null));
+    }
+
+    @Test
+    void updateAndFetchWithoutABatchSizeTakesTheDefault() {
+        var existing = existingItems();
+        var updated = assertBatches(DEFAULT_BATCH_SIZE, () -> items.updateAndFetch(
+                existing.stream().map(item -> new StreamItem(item.id(), "updated"))));
+        assertEquals(ROWS, updated.size());
+        assertTrue(updated.stream().allMatch(item -> item.name().equals("updated")));
+    }
+
+    @Test
+    void upsertAndFetchIdsWithoutABatchSizeTakesTheDefault() {
+        var existing = existingItems();
+        var ids = assertBatches(DEFAULT_BATCH_SIZE, () -> items.upsertAndFetchIds(
+                existing.stream().map(item -> new StreamItem(item.id(), "upserted"))));
+        assertEquals(new HashSet<>(existing.stream().map(StreamItem::id).toList()), new HashSet<>(ids));
+    }
+
+    @Test
+    void upsertAndFetchWithoutABatchSizeTakesTheDefault() {
+        var existing = existingItems();
+        var upserted = assertBatches(DEFAULT_BATCH_SIZE, () -> items.upsertAndFetch(
+                existing.stream().map(item -> new StreamItem(item.id(), "upserted"))));
         assertEquals(ROWS, upserted.size());
         assertTrue(upserted.stream().allMatch(item -> item.name().equals("upserted")));
     }

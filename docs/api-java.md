@@ -86,7 +86,7 @@ The Java and Kotlin APIs offer the same capabilities, and a page with Kotlin and
 | Predicate inside a query | `whereBuilder { ... }` | `where(it -> it.where(...))` |
 | Assign `NULL` in an update | `set(field, null)` | `setNull(field)`; `set(field, null)` is ambiguous between the overloads |
 | Lazy results | `Flow`, closed when it completes | `Stream`, closed by the caller with try-with-resources |
-| Fetching writes from a stream | `insertAndFetch(Flow)` returns a `Flow` | `insertAndFetch(Stream, batchSize)` returns a `List` |
+| Fetching writes from a stream | `insertAndFetch(Flow)` returns a `Flow` | `insertAndFetch(Stream)` returns a `List` |
 | Transactions | `transaction { }`, with named arguments; also in coroutines | `transaction(tx -> { ... })`, with a `TransactionOptions` record |
 | Global transaction defaults | `setGlobalTransactionOptions(isolation = ...)` | `setGlobalTransactionOptions(TransactionOptions.defaults().withIsolation(...))` |
 | A template | a lambda, `{ "... $value" }`, or `sql { }` as a value | `sql("... ${value}")` |

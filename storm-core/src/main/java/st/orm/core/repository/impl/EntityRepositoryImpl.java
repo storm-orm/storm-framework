@@ -1314,6 +1314,24 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     }
 
     /**
+     * Inserts a stream of entities into the database in batches of the default size and returns the primary keys of
+     * the inserted entities.
+     *
+     * <p>The stream is consumed batch by batch: each batch is inserted as it is read from the stream. The keys come
+     * back in the order of the entities.</p>
+     *
+     * @param entities the entities to insert. Each entity must not be null and must conform to the model constraints.
+     * @return the primary keys of the inserted entities, in the order of the entities.
+     * @throws PersistenceException if the insert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    @Override
+    public List<ID> insertAndFetchIds(Stream<E> entities) {
+        return insertAndFetchIds(entities, defaultBatchSize);
+    }
+
+    /**
      * Inserts a stream of entities into the database in batches of the given size and returns the primary keys of
      * the inserted entities.
      *
@@ -1500,6 +1518,25 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     }
 
     /**
+     * Inserts a stream of entities into the database in batches of the default size and returns the inserted entities
+     * as they exist in the database.
+     *
+     * <p>The stream is consumed batch by batch: each batch is inserted as it is read from the stream. The entities are
+     * fetched once the last batch is inserted, so the returned entities include the state the database applied
+     * during the insert, such as primary keys, default values or triggers.</p>
+     *
+     * @param entities the entities to insert. Each entity must not be null and must conform to the model constraints.
+     * @return the inserted entities as they exist in the database.
+     * @throws PersistenceException if the insert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    @Override
+    public List<E> insertAndFetch(Stream<E> entities) {
+        return insertAndFetch(entities, defaultBatchSize);
+    }
+
+    /**
      * Inserts a stream of entities into the database in batches of the given size and returns the inserted entities
      * as they exist in the database.
      *
@@ -1554,6 +1591,27 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     @Override
     public List<E> updateAndFetch(Iterable<E> entities) {
         return updateAndFetch(toStream(entities), defaultBatchSize);
+    }
+
+    /**
+     * Updates a stream of entities in the database in batches of the default size and returns the updated entities as
+     * they exist in the database.
+     *
+     * <p>The stream is consumed batch by batch: each batch is updated as it is read from the stream. The entities are
+     * fetched once the last batch is updated, so the returned entities reflect the state the database applied during
+     * the update, such as versions or timestamps. The order of the returned entities is not guaranteed to match the
+     * order of the stream.</p>
+     *
+     * @param entities the entities to update. Each entity must not be null, must already exist in the database, and
+     *                 must conform to the model constraints.
+     * @return the updated entities as they exist in the database.
+     * @throws PersistenceException if the update fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    @Override
+    public List<E> updateAndFetch(Stream<E> entities) {
+        return updateAndFetch(entities, defaultBatchSize);
     }
 
     /**
@@ -1622,6 +1680,25 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     @Override
     public List<ID> upsertAndFetchIds(Iterable<E> entities) {
         return upsertAndFetchIds(toStream(entities), defaultBatchSize);
+    }
+
+    /**
+     * Inserts or updates a stream of entities in the database in batches of the default size and returns the primary
+     * keys of the upserted entities.
+     *
+     * <p>The stream is consumed batch by batch: each batch is upserted as it is read from the stream. The order of the
+     * returned keys is not guaranteed to match the order of the stream.</p>
+     *
+     * @param entities the entities to insert or update. Each entity must not be null and must contain valid data for
+     *                 insertion or update.
+     * @return the primary keys of the upserted entities.
+     * @throws PersistenceException if the upsert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    @Override
+    public List<ID> upsertAndFetchIds(Stream<E> entities) {
+        return upsertAndFetchIds(entities, defaultBatchSize);
     }
 
     /**
@@ -1720,6 +1797,27 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     @Override
     public List<E> upsertAndFetch(Iterable<E> entities) {
         return upsertAndFetch(toStream(entities), defaultBatchSize);
+    }
+
+    /**
+     * Inserts or updates a stream of entities in the database in batches of the default size and returns the upserted
+     * entities as they exist in the database.
+     *
+     * <p>The stream is consumed batch by batch: each batch is upserted as it is read from the stream. The entities are
+     * fetched once the last batch is upserted, so the returned entities reflect the state the database applied during
+     * the upsert, such as generated primary keys, versions or default values. The order of the returned entities is
+     * not guaranteed to match the order of the stream.</p>
+     *
+     * @param entities the entities to insert or update. Each entity must not be null and must contain valid data for
+     *                 insertion or update.
+     * @return the upserted entities as they exist in the database.
+     * @throws PersistenceException if the upsert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    @Override
+    public List<E> upsertAndFetch(Stream<E> entities) {
+        return upsertAndFetch(entities, defaultBatchSize);
     }
 
     /**

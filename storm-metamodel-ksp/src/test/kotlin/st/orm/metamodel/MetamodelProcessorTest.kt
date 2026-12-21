@@ -671,6 +671,91 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a unique foreign key is a key`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.FK
+            import st.orm.PK
+            import st.orm.UK
+
+            data class Country(@PK val id: Int = 0, val name: String) : Entity<Int>
+
+            data class Capital(
+                @PK val id: Int = 0,
+                @UK @FK val country: Country,
+                @FK val region: Country,
+                @Suppress("storm.nullable-unique-key") @UK @FK val former: Country?,
+            ) : Entity<Int>
+            """.trimIndent(),
+        )
+        val metamodelInterface = compilation.generatedSource("Capital_.kt")
+        assertTrue("val country: CountryMetamodel.Unique<Capital>" in metamodelInterface) {
+            "a unique foreign key reads as the key variant:\n$metamodelInterface"
+        }
+        assertTrue("val region: CountryMetamodel<Capital>" in metamodelInterface) {
+            "a foreign key that is not unique is not a key:\n$metamodelInterface"
+        }
+        assertTrue("val former: CountryNullableMetamodel.Unique<Capital>" in metamodelInterface) {
+            "a nullable unique foreign key reads as the key variant of the nullable chain:\n$metamodelInterface"
+        }
+        val countryMetamodel = compilation.generatedSource("CountryMetamodel.kt")
+        assertTrue("class Unique<T : st.orm.Data>(" in countryMetamodel) {
+            "the metamodel of an entity carries its key variant:\n$countryMetamodel"
+        }
+    }
+
+    @Test
+    fun `a nullable unique foreign key warns`() {
+        val messages = compileForMessages(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.FK
+            import st.orm.PK
+            import st.orm.UK
+
+            data class Country(@PK val id: Int = 0, val name: String) : Entity<Int>
+
+            data class Capital(@PK val id: Int = 0, @UK @FK val country: Country?) : Entity<Int>
+            """,
+        )
+        assertTrue("Unique key field 'country' is nullable" in messages) { messages }
+    }
+
+    @Test
+    fun `a unique foreign key of a sealed entity is a key`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Discriminator
+            import st.orm.Entity
+            import st.orm.FK
+            import st.orm.PK
+            import st.orm.UK
+
+            data class Pet(@PK val id: Int, val name: String) : Entity<Int>
+
+            @Discriminator
+            sealed interface Treatment : Entity<Int> {
+                val id: Int
+                val pet: Pet
+            }
+
+            data class Checkup(@PK override val id: Int, @UK @FK override val pet: Pet, val notes: String) : Treatment
+            """.trimIndent(),
+        )
+        val metamodelInterface = compilation.generatedSource("Treatment_.kt")
+        assertTrue("val pet: PetMetamodel.Unique<Treatment>" in metamodelInterface) {
+            "a unique foreign key of the subtypes reads as the key variant:\n$metamodelInterface"
+        }
+    }
+
+    @Test
     fun `a nullable unique key warns`() {
         val messages = compileForMessages(
             """

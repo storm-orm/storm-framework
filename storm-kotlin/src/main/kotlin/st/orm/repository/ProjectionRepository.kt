@@ -304,27 +304,6 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      */
     public fun <V : Any> getBy(key: Metamodel.Key<P, V>, value: V): P
 
-    /**
-     * Retrieves a projection by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the projection matching the given ref value, or null if none exists.
-     * @since 1.9
-     */
-    public fun <V : Data> findByRef(key: Metamodel.Key<P, V>, value: Ref<V>): P?
-
-    /**
-     * Retrieves a projection by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the projection matching the given ref value.
-     * @throws st.orm.NoResultException if no projection is found matching the given ref value.
-     * @since 1.9
-     */
-    public fun <V : Data> getByRef(key: Metamodel.Key<P, V>, value: Ref<V>): P
-
     // List based methods.
 
     /**

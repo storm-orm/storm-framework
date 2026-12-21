@@ -232,16 +232,6 @@ public final class EntityRepositoryImpl<E extends Entity<ID>, ID> implements Ent
         return core.getBy(key, value);
     }
 
-    @Override
-    public <V extends Data> Optional<E> findByRef(Metamodel.Key<E, V> key, Ref<V> value) {
-        return core.findByRef(key, value);
-    }
-
-    @Override
-    public <V extends Data> E getByRef(Metamodel.Key<E, V> key, Ref<V> value) {
-        return core.getByRef(key, value);
-    }
-
     // Page methods.
 
     @Override
@@ -405,8 +395,18 @@ public final class EntityRepositoryImpl<E extends Entity<ID>, ID> implements Ent
     }
 
     @Override
+    public List<ID> insertAndFetchIds(Stream<E> entities) {
+        return core.insertAndFetchIds(entities);
+    }
+
+    @Override
     public List<ID> insertAndFetchIds(Stream<E> entities, int batchSize) {
         return core.insertAndFetchIds(entities, batchSize);
+    }
+
+    @Override
+    public List<E> insertAndFetch(Stream<E> entities) {
+        return core.insertAndFetch(entities);
     }
 
     @Override
@@ -425,6 +425,11 @@ public final class EntityRepositoryImpl<E extends Entity<ID>, ID> implements Ent
     }
 
     @Override
+    public List<E> updateAndFetch(Stream<E> entities) {
+        return core.updateAndFetch(entities);
+    }
+
+    @Override
     public List<E> updateAndFetch(Stream<E> entities, int batchSize) {
         return core.updateAndFetch(entities, batchSize);
     }
@@ -440,8 +445,18 @@ public final class EntityRepositoryImpl<E extends Entity<ID>, ID> implements Ent
     }
 
     @Override
+    public List<ID> upsertAndFetchIds(Stream<E> entities) {
+        return core.upsertAndFetchIds(entities);
+    }
+
+    @Override
     public List<ID> upsertAndFetchIds(Stream<E> entities, int batchSize) {
         return core.upsertAndFetchIds(entities, batchSize);
+    }
+
+    @Override
+    public List<E> upsertAndFetch(Stream<E> entities) {
+        return core.upsertAndFetch(entities);
     }
 
     @Override

@@ -1326,19 +1326,19 @@ internal open class EntityRepositoryTest(
     }
 
     @Test
-    fun `findByRef with Metamodel Key should return matching entity`() {
+    fun `findBy with a ref on a Metamodel Key should return matching entity`() {
         val repo = orm.entity(Owner::class)
         val cityKey = metamodel<Owner, City>(repo.model, "city_id").key()
-        val owner = repo.findByRef(cityKey, Ref.of(City::class.java, 1))
+        val owner = repo.findBy(cityKey, Ref.of(City::class.java, 1))
         owner.shouldNotBeNull()
         owner.firstName shouldBe "Betty"
     }
 
     @Test
-    fun `getByRef with Metamodel Key should return matching entity`() {
+    fun `getBy with a ref on a Metamodel Key should return matching entity`() {
         val repo = orm.entity(Owner::class)
         val cityKey = metamodel<Owner, City>(repo.model, "city_id").key()
-        val owner = repo.getByRef(cityKey, Ref.of(City::class.java, 1))
+        val owner = repo.getBy(cityKey, Ref.of(City::class.java, 1))
         owner.firstName shouldBe "Betty"
     }
 

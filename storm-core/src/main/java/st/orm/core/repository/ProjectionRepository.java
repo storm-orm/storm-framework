@@ -272,31 +272,6 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
     <V> P getBy(Metamodel.Key<P, V> key, V value);
 
     /**
-     * Retrieves a projection by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the projection matching the given ref value, or empty if none exists.
-     * @param <V> the type of the referenced entity.
-     * @throws PersistenceException if the retrieval operation fails due to underlying database issues.
-     * @since 1.9
-     */
-    <V extends Data> Optional<P> findByRef(Metamodel.Key<P, V> key, Ref<V> value);
-
-    /**
-     * Retrieves a projection by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the projection matching the given ref value.
-     * @param <V> the type of the referenced entity.
-     * @throws NoResultException if no projection is found matching the given ref value.
-     * @throws PersistenceException if the retrieval operation fails due to underlying database issues.
-     * @since 1.9
-     */
-    <V extends Data> P getByRef(Metamodel.Key<P, V> key, Ref<V> value);
-
-    /**
      * Returns a page of projections using offset-based pagination.
      *
      * <p>This method executes a query with OFFSET and LIMIT to fetch the content for the requested page and, when

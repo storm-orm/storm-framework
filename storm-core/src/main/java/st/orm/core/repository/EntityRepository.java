@@ -677,31 +677,6 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
     <V> E getBy(Metamodel.Key<E, V> key, V value);
 
     /**
-     * Retrieves an entity by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the entity matching the given ref value, or empty if none exists.
-     * @param <V> the type of the referenced entity.
-     * @throws PersistenceException if the retrieval operation fails due to underlying database issues.
-     * @since 1.9
-     */
-    <V extends Data> Optional<E> findByRef(Metamodel.Key<E, V> key, Ref<V> value);
-
-    /**
-     * Retrieves an entity by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the entity matching the given ref value.
-     * @param <V> the type of the referenced entity.
-     * @throws NoResultException if no entity is found matching the given ref value.
-     * @throws PersistenceException if the retrieval operation fails due to underlying database issues.
-     * @since 1.9
-     */
-    <V extends Data> E getByRef(Metamodel.Key<E, V> key, Ref<V> value);
-
-    /**
      * Returns a page of entities using offset-based pagination.
      *
      * <p>This method executes a query with OFFSET and LIMIT to fetch the content for the requested page and, when
@@ -1306,6 +1281,21 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
     void insert(Stream<E> entities, int batchSize, boolean ignoreAutoGenerate);
 
     /**
+     * Inserts a stream of entities into the database in batches of the default size and returns the primary keys of
+     * the inserted entities.
+     *
+     * <p>The stream is consumed batch by batch: each batch is inserted as it is read from the stream. The keys come
+     * back in the order of the entities.</p>
+     *
+     * @param entities the entities to insert. Each entity must not be null and must conform to the model constraints.
+     * @return the primary keys of the inserted entities, in the order of the entities.
+     * @throws PersistenceException if the insert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    List<ID> insertAndFetchIds(Stream<E> entities);
+
+    /**
      * Inserts a stream of entities into the database in batches of the given size and returns the primary keys of
      * the inserted entities.
      *
@@ -1320,6 +1310,22 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.16
      */
     List<ID> insertAndFetchIds(Stream<E> entities, int batchSize);
+
+    /**
+     * Inserts a stream of entities into the database in batches of the default size and returns the inserted entities
+     * as they exist in the database.
+     *
+     * <p>The stream is consumed batch by batch: each batch is inserted as it is read from the stream. The entities are
+     * fetched once the last batch is inserted, so the returned entities include the state the database applied
+     * during the insert, such as primary keys, default values or triggers.</p>
+     *
+     * @param entities the entities to insert. Each entity must not be null and must conform to the model constraints.
+     * @return the inserted entities as they exist in the database.
+     * @throws PersistenceException if the insert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    List<E> insertAndFetch(Stream<E> entities);
 
     /**
      * Inserts a stream of entities into the database in batches of the given size and returns the inserted entities
@@ -1367,6 +1373,24 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      *                              constraints, connectivity issues, or if any entity in the stream is null.
      */
     void update(Stream<E> entities, int batchSize);
+
+    /**
+     * Updates a stream of entities in the database in batches of the default size and returns the updated entities as
+     * they exist in the database.
+     *
+     * <p>The stream is consumed batch by batch: each batch is updated as it is read from the stream. The entities are
+     * fetched once the last batch is updated, so the returned entities reflect the state the database applied during
+     * the update, such as versions or timestamps. The order of the returned entities is not guaranteed to match the
+     * order of the stream.</p>
+     *
+     * @param entities the entities to update. Each entity must not be null, must already exist in the database, and
+     *                 must conform to the model constraints.
+     * @return the updated entities as they exist in the database.
+     * @throws PersistenceException if the update fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    List<E> updateAndFetch(Stream<E> entities);
 
     /**
      * Updates a stream of entities in the database in batches of the given size and returns the updated entities as
@@ -1421,6 +1445,22 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
     void upsert(Stream<E> entities, int batchSize);
 
     /**
+     * Inserts or updates a stream of entities in the database in batches of the default size and returns the primary
+     * keys of the upserted entities.
+     *
+     * <p>The stream is consumed batch by batch: each batch is upserted as it is read from the stream. The order of the
+     * returned keys is not guaranteed to match the order of the stream.</p>
+     *
+     * @param entities the entities to insert or update. Each entity must not be null and must contain valid data for
+     *                 insertion or update.
+     * @return the primary keys of the upserted entities.
+     * @throws PersistenceException if the upsert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    List<ID> upsertAndFetchIds(Stream<E> entities);
+
+    /**
      * Inserts or updates a stream of entities in the database in batches of the given size and returns the primary
      * keys of the upserted entities.
      *
@@ -1436,6 +1476,24 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.16
      */
     List<ID> upsertAndFetchIds(Stream<E> entities, int batchSize);
+
+    /**
+     * Inserts or updates a stream of entities in the database in batches of the default size and returns the upserted
+     * entities as they exist in the database.
+     *
+     * <p>The stream is consumed batch by batch: each batch is upserted as it is read from the stream. The entities are
+     * fetched once the last batch is upserted, so the returned entities reflect the state the database applied during
+     * the upsert, such as generated primary keys, versions or default values. The order of the returned entities is
+     * not guaranteed to match the order of the stream.</p>
+     *
+     * @param entities the entities to insert or update. Each entity must not be null and must contain valid data for
+     *                 insertion or update.
+     * @return the upserted entities as they exist in the database.
+     * @throws PersistenceException if the upsert fails due to database issues, such as connectivity problems,
+     *                              constraint violations, or invalid entity data.
+     * @since 1.17
+     */
+    List<E> upsertAndFetch(Stream<E> entities);
 
     /**
      * Inserts or updates a stream of entities in the database in batches of the given size and returns the upserted
