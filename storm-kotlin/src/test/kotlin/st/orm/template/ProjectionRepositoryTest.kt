@@ -1250,36 +1250,36 @@ internal open class ProjectionRepositoryTest(
     }
 
     @Test
-    fun `findByRef with Metamodel Key should return matching projection`() {
+    fun `findBy with a ref on a Metamodel Key should return matching projection`() {
         val repo = orm.projection(OwnerView::class)
         val cityKey = metamodel<OwnerView, City>(repo.model, "city_id").key()
-        val view = repo.findByRef(cityKey, Ref.of(City::class.java, 1))
+        val view = repo.findBy(cityKey, Ref.of(City::class.java, 1))
         view.shouldNotBeNull()
         view.firstName shouldBe "Betty"
     }
 
     @Test
-    fun `findByRef with Metamodel Key should return null when no match`() {
+    fun `findBy with a ref on a Metamodel Key should return null when no match`() {
         val repo = orm.projection(OwnerView::class)
         val cityKey = metamodel<OwnerView, City>(repo.model, "city_id").key()
-        val view = repo.findByRef(cityKey, Ref.of(City::class.java, 999))
+        val view = repo.findBy(cityKey, Ref.of(City::class.java, 999))
         view.shouldBeNull()
     }
 
     @Test
-    fun `getByRef with Metamodel Key should return matching projection`() {
+    fun `getBy with a ref on a Metamodel Key should return matching projection`() {
         val repo = orm.projection(OwnerView::class)
         val cityKey = metamodel<OwnerView, City>(repo.model, "city_id").key()
-        val view = repo.getByRef(cityKey, Ref.of(City::class.java, 1))
+        val view = repo.getBy(cityKey, Ref.of(City::class.java, 1))
         view.firstName shouldBe "Betty"
     }
 
     @Test
-    fun `getByRef with Metamodel Key should throw when no match`() {
+    fun `getBy with a ref on a Metamodel Key should throw when no match`() {
         val repo = orm.projection(OwnerView::class)
         val cityKey = metamodel<OwnerView, City>(repo.model, "city_id").key()
         assertThrows<NoResultException> {
-            repo.getByRef(cityKey, Ref.of(City::class.java, 999))
+            repo.getBy(cityKey, Ref.of(City::class.java, 999))
         }
     }
 

@@ -306,6 +306,93 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    void uniqueForeignKeyIsAKey() throws Exception {
+        Compilation compilation = compile("Capital.java", """
+                import jakarta.annotation.Nullable;
+                import st.orm.Entity;
+                import st.orm.FK;
+                import st.orm.PK;
+                import st.orm.UK;
+
+                public record Capital(@PK Integer id,
+                                      @UK @FK Country country,
+                                      @FK Country region,
+                                      @SuppressWarnings("storm.nullable-unique-key") @Nullable @UK @FK Country former)
+                        implements Entity<Integer> {}
+
+                record Country(@PK Integer id, String name) implements Entity<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String capitalInterface = compilation.generatedSource("Capital_.java");
+        assertTrue(capitalInterface.contains("CountryMetamodel.Unique<Capital> country"),
+                "a unique foreign key reads as the key variant:\n" + capitalInterface);
+        assertTrue(capitalInterface.contains("CountryMetamodel<Capital> region"),
+                "a foreign key that is not unique is not a key:\n" + capitalInterface);
+        assertTrue(capitalInterface.contains("CountryNullableMetamodel.Unique<Capital> former"),
+                "a nullable unique foreign key reads as the key variant of the nullable chain:\n" + capitalInterface);
+        String capitalMetamodel = compilation.generatedSource("CapitalMetamodel.java");
+        assertTrue(capitalMetamodel.contains("new CountryMetamodel.Unique<>(subPath, fieldBase + \"country\""),
+                "the unique foreign key is initialized as the key variant:\n" + capitalMetamodel);
+        String countryMetamodel = compilation.generatedSource("CountryMetamodel.java");
+        assertTrue(countryMetamodel.contains("public static final class Unique<T extends st.orm.Data> extends CountryMetamodel<T>"),
+                "the metamodel of an entity carries its key variant:\n" + countryMetamodel);
+        assertTrue(compilation.warnings().stream().noneMatch(warning -> warning.contains("Unique key field 'former'")),
+                "the suppressed nullable unique foreign key reports nothing:\n" + compilation.warnings());
+        assertTrue(Files.exists(compilation.classes().resolve("Capital_.class")),
+                "expected the generated metamodels to compile");
+    }
+
+    @Test
+    void reportsNullableUniqueForeignKeyOnce() throws Exception {
+        Compilation compilation = compile("Capital.java", """
+                import jakarta.annotation.Nullable;
+                import st.orm.Entity;
+                import st.orm.FK;
+                import st.orm.PK;
+                import st.orm.UK;
+
+                public record Capital(@PK Integer id, @Nullable @UK @FK Country country) implements Entity<Integer> {}
+
+                record Country(@PK Integer id, String name) implements Entity<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        long warnings = compilation.warnings().stream()
+                .filter(warning -> warning.contains("Unique key field 'country'"))
+                .count();
+        assertEquals(1, warnings, "both chain variants walk the field; the warning must print once:\n"
+                + compilation.warnings());
+    }
+
+    @Test
+    void uniqueForeignKeyOfASealedEntityIsAKey() throws Exception {
+        Compilation compilation = compile("Pet.java", """
+                import st.orm.Entity;
+                import st.orm.FK;
+                import st.orm.PK;
+                import st.orm.UK;
+
+                public sealed interface Pet extends Entity<Integer> permits Cat, Dog {
+                    Owner owner();
+                }
+
+                record Cat(@PK Integer id, @UK @FK Owner owner) implements Pet {}
+
+                record Dog(@PK Integer id, @UK @FK Owner owner) implements Pet {}
+
+                record Owner(@PK Integer id, String name) implements Entity<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String petInterface = compilation.generatedSource("Pet_.java");
+        assertTrue(petInterface.contains("OwnerMetamodel.Unique<Pet> owner"),
+                "a unique foreign key of the subtypes reads as the key variant:\n" + petInterface);
+        String petMetamodel = compilation.generatedSource("PetMetamodel.java");
+        assertTrue(petMetamodel.contains("new OwnerMetamodel.Unique<>("),
+                "the unique foreign key is initialized as the key variant:\n" + petMetamodel);
+        assertTrue(Files.exists(compilation.classes().resolve("Pet_.class")),
+                "expected the generated metamodels to compile");
+    }
+
+    @Test
     void reportsUniqueKeyNullabilityWarningOncePerRecord() throws Exception {
         Compilation compilation = compile("Account.java", """
                 import jakarta.annotation.Nullable;

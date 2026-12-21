@@ -137,10 +137,6 @@ internal class EntityRepositoryImpl<E, ID : Any>(
 
     override fun <V : Any> getBy(key: Metamodel.Key<E, V>, value: V): E = core.getBy(key, value)
 
-    override fun <V : Data> findByRef(key: Metamodel.Key<E, V>, value: Ref<V>): E? = core.findByRef(key, value).orElse(null)
-
-    override fun <V : Data> getByRef(key: Metamodel.Key<E, V>, value: Ref<V>): E = core.getByRef(key, value)
-
     override fun findAll(): List<E> = core.findAll()
 
     override fun findAllById(ids: Iterable<ID>): List<E> = core.findAllById(ids)

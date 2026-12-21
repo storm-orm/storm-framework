@@ -1314,6 +1314,16 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * @since 1.17
+     */
+    @Override
+    public List<ID> insertAndFetchIds(Stream<E> entities) {
+        return insertAndFetchIds(entities, defaultBatchSize);
+    }
+
+    /**
      * Inserts a stream of entities into the database in batches of the given size and returns the primary keys of
      * the inserted entities.
      *
@@ -1500,6 +1510,16 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * @since 1.17
+     */
+    @Override
+    public List<E> insertAndFetch(Stream<E> entities) {
+        return insertAndFetch(entities, defaultBatchSize);
+    }
+
+    /**
      * Inserts a stream of entities into the database in batches of the given size and returns the inserted entities
      * as they exist in the database.
      *
@@ -1554,6 +1574,16 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     @Override
     public List<E> updateAndFetch(Iterable<E> entities) {
         return updateAndFetch(toStream(entities), defaultBatchSize);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @since 1.17
+     */
+    @Override
+    public List<E> updateAndFetch(Stream<E> entities) {
+        return updateAndFetch(entities, defaultBatchSize);
     }
 
     /**
@@ -1622,6 +1652,16 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     @Override
     public List<ID> upsertAndFetchIds(Iterable<E> entities) {
         return upsertAndFetchIds(toStream(entities), defaultBatchSize);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @since 1.17
+     */
+    @Override
+    public List<ID> upsertAndFetchIds(Stream<E> entities) {
+        return upsertAndFetchIds(entities, defaultBatchSize);
     }
 
     /**
@@ -1720,6 +1760,16 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     @Override
     public List<E> upsertAndFetch(Iterable<E> entities) {
         return upsertAndFetch(toStream(entities), defaultBatchSize);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @since 1.17
+     */
+    @Override
+    public List<E> upsertAndFetch(Stream<E> entities) {
+        return upsertAndFetch(entities, defaultBatchSize);
     }
 
     /**

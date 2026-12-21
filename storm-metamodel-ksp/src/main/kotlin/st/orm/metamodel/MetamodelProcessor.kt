@@ -896,6 +896,12 @@ class MetamodelProcessor(
      */
     private fun isEffectivelyUniqueField(prop: KSPropertyDeclaration): Boolean = isUniqueField(prop)
 
+    /**
+     * Returns true if the property is a foreign key with a unique constraint, declared on an entity or projection: its
+     * metamodel is the `Unique` variant, which is a key.
+     */
+    private fun isUniqueForeignKey(classDeclaration: KSClassDeclaration, prop: KSPropertyDeclaration): Boolean = classDeclaration.implementsInterface(DATA) && isDataType(prop) && isEffectivelyUniqueField(prop)
+
     private fun isEffectivelyNullable(prop: KSPropertyDeclaration): Boolean {
         // PK fields are always non-null.
         if (isPrimaryKey(prop)) return false
@@ -1066,7 +1072,11 @@ class MetamodelProcessor(
                 if (referencedDecl != null) generateMetamodelArtifacts(referencedDecl, resolver)
 
                 val childMetaClass = if (propNullable) "${typeBaseName}NullableMetamodel" else "${typeBaseName}Metamodel"
-                val childMetaType = "$childMetaClass<$className>"
+                val childMetaType = if (isUniqueForeignKey(classDeclaration, prop)) {
+                    "$childMetaClass.Unique<$className>"
+                } else {
+                    "$childMetaClass<$className>"
+                }
                 builder.append("        /** Represents the $className.$fieldName record. */\n")
                 builder.append(
                     "        val $fieldRef: $childMetaType = " +
@@ -1124,7 +1134,8 @@ class MetamodelProcessor(
                 val typeBaseName = generatedTypeName(typeRef, packageName)
                 val childForceNullable = forceNullableChain || propNullable
                 val childType = if (childForceNullable) "${typeBaseName}NullableMetamodel" else "${typeBaseName}Metamodel"
-                builder.append("    val $fieldRef: $childType<T>\n")
+                val unique = if (isUniqueForeignKey(classDeclaration, prop)) ".Unique" else ""
+                builder.append("    val $fieldRef: $childType$unique<T>\n")
             } else if (isRefType(typeRef)) {
                 val typeBaseName = generatedTypeName(typeRef, packageName)
                 builder.append("    val $fieldRef: ${typeBaseName}RefMetamodel<T>\n")
@@ -1211,6 +1222,24 @@ class MetamodelProcessor(
                         "        this.$fieldRef = $childMetaClassName(" +
                             "subPath, fieldBase + \"$fieldName\", $inlineFlag, this, " +
                             "$effectiveGetterExpr)\n",
+                    )
+                } else if (isUniqueForeignKey(classDeclaration, prop)) {
+                    // A unique foreign key: the key variant, which takes whether the key admits duplicate NULLs.
+                    val nullable = propNullable && getNullsDistinct(prop)
+                    if (!forceNullableChain && nullable && !isSuppressed(prop, NULLABLE_UNIQUE_KEY)) {
+                        logger.warn(
+                            "Unique key field '$fieldName' is nullable. " +
+                                "Scrolling (scroll/scrollAfter/scrollBefore) will be rejected at runtime. " +
+                                "Consider making the field non-nullable, or setting @UK(nullsDistinct = false) " +
+                                "if the database constraint prevents duplicate NULLs. " +
+                                "Suppress with @Suppress(\"$NULLABLE_UNIQUE_KEY\") where the design is intended.",
+                            prop,
+                        )
+                    }
+                    builder.append(
+                        "        this.$fieldRef = $childMetaClassName.Unique(" +
+                            "subPath, fieldBase + \"$fieldName\", $inlineFlag, this, " +
+                            "$effectiveGetterExpr, $nullable)\n",
                     )
                 } else {
                     // Data (FK) record: trailing lambda syntax still works.
@@ -1995,6 +2024,29 @@ class MetamodelProcessor(
             isNullableOverride,
         ).filter { it.isNotEmpty() }.joinToString("\n\n")
         val classBody = methods + "\n\n" + classFields
+        // A unique foreign key to this type navigates like any foreign key and is a key as well, so it can be passed
+        // where a key is expected, such as findBy and scroll. A foreign key that is not unique keeps this class, which
+        // is not a key.
+        val uniqueClass = if (isDataRoot) {
+            """
+            |
+            |    /** A unique foreign key to [$className]: navigates like a foreign key and is a key. */
+            |    class Unique<T : st.orm.Data>(
+            |        path: String,
+            |        field: String,
+            |        inline: Boolean,
+            |        parent: Metamodel<T, *>,
+            |        getter: (T) -> $recordGetterType,
+            |        private val nullable: Boolean,
+            |    ) : $metaClassName<T>(path, field, inline, parent, getter),
+            |        Metamodel.Key<T, $className> {
+            |
+            |        override fun isNullable(): Boolean = nullable
+            |    }
+            """.trimMargin()
+        } else {
+            ""
+        }
 
         OutputStreamWriter(file).use { writer ->
             writer.write(
@@ -2007,7 +2059,7 @@ class MetamodelProcessor(
                 |import javax.annotation.processing.Generated
                 |
                 |@Generated("${this::class.java.name}")
-                |class $metaClassName<T : st.orm.Data>(
+                |${if (isDataRoot) "open " else ""}class $metaClassName<T : st.orm.Data>(
                 |    path: String,
                 |    field: String,
                 |    inline: Boolean,
@@ -2023,6 +2075,7 @@ class MetamodelProcessor(
                 |${initClassFields(classDeclaration, packageName, metaClassName, forceNullableChain)}
                 |    }
                 |$convenienceCtors
+                |$uniqueClass
                 |${
                     if (isDataRoot && !forceNullableChain) {
                         """

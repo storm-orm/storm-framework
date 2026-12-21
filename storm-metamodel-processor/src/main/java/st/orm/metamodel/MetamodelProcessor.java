@@ -1263,6 +1263,24 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return false;
     }
 
+    /**
+     * Returns whether the field is a foreign key with a unique constraint, declared on an entity or projection: its
+     * metamodel is the {@code Unique} variant, which is a key.
+     */
+    private boolean isUniqueForeignKey(Element recordElement, String fieldName, boolean inline) {
+        return !inline && implementsData(recordElement) && isEffectivelyUniqueField(recordElement, fieldName);
+    }
+
+    /**
+     * Returns whether a getter of a sealed entity or projection is a foreign key with a unique constraint on its
+     * subtypes: its metamodel is the {@code Unique} variant, which is a key.
+     */
+    private boolean isUniqueForeignKeyOnSubclass(TypeElement sealedInterface, String fieldName, TypeMirror fieldType) {
+        return implementsInterface(fieldType, DATA, typeUtils)
+                && implementsInterface(sealedInterface.asType(), DATA, typeUtils)
+                && isEffectivelyUniqueFieldOnSubclass(sealedInterface, fieldName);
+    }
+
     private boolean isNullableUniqueField(Element recordElement, String fieldName) {
         // PK fields are always non-null.
         if (isPrimaryKeyField(recordElement, fieldName)) return false;
@@ -1504,7 +1522,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     generateMetamodelArtifacts(nestedTypeEl);
                 }
                 boolean inline = !isDataType(recordElement, fieldName);
-                String childMetamodel = metamodelClassName(generatedTypeName(fieldType, packageName), isNullableField(recordElement, fieldName));
+                String childMetamodel = metamodelClassName(generatedTypeName(fieldType, packageName), isNullableField(recordElement, fieldName))
+                        + (isUniqueForeignKey(recordElement, fieldName, inline) ? ".Unique" : "");
                 builder.append("    /** Represents the ")
                         .append(inline ? "inline " : "")
                         .append("{@link ").append(recordName).append("#").append(fieldName).append("} ")
@@ -1871,6 +1890,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                         .append("{@link ").append(recordName).append("#").append(fieldName).append("} ")
                         .append(inline ? "record." : "foreign key.").append(" */\n");
                 builder.append("    public final ").append(metamodelClassName(generatedTypeName(fieldType, packageName), childNullableChain))
+                        .append(isUniqueForeignKey(recordElement, fieldName, inline) ? ".Unique" : "")
                         .append("<T> ").append(fieldName)
                         .append(";\n");
             } else if (isRefType(fieldType)) {
@@ -1951,6 +1971,26 @@ public final class MetamodelProcessor extends AbstractProcessor {
                             .append("subPath, fieldBase + \"").append(fieldName).append("\", ")
                             .append(inlineFlag).append(", this, ")
                             .append(nestedGetter).append(", ").append(nullsDistinct)
+                            .append(");\n");
+                } else if (isUniqueForeignKey(recordElement, fieldName, inline)) {
+                    boolean nullable = isNullableUniqueField(recordElement, fieldName)
+                            && getNullsDistinct(recordElement, fieldName);
+                    if (!nullableChain && nullable && !isSuppressed(enclosed, NULLABLE_UNIQUE_KEY)) {
+                        processingEnv.getMessager().printMessage(
+                                WARNING,
+                                "Unique key field '" + fieldName + "' on " + recordName + " is nullable. "
+                                + "Scrolling (scroll/scrollAfter/scrollBefore) will be rejected at runtime. "
+                                + "Consider removing the @Nullable annotation or setting @UK(nullsDistinct = false) "
+                                + "if the database constraint prevents duplicate NULLs. "
+                                + "Suppress with @SuppressWarnings(\"" + NULLABLE_UNIQUE_KEY + "\") where the design is "
+                                + "intended.",
+                                enclosed);
+                    }
+                    builder.append("        this.").append(fieldName).append(" = new ").append(childMetamodel)
+                            .append(".Unique<>(")
+                            .append("subPath, fieldBase + \"").append(fieldName).append("\", ")
+                            .append(inlineFlag).append(", this, ")
+                            .append(nestedGetter).append(", ").append(nullable)
                             .append(");\n");
                 } else {
                     builder.append("        this.").append(fieldName).append(" = new ").append(childMetamodel)
@@ -2444,7 +2484,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                         " * @param <T> the record type of the root table of the entity graph.\n" +
                         " */\n" +
                         "@Generated(\"" + getClass().getName() + "\")\n" +
-                        "public final class " + metaClassName + "<T extends st.orm.Data> extends " + (isData ? "AbstractMetamodel" : "AbstractKeyMetamodel") + "<T, " + typeName + ", " + typeName + "> {\n\n";
+                        "public " + (isData ? "" : "final ") + "class " + metaClassName + "<T extends st.orm.Data> extends " + (isData ? "AbstractMetamodel" : "AbstractKeyMetamodel") + "<T, " + typeName + ", " + typeName + "> {\n\n";
         String body =
                 classFields + "\n" +
                         "    private final java.util.function.Function<T, " + typeName + "> getter;\n\n" +
@@ -2529,7 +2569,32 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     "        return INSTANCE;\n" +
                     "    }\n";
         }
-        return header + body + constructors + fullCtor + staticInstance + "}\n";
+        String uniqueClass = "";
+        if (isData) {
+            // A unique foreign key to this type navigates like any foreign key and is a key as well, so it can be
+            // passed where a key is expected, such as findBy and scroll. A foreign key that is not unique keeps the
+            // class above, which is not a key.
+            uniqueClass =
+                    "\n    /**\n" +
+                    "     * A unique foreign key to {@link " + typeName + "}: navigates like a foreign key and is a key.\n" +
+                    "     *\n" +
+                    "     * @param <T> the record type of the root table of the entity graph.\n" +
+                    "     */\n" +
+                    "    public static final class Unique<T extends st.orm.Data> extends " + metaClassName + "<T>\n" +
+                    "            implements Metamodel.Key<T, " + typeName + "> {\n\n" +
+                    "        private final boolean nullable;\n\n" +
+                    "        public Unique(String path, String field, boolean inline, Metamodel<T, ?> parent, " +
+                    "java.util.function.Function<T, " + typeName + "> getter, boolean nullable) {\n" +
+                    "            super(path, field, inline, parent, getter);\n" +
+                    "            this.nullable = nullable;\n" +
+                    "        }\n\n" +
+                    "        @Override\n" +
+                    "        public boolean isNullable() {\n" +
+                    "            return nullable;\n" +
+                    "        }\n" +
+                    "    }\n";
+        }
+        return header + body + constructors + fullCtor + staticInstance + uniqueClass + "}\n";
     }
 
     // ---- Sealed interface support ----
@@ -2648,6 +2713,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 fields.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("()} record. */\n");
                 fields.append("    ").append(metamodelClassName(generatedTypeName(fieldType, packageName), isNullableGetter(getter)))
+                        .append(isUniqueForeignKeyOnSubclass(sealedInterface, fieldName, fieldType) ? ".Unique" : "")
                         .append("<").append(typeName).append("> ")
                         .append(fieldName).append(" = ").append(modelRef).append(".")
                         .append(fieldName).append(";\n");
@@ -2714,6 +2780,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                         .append("{@link ").append(typeName).append("#").append(fieldName).append("()} ")
                         .append(inline ? "record." : "foreign key.").append(" */\n");
                 classFields.append("    public final ").append(metamodelClassName(generatedTypeName(fieldType, packageName), childNullableChain))
+                        .append(isUniqueForeignKeyOnSubclass(sealedInterface, fieldName, fieldType) ? ".Unique" : "")
                         .append("<T> ").append(fieldName)
                         .append(";\n");
             } else {
@@ -2752,6 +2819,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
                             .append("subPath, fieldBase + \"").append(fieldName).append("\", ")
                             .append(inlineFlag).append(", this, ")
                             .append(nestedGetter).append(", ").append(nullsDistinct)
+                            .append(");\n");
+                } else if (isUniqueForeignKeyOnSubclass(sealedInterface, fieldName, fieldType)) {
+                    boolean nullable = isNullableOnSubclass(sealedInterface, fieldName)
+                            && getNullsDistinctOnSubclass(sealedInterface, fieldName);
+                    initFields.append("        this.").append(fieldName).append(" = new ").append(childMetamodel)
+                            .append(".Unique<>(")
+                            .append("subPath, fieldBase + \"").append(fieldName).append("\", ")
+                            .append(inlineFlag).append(", this, ")
+                            .append(nestedGetter).append(", ").append(nullable)
                             .append(");\n");
                 } else {
                     initFields.append("        this.").append(fieldName).append(" = new ").append(childMetamodel)

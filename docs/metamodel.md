@@ -525,6 +525,42 @@ record SomeEntity(@PK Integer id,
 
 The metamodel processor generates a `Metamodel.Key` for the compound field, which can be used for lookups and scrolling just like a single-column key.
 
+### Unique Foreign Keys
+
+A foreign key with a unique constraint, a one-to-one relationship, is a key as well. Annotate it with both `@UK` and `@FK`, and its metamodel field is a `Metamodel.Key` that still navigates to the referenced entity's fields:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class UserProfile(
+    @PK val id: Int = 0,
+    @UK @FK val user: User,
+    val bio: String?
+) : Entity<Int>
+
+val profile: UserProfile? = profiles.findBy(UserProfile_.user, Ref.of(User::class.java, userId))
+val inCity = profiles.findAll(UserProfile_.user.city eq city)
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record UserProfile(@PK Integer id,
+                   @UK @FK User user,
+                   @Nullable String bio
+) implements Entity<Integer> {}
+
+Optional<UserProfile> profile = profiles.findBy(UserProfile_.user, Ref.of(User.class, userId));
+List<UserProfile> inCity = profiles.findAll(where(UserProfile_.user.city, EQUALS, city));
+```
+
+</TabItem>
+</Tabs>
+
+A foreign key without `@UK` is not a key, so it cannot be passed where uniqueness is required, such as `scroll`.
+
 ### Using Keys for Lookups
 
 `Metamodel.Key` enables type-safe single-result lookups through the repository:

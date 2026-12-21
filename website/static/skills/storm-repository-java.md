@@ -375,7 +375,7 @@ boolean exists = users.existsBy(User_.email, "alice@example.com");
 int deleted = users.removeAllBy(User_.city, Ref.of(city));
 ```
 
-Field-based methods accept a `Ref<V>` value for FK fields. Unique-key fields (`@PK`/`@UK`) also have `Metamodel.Key`-typed overloads (`findBy`, `getBy`, `findByRef`, `getByRef`).
+Field-based methods accept a `Ref<V>` value for FK fields. Unique-key fields (`@PK`/`@UK`, a `@UK @FK` foreign key included) also have `Metamodel.Key`-typed overloads (`findBy`, `getBy`), which take a value or, for a foreign key, a `Ref<V>`.
 
 ## Batch Operations
 
@@ -564,14 +564,19 @@ users.removeByRef(refStream, batchSize);
 
 // Fetching writes via Stream: written batch by batch, returned as a list. The ids come from the
 // writes; the entities are fetched once the last batch is written.
+List<Integer> ids = users.insertAndFetchIds(userStream);
 List<Integer> ids = users.insertAndFetchIds(userStream, batchSize);
+List<User> inserted = users.insertAndFetch(userStream);
 List<User> inserted = users.insertAndFetch(userStream, batchSize);
+List<User> updated = users.updateAndFetch(userStream);
 List<User> updated = users.updateAndFetch(userStream, batchSize);
+List<Integer> ids = users.upsertAndFetchIds(userStream);
 List<Integer> ids = users.upsertAndFetchIds(userStream, batchSize);
+List<User> upserted = users.upsertAndFetch(userStream);
 List<User> upserted = users.upsertAndFetch(userStream, batchSize);
 ```
 
-Stream operations are lazy: entities are retrieved and processed as consumed. `batchSize`/`chunkSize` control how many items go to the database per batch; the iterable forms take the default of 1000. A batch written as one multi-row statement also stays within the database's bind parameter limit, so it may take fewer rows than `batchSize`.
+Stream operations are lazy: entities are retrieved and processed as consumed. `batchSize`/`chunkSize` control how many items go to the database per batch; the forms without one take the default of 1000. A batch written as one multi-row statement also stays within the database's bind parameter limit, so it may take fewer rows than `batchSize`.
 
 ## Streams and the Connection
 

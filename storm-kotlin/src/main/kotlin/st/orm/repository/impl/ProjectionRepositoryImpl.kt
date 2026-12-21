@@ -80,10 +80,6 @@ internal class ProjectionRepositoryImpl<P, ID : Any>(
 
     override fun <V : Any> getBy(key: Metamodel.Key<P, V>, value: V): P = core.getBy(key, value)
 
-    override fun <V : Data> findByRef(key: Metamodel.Key<P, V>, value: Ref<V>): P? = core.findByRef(key, value).orElse(null)
-
-    override fun <V : Data> getByRef(key: Metamodel.Key<P, V>, value: Ref<V>): P = core.getByRef(key, value)
-
     override fun findAll(): List<P> = core.findAll()
 
     override fun findAllById(ids: Iterable<ID>): List<P> = core.findAllById(ids)

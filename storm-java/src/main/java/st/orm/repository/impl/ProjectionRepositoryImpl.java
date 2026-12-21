@@ -184,16 +184,6 @@ public final class ProjectionRepositoryImpl<P extends Projection<ID>, ID> implem
     }
 
     @Override
-    public <V extends Data> Optional<P> findByRef(Metamodel.Key<P, V> key, Ref<V> value) {
-        return core.findByRef(key, value);
-    }
-
-    @Override
-    public <V extends Data> P getByRef(Metamodel.Key<P, V> key, Ref<V> value) {
-        return core.getByRef(key, value);
-    }
-
-    @Override
     public List<P> findAll() {
         return core.findAll();
     }

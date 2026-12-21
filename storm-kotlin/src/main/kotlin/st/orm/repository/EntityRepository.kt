@@ -766,27 +766,6 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      */
     public fun <V : Any> getBy(key: Metamodel.Key<E, V>, value: V): E
 
-    /**
-     * Retrieves an entity by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the entity matching the given ref value, or null if none exists.
-     * @since 1.9
-     */
-    public fun <V : Data> findByRef(key: Metamodel.Key<E, V>, value: Ref<V>): E?
-
-    /**
-     * Retrieves an entity by the ref value of a unique key field that references another entity.
-     *
-     * @param key the metamodel key identifying a unique foreign key column.
-     * @param value the ref value to match.
-     * @return the entity matching the given ref value.
-     * @throws st.orm.NoResultException if no entity is found matching the given ref value.
-     * @since 1.9
-     */
-    public fun <V : Data> getByRef(key: Metamodel.Key<E, V>, value: Ref<V>): E
-
     // List based methods.
 
     /**
