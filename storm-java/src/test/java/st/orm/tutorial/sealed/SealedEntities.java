@@ -31,7 +31,7 @@ record Dog(
 /** The Java examples of the tutorial on sealed entities. */
 class SealedEntities {
 
-    void crud(ORMTemplate orm) {
+    void crud(ORMTemplate orm, Cat someCat) {
         // snippet: crud
         var pets = orm.entity(Pet.class);
 
@@ -45,7 +45,7 @@ class SealedEntities {
 
         // Writes go through the same repository
         pets.insert(Cat_.builder().name("Bella").indoor(true).build());
-        pets.update(new Cat(1, "Sir Whiskers", true));
+        pets.update(Cat_.builder(someCat).name("Sir Whiskers").build());
         // end
     }
 

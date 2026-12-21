@@ -45,7 +45,7 @@ const CODE_CRUD = [
   P('}\n\n'),
   C('// Writes go through the same repository\n'),
   P('pets.'), F('insert'), P('('), T('Cat'), P('(name = '), S('"Bella"'), P(', indoor = '), K('true'), P('))\n'),
-  P('pets.'), F('update'), P('('), T('Cat'), P('(id = '), N('1'), P(', name = '), S('"Sir Whiskers"'), P(', indoor = '), K('true'), P('))'),
+  P('pets.'), F('update'), P('(someCat.'), F('copy'), P('(name = '), S('"Sir Whiskers"'), P('))'),
 ].join('');
 
 const SQL_CRUD = [

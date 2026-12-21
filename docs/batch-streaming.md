@@ -145,8 +145,8 @@ orm upsert countries  // Inserts new, updates existing
 
 ```java
 List<Country> countries = List.of(
-    new Country("NL", "Netherlands"),
-    new Country("BE", "Belgium")
+    Country_.builder().code("NL").name("Netherlands").build(),
+    Country_.builder().code("BE").name("Belgium").build()
 );
 
 orm.entity(Country.class).upsert(countries);  // Inserts new, updates existing

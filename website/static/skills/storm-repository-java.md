@@ -272,9 +272,10 @@ User updated = users.updateAndFetch(User_.builder(user).name("Alice Johnson").bu
 
 // Upsert (insert or update), resolved on the primary key on every dialect; MySQL/MariaDB also on any unique key.
 // Generated key: null id inserts, a set id updates. A row identified by another unique column needs a SQL template.
-users.upsert(new User(1, "alice@example.com", "Alice", city));
-User upserted = users.upsertAndFetch(new User(1, "alice@example.com", "Alice", city));
-int id = users.upsertAndFetchId(new User(1, "alice@example.com", "Alice", city));
+var alice = User_.builder().id(1).email("alice@example.com").name("Alice").city(city).build();
+users.upsert(alice);
+User upserted = users.upsertAndFetch(alice);
+int id = users.upsertAndFetchId(alice);
 
 // Remove
 users.remove(user);
@@ -500,10 +501,10 @@ public class PostPublishingCallback implements EntityCallback<Post> {
 - An entity is unsaved when its primary key is the default value on an auto-generated key.
 
 ```java
-var owner = new Owner("Alice", "Bond", address);           // unsaved
-var wolfie = new Pet("Wolfie", date, dog, owner);          // same owner instance
-var rex = new Pet("Rex", date, dog, owner);
-var visit = new Visit(today, "Check-up", wolfie);
+var owner = Owner_.builder().firstName("Alice").lastName("Bond").address(address).build();  // unsaved
+var wolfie = Pet_.builder().name("Wolfie").birthDate(date).type(dog).owner(owner).build();  // same owner instance
+var rex = Pet_.builder().name("Rex").birthDate(date).type(dog).owner(owner).build();
+var visit = Visit_.builder().visitDate(today).description("Check-up").pet(wolfie).build();
 
 orm.writeSet().insert(List.of(wolfie, rex, visit));        // owner discovered and inserted first
 

@@ -59,10 +59,10 @@ orm.writeSet().insert(wolfie, rex, visit)
 <TabItem value="java" label="Java">
 
 ```java
-var owner = new Owner("Alice", "Bond", address);                       // unsaved
-var wolfie = new Pet("Wolfie", birthDate, dog, owner);
-var rex = new Pet("Rex", birthDate, dog, owner);                       // same owner instance
-var visit = new Visit(today, "Check-up", wolfie);
+var owner = Owner_.builder().firstName("Alice").lastName("Bond").address(address).build();  // unsaved
+var wolfie = Pet_.builder().name("Wolfie").birthDate(birthDate).type(dog).owner(owner).build();
+var rex = Pet_.builder().name("Rex").birthDate(birthDate).type(dog).owner(owner).build();   // same owner instance
+var visit = Visit_.builder().visitDate(today).description("Check-up").pet(wolfie).build();
 
 orm.writeSet().insert(wolfie, rex, visit);
 ```
@@ -157,7 +157,7 @@ orm.writeSet().insert(pet)              // owner is inserted first, the ref bind
 <TabItem value="java" label="Java">
 
 ```java
-var pet = new Pet("Shadow", birthDate, dog, Ref.of(owner));
+var pet = Pet_.builder().name("Shadow").birthDate(birthDate).type(dog).owner(Ref.of(owner)).build();
 orm.writeSet().insert(pet);             // owner is inserted first, the ref binds the generated key
 ```
 
@@ -227,7 +227,7 @@ orm.writeSet().insert(userRole)           // user is inserted first; its key lan
 <TabItem value="java" label="Java">
 
 ```java
-var user = new User("Alice");                                 // unsaved
+var user = User_.builder().name("Alice").build();            // unsaved
 var role = orm.entity(Role.class).getBy(Role_.name, "admin"); // saved
 var userRole = new UserRole(user, role);
 
