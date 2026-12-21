@@ -38,7 +38,7 @@ const BODY = `
   <p>How much code should that take?</p>
 
   <h2>Simple requirement, several classes</h2>
-  <p>As part of our hiring process, we ask every developer to build a small movie site using public IMDb data. The search requirement fits in one sentence.</p>
+  <p>As part of our hiring process, we ask every developer to build a small movie site using public IMDb data. The search requirement is simple.</p>
   <div class="note">Let users search for movies by title or director.</div>
   <p>Most candidates picked familiar Java tools and built a search box that worked well. What surprised us was how much code it took. In some cases, the search alone took several classes.</p>
   <p>Take those two words, <code>ugly leone</code>. If you look for the full input in the title, you get nothing. The same goes for the director's name. Even splitting the input into words won't help if you expect both words to appear in the same field.</p>
@@ -80,7 +80,7 @@ const BODY = `
   <h2>Keep it simple, search</h2>
   <p>Imagine you're the next developer to work on the movie site. Someone asks whether users can search by director. You open the movie query and see <code>Movie_.director.name</code> right next to <code>Movie_.title</code>. There's your answer.</p>
   <p>That's what we want application code to tell you. The work of handling quotes, escaping wildcards and building the query belongs in the framework, where we can write it once and test it in one place.</p>
-  <p>If you can say it in one sentence, you should be able to write it in one line.</p>
+  <p>If it is simple to say, it should be simple to write.</p>
 
   <div class="cta">
     <a href="/docs/search" class="btn primary">Read the search docs →</a>
