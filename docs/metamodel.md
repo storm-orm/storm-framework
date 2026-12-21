@@ -763,7 +763,7 @@ Beyond compile-time query construction, the `Metamodel` interface provides sever
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val user = User(id = 1, email = "alice@example.com", name = "Alice", city = someCity)
+val user = User(email = "alice@example.com", name = "Alice", city = someCity)
 
 // Extract the email value from the user record
 val email = User_.email.getValue(user)  // "alice@example.com"
@@ -776,7 +776,7 @@ val countryName = User_.city.country.name.getValue(user)  // "United States"
 <TabItem value="java" label="Java">
 
 ```java
-var user = User_.builder().id(1).email("alice@example.com").name("Alice").city(someCity).build();
+var user = User_.builder().email("alice@example.com").name("Alice").city(someCity).build();
 
 // Extract the email value from the user record
 Object email = User_.email.getValue(user);  // "alice@example.com"

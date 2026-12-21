@@ -419,7 +419,7 @@ for (pet in all) {
 pets.insert(Cat(name = "Bella", indoor = true))
 
 // Update
-pets.update(Cat(id = 1, name = "Sir Whiskers", indoor = true))
+pets.update(someCat.copy(name = "Sir Whiskers"))
 
 // Remove
 pets.remove(somePet)
@@ -444,7 +444,7 @@ for (var pet : all) {
 pets.insert(Cat_.builder().name("Bella").indoor(true).build());
 
 // Update
-pets.update(Cat_.builder().id(1).name("Sir Whiskers").indoor(true).build());
+pets.update(Cat_.builder(someCat).name("Sir Whiskers").build());
 
 // Remove
 pets.remove(somePet);
@@ -855,7 +855,7 @@ val all: List<Pet> = pets.select().resultList
 pets.insert(Cat(name = "Bella", indoor = true))
 
 // Update a Cat - updates both base and extension tables
-pets.update(Cat(id = 1, name = "Sir Whiskers", indoor = true))
+pets.update(someCat.copy(name = "Sir Whiskers"))
 
 // Remove - deletes from extension table first, then base table
 pets.remove(somePet)
@@ -874,7 +874,7 @@ var all = pets.select().getResultList();
 pets.insert(Cat_.builder().name("Bella").indoor(true).build());
 
 // Update a Cat - updates both base and extension tables
-pets.update(Cat_.builder().id(1).name("Sir Whiskers").indoor(true).build());
+pets.update(Cat_.builder(someCat).name("Sir Whiskers").build());
 
 // Remove - deletes from extension table first, then base table
 pets.remove(somePet);
