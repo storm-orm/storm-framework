@@ -50,6 +50,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.TransactionSuspensionNotSupportedException;
 import org.springframework.transaction.jta.JtaTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
 import org.springframework.transaction.support.ResourceTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -103,6 +104,10 @@ public final class SpringTransactionContext implements TransactionContext, Recor
 
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
 
+    /** Asks a manager to suspend the transaction it holds on the thread, if it holds one. */
+    private static final TransactionDefinition SUSPENDING =
+            new DefaultTransactionDefinition(PROPAGATION_NOT_SUPPORTED);
+
     /**
      * The state of one transaction frame.
      *
@@ -119,6 +124,9 @@ public final class SpringTransactionContext implements TransactionContext, Recor
         final int ownerIndex;
         final boolean transactional;
         @Nullable TransactionStatus transactionStatus;
+        // Keeps the transaction around an enclosing block that runs outside a transaction suspended for as long
+        // as this frame runs; null when the frame found none to suspend.
+        @Nullable TransactionStatus suspension;
         @Nullable PlatformTransactionManager transactionManager;
         @Nullable DataSource dataSource;
         @Nullable TransactionDefinition transactionDefinition;
@@ -250,11 +258,22 @@ public final class SpringTransactionContext implements TransactionContext, Recor
         if (definition.getIsolationLevel() != ISOLATION_DEFAULT) {
             return definition.getIsolationLevel();
         }
-        // A frame that starts a transaction of its own runs at the default. Any other owning frame may have
-        // joined a Spring transaction that was already open, such as a @Transactional method's, whose level then
+        // A frame that starts a transaction of its own runs at the default. The outermost frame may have joined
+        // a Spring transaction that was already open, such as a @Transactional method's, whose level then
         // applies; the manager still describes that transaction here, since the frame's own Spring status
         // starts on its first statement and inherits the level when it joins.
-        return definition.getPropagationBehavior() == PROPAGATION_REQUIRES_NEW ? null : currentSpringIsolationLevel();
+        return mayJoinThreadTransaction(owner, definition) ? currentSpringIsolationLevel() : null;
+    }
+
+    /**
+     * Returns whether an owning frame may have joined a Spring transaction that was already open on the thread:
+     * the outermost frame, unless it propagates {@code REQUIRES_NEW}. An owning frame further in propagates
+     * {@code REQUIRES_NEW} or opens its range inside a block that runs outside a transaction, and has a
+     * transaction of its own either way, whatever the manager reports for the thread before that transaction
+     * starts.
+     */
+    private static boolean mayJoinThreadTransaction(TransactionState owner, TransactionDefinition definition) {
+        return owner.index == 0 && definition.getPropagationBehavior() != PROPAGATION_REQUIRES_NEW;
     }
 
     private static String isolationName(@Nullable Integer isolation) {
@@ -440,11 +459,11 @@ public final class SpringTransactionContext implements TransactionContext, Recor
         if (definition == null) {
             return TransactionSynchronizationManager.isCurrentTransactionReadOnly();
         }
-        // A frame that starts a transaction of its own has its own mode. Any other owning frame may have joined a
+        // A frame that starts a transaction of its own has its own mode. The outermost frame may have joined a
         // Spring transaction that was already open, such as a @Transactional method's, whose mode then applies.
         // The frame's own Spring status starts on its first statement, so the manager's flag still describes that
         // enclosing transaction here.
-        return definition.getPropagationBehavior() != PROPAGATION_REQUIRES_NEW
+        return mayJoinThreadTransaction(owner, definition)
                 && TransactionSynchronizationManager.isCurrentTransactionReadOnly();
     }
 
@@ -826,7 +845,21 @@ public final class SpringTransactionContext implements TransactionContext, Recor
             }
         }
         // else: root, deadline already set in begin(); keep it.
-        var transactionStatus = getTransaction(state.transactionManager, definition);
+        if (state.ownsRange() && level > 0 && !stack.get(level - 1).transactional
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            // The frame opens its range inside a block that runs outside a transaction. That block suspends the
+            // transaction around it on its own first statement; until then the transaction is still on the
+            // thread, and a status asked for now would join it, or be refused for NEVER. The frame suspends it
+            // for as long as it runs.
+            state.suspension = getTransaction(state.transactionManager, SUSPENDING);
+        }
+        TransactionStatus transactionStatus;
+        try {
+            transactionStatus = getTransaction(state.transactionManager, definition);
+        } catch (RuntimeException e) {
+            resumeSuspended(state);
+            throw e;
+        }
         state.transactionStatus = transactionStatus;
         // A transaction Spring started here has run no statement yet; one it joined may have.
         state.freshTransaction = transactionStatus.isNewTransaction();
@@ -932,6 +965,20 @@ public final class SpringTransactionContext implements TransactionContext, Recor
                     e);
         } catch (Exception e) {
             throw new PersistenceException(e);
+        } finally {
+            resumeSuspended(state);
+        }
+    }
+
+    /**
+     * Resumes the transaction the given frame kept suspended, once the frame's own status has completed or could
+     * not be started.
+     */
+    private static void resumeSuspended(TransactionState state) {
+        var suspension = state.suspension;
+        if (suspension != null) {
+            state.suspension = null;
+            state.transactionManager.commit(suspension);
         }
     }
 
@@ -948,6 +995,8 @@ public final class SpringTransactionContext implements TransactionContext, Recor
             throw timedOut(e);
         } catch (Exception e) {
             throw new PersistenceException(e);
+        } finally {
+            resumeSuspended(state);
         }
         // If this frame was NESTED, Spring rolled back to a savepoint. The cache map is shared with the outer
         // scope, so it may now be stale relative to the database state.
