@@ -38,6 +38,7 @@ jobs:
             21
 
       - name: Restore and save the Maven repository
+        id: maven-repository
         uses: ./.github/actions/maven-repository
         with:
           save: true
@@ -62,8 +63,30 @@ jobs:
       - name: Install Storm artifacts for the Gradle plugin smoke test
         run: mvn install -DskipTests -B
 
+      - name: Resolve the bill-of-materials plugin into the repository this job saves
+        # The dependency-check job restores that repository and runs a plugin no other step of this build runs.
+        # Run here, on the artifacts just installed, the plugin and what it depends on are in the repository
+        # this job saves, so the scan does not start with a download from Maven Central.
+        run: mvn org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom -B
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Restore and save what the Gradle plugin's test builds resolve
+        # The functional tests run their builds in a Gradle user home of their own, the TestKit directory, which
+        # setup-gradle does not cache. Every Kotlin Gradle plugin and KSP version those builds apply is otherwise
+        # a request to the plugin repositories on every run, which answer a runner that asks too much with 429
+        # and fail the tests. The key follows the Maven repository's: a change to the tests or their build gives
+        # a new key and restores the newest cache of the month.
+        uses: actions/cache@v6
+        with:
+          path: |
+            storm-gradle-plugin/build/testkit/caches/modules-2
+            !storm-gradle-plugin/build/testkit/caches/modules-2/modules-2.lock
+            !storm-gradle-plugin/build/testkit/caches/modules-2/gc.properties
+          key: gradle-test-builds-${{ runner.os }}-${{ steps.maven-repository.outputs.month }}-${{ hashFiles('storm-gradle-plugin/build.gradle.kts', 'storm-gradle-plugin/src/functionalTest/**') }}
+          restore-keys: |
+            gradle-test-builds-${{ runner.os }}-${{ steps.maven-repository.outputs.month }}-
 
       - name: Build and test Gradle plugin
         id: gradle-plugin
