@@ -85,8 +85,7 @@ public val StormSerializers: SerializersModule = StormSerializersModule()
  * The module also registers a contextual serializer for every `@Serializable` entity, projection and other
  * [Data] type of the application, taken from the type index the Storm metamodel processor writes. It reads and
  * writes the type as its own serializer does. A field that holds such a type directly can carry
- * [@Contextual][kotlinx.serialization.Contextual] too, so that equal records are one instance inside
- * [sharingInstances]:
+ * [@Contextual][kotlinx.serialization.Contextual] too, so that equal records are one instance:
  * ```
  * @Serializable
  * data class Owner(
@@ -94,6 +93,12 @@ public val StormSerializers: SerializersModule = StormSerializersModule()
  *     @FK @Contextual val city: City,
  * ) : Entity<Int>
  * ```
+ *
+ * Equal instances read through this module are shared for as long as they are in use, among the values of one
+ * read and among reads: the detached [Ref]s of one type and id are one instance, and so are the loaded refs and
+ * the `@Contextual` records read from equal JSON by the same [Json], which are decoded once. An unloaded ref
+ * stays unloaded next to its loaded form. Nothing is kept alive for it. With a [RefFactory] every read has its
+ * own instances, because an attached ref remembers what it fetched.
  *
  * @param refFactoryProvider optional provider for [RefFactory] to create attached refs.
  *   When null, refs are created as detached via [Ref.of].
@@ -115,7 +120,7 @@ internal fun stormSerializersModule(
         // A generic type has no serializer of its own to wrap: its serializer depends on its type arguments.
         if (dataType.isAnnotationPresent(Serializable::class.java) && dataType.typeParameters.isEmpty()) {
             @Suppress("UNCHECKED_CAST")
-            contextual(dataType.kotlin as KClass<Data>, SharedDataSerializer(dataType as Class<Data>))
+            contextual(dataType.kotlin as KClass<Data>, SharedDataSerializer(dataType as Class<Data>, refFactoryProvider))
         }
     }
     contextual(Ref::class) { typeArgs ->
@@ -133,35 +138,15 @@ internal fun stormSerializersModule(
     }
 }
 
-/** The refs and records of the read in progress on this thread, inside [sharingInstances]. */
+/** The refs and records of the `@Json` column value being read on this thread. */
 private val SHARING = ThreadLocal<InstanceSharing?>()
 
 /**
- * Runs the given block and shares equal instances among everything it reads on this thread, as a query shares
- * them among its rows: the unloaded [Ref]s of one type and id are one instance, and so are the loaded refs read
- * from equal JSON, whose record is decoded once. An entity or projection held directly is shared the same way,
- * by equal JSON, when its field is `@Contextual`; see [StormSerializersModule].
- *
- * This is the form for a read that takes several decode calls, such as an envelope whose parts are decoded one
- * by one:
- * ```
- * val study = sharingInstances {
- *     val envelope = json.parseToJsonElement(text).jsonObject
- *     Study(
- *         users = json.decodeFromJsonElement(envelope.getValue("users")),
- *         exposures = json.decodeFromJsonElement(envelope.getValue("exposures")),
- *     )
- * }
- * ```
- *
- * Every read inside the block shares with the others, whatever strategy it uses. A `sharingInstances` inside it, as a
- * block or as a strategy, shares its own refs only and leaves the outer block its own. Two blocks share nothing,
- * and an unloaded ref stays unloaded when the same block also reads its loaded form. The block is not a suspending
- * one: the refs belong to the thread that runs it.
- *
- * @since 1.17
+ * Runs the given block as the read of one `@Json` column value, whose equal refs and records are one instance,
+ * also the refs made by a ref factory. A block inside it shares its own instances only and leaves the outer one
+ * its own.
  */
-public fun <R> sharingInstances(block: () -> R): R {
+internal fun <R> sharingInstances(block: () -> R): R {
     val outer = SHARING.get()
     SHARING.set(InstanceSharing())
     try {
@@ -172,31 +157,74 @@ public fun <R> sharingInstances(block: () -> R): R {
 }
 
 /**
- * Returns a strategy that reads the same value inside [sharingInstances], for a read that is one decode call. A list
- * of 100,000 pets of 2,000 owners then holds 2,000 `Ref<Owner>`.
- *
- * ```
- * val pets = json.decodeFromString(ListSerializer(Pet.serializer()).sharingInstances(), text)
- * ```
- *
- * Wrap the strategy of the whole value being read: the refs are shared from the start of its read to the end.
- *
- * @since 1.17
+ * Returns the unloaded ref to use for the given one: the ref of the column value being read, or else the detached
+ * ref in use for its type and id. A ref made by a ref factory outside a column value stays its own instance.
  */
-public fun <T> DeserializationStrategy<T>.sharingInstances(): DeserializationStrategy<T> = this as? SharingStrategy<T> ?: SharingStrategy(this)
-
-private class SharingStrategy<T>(private val delegate: DeserializationStrategy<T>) : DeserializationStrategy<T> {
-    override val descriptor: SerialDescriptor get() = delegate.descriptor
-
-    // Through the decoder rather than the delegate, which reads a polymorphic value by its discriminator.
-    override fun deserialize(decoder: Decoder): T = sharingInstances { decoder.decodeSerializableValue(delegate) }
+private fun <T : Data> shareUnloaded(ref: Ref<T>, attached: Boolean): Ref<T> {
+    val scope = SHARING.get()
+    if (scope != null) {
+        return scope.unloaded(ref)!!
+    }
+    if (attached) {
+        return ref
+    }
+    val key = UnloadedKey(ref.type(), ref.id())
+    return InstancePool.get(key) ?: InstancePool.put(key, ref)
 }
 
 /**
- * Reads and writes a data type as its own serializer does, and inside [sharingInstances] returns the record this
- * read has already decoded from equal JSON, which is then not decoded again.
+ * Returns the loaded ref read from the given JSON: the one already in use for equal JSON, or else the created one.
  */
-private class SharedDataSerializer<T : Data>(private val type: Class<T>) : KSerializer<T> {
+private fun <T : Data> shareLoaded(
+    json: Json,
+    type: Class<*>,
+    source: JsonObject,
+    attached: Boolean,
+    create: () -> Ref<T>,
+): Ref<T> {
+    val scope = SHARING.get()
+    if (scope != null) {
+        @Suppress("UNCHECKED_CAST")
+        return scope.loaded(type, source) as Ref<T>? ?: scope.loaded(type, source, create())!!
+    }
+    if (attached) {
+        return create()
+    }
+    val key = SourceKey(json, type, true, source.toString())
+    return InstancePool.get(key) ?: InstancePool.put(key, create())
+}
+
+/**
+ * Returns the record read from the given JSON: the one already in use for equal JSON, or else the decoded one.
+ * With a ref factory outside a column value the record is its own instance, as the refs in it are.
+ */
+private fun <T : Data> shareRecord(
+    json: Json,
+    type: Class<*>,
+    source: JsonElement,
+    attached: Boolean,
+    decode: () -> T,
+): T {
+    val scope = SHARING.get()
+    if (scope != null) {
+        @Suppress("UNCHECKED_CAST")
+        return scope.record(type, source) as T? ?: scope.record(type, source, decode())!!
+    }
+    if (attached) {
+        return decode()
+    }
+    val key = SourceKey(json, type, false, source.toString())
+    return InstancePool.get(key) ?: InstancePool.put(key, decode())
+}
+
+/**
+ * Reads and writes a data type as its own serializer does, and returns the record already in use for equal JSON,
+ * which is then not decoded again.
+ */
+private class SharedDataSerializer<T : Data>(
+    private val type: Class<T>,
+    private val refFactoryProvider: (() -> RefFactory?)?,
+) : KSerializer<T> {
     // Lazy: the module is built before the first value is read, and resolving a serializer initializes its class.
     @OptIn(InternalSerializationApi::class)
     private val delegate: KSerializer<T> by lazy { type.kotlin.serializer() }
@@ -208,15 +236,15 @@ private class SharedDataSerializer<T : Data>(private val type: Class<T>) : KSeri
     }
 
     override fun deserialize(decoder: Decoder): T {
-        val sharing = SHARING.get()
-        if (sharing == null || decoder !is JsonDecoder) {
+        val attached = refFactoryProvider?.invoke() != null
+        if (decoder !is JsonDecoder || (attached && SHARING.get() == null)) {
             // Through the decoder rather than the delegate, which reads a polymorphic value by its discriminator.
             return decoder.decodeSerializableValue(delegate)
         }
         val source = decoder.decodeJsonElement()
-        @Suppress("UNCHECKED_CAST")
-        return sharing.record(type, source) as T?
-            ?: sharing.record(type, source, decoder.json.decodeFromJsonElement(delegate, source))
+        return shareRecord(decoder.json, type, source, attached) {
+            decoder.json.decodeFromJsonElement(delegate, source)
+        }
     }
 }
 
@@ -232,7 +260,7 @@ private class SharedDataSerializer<T : Data>(private val type: Class<T>) : KSeri
  * - Supports nullable Ref values *and* nullable values inside collections, e.g. `List<Ref<Foo>?>` and
  *   `List<Ref<Foo>>` containing `null` elements (JSON `null`).
  * - Requires JSON format (kotlinx.serialization Json).
- * - Every occurrence of a ref reads as its own instance, unless it is read inside [sharingInstances].
+ * - Equal detached and loaded refs are one instance while in use; see [StormSerializersModule].
  */
 public class RefSerializer<T : Data>(
     private val targetClass: Class<out Data>,
@@ -291,26 +319,20 @@ public class RefSerializer<T : Data>(
 
     @Suppress("UNCHECKED_CAST")
     private fun deserializeObject(json: Json, obj: JsonObject): Ref<T>? = try {
-        val sharing = SHARING.get()
-        val shared = if (obj.containsKey(ENTITY_FIELD) || obj.containsKey(PROJECTION_FIELD)) {
-            sharing?.loaded(targetClass, obj)
-        } else {
-            null
-        }
+        val attached = refFactoryProvider?.invoke() != null
         when {
-            shared != null -> shared as Ref<T>
-            obj.containsKey(ENTITY_FIELD) -> {
-                val entity = decodeRecord(json, sharing, obj.getValue(ENTITY_FIELD))
-                share(sharing, obj, RefJsonSupport.loadedRef(entity) as Ref<T>)
+            obj.containsKey(ENTITY_FIELD) -> shareLoaded(json, targetClass, obj, attached) {
+                val entity = decodeRecord(json, obj.getValue(ENTITY_FIELD), attached)
+                RefJsonSupport.loadedRef(entity) as Ref<T>
             }
-            obj.containsKey(PROJECTION_FIELD) -> {
+            obj.containsKey(PROJECTION_FIELD) -> shareLoaded(json, targetClass, obj, attached) {
                 val idElement = obj[ID_FIELD]
                     ?: throw SerializationException("$PROJECTION_FIELD requires $ID_FIELD field")
                 // For @projection, @id must be present and non-null.
                 val id = decodeId(json, idElement, targetClass)
                     ?: throw SerializationException("$PROJECTION_FIELD requires non-null $ID_FIELD")
-                val data = decodeRecord(json, sharing, obj.getValue(PROJECTION_FIELD))
-                share(sharing, obj, RefJsonSupport.loadedRef(targetClass, data, id) as Ref<T>)
+                val data = decodeRecord(json, obj.getValue(PROJECTION_FIELD), attached)
+                RefJsonSupport.loadedRef(targetClass, data, id) as Ref<T>
             }
             else -> {
                 val pkType = RefJsonSupport.pkType(targetClass)
@@ -328,23 +350,14 @@ public class RefSerializer<T : Data>(
     }
 
     private fun <D : Data> createRef(targetClass: Class<D>, id: Any?): Ref<D>? {
-        val refFactory = refFactoryProvider?.let { provider -> Supplier { provider() } }
-        val ref = RefJsonSupport.refOf(targetClass, id, refFactory)
-        val sharing = SHARING.get() ?: return ref
-        return sharing.unloaded(ref)
+        val refFactory = refFactoryProvider?.invoke()
+        val ref = RefJsonSupport.refOf(targetClass, id, refFactory?.let { factory -> Supplier { factory } })
+            ?: return null
+        return shareUnloaded(ref, refFactory != null)
     }
 
     /** Decodes the record of a loaded ref, which is the instance a field that holds equal JSON directly has. */
-    private fun decodeRecord(json: Json, sharing: InstanceSharing?, source: JsonElement): T {
-        if (sharing == null) {
-            return json.decodeFromJsonElement(targetSerializer, source)
-        }
-        @Suppress("UNCHECKED_CAST")
-        return sharing.record(targetClass, source) as T?
-            ?: sharing.record(targetClass, source, json.decodeFromJsonElement(targetSerializer, source))
-    }
-
-    private fun share(sharing: InstanceSharing?, source: JsonObject, ref: Ref<T>): Ref<T> = sharing?.loaded(targetClass, source, ref) ?: ref
+    private fun decodeRecord(json: Json, source: JsonElement, attached: Boolean): T = shareRecord(json, targetClass, source, attached) { json.decodeFromJsonElement(targetSerializer, source) }
 
     private fun encodeId(json: Json, targetClass: Class<*>?, id: Any?): JsonElement {
         if (id == null || targetClass == null) return JsonNull

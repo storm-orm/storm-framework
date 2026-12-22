@@ -624,7 +624,7 @@ val users: List<User> = ...  // Each User has all fields loaded
 val userRefs: List<Ref<User>> = ...  // Only IDs in memory
 ```
 
-The rows of a query that point at the same row share one `Ref` instance. Values read from JSON can share theirs as well: see [Sharing Equal Instances](serialization.md#sharing-equal-instances).
+The rows of a query that point at the same row share one `Ref` instance. Values read from JSON share theirs as well: see [Sharing Equal Instances](serialization.md#sharing-equal-instances).
 
 ### Efficient Collections
 

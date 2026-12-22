@@ -161,8 +161,6 @@ internal class JsonORMConverterImpl private constructor(
 
     override fun write(value: Any): String = json.encodeToString(serializer, value)
 
-    // The refs of one column value are shared among it, as the Jackson converters share them.
-    private val deserializer = serializer.sharingInstances()
-
-    override fun read(json: String): Any? = this.json.decodeFromString(deserializer, json)
+    // One column value is one read: its refs come from the ref factory of the conversion, and are shared among it.
+    override fun read(json: String): Any? = sharingInstances { this.json.decodeFromString(serializer, json) }
 }

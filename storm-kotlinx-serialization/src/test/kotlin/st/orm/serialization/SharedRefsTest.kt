@@ -1,0 +1,272 @@
+package st.orm.serialization
+
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.kotest.matchers.types.shouldNotBeSameInstanceAs
+import kotlinx.serialization.Contextual
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import org.junit.jupiter.api.Test
+import st.orm.Data
+import st.orm.Entity
+import st.orm.PK
+import st.orm.Projection
+import st.orm.Ref
+import st.orm.core.spi.RefFactory
+import st.orm.serialization.model.VetSpecialty
+import st.orm.serialization.model.VetSpecialtyPK
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+
+/**
+ * The refs read through the Storm module: equal detached refs are one instance while in use, among the values of
+ * one read and among reads, loaded refs are shared by the JSON they are read from, and the refs made by a ref
+ * factory are shared within one `@Json` column value only.
+ */
+internal class SharedRefsTest {
+
+    @Serializable
+    data class Owner(
+        @PK val id: Int = 0,
+        val name: String,
+    ) : Entity<Int>
+
+    @Serializable
+    data class OwnerSummary(
+        @PK val id: Int = 0,
+        val name: String,
+    ) : Projection<Int>
+
+    @Serializable
+    data class Pet(
+        @PK val id: Int = 0,
+        @Contextual val owner: Ref<Owner>,
+    ) : Entity<Int>
+
+    @Serializable
+    data class Summaries(val refs: List<@Contextual Ref<OwnerSummary>>)
+
+    @Serializable
+    data class VetSpecialties(val refs: List<@Contextual Ref<VetSpecialty>>)
+
+    @Serializable
+    sealed interface Event
+
+    @Serializable
+    @SerialName("adopted")
+    data class Adopted(@Contextual val from: Ref<Owner>, @Contextual val to: Ref<Owner>) : Event
+
+    private class CountingRefFactory : RefFactory {
+        var created = 0
+
+        override fun <T : Data, ID : Any> create(type: Class<T>, pk: ID): Ref<T> {
+            created++
+            return Ref.of(type, pk)
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : Data, ID : Any> create(record: T, pk: ID): Ref<T> = Ref.of(record.javaClass as Class<T>, pk)
+    }
+
+    private val json = Json { serializersModule = StormSerializers }
+
+    private val pets = ListSerializer(Pet.serializer())
+
+    private val betty = """{"@entity":{"id":7,"name":"Betty"}}"""
+
+    @Test
+    fun `equal unloaded refs are one instance`() {
+        val result = json.decodeFromString(pets, """[{"id":1,"owner":7},{"id":2,"owner":8},{"id":3,"owner":7}]""")
+        result[0].owner shouldBeSameInstanceAs result[2].owner
+        result[0].owner shouldNotBeSameInstanceAs result[1].owner
+        result[2].owner.id() shouldBe 7
+    }
+
+    @Test
+    fun `equal unloaded refs with a compound key are one instance`() {
+        val result = json.decodeFromString(
+            VetSpecialties.serializer(),
+            """{"refs":[{"vetId":1,"specialtyId":2},{"vetId":1,"specialtyId":3},{"vetId":1,"specialtyId":2}]}""",
+        )
+        result.refs[0] shouldBeSameInstanceAs result.refs[2]
+        result.refs[0] shouldNotBeSameInstanceAs result.refs[1]
+        result.refs[2].id() shouldBe VetSpecialtyPK(1, 2)
+    }
+
+    @Test
+    fun `loaded refs read from equal JSON are one instance`() {
+        val result = json.decodeFromString(pets, """[{"id":1,"owner":$betty},{"id":2,"owner":$betty}]""")
+        result[0].owner shouldBeSameInstanceAs result[1].owner
+        result[1].owner.getOrNull() shouldBe Owner(7, "Betty")
+        val summaries = json.decodeFromString(
+            Summaries.serializer(),
+            """{"refs":[{"@id":7,"@projection":{"id":7,"name":"Betty"}},{"@id":7,"@projection":{"id":7,"name":"Betty"}}]}""",
+        )
+        summaries.refs[0] shouldBeSameInstanceAs summaries.refs[1]
+        summaries.refs[1].getOrNull() shouldBe OwnerSummary(7, "Betty")
+    }
+
+    @Test
+    fun `loaded refs with the same id and other content keep their own record`() {
+        val result = json.decodeFromString(
+            pets,
+            """[{"id":1,"owner":$betty},{"id":2,"owner":{"@entity":{"id":7,"name":"Elizabeth"}}}]""",
+        )
+        result[0].owner.getOrNull() shouldBe Owner(7, "Betty")
+        result[1].owner.getOrNull() shouldBe Owner(7, "Elizabeth")
+    }
+
+    @Test
+    fun `an unloaded ref stays unloaded next to its loaded form`() {
+        val text = """[{"id":1,"owner":7},{"id":2,"owner":$betty},{"id":3,"owner":7}]"""
+        val result = json.decodeFromString(pets, text)
+        result[0].owner.isLoaded shouldBe false
+        result[1].owner.isLoaded shouldBe true
+        result[0].owner shouldBeSameInstanceAs result[2].owner
+        json.encodeToString(pets, result) shouldBe text
+    }
+
+    @Test
+    fun `equal refs of two reads are one instance while the first is in use`() {
+        val text = """[{"id":1,"owner":7},{"id":2,"owner":$betty}]"""
+        val first = json.decodeFromString(pets, text)
+        val second = json.decodeFromString(pets, text)
+        second[0].owner shouldBeSameInstanceAs first[0].owner
+        second[1].owner shouldBeSameInstanceAs first[1].owner
+    }
+
+    @Test
+    fun `another Json reads its own loaded refs`() {
+        val lenient = Json {
+            serializersModule = StormSerializers
+            ignoreUnknownKeys = true
+        }
+        val text = """[{"id":1,"owner":7},{"id":2,"owner":$betty}]"""
+        val first = json.decodeFromString(pets, text)
+        val second = lenient.decodeFromString(pets, text)
+        second[0].owner shouldBeSameInstanceAs first[0].owner
+        second[1].owner shouldNotBeSameInstanceAs first[1].owner
+        second[1].owner.getOrNull() shouldBe first[1].owner.getOrNull()
+    }
+
+    @Test
+    fun `a failed read leaves the refs of other reads as they are`() {
+        val before = json.decodeFromString(pets, """[{"id":1,"owner":7}]""")
+        shouldThrow<SerializationException> {
+            json.decodeFromString(pets, """[{"id":1,"owner":7},{"id":2,"owner":true}]""")
+        }
+        shouldThrow<SerializationException> {
+            json.decodeFromString(pets, """[{"id":1,"owner":{"@entity":{"id":7}}}]""")
+        }
+        val after = json.decodeFromString(pets, """[{"id":1,"owner":7}]""")
+        after[0].owner shouldBeSameInstanceAs before[0].owner
+    }
+
+    @Test
+    fun `refs made by a ref factory are an instance of their own`() {
+        val factory = CountingRefFactory()
+        val attached = Json { serializersModule = StormSerializersModule { factory } }
+        val result = attached.decodeFromString(
+            pets,
+            """[{"id":1,"owner":7},{"id":2,"owner":7},{"id":3,"owner":$betty},{"id":4,"owner":$betty}]""",
+        )
+        factory.created shouldBe 2
+        result[0].owner shouldNotBeSameInstanceAs result[1].owner
+        result[2].owner shouldNotBeSameInstanceAs result[3].owner
+        result[2].owner.getOrNull() shouldBe Owner(7, "Betty")
+    }
+
+    @Test
+    fun `refs made by a ref factory are shared within one column value`() {
+        val factory = CountingRefFactory()
+        val attached = Json { serializersModule = StormSerializersModule { factory } }
+        val text = """[{"id":1,"owner":7},{"id":2,"owner":7},{"id":3,"owner":$betty},{"id":4,"owner":$betty}]"""
+        val (first, second) = sharingInstances {
+            attached.decodeFromString(pets, text) to attached.decodeFromString(pets, text)
+        }
+        first[0].owner shouldBeSameInstanceAs first[1].owner
+        first[2].owner shouldBeSameInstanceAs first[3].owner
+        second[0].owner shouldBeSameInstanceAs first[0].owner
+        val other = sharingInstances { attached.decodeFromString(pets, text) }
+        other[0].owner shouldNotBeSameInstanceAs first[0].owner
+        other[2].owner shouldNotBeSameInstanceAs first[2].owner
+    }
+
+    @Test
+    fun `a column value read inside another keeps its own refs, and a failed one leaves the outer its own`() {
+        val factory = CountingRefFactory()
+        val attached = Json { serializersModule = StormSerializersModule { factory } }
+        sharingInstances {
+            val before = attached.decodeFromString(Pet.serializer(), """{"id":1,"owner":7}""")
+            val inner = sharingInstances { attached.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""") }
+            shouldThrow<IllegalStateException> { sharingInstances { error("failed") } }
+            val after = attached.decodeFromString(Pet.serializer(), """{"id":3,"owner":7}""")
+            inner.owner shouldNotBeSameInstanceAs before.owner
+            after.owner shouldBeSameInstanceAs before.owner
+        }
+        val result = attached.decodeFromString(pets, """[{"id":1,"owner":7},{"id":2,"owner":7}]""")
+        result[0].owner shouldNotBeSameInstanceAs result[1].owner
+    }
+
+    @Test
+    fun `a polymorphic value and a tree share their refs as text does`() {
+        val event = json.decodeFromString(Event.serializer(), """{"type":"adopted","from":7,"to":7}""") as Adopted
+        event.from shouldBeSameInstanceAs event.to
+        val tree = json.encodeToJsonElement(pets, listOf(Pet(1, Ref.of(Owner::class.java, 7)), Pet(2, Ref.of(Owner::class.java, 7))))
+        val result = json.decodeFromJsonElement(pets, tree)
+        result[0].owner shouldBeSameInstanceAs result[1].owner
+        result[0].owner shouldBeSameInstanceAs event.from
+    }
+
+    @Test
+    fun `reads on several threads end with one instance`() {
+        val threads = 8
+        val barrier = CyclicBarrier(threads)
+        val executor = Executors.newFixedThreadPool(threads)
+        try {
+            val text = """[{"id":1,"owner":4711},{"id":2,"owner":{"@entity":{"id":4711,"name":"Concurrent"}}}]"""
+            val results = (1..threads)
+                .map {
+                    executor.submit(
+                        Callable {
+                            barrier.await()
+                            json.decodeFromString(pets, text)
+                        },
+                    )
+                }
+                .map { it.get() }
+            results.forEach {
+                it[0].owner shouldBeSameInstanceAs results[0][0].owner
+                it[1].owner shouldBeSameInstanceAs results[0][1].owner
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `an instance that is no longer in use leaves the pool`() {
+        val key = UnloadedKey(Owner::class.java, 987_654)
+        val kept = Any()
+        InstancePool.put(key, kept) shouldBeSameInstanceAs kept
+        InstancePool.put(key, Any()) shouldBeSameInstanceAs kept
+        val released = UnloadedKey(Owner::class.java, 987_655)
+        InstancePool.put(released, Any())
+        var attempts = 0
+        while (InstancePool.get<Any>(released) != null && attempts++ < 100) {
+            System.gc()
+            Thread.sleep(10)
+        }
+        InstancePool.get<Any>(released) shouldBe null
+        val next = Any()
+        InstancePool.put(released, next) shouldBeSameInstanceAs next
+        InstancePool.get<Any>(key) shouldBeSameInstanceAs kept
+    }
+}
