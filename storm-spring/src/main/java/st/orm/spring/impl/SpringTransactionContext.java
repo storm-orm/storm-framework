@@ -423,6 +423,26 @@ public final class SpringTransactionContext implements TransactionContext, Recor
             // No frame of Storm's own: the statement runs inside whatever Spring transaction surrounds it.
             return TransactionSynchronizationManager.isCurrentTransactionReadOnly();
         }
+        return isReadOnly(state);
+    }
+
+    @Override
+    public boolean isTransactionReadOnly() {
+        var state = lastOrNull();
+        if (state == null) {
+            return TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+        }
+        // The owner's mode holds for every frame that joins it, until the owner completes and its entity caches
+        // go with it. A joined frame that declares read-only holds its promise for its own body only, so the
+        // owner is asked on its own.
+        return isReadOnly(stack.get(state.ownerIndex));
+    }
+
+    /**
+     * Returns whether the statements of the given frame run in a read-only transaction, as {@link #isReadOnly()}
+     * states it for the current frame.
+     */
+    private boolean isReadOnly(TransactionState state) {
         var owner = stack.get(state.ownerIndex);
         if (!owner.transactional) {
             return false;

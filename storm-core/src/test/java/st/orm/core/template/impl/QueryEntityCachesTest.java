@@ -67,17 +67,28 @@ public class QueryEntityCachesTest {
     private static final class RecordingContext implements TransactionContext {
 
         private final boolean repeatableRead;
+        private final boolean transactionReadOnly;
         private final Map<Class<?>, EntityCache<?, ?>> caches = new HashMap<>();
         private final List<Class<?>> types = new ArrayList<>();
         private final List<CacheRetention> retentions = new ArrayList<>();
 
         private RecordingContext(boolean repeatableRead) {
+            this(repeatableRead, false);
+        }
+
+        private RecordingContext(boolean repeatableRead, boolean transactionReadOnly) {
             this.repeatableRead = repeatableRead;
+            this.transactionReadOnly = transactionReadOnly;
         }
 
         @Override
         public boolean isRepeatableRead() {
             return repeatableRead;
+        }
+
+        @Override
+        public boolean isTransactionReadOnly() {
+            return transactionReadOnly;
         }
 
         @Override
@@ -172,6 +183,32 @@ public class QueryEntityCachesTest {
         var context = new RecordingContext(true);
         assertNotNull(caches(context, Map.of(UPDATE_DEFAULT_MODE, "OFF")).get(UncheckedCity.class));
         assertEquals(List.of(UncheckedCity.class), context.types);
+    }
+
+    @Test
+    void rowsAreNotKeptForTheDirtyCheckInAReadOnlyTransaction() {
+        var context = new RecordingContext(false, true);
+        assertNull(caches(context, Map.of()).get(City.class));
+        assertNull(caches(context, Map.of(UPDATE_DEFAULT_MODE, "FIELD")).get(City.class));
+        assertNull(caches(context, Map.of(UPDATE_DEFAULT_MODE, "OFF")).get(CheckedCity.class));
+        assertEquals(List.of(), context.types);
+    }
+
+    @Test
+    void rowsAreKeptForIdentityAtRepeatableReadInAReadOnlyTransaction() {
+        var context = new RecordingContext(true, true);
+        assertNotNull(caches(context, Map.of()).get(City.class));
+        assertEquals(List.of(City.class), context.types);
+    }
+
+    @Test
+    void readInAReadOnlyTransactionKeepsACacheTheTransactionHoldsCurrent() {
+        var context = new RecordingContext(false, true);
+        var caches = caches(context, Map.of());
+        assertNull(caches.get(City.class));
+        var held = context.entityCache(City.class, CacheRetention.DEFAULT);
+        assertSame(held, caches.get(City.class));
+        assertSame(held, caches(context, Map.of()).get(City.class));
     }
 
     @Test

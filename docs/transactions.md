@@ -410,7 +410,7 @@ transaction(isolation = READ_UNCOMMITTED) {
 
 **Use cases:** Approximate counts for dashboards, monitoring queries, or any scenario where "close enough" is acceptable and performance matters more than accuracy.
 
-> **Note:** At `READ_UNCOMMITTED` and `READ_COMMITTED` isolation levels, Storm returns fresh data from the database on every read rather than cached instances. This ensures repeated reads see the latest database state. Dirty checking remains available at all isolation levels. Storm stores observed state for detecting changes even when not returning cached instances. See [dirty checking](dirty-checking.md) for details.
+> **Note:** At `READ_UNCOMMITTED` and `READ_COMMITTED` isolation levels, Storm returns fresh data from the database on every read rather than cached instances. This ensures repeated reads see the latest database state. Dirty checking remains available at all isolation levels. Storm stores observed state for detecting changes even when not returning cached instances, in every transaction that accepts writes. See [dirty checking](dirty-checking.md) for details.
 
 #### READ_COMMITTED
 
@@ -693,6 +693,8 @@ transaction(readOnly = true) {
 ```
 
 The mode belongs to the transaction that owns the connection, and a block that declares itself read-only holds that promise for its own body. A `REQUIRED` block inside a read-only transaction joins it and is read-only too, whatever it declares; a write from inside one needs a transaction of its own, opened with `REQUIRES_NEW`, or a read-write enclosing transaction. A block that declares `readOnly = true` inside a read-write transaction joins it without changing the connection's mode, and Storm refuses the writes issued inside it, from the blocks it encloses included; the database side of the mode, the lighter locks and the dialect's statement, belongs to the transaction and is not applied for the block. The same holds under Spring-managed transactions, `@Transactional(readOnly = true)` included; inside a Spring transaction Storm did not open, the transaction manager's `enforceReadOnly` setting stands in for the dialect's statement.
+
+A read-only transaction also holds less memory. At `READ_COMMITTED` or lower, Storm keeps no [dirty checking state](entity-cache.md#cache-behavior) for the rows it reads, since no update can follow in it, so a transaction that streams a large table holds only the rows the application holds. This follows the transaction that owns the connection: a read-only block that joins a read-write transaction keeps its rows, because an update can follow once the block ends.
 
 ### Manual Rollback
 

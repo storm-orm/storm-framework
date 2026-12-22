@@ -278,6 +278,13 @@ public class SpringTransactionTemplateProvider implements TransactionTemplatePro
         }
 
         @Override
+        public boolean isTransactionReadOnly() {
+            // Spring records the mode of the transaction that owns the connection, and a block that joins it
+            // leaves that record as it is.
+            return TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+        }
+
+        @Override
         public EntityCache<? extends Entity<?>, ?> entityCache(Class<? extends Entity<?>> entityType,
                                                                CacheRetention retention) {
             // The context is bound once per physical Spring transaction, which gives correct cache scoping for

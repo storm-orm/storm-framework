@@ -387,6 +387,18 @@ public final class JdbcTransactionContext implements TransactionContext, Recordi
     }
 
     @Override
+    public boolean isTransactionReadOnly() {
+        var state = lastOrNull();
+        if (state == null) {
+            return false;
+        }
+        // The owner's mode is the connection's and holds until the transaction ends. A joined frame that declares
+        // read-only holds its promise for its own body only, so the transaction accepts a write after it.
+        var owner = stack.get(state.ownerIndex);
+        return owner.transactional && Boolean.TRUE.equals(owner.readOnly);
+    }
+
+    @Override
     public boolean beginsTransaction() {
         var state = lastOrNull();
         if (state == null) {

@@ -32,15 +32,20 @@ import st.orm.core.spi.TransactionContext;
  * The entity caches of the transaction a query's rows are read in, resolved once for the query.
  *
  * <p>A row mapper needs the cache of the top-level entity and of every nested entity of every row. Whether the
- * transaction returns the instances it holds, and which cache an entity type has, do not change while the rows of
- * one query are read, so both are resolved on first use and held for the rows that follow. A subtype of a sealed
- * entity resolves to the cache of its sealed type, as {@link RowIdentity#entityType(Class)} states.</p>
+ * transaction returns the instances it holds, whether it is read-only, and which cache an entity type has, do not
+ * change while the rows of one query are read, so each is resolved on first use and held for the rows that follow.
+ * A subtype of a sealed entity resolves to the cache of its sealed type, as {@link RowIdentity#entityType(Class)}
+ * states.</p>
  *
  * <p>The configuration of the template the query belongs to decides how an entity is cached, as it does for the
  * repository that writes the entity: the retention of a cache the query creates, and whether a row is kept for the
  * dirty check of its update mode. A cache is kept per transaction rather than per template, so a cache another
  * template of the transaction created is kept current by every query that reads its entity, whatever the update
  * mode of the query's own template.</p>
+ *
+ * <p>A transaction that is read-only until it ends refuses every update, so no dirty check follows in it and a
+ * query keeps no row for one, see {@link TransactionContext#isTransactionReadOnly()}. A row the application has
+ * dropped can then be collected while the transaction runs, as a transaction that streams a table needs.</p>
  *
  * <p>A query reads a handful of entity types, so the caches are kept in the order they were first asked for and
  * found by identity, which allocates nothing until an entity is read.</p>
@@ -55,6 +60,8 @@ final class QueryEntityCaches {
     private final TransactionContext context;
     private final StormConfig config;
     private final boolean readEnabled;
+    /** Whether an update can follow in the transaction; a row is kept for its dirty check only then. */
+    private final boolean updatable;
     /** The entity types asked for, in the order they were first asked for. */
     private Class<?>[] types = NO_TYPES;
     /**
@@ -68,6 +75,7 @@ final class QueryEntityCaches {
         this.context = context;
         this.config = config;
         this.readEnabled = context.isRepeatableRead();
+        this.updatable = !context.isTransactionReadOnly();
     }
 
     /**
@@ -94,10 +102,11 @@ final class QueryEntityCaches {
      * does neither.
      *
      * <p>A query keeps the rows of an entity type when it reads the instances the transaction holds, see
-     * {@link #readEnabled()}, or when the update mode of the type compares a write against the row as read. An
-     * entity whose update mode is {@code OFF} is kept only in a cache the transaction already holds, which another
-     * template created, so that cache is not left with a row older than the one read. The cache is never
-     * {@code null} while {@link #readEnabled()} holds.</p>
+     * {@link #readEnabled()}, or when the update mode of the type compares a write against the row as read and
+     * the transaction accepts that write. An entity whose update mode is {@code OFF}, or one read in a transaction
+     * that is read-only until it ends, is kept only in a cache the transaction already holds, so that cache is not
+     * left with a row older than the one read. The cache is never {@code null} while {@link #readEnabled()}
+     * holds.</p>
      *
      * @param type the entity type, or a subtype of a sealed entity.
      * @return the entity cache, or {@code null} if the query does not keep the rows of the type.
@@ -129,7 +138,7 @@ final class QueryEntityCaches {
     @SuppressWarnings("unchecked")
     private @Nullable EntityCache<Entity<?>, ?> resolve(Class<?> type) {
         EntityCache<Entity<?>, ?> cache;
-        if (readEnabled || getUpdateMode(getRecordType(type), config) != OFF) {
+        if (readEnabled || (updatable && getUpdateMode(getRecordType(type), config) != OFF)) {
             cache = (EntityCache<Entity<?>, ?>) context.entityCache(
                     RowIdentity.entityType((Class<? extends Entity<?>>) type),
                     StormConfigHelper.cacheRetention(config));

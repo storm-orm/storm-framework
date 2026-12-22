@@ -61,7 +61,7 @@ public interface TransactionContext {
      * entity identity within the transaction. When {@code false}, fresh data is fetched from the database.</p>
      *
      * <p>Note: Cache writes for dirty tracking still occur at all isolation levels when dirty tracking
-     * is enabled for the entity type.</p>
+     * is enabled for the entity type, unless the transaction is read-only, see {@link #isTransactionReadOnly()}.</p>
      *
      * @return true if transaction has repeatable-read semantics, false otherwise.
      * @since 1.8
@@ -80,6 +80,22 @@ public interface TransactionContext {
      * @since 1.14
      */
     default boolean isReadOnly() {
+        return false;
+    }
+
+    /**
+     * Whether the transaction the current frame runs in is read-only until it ends: the mode of the frame owning
+     * the physical transaction range, which holds for every frame that joins it. A write is refused in each of
+     * them, so no update follows that compares against a row kept in the entity caches of the transaction.
+     *
+     * <p>A joined frame that declares read-only inside a read-write transaction makes {@link #isReadOnly()} hold
+     * for its own body, and leaves this {@code false}: the frame's promise ends with its body, and the transaction
+     * accepts a write after it.</p>
+     *
+     * @return {@code true} when a write is refused in the transaction for as long as it lasts.
+     * @since 1.17
+     */
+    default boolean isTransactionReadOnly() {
         return false;
     }
 
@@ -105,7 +121,8 @@ public interface TransactionContext {
      * <p>The entity cache serves two purposes:</p>
      * <ul>
      *   <li><b>Dirty tracking:</b> The cached state serves as the baseline for detecting changes when updating
-     *       entities. This is always enabled regardless of isolation level.</li>
+     *       entities. This is enabled regardless of isolation level; a transaction that is read-only until it
+     *       ends, see {@link #isTransactionReadOnly()}, has no update to compare for.</li>
      *   <li><b>Hydration/identity:</b> When {@link #isRepeatableRead()} returns {@code true}, reading the same
      *       entity returns the cached instance. When {@code false}, fresh data is fetched.</li>
      * </ul>

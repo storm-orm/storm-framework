@@ -52,12 +52,14 @@ Whether Storm returns cached instances depends on the transaction isolation leve
 
 | Isolation Level | Cache Write | Cache Read |
 |-----------------|-------------|------------|
-| `READ_COMMITTED` or lower | If dirty checking enabled | No |
+| `READ_COMMITTED` or lower | If dirty checking enabled and the transaction accepts writes | No |
 | `REPEATABLE_READ` or higher | Yes | Yes |
 
 At `READ_COMMITTED` or lower, Storm fetches fresh data on every read. At `REPEATABLE_READ` or higher, cached instances are returned. This matches what the database guarantees at each isolation level.
 
 When no isolation level is explicitly set, Storm uses the database default and fetches fresh data on each read. Most databases default to `READ_COMMITTED`.
+
+A [read-only transaction](transactions.md#read-only-transactions) at `READ_COMMITTED` or lower keeps no rows. Storm refuses every write in it, so there is no update to compare a row against, and a row the application has dropped can be collected while the transaction runs. A read-only transaction that streams a large table holds only the rows the application holds. The rule follows the transaction that owns the connection: a block that declares `readOnly = true` inside a read-write transaction joins it and keeps its rows, because an update can follow once the block ends.
 
 ---
 
@@ -141,6 +143,8 @@ transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> 
 </Tabs>
 
 This is particularly useful when navigating entity graphs where the same entity might be referenced multiple times.
+
+A reference finds a row only where the transaction keeps one. In a read-only transaction at `READ_COMMITTED` or lower, which keeps none, `fetch()` queries the database.
 
 ### Select Operations
 
@@ -433,7 +437,7 @@ transaction(tx -> {
 </TabItem>
 </Tabs>
 
-Cache writes for dirty checking occur at all isolation levels when dirty checking is enabled for the entity type. See [Dirty Checking & Update Modes](dirty-checking.md) for details on configuring update behavior.
+Cache writes for dirty checking occur at all isolation levels when dirty checking is enabled for the entity type, except in a read-only transaction, which refuses the update the original state is kept for. See [Dirty Checking & Update Modes](dirty-checking.md) for details on configuring update behavior.
 
 ---
 
