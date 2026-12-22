@@ -184,6 +184,12 @@ public final class TransactionScope {
      * context of the nearest materialized scope when it is owned by the given provider, or the provider's own
      * current context when no scope is active.</p>
      *
+     * <p>A scope that has not materialized has no frame in that context yet, so the context answers for the frame
+     * of the scope around it: its isolation level and its entity caches. That holds for a scope that joins the
+     * transaction around it, and not for one that runs outside it, with {@code REQUIRES_NEW},
+     * {@code NOT_SUPPORTED} or {@code NEVER}. Such a scope, and every scope inside it, has no context until it
+     * materializes.</p>
+     *
      * @param provider the transaction template provider of the executing template.
      * @return the active transaction context, or {@code null} when none is active for this provider.
      */
@@ -194,6 +200,9 @@ public final class TransactionScope {
                 var candidateHandle = candidate.handle;
                 if (candidateHandle != null) {
                     return candidate.owner == provider ? candidateHandle.context() : null;
+                }
+                if (!joiningPropagation(candidate.options.propagation())) {
+                    return null;
                 }
             }
             return null;
