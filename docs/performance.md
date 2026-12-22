@@ -119,6 +119,23 @@ For dirty checking specifically, a miss means no baseline is available and Storm
 
 ---
 
+## Repeated Text Values
+
+A query shares what repeats among its rows. An entity that several rows refer to is one instance (see [Query-Level Identity](hydration.md#query-level-identity-interning)), and so is a text value that repeats in a column: a status, a country code, a currency, a time zone, a category name.
+
+A JDBC driver creates a new `String` for every value it reads. Reading 100,000 owners who live in 40 cities gives 100,000 strings for the city name, each about 56 bytes, where 40 would do. That adds up for rows an application keeps, in a list it computes over or in a cache. For each text column of a result, Storm remembers the values it has read and returns the instance it already has when an equal value comes by.
+
+| Rule | Effect |
+|---|---|
+| Large results | Sharing starts at row 256. A result with fewer rows is read as the driver delivers it and allocates nothing extra. |
+| Short values | A value of more than 64 characters is passed through, so a long text column costs nothing. |
+| Repeating columns | A column without repeats, such as a name or an e-mail address, is read plainly after 128 values. So is a column of which fewer than one value in ten repeats. |
+| Best effort | A column remembers up to 1,024 values. With a few hundred distinct values or fewer, nearly every row shares its string. With more, a growing part of the rows keeps its own. |
+
+There is nothing to configure. The values are equal either way, and an application that compares strings with `equals` sees no difference. Enum columns are not involved: they are mapped to their constants.
+
+---
+
 ## Dirty Checking Costs
 
 When dirty checking is enabled (via `@DynamicUpdate` or the `storm.update.default_mode` property), Storm compares entity state before generating UPDATE statements. The cost of this comparison depends on the strategy used:
