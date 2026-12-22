@@ -28,7 +28,7 @@ import st.orm.serialization.model.VetSpecialty
 import st.orm.serialization.model.VetSpecialtyPK
 
 /**
- * The refs of a value read through [sharingRefs]: equal unloaded refs are one instance, loaded refs are shared by
+ * The refs of the values read inside [sharingRefs], as a strategy or as a block: equal unloaded refs are one instance, loaded refs are shared by
  * the JSON they are read from, and neither a read without the wrapper nor another read shares anything.
  */
 internal class SharingRefsTest {
@@ -168,6 +168,31 @@ internal class SharingRefsTest {
         result.inner.pets[0].owner shouldBeSameInstanceAs result.inner.pets[1].owner
         result.inner.pets[0].owner shouldNotBeSameInstanceAs result.before.owner
         result.before.owner shouldBeSameInstanceAs result.after.owner
+    }
+
+    @Test
+    fun `the reads of one block share their refs, whatever strategy they use`() {
+        val (first, second) = sharingRefs {
+            json.decodeFromString(pets, """[{"id":1,"owner":7}]""") to
+                json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""")
+        }
+        first[0].owner shouldBeSameInstanceAs second.owner
+        val later = sharingRefs { json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""") }
+        later.owner shouldNotBeSameInstanceAs second.owner
+    }
+
+    @Test
+    fun `a block inside a block shares its own refs, and a failed block leaves nothing shared`() {
+        sharingRefs {
+            val before = json.decodeFromString(Pet.serializer(), """{"id":1,"owner":7}""")
+            val inner = sharingRefs { json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""") }
+            shouldThrow<IllegalStateException> { sharingRefs { error("failed") } }
+            val after = json.decodeFromString(Pet.serializer(), """{"id":3,"owner":7}""")
+            inner.owner shouldNotBeSameInstanceAs before.owner
+            after.owner shouldBeSameInstanceAs before.owner
+        }
+        val result = json.decodeFromString(pets, """[{"id":1,"owner":7},{"id":2,"owner":7}]""")
+        result[0].owner shouldNotBeSameInstanceAs result[1].owner
     }
 
     @Test

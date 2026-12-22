@@ -150,7 +150,7 @@ The format is fully round-trippable. Jackson and kotlinx.serialization produce i
 ## Rules
 
 - **Refs deserialized from JSON are detached by default.** They carry the ID but have no database connection, so calling `fetch()` on one throws `PersistenceException`. Pass the ref itself to `findByRef`, `getByRef` or `findAllByRef`, which read it by its id; never unwrap it into an id to query. Supplying a `RefFactory` to the Storm module yields attached, fetchable refs instead.
-- **Share equal refs when reading many values that point at few rows** (a cached or received list). Jackson shares the equal refs of one read by itself. kotlinx.serialization needs the strategy of the whole value wrapped: `json.decodeFromString(ListSerializer(Pet.serializer()).sharingRefs(), text)` (`st.orm.serialization.sharingRefs`). Without it every occurrence is its own `Ref` instance.
+- **Share equal refs when reading many values that point at few rows** (a cached or received list). Jackson shares the equal refs of one read by itself. kotlinx.serialization needs the strategy of the whole value wrapped: `json.decodeFromString(ListSerializer(Pet.serializer()).sharingRefs(), text)` (`st.orm.serialization.sharingRefs`). A read made of several decode calls goes in the block form, `sharingRefs { ... }`, which shares among every read inside it. Without either, every occurrence is its own `Ref` instance.
 - Entities without `Ref` fields need no Storm module registration.
 - Both Jackson modules (`storm-jackson2`, `storm-jackson3`) provide the same `StormModule` API.
 - **Kotlinx cascade**: if an entity is `@Serializable`, every entity it references (directly or via `Ref<T>`) must also be `@Serializable`.

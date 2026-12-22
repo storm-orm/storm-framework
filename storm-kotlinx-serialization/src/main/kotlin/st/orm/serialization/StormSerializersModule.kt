@@ -104,20 +104,52 @@ public fun StormSerializersModule(
     }
 }
 
-/** The refs of the read in progress on this thread, when the value being read is [sharingRefs]. */
+/** The refs of the read in progress on this thread, inside [sharingRefs]. */
 private val SHARING = ThreadLocal<RefSharing?>()
 
 /**
- * Returns a strategy that reads the same value and shares equal [Ref]s among it, as a query shares them among its
- * rows: the unloaded refs of one type and id are one instance, and so are the loaded refs read from equal JSON,
- * whose record is decoded once. A list of 100,000 pets of 2,000 owners then holds 2,000 `Ref<Owner>`.
+ * Runs the given block and shares equal [Ref]s among everything it reads on this thread, as a query shares them
+ * among its rows: the unloaded refs of one type and id are one instance, and so are the loaded refs read from
+ * equal JSON, whose record is decoded once.
+ *
+ * This is the form for a read that takes several decode calls, such as an envelope whose parts are decoded one
+ * by one:
+ * ```
+ * val study = sharingRefs {
+ *     val envelope = json.parseToJsonElement(text).jsonObject
+ *     Study(
+ *         users = json.decodeFromJsonElement(envelope.getValue("users")),
+ *         exposures = json.decodeFromJsonElement(envelope.getValue("exposures")),
+ *     )
+ * }
+ * ```
+ *
+ * Every read inside the block shares with the others, whatever strategy it uses. A `sharingRefs` inside it, as a
+ * block or as a strategy, shares its own refs only and leaves the outer block its own. Two blocks share nothing,
+ * and an unloaded ref stays unloaded when the same block also reads its loaded form. The block is not a suspending
+ * one: the refs belong to the thread that runs it.
+ *
+ * @since 1.17
+ */
+public fun <R> sharingRefs(block: () -> R): R {
+    val outer = SHARING.get()
+    SHARING.set(RefSharing())
+    try {
+        return block()
+    } finally {
+        if (outer == null) SHARING.remove() else SHARING.set(outer)
+    }
+}
+
+/**
+ * Returns a strategy that reads the same value inside [sharingRefs], for a read that is one decode call. A list
+ * of 100,000 pets of 2,000 owners then holds 2,000 `Ref<Owner>`.
  *
  * ```
  * val pets = json.decodeFromString(ListSerializer(Pet.serializer()).sharingRefs(), text)
  * ```
  *
- * Wrap the strategy of the whole value being read: the refs are shared from the start of its read to the end, and
- * two reads share nothing. An unloaded ref stays unloaded when the same read also holds its loaded form.
+ * Wrap the strategy of the whole value being read: the refs are shared from the start of its read to the end.
  *
  * @since 1.17
  */
@@ -126,16 +158,8 @@ public fun <T> DeserializationStrategy<T>.sharingRefs(): DeserializationStrategy
 private class SharingStrategy<T>(private val delegate: DeserializationStrategy<T>) : DeserializationStrategy<T> {
     override val descriptor: SerialDescriptor get() = delegate.descriptor
 
-    override fun deserialize(decoder: Decoder): T {
-        val outer = SHARING.get()
-        SHARING.set(RefSharing())
-        try {
-            // Through the decoder rather than the delegate, which reads a polymorphic value by its discriminator.
-            return decoder.decodeSerializableValue(delegate)
-        } finally {
-            if (outer == null) SHARING.remove() else SHARING.set(outer)
-        }
-    }
+    // Through the decoder rather than the delegate, which reads a polymorphic value by its discriminator.
+    override fun deserialize(decoder: Decoder): T = sharingRefs { decoder.decodeSerializableValue(delegate) }
 }
 
 /**
@@ -150,7 +174,7 @@ private class SharingStrategy<T>(private val delegate: DeserializationStrategy<T
  * - Supports nullable Ref values *and* nullable values inside collections, e.g. `List<Ref<Foo>?>` and
  *   `List<Ref<Foo>>` containing `null` elements (JSON `null`).
  * - Requires JSON format (kotlinx.serialization Json).
- * - Every occurrence of a ref reads as its own instance, unless the value being read is [sharingRefs].
+ * - Every occurrence of a ref reads as its own instance, unless it is read inside [sharingRefs].
  */
 public class RefSerializer<T : Data>(
     private val targetClass: Class<out Data>,

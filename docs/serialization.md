@@ -384,6 +384,20 @@ val pets = json.decodeFromString(ListSerializer(Pet.serializer()).sharingRefs(),
 
 Wrap the strategy of the whole value, such as the list: the refs are shared from the start of its read to the end. A read without the wrapper gives every occurrence its own instance.
 
+A read that takes several decode calls, such as an envelope whose parts are decoded one by one, uses the block form. Every read inside the block shares with the others, whatever strategy it uses:
+
+```kotlin
+val study = sharingRefs {
+    val envelope = json.parseToJsonElement(text).jsonObject
+    Study(
+        users = json.decodeFromJsonElement(envelope.getValue("users")),
+        exposures = json.decodeFromJsonElement(envelope.getValue("exposures")),
+    )
+}
+```
+
+A `sharingRefs` inside another one shares its own refs only. The block is not a suspending one: the refs belong to the thread that runs it.
+
 </TabItem>
 <TabItem value="java" label="Java">
 
