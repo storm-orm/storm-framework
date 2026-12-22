@@ -1247,17 +1247,24 @@ class QueryImpl implements Query, KeyedQuery {
         var columnSkipper = mapper.columnSkipper();
         var calendarSupplier = lazy(() -> Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC)));
         // Resolve the per-column reader once per query rather than re-evaluating the target-type dispatch for every
-        // column of every row. The column types are fixed for the lifetime of the result set.
+        // column of every row. The column types are fixed for the lifetime of the result set; the reader of a text
+        // column is replaced once, at the row from which the result shares its text.
         ColumnReader[] readers = new ColumnReader[columnCount];
         for (int i = 0; i < columnCount; i++) {
             readers[i] = columnReaderFor(types[i]);
         }
         return new Spliterators.AbstractSpliterator<>(Long.MAX_VALUE, Spliterator.ORDERED) {
+            private int rows;
+
             @Override
             public boolean tryAdvance(Consumer<? super T> action) {
                 try {
                     if (!resultSet.next()) {
                         return false;
+                    }
+                    if (rows < TextSharing.FROM_ROW && ++rows == TextSharing.FROM_ROW) {
+                        // The result is large enough for the repeated values of its text columns to add up.
+                        shareText(readers, types);
                     }
                     Object[] args = new Object[columnCount];
                     if (columnSkipper != null) {
@@ -1276,6 +1283,21 @@ class QueryImpl implements Query, KeyedQuery {
                 }
             }
         };
+    }
+
+    /**
+     * Replaces the reader of every text column by one that shares the repeated values of the column among the rows
+     * read from here on. A column whose text a converter takes is among them: its type does not tell whether the
+     * converter keeps the text, as one that wraps it in a value type does, or reads it and drops it, as a JSON
+     * column does. An enum column has a type of its own and is mapped to its constant, so none of its text is held.
+     */
+    private static void shareText(ColumnReader[] readers, Class<?>[] types) {
+        for (int i = 0; i < readers.length; i++) {
+            if (types[i] == String.class) {
+                var sharing = new TextSharing();
+                readers[i] = (rs, index, cal) -> sharing.share(rs.getString(index));
+            }
+        }
     }
 
     /**
