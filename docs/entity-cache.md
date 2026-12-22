@@ -59,7 +59,7 @@ At `READ_COMMITTED` or lower, Storm fetches fresh data on every read. At `REPEAT
 
 When no isolation level is explicitly set, Storm uses the database default and fetches fresh data on each read. Most databases default to `READ_COMMITTED`.
 
-A [read-only transaction](transactions.md#read-only-transactions) at `READ_COMMITTED` or lower keeps no rows. Storm refuses every write in it, so there is no update to compare a row against, and a row the application has dropped can be collected while the transaction runs. A read-only transaction that streams a large table holds only the rows the application holds. The rule follows the transaction that owns the connection: a block that declares `readOnly = true` inside a read-write transaction joins it and keeps its rows, because an update can follow once the block ends.
+A [read-only transaction](transactions.md#read-only-transactions) at `READ_COMMITTED` or lower keeps no rows. Storm refuses every `update` in it, so there is nothing to compare a row against, and a row the application has dropped can be collected while the transaction runs. A read-only transaction that streams a large table holds only the rows the application holds. The rule follows the transaction that owns the connection: a block that declares `readOnly = true` inside a read-write transaction joins it and keeps its rows, because an update can follow once the block ends.
 
 ---
 
@@ -144,7 +144,7 @@ transaction(TransactionOptions.defaults().withIsolation(REPEATABLE_READ), tx -> 
 
 This is particularly useful when navigating entity graphs where the same entity might be referenced multiple times.
 
-A reference finds a row only where the transaction keeps one. In a read-only transaction at `READ_COMMITTED` or lower, which keeps none, `fetch()` queries the database.
+A reference finds a row only where the transaction keeps one. In a read-only transaction at `READ_COMMITTED` or lower, which keeps none, `fetch()` queries the database. The references of one query result that point to the same row still share one fetch; a reference from a later query fetches the row again.
 
 ### Select Operations
 

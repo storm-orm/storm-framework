@@ -85,14 +85,14 @@ public interface TransactionContext {
 
     /**
      * Whether the transaction the current frame runs in is read-only until it ends: the mode of the frame owning
-     * the physical transaction range, which holds for every frame that joins it. A write is refused in each of
-     * them, so no update follows that compares against a row kept in the entity caches of the transaction.
+     * the physical transaction range, which holds for every frame that joins it. An update is refused in each of
+     * them, so none follows that compares against a row kept in the entity caches of the transaction.
      *
      * <p>A joined frame that declares read-only inside a read-write transaction makes {@link #isReadOnly()} hold
      * for its own body, and leaves this {@code false}: the frame's promise ends with its body, and the transaction
      * accepts a write after it.</p>
      *
-     * @return {@code true} when a write is refused in the transaction for as long as it lasts.
+     * @return {@code true} when {@link #isReadOnly()} holds in the transaction for as long as it lasts.
      * @since 1.17
      */
     default boolean isTransactionReadOnly() {
