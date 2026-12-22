@@ -383,8 +383,6 @@ With kotlinx.serialization, equal instances are shared for as long as they are i
 val pets = json.decodeFromString<List<Pet>>(text)
 ```
 
-Because a later read can return an instance an earlier read is still using, entities and projections read from JSON must be immutable, as Storm's data classes are.
-
 Refs made by a `RefFactory` are attached: they remember what they fetch. Every read with a ref factory therefore has its own instances. A `@Json` column shares its instances within one column value.
 
 With Jackson, sharing is within one read, and two reads share nothing.
