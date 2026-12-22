@@ -100,7 +100,8 @@ import st.orm.mapping.RecordType;
  * <p>The entity cache serves two purposes:</p>
  * <ul>
  *   <li><b>Dirty tracking</b>: The cached state serves as the baseline for detecting changes when updating entities
- *       (see {@link st.orm.DynamicUpdate}). Cache writes occur at all isolation levels when dirty tracking is enabled.</li>
+ *       (see {@link st.orm.DynamicUpdate}). Cache writes occur at all isolation levels when dirty tracking is enabled,
+ *       except in a transaction that is read-only until it ends, which refuses the update the baseline is for.</li>
  *   <li><b>Identity preservation</b>: At {@code REPEATABLE_READ}+, entities already in cache are returned directly,
  *       ensuring the same database row returns the same object instance within a transaction.</li>
  * </ul>
