@@ -85,6 +85,7 @@
                         --add-opens storm.java/st.orm.tutorial.streaming=storm.core
                         --add-opens storm.java/st.orm.tutorial.templates=storm.core
                         --add-opens storm.java/st.orm.tutorial.transactions=storm.core
+                        --add-opens storm.java/st.orm.tutorial.upserts=storm.core
                         <!-- Tests are patched into storm.java, which requires nothing of the logging backend;
                              asserting on what a logger emitted reads the backend directly. -->
                         --add-reads storm.java=org.slf4j,ch.qos.logback.classic,ch.qos.logback.core
