@@ -27,7 +27,31 @@ interface UserRepository : EntityRepository<User, Int> {
 }
 ```
 
-The `city` graph loads in a single query, and `User_` is generated at compile time so a typo is a compile error. What you write is what runs, which is also what makes Storm work so well with coding agents: the data class is the whole model, so the agent has the exact details it needs. Set your agent up with `npx @storm-orm/cli init` ([Agentic Coding](#agentic-coding)).
+<details>
+<summary>The same in Java</summary>
+
+```java
+// An entity is a record. This is the whole mapping.
+record User(
+    @PK Integer id,
+    String email,
+    @FK City city
+) implements Entity<Integer> {}
+
+// Query nested properties in one line, checked at compile time.
+var users = orm.entity(User.class).findAll(where(User_.city.name, EQUALS, "Sunnyvale"));
+
+// Repositories inherit CRUD. Add only the queries that are yours.
+interface UserRepository extends EntityRepository<User, Integer> {
+    default List<User> findByCity(String name) {
+        return findAll(where(User_.city.name, EQUALS, name));
+    }
+}
+```
+
+</details>
+
+The `city` graph loads in a single query, and `User_` is generated at compile time so a typo is a compile error. What you write is what runs, which is also what makes Storm work so well with coding agents: the entity is the whole model, so the agent has the exact details it needs. Set your agent up with `npx @storm-orm/cli init` ([Agentic Coding](#agentic-coding)).
 
 ## Why Storm
 
@@ -46,9 +70,9 @@ Storm draws on decades of ORM experience but starts from a different premise: ca
 
 Storm is built for developers who want the object model and the database model to work in harmony. Custom mappings are there when you need them, but the elegance comes from alignment, not abstraction.
 
-## More Kotlin
+## A Closer Look
 
-Both Kotlin and Java use SQL templates for query composition. Kotlin adds a type-safe DSL with infix operators, coroutines, and `Flow` streaming.
+Queries compose from the metamodel, and SQL templates are there when you want to write the SQL yourself. Kotlin adds a block DSL with infix operators, coroutines and `Flow` streaming; Java gets the same queries through a fluent builder and `Stream`.
 
 ```kotlin
 // Block DSL: where, orderBy, joins, pagination.
@@ -67,7 +91,29 @@ transaction {
 }
 ```
 
-Prefer Java? The same model works with records and `sql(...)` templates. See the [Java + Spring Boot example](https://github.com/storm-orm/storm-example-java-spring-boot-4) and the [String Templates](docs/string-templates.md) guide.
+<details>
+<summary>The same in Java</summary>
+
+```java
+// Fluent builder: where, orderBy, joins, pagination.
+var users = userRepository.select()
+    .where(User_.city.name, EQUALS, "Sunnyvale")
+    .orderBy(User_.name)
+    .getResultList();
+
+// Stream results; the stream holds the connection until it is closed.
+try (Stream<User> stream = userRepository.select().getResultStream()) {
+    stream.forEach(System.out::println);
+}
+
+// Programmatic transactions.
+var bob = transaction(tx -> {
+    var city = cities.insertAndFetch(City_.builder().name("Sunnyvale").population(161_884).build());
+    return userRepository.insertAndFetch(User_.builder().email("bob@example.com").name("Bob").city(city).build());
+});
+```
+
+</details>
 
 > **String Templates:** Kotlin and Java each use a Storm compiler plugin that separates SQL text from values at compile time. See [String Templates](docs/string-templates.md) for setup in both languages.
 
@@ -102,7 +148,7 @@ Add a database dialect and any integrations as ordinary dependencies; versions c
 ```kotlin
 dependencies {
     runtimeOnly("st.orm:storm-postgresql")
-    implementation("st.orm:storm-kotlin-spring-boot-starter")
+    implementation("st.orm:storm-kotlin-spring-boot-starter")   // Java: storm-spring-boot-starter
 }
 ```
 
@@ -167,6 +213,7 @@ dependencies {
     annotationProcessor("st.orm:storm-java-compiler-plugin")
 }
 
+// The Storm Gradle plugin adds these compiler options for you.
 tasks.withType<JavaCompile>().configureEach {
     options.isFork = true
     options.forkOptions.jvmArgs = (options.forkOptions.jvmArgs ?: emptyList()) +
@@ -196,7 +243,7 @@ See [Agentic Coding](docs/ai.md) for the full workflow.
 
 ## Examples
 
-Three complete, runnable **Storm Movies** applications, each importing the public IMDB dataset and rendered inline at [orm.st/examples](https://orm.st/examples):
+Complete, runnable **Storm Movies** applications in Kotlin and Java, each importing the public IMDB dataset and rendered inline at [orm.st/examples](https://orm.st/examples):
 
 | Example | Stack | Repository |
 |---------|-------|------------|

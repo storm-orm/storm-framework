@@ -569,16 +569,16 @@ A foreign key without `@UK` is not a key, so it cannot be passed where uniquenes
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val user: User? = userRepository.findBy(User_.email, "alice@example.com")
-val user: User = userRepository.getBy(User_.email, "alice@example.com")  // throws if not found
+val user: User? = users.findBy(User_.email, "alice@example.com")
+val user: User = users.getBy(User_.email, "alice@example.com")  // throws if not found
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-Optional<User> user = userRepository.findBy(User_.email, "alice@example.com");
-User user = userRepository.getBy(User_.email, "alice@example.com");  // throws if not found
+Optional<User> user = users.findBy(User_.email, "alice@example.com");
+User user = users.getBy(User_.email, "alice@example.com");  // throws if not found
 ```
 
 </TabItem>
@@ -592,10 +592,10 @@ User user = userRepository.getBy(User_.email, "alice@example.com");  // throws i
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val window: Window<User> = userRepository.scroll(Scrollable.of(User_.id, 20))
+val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 // next() is non-null when the window has content.
 // hasNext() is informational; the developer decides whether to follow the cursor.
-val nextWindow: Window<User> = userRepository.scroll(window.next())
+val nextWindow: Window<User> = users.scroll(window.next())
 ```
 
 Compound unique keys work the same way. The inline record is used as the cursor value:
@@ -609,10 +609,10 @@ val nextWindow: Window<SomeEntity> = repository.scroll(window.next())
 <TabItem value="java" label="Java">
 
 ```java
-Window<User> window = userRepository.scroll(Scrollable.of(User_.id, 20));
+Window<User> window = users.scroll(Scrollable.of(User_.id, 20));
 // next() is non-null when the window has content.
 // hasNext() is informational; the developer decides whether to follow the cursor.
-Window<User> next = userRepository.scroll(window.next());
+Window<User> next = users.scroll(window.next());
 ```
 
 Compound unique keys work the same way:

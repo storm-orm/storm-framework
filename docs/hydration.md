@@ -353,7 +353,7 @@ Column layout:
 Only three columns are hydrated. Column 3 contains just the foreign key value, which is wrapped in a `Ref<City>`. Call `fetch()` later to load the full entity:
 
 ```kotlin
-val user = userRepository.findById(42)
+val user = users.findById(42)
 val city: City = user.city.fetch()  // Loads City from database
 ```
 
@@ -437,7 +437,7 @@ When a cache hit occurs, Storm skips the entire construction process for that en
 
 ```kotlin
 // Query returns 1000 users, but only 50 unique cities
-val users = userRepository.findAll(User_.city eq city)
+val users = orm.findAll(User_.city eq city)
 ```
 
 Without early lookup, Storm would construct 1000 `City` objects and then deduplicate. With early lookup:
@@ -463,7 +463,7 @@ The interner only retains entities while your code uses them. Once released, the
 
 ```kotlin
 // Safe for large result sets - processed entities don't accumulate
-orderRepository.select().resultFlow.collect { order ->
+orders.select().resultFlow.collect { order ->
     process(order)
     // order can be cleaned up after this iteration
 }

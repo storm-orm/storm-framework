@@ -373,7 +373,7 @@ Storm provides `onCommit` and `onRollback` callbacks on the `Transaction` object
 
 ```kotlin
 transaction {
-    orderRepository.insert(order)
+    orders.insert(order)
     onCommit { emailService.sendConfirmation(order) }  // Fires after physical commit
 }
 ```

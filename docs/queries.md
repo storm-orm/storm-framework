@@ -930,10 +930,10 @@ val page: Page<User> = orm.entity(User::class).select()
     .page(Pageable.ofSize(10))
 
 // Scrolling
-val window: Window<User> = userRepository.scroll(Scrollable.of(User_.id, 20))
+val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 // next() is non-null when the window has content.
 // hasNext is informational; the developer decides whether to follow the cursor.
-val next = userRepository.scroll(window.next())
+val next = users.scroll(window.next())
 ```
 
 </TabItem>
@@ -957,10 +957,10 @@ Page<User> page = orm.entity(User.class).select()
     .page(Pageable.ofSize(10));
 
 // Scrolling
-Window<User> window = userRepository.scroll(Scrollable.of(User_.id, 20));
+Window<User> window = users.scroll(Scrollable.of(User_.id, 20));
 // next() is non-null when the window has content.
 // hasNext() is informational; the developer decides whether to follow the cursor.
-var next = userRepository.scroll(window.next());
+var next = users.scroll(window.next());
 ```
 
 </TabItem>

@@ -78,8 +78,8 @@ Installing the `Storm` plugin registers the repositories from the compile-time i
 
 ```kotlin
 get("/users/{email}") {
-    val users = repository<UserRepository>()
-    call.respond(users.findByEmail(call.parameters.getOrFail("email")))
+    val userRepository = repository<UserRepository>()
+    call.respond(userRepository.findByEmail(call.parameters.getOrFail("email")))
 }
 ```
 
@@ -818,8 +818,8 @@ fun Application.module() {
     install(Storm)
     routing {
         get("/users/{email}") {
-            val users = repository<UserRepository>()
-            call.respond(users.findByEmail(call.parameters.getOrFail("email")))
+            val userRepository = repository<UserRepository>()
+            call.respond(userRepository.findByEmail(call.parameters.getOrFail("email")))
         }
     }
 }
@@ -923,10 +923,10 @@ class UserController(private val userService: UserService) {
 
 ```kotlin
 get("/users") {
-    val users = repository<UserRepository>()
+    val userRepository = repository<UserRepository>()
     transaction {
         // All operations within the block share the same transaction.
-        call.respond(users.findAll())
+        call.respond(userRepository.findAll())
     }
 }
 ```

@@ -350,8 +350,8 @@ fun Application.module() {
 
     routing {
         get("/users/{email}") {
-            val users = repository<UserRepository>()
-            val user = users.findByEmail(call.parameters.getOrFail("email"))
+            val userRepository = repository<UserRepository>()
+            val user = userRepository.findByEmail(call.parameters.getOrFail("email"))
             call.respond(user ?: HttpStatusCode.NotFound)
         }
     }
@@ -852,8 +852,8 @@ fun Application.module() {
 
     routing {
         get("/users") {
-            val users = call.repository<UserRepository>()
-            call.respond(users.findAll())
+            val userRepository = call.repository<UserRepository>()
+            call.respond(userRepository.findAll())
         }
 
         get("/users/{id}") {

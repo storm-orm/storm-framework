@@ -81,7 +81,7 @@ val user: User? = orm.entity(User::class)
 Or use the repository's `findById` method:
 
 ```kotlin
-val user: User? = userRepository.findById(42)
+val user: User? = users.findById(42)
 ```
 
 </TabItem>
@@ -103,7 +103,7 @@ Optional<User> user = orm.entity(User.class)
 Or use the repository's `findById` method:
 
 ```java
-Optional<User> user = userRepository.findById(42);
+Optional<User> user = users.findById(42);
 ```
 
 </TabItem>
@@ -128,11 +128,11 @@ When an entity has a `@Version` column and the version in the database no longer
 
 ```kotlin
 try {
-    userRepository.update(outdatedUser)
+    users.update(outdatedUser)
 } catch (exception: OptimisticLockException) {
     // The entity was modified by another transaction.
     // Reload and retry, or inform the user.
-    val freshUser = userRepository.getById(outdatedUser.id())
+    val freshUser = users.getById(outdatedUser.id())
     // ... merge changes and retry
 }
 ```
@@ -142,11 +142,11 @@ try {
 
 ```java
 try {
-    userRepository.update(outdatedUser);
+    users.update(outdatedUser);
 } catch (OptimisticLockException exception) {
     // The entity was modified by another transaction.
     // Reload and retry, or inform the user.
-    User freshUser = userRepository.getById(outdatedUser.id());
+    User freshUser = users.getById(outdatedUser.id());
     // ... merge changes and retry
 }
 ```
@@ -293,7 +293,7 @@ Low-level database problems (connection failures, query timeouts, syntax errors)
 
 ```kotlin
 try {
-    userRepository.findAll()
+    users.findAll()
 } catch (exception: PersistenceException) {
     val sqlCause = exception.cause as? java.sql.SQLException
     if (sqlCause != null) {
@@ -308,7 +308,7 @@ try {
 
 ```java
 try {
-    userRepository.findAll();
+    users.findAll();
 } catch (PersistenceException exception) {
     if (exception.getCause() instanceof SQLException sqlCause) {
         System.out.println("SQL State: " + sqlCause.getSQLState());
@@ -344,7 +344,7 @@ The `SqlCapture` class from `storm-test` records all SQL statements generated du
 ```java
 var capture = new SqlCapture();
 capture.record(() -> {
-    userRepository.findAll();
+    users.findAll();
 });
 
 // Inspect the captured SQL.
@@ -361,7 +361,7 @@ When a `PersistenceException` is thrown during query execution, Storm attaches t
 
 ```java
 try {
-    userRepository.findAll();
+    users.findAll();
 } catch (PersistenceException exception) {
     for (Throwable suppressed : exception.getSuppressed()) {
         if (suppressed instanceof SqlTemplateException) {
@@ -400,10 +400,10 @@ When using `@Version` columns, always have a strategy for handling `OptimisticLo
 
 ```kotlin
 // Collect into a list (automatically closes the stream).
-val users = userRepository.select().resultList
+val all = users.select().resultList
 
 // Or use `use` for lazy processing.
-userRepository.select().resultStream.use { stream ->
+users.select().resultStream.use { stream ->
     stream.forEach { user -> process(user) }
 }
 ```
@@ -413,10 +413,10 @@ userRepository.select().resultStream.use { stream ->
 
 ```java
 // Collect into a list (automatically closes the stream).
-List<User> users = userRepository.select().getResultList();
+List<User> all = users.select().getResultList();
 
 // Or use try-with-resources for lazy processing.
-try (var stream = userRepository.select().getResultStream()) {
+try (var stream = users.select().getResultStream()) {
     stream.forEach(user -> process(user));
 }
 ```
