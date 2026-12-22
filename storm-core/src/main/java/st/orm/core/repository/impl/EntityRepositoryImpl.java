@@ -59,6 +59,7 @@ import st.orm.NoResultException;
 import st.orm.NonUniqueResultException;
 import st.orm.OptimisticLockException;
 import st.orm.PersistenceException;
+import st.orm.ReadOnlyTransactionException;
 import st.orm.Ref;
 import st.orm.UnexpectedRowCountException;
 import st.orm.core.repository.EntityRepository;
@@ -84,6 +85,7 @@ import st.orm.core.template.impl.Elements;
 import st.orm.core.template.impl.EntityValidator;
 import st.orm.core.template.impl.JoinedEntityHelper;
 import st.orm.core.template.impl.LazySupplier;
+import st.orm.core.template.impl.ReadOnlyTransactions;
 import st.orm.core.template.impl.SqlInterceptorManager;
 import st.orm.core.template.impl.SubtypeDiscriminator;
 import st.orm.core.template.impl.TransactionScope;
@@ -100,6 +102,9 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         implements EntityRepository<E, ID> {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(EntityRepositoryImpl.class);
+
+    /** Every field is regarded as dirty, so the update is issued in full. */
+    private static final Optional<Set<Metamodel<?, ?>>> ALL_DIRTY = Optional.of(Set.of());
 
     protected final int defaultBatchSize;
     protected final List<Column> primaryKeyColumns;
@@ -2165,12 +2170,36 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      * Returns the dirty fields of the entity, an empty set if all fields must be regarded as dirty, or an empty
      * optional if the entity is not dirty.
      *
+     * <p>The check decides whether an update is issued, so in a read-only transaction the update is refused here,
+     * before an entity that did not change is found to need no statement.</p>
+     *
      * @param entity the entity to check.
      * @param cache the entity cache.
      * @return an optional containing the dirty fields, or an empty optional if the entity is not dirty.
+     * @throws ReadOnlyTransactionException if the transaction is read-only.
      */
     protected Optional<Set<Metamodel<?, ?>>> getDirty(E entity, @Nullable EntityCache<E, ID> cache) {
-        return dirtySupport.getDirty(entity, cache);
+        return refuseUpdateInReadOnlyTransaction() ? ALL_DIRTY : dirtySupport.getDirty(entity, cache);
+    }
+
+    /**
+     * Refuses an update in a read-only transaction, as the template refuses its statement. The dirty check runs
+     * before there is a statement and issues none for an entity that did not change, so the update is refused
+     * here, where the refusal depends on the transaction alone.
+     *
+     * <p>A transaction block that has run no statement yet has no open frame to ask, and its propagation decides
+     * whether it joins a read-only transaction in reach. The update is then issued whatever the dirty check
+     * would find, and the template refuses or runs its statement against the frame the block opens.</p>
+     *
+     * @return {@code true} if the update must be issued in full, for the template to decide on.
+     * @throws ReadOnlyTransactionException if the transaction is read-only.
+     */
+    private boolean refuseUpdateInReadOnlyTransaction() {
+        return switch (TransactionScope.peekWriteRefusal(ormTemplate.transactionTemplateProvider())) {
+            case REFUSED -> throw ReadOnlyTransactions.refusal(UPDATE);
+            case DECIDED_ON_OPEN -> true;
+            case ACCEPTED -> false;
+        };
     }
 
     /**
@@ -2180,11 +2209,14 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      * @param entity the entity to check.
      * @param cache the entity cache.
      * @return what the update writes.
+     * @throws ReadOnlyTransactionException if the transaction is read-only.
      */
     @SuppressWarnings("unchecked")
     private JoinedDirty getJoinedDirty(E entity, @Nullable EntityCache<E, ID> cache) {
-        return dirtySupport.getJoinedDirty(entity, cache,
-                ormTemplate.model((Class<? extends Data>) entity.getClass(), false));
+        return refuseUpdateInReadOnlyTransaction()
+                ? JoinedDirty.unobserved()
+                : dirtySupport.getJoinedDirty(entity, cache,
+                        ormTemplate.model((Class<? extends Data>) entity.getClass(), false));
     }
 
     /**
