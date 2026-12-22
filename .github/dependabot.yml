@@ -13,6 +13,14 @@ updates:
     # Those pins move only when a variant is added.
     exclude-paths:
       - "storm-compiler-plugin/kotlin-*/pom.xml"
+    groups:
+      # storm-ktor-test declares the Apache HTTP client and its two core modules over the versions Ktor's test
+      # host brings. The core modules are released as one and the client is built against them, so the three move
+      # in one pull request.
+      httpcomponents:
+        patterns:
+          - "org.apache.httpcomponents.client5:*"
+          - "org.apache.httpcomponents.core5:*"
     ignore:
       # The build compiles and tests against the oldest Spring Boot line Storm supports, so an API that only a
       # newer major has cannot slip into the Spring modules. Moving to a new major is a decision of its own, taken

@@ -92,6 +92,16 @@ public class TestSpringTransactionTemplateProvider implements TransactionTemplat
                 TransactionSynchronizationManager.bindResource(CONTEXT_RESOURCE_KEY, created);
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
+                    public void suspend() {
+                        TransactionSynchronizationManager.unbindResourceIfPossible(CONTEXT_RESOURCE_KEY);
+                    }
+
+                    @Override
+                    public void resume() {
+                        TransactionSynchronizationManager.bindResource(CONTEXT_RESOURCE_KEY, created);
+                    }
+
+                    @Override
                     public void afterCompletion(int status) {
                         TransactionSynchronizationManager.unbindResourceIfPossible(CONTEXT_RESOURCE_KEY);
                     }

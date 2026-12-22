@@ -226,6 +226,20 @@ public class SpringTransactionTemplateProvider implements TransactionTemplatePro
                 var created = new SpringLinkedTransactionContext();
                 TransactionSynchronizationManager.bindResource(CONTEXT_RESOURCE_KEY, created);
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    // Spring suspends a transaction by suspending its synchronizations, and leaves a resource
+                    // another party bound on the thread. The context follows its transaction: unbound while
+                    // the transaction is suspended, so a transaction that runs in between binds a context of
+                    // its own, and bound again when the transaction resumes.
+                    @Override
+                    public void suspend() {
+                        TransactionSynchronizationManager.unbindResourceIfPossible(CONTEXT_RESOURCE_KEY);
+                    }
+
+                    @Override
+                    public void resume() {
+                        TransactionSynchronizationManager.bindResource(CONTEXT_RESOURCE_KEY, created);
+                    }
+
                     @Override
                     public void afterCompletion(int status) {
                         TransactionSynchronizationManager.unbindResourceIfPossible(CONTEXT_RESOURCE_KEY);
@@ -280,8 +294,8 @@ public class SpringTransactionTemplateProvider implements TransactionTemplatePro
         @Override
         public EntityCache<? extends Entity<?>, ?> entityCache(Class<? extends Entity<?>> entityType,
                                                                CacheRetention retention) {
-            // The context is bound once per physical Spring transaction, which gives correct cache scoping for
-            // REQUIRED and REQUIRES_NEW. NESTED savepoint rollbacks are not observable through Spring's hooks, so no
+            // The context is bound once per physical Spring transaction and follows it through a suspension, which
+            // gives correct cache scoping for REQUIRED and REQUIRES_NEW. NESTED savepoint rollbacks are not observable through Spring's hooks, so no
             // cache splitting is attempted for savepoints.
             return EntityCaches.entityCache(caches, entityType, retention);
         }
