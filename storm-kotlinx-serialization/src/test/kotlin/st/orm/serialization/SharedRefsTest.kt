@@ -281,50 +281,101 @@ internal class SharedRefsTest {
         }
     }
 
+    private fun refGroup(type: Class<*>, id: Int) = InstancePool.group(InstancePool.unloadedRefHash(type, id), InstancePool.REF_SLOTS)
+
+    /** Returns the given owner id, followed by as many other ids whose refs fall in its group. */
+    private fun ownersOfOneGroup(id: Int, others: Int): List<Int> {
+        val group = refGroup(Owner::class.java, id)
+        return listOf(id) + generateSequence(id + 1) { it + 1 }.filter { refGroup(Owner::class.java, it) == group }.take(others)
+    }
+
+    private fun owners(vararg ids: Int) = json.decodeFromString(pets, ids.joinToString(",", "[", "]") { """{"id":1,"owner":$it}""" }).map { it.owner }
+
     @Test
-    fun `a ref that lands in the slot of another takes it, and both read as they are`() {
-        val slot = InstancePool.unloadedRefSlot(Owner::class.java, 7)
-        val other = generateSequence(8) { it + 1 }.first { InstancePool.unloadedRefSlot(Owner::class.java, it) == slot }
-        val result = json.decodeFromString(pets, """[{"id":1,"owner":7},{"id":2,"owner":$other},{"id":3,"owner":7}]""")
-        result[0].owner shouldNotBeSameInstanceAs result[2].owner
-        result[0].owner shouldBe result[2].owner
-        result[1].owner.id() shouldBe other
+    fun `refs that share a group each keep their instance, and the one that joined first makes room`() {
+        InstancePool.release()
+        val ids = ownersOfOneGroup(7, InstancePool.GROUP + 1)
+        val first = owners(ids[0], ids[1], ids[2], ids[3])
+        val second = owners(ids[0], ids[1], ids[2], ids[3])
+        second.indices.forEach { second[it] shouldBeSameInstanceAs first[it] }
+        // The first owner leaves for a fifth ref, and the second for a sixth.
+        owners(ids[4], ids[5])
+        owners(ids[3])[0] shouldBeSameInstanceAs first[3]
+        owners(ids[2])[0] shouldBeSameInstanceAs first[2]
+        val again = owners(ids[0])[0]
+        again shouldNotBeSameInstanceAs first[0]
+        again shouldBe first[0]
     }
 
     @Test
-    fun `a ref of another type in the same slot is not taken for it`() {
-        // The slot comes from 31 times the hash of the type name plus the hash of the id.
+    fun `the ref that left its group last is the same instance when it comes back`() {
+        InstancePool.release()
+        val ids = ownersOfOneGroup(7, InstancePool.GROUP)
+        val first = owners(ids[0], ids[1], ids[2], ids[3], ids[4])
+        owners(ids[0])[0] shouldBeSameInstanceAs first[0]
+        owners(ids[1])[0] shouldBeSameInstanceAs first[1]
+        owners(ids[4])[0] shouldBeSameInstanceAs first[4]
+    }
+
+    @Test
+    fun `a ref of another type with the same hash is not taken for it, in its group or after it left`() {
+        InstancePool.release()
+        // The hash comes from 31 times the hash of the type name plus the hash of the id.
         val other = 7 + 31 * (Owner::class.java.name.hashCode() - OwnerSummary::class.java.name.hashCode())
-        InstancePool.unloadedRefSlot(OwnerSummary::class.java, other) shouldBe InstancePool.unloadedRefSlot(Owner::class.java, 7)
-        val owner = json.decodeFromString(pets, """[{"id":1,"owner":7}]""")[0].owner
+        InstancePool.unloadedRefHash(OwnerSummary::class.java, other) shouldBe InstancePool.unloadedRefHash(Owner::class.java, 7)
+        val owner = owners(7)[0]
         val summary = json.decodeFromString(Summaries.serializer(), """{"refs":[$other]}""").refs[0]
         summary.type() shouldBe OwnerSummary::class.java
         summary.id() shouldBe other
-        json.decodeFromString(pets, """[{"id":1,"owner":7}]""")[0].owner shouldNotBeSameInstanceAs owner
+        owners(7)[0] shouldBeSameInstanceAs owner
+        // Four more owners take the group: the owner leaves it first, and then the summary, which left last.
+        val ids = ownersOfOneGroup(7, InstancePool.GROUP)
+        owners(ids[1], ids[2], ids[3], ids[4])
+        val again = owners(7)[0]
+        again shouldNotBeSameInstanceAs owner
+        again shouldBe owner
     }
 
-    private fun entity(name: String) = Json.parseToJsonElement("""{"@entity":{"id":7,"name":"$name"}}""")
+    private fun sourceGroup(type: Class<*>, source: String) = InstancePool.group(
+        InstancePool.sourceHash(type, InstancePool.sourceText(Json.parseToJsonElement(source))!!),
+        InstancePool.SOURCE_SLOTS,
+    )
+
+    private fun loadedOwner(name: String) = """{"@entity":{"id":7,"name":"$name"}}"""
+
+    private fun loadedOwners(vararg names: String) = json.decodeFromString(pets, names.joinToString(",", "[", "]") { """{"id":1,"owner":${loadedOwner(it)}}""" }).map { it.owner }
 
     @Test
-    fun `a loaded ref of other JSON, or of another type, in the same slot is not taken for it`() {
-        val slot = InstancePool.sourceSlot(Owner::class.java, InstancePool.sourceText(entity("Betty"))!!)
-        val name = generateSequence(0) { it + 1 }.map { "Betty $it" }
-            .first { InstancePool.sourceSlot(Owner::class.java, InstancePool.sourceText(entity(it))!!) == slot }
-        val result = json.decodeFromString(
-            pets,
-            """[{"id":1,"owner":$betty},{"id":2,"owner":{"@entity":{"id":7,"name":"$name"}}},{"id":3,"owner":$betty}]""",
-        )
-        result[1].owner.getOrNull() shouldBe Owner(7, name)
-        result[2].owner.getOrNull() shouldBe Owner(7, "Betty")
-        result[2].owner shouldNotBeSameInstanceAs result[0].owner
+    fun `loaded refs whose JSON shares a group stay shared, and the one that joined first makes room`() {
+        InstancePool.release()
+        val group = sourceGroup(Owner::class.java, betty)
+        val names = generateSequence(0) { it + 1 }.map { "Betty $it" }
+            .filter { sourceGroup(Owner::class.java, loadedOwner(it)) == group }
+            .take(InstancePool.GROUP)
+            .toList()
+        val first = loadedOwners("Betty", names[0], names[1], names[2])
+        val second = loadedOwners("Betty", names[0], names[1], names[2])
+        second.indices.forEach { second[it] shouldBeSameInstanceAs first[it] }
+        second[1].getOrNull() shouldBe Owner(7, names[0])
+        loadedOwners(names[3])
+        loadedOwners(names[2])[0] shouldBeSameInstanceAs first[3]
+        val again = loadedOwners("Betty")[0]
+        again shouldNotBeSameInstanceAs first[0]
+        again.getOrNull() shouldBe Owner(7, "Betty")
+    }
 
-        fun projection(id: Int) = Json.parseToJsonElement("""{"@id":$id,"@projection":{"id":$id,"name":"Betty"}}""")
-        val id = generateSequence(0) { it + 1 }
-            .first { InstancePool.sourceSlot(OwnerSummary::class.java, InstancePool.sourceText(projection(it))!!) == slot }
-        val owner = json.decodeFromString(pets, """[{"id":1,"owner":$betty}]""")[0].owner
+    @Test
+    fun `a loaded ref of another type in the same group is not taken for it, and both stay shared`() {
+        InstancePool.release()
+        val group = sourceGroup(Owner::class.java, betty)
+
+        fun projection(id: Int) = """{"@id":$id,"@projection":{"id":$id,"name":"Betty"}}"""
+        val id = generateSequence(0) { it + 1 }.first { sourceGroup(OwnerSummary::class.java, projection(it)) == group }
+        val owner = loadedOwners("Betty")[0]
         val summary = json.decodeFromString(Summaries.serializer(), """{"refs":[${projection(id)}]}""").refs[0]
         summary.getOrNull() shouldBe OwnerSummary(id, "Betty")
-        json.decodeFromString(pets, """[{"id":1,"owner":$betty}]""")[0].owner shouldNotBeSameInstanceAs owner
+        loadedOwners("Betty")[0] shouldBeSameInstanceAs owner
+        json.decodeFromString(Summaries.serializer(), """{"refs":[${projection(id)}]}""").refs[0] shouldBeSameInstanceAs summary
     }
 
     /** A module of its own, so that what it learned about a type starts here. */

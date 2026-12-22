@@ -377,7 +377,7 @@ Sharing does not change what a value reads as, only how many instances carry it:
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
-With kotlinx.serialization, Storm remembers a fixed number of the instances it read most recently and returns one of them for an equal value. Values that repeat therefore usually share one instance, within one read and from one read to the next, and what Storm remembers does not grow with what you read. When very many distinct values alternate, some of them keep an instance of their own; the value reads the same either way.
+With kotlinx.serialization, Storm remembers the instances it read most recently and returns one of them for an equal value. Values that repeat therefore usually share one instance, within one read and from one read to the next. What Storm remembers is bounded. For unloaded refs it starts at about 65,000 and grows when many of them repeat, up to about a million; for loaded refs and records it is a few thousand of each. All of it is given back when memory runs short. When more distinct values alternate than Storm remembers, some of them keep an instance of their own; the value reads the same either way.
 
 ```kotlin
 val pets = json.decodeFromString<List<Pet>>(text)
