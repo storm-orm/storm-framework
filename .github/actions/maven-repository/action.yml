@@ -17,6 +17,11 @@ inputs:
     required: false
     default: 'false'
 
+outputs:
+  month:
+    description: The month that names the caches of this month, as yyyy-MM, for a job that keeps a cache of its own by the same rule.
+    value: ${{ steps.month.outputs.value }}
+
 runs:
   using: composite
   steps:
