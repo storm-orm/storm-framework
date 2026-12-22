@@ -23,13 +23,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import st.orm.Data
 import st.orm.Ref
+import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
  * The instances most recently read from JSON, so that a read of an equal value returns the instance an earlier
  * value holds. Each table is direct-mapped and of a fixed size: a value takes the slot of its hash, and a value
  * that lands in a taken slot replaces what was there. Repeated values therefore usually share one instance, and
- * what the tables hold does not grow with what is read.
+ * what the tables hold does not grow with what is read. The tables are held softly, so they go when memory runs
+ * short.
  *
  * Only instances without state of their own belong here: detached refs, loaded refs and records. A ref made by a
  * ref factory remembers what it fetched and stays out.
@@ -46,9 +48,9 @@ internal object InstancePool {
     /** The longest JSON, in the form of [sourceText], that is shared; it bounds what one slot holds. */
     const val MAX_SOURCE_LENGTH: Int = 1024
 
-    private val unloadedRefs = AtomicReferenceArray<Ref<*>>(REF_SLOTS)
-    private val loadedRefs = AtomicReferenceArray<Entry>(SOURCE_SLOTS)
-    private val records = AtomicReferenceArray<Entry>(SOURCE_SLOTS)
+    private val unloadedRefs = Table<Ref<*>>(REF_SLOTS)
+    private val loadedRefs = Table<Entry>(SOURCE_SLOTS)
+    private val records = Table<Entry>(SOURCE_SLOTS)
 
     /**
      * Returns the detached ref for the given type and id: the one in its slot, or else a new one, which takes
@@ -56,13 +58,14 @@ internal object InstancePool {
      */
     fun <T : Data> unloadedRef(type: Class<T>, id: Any): Ref<T> {
         val index = unloadedRefSlot(type, id)
-        val existing = unloadedRefs.get(index)
+        val slots = unloadedRefs.slots()
+        val existing = slots.get(index)
         if (existing != null && existing.type() === type && existing.id() == id) {
             @Suppress("UNCHECKED_CAST")
             return existing as Ref<T>
         }
         val ref = Ref.of(type, id)
-        unloadedRefs.lazySet(index, ref)
+        slots.lazySet(index, ref)
         return ref
     }
 
@@ -82,7 +85,7 @@ internal object InstancePool {
     fun <V : Any> record(json: Json, type: Class<*>, source: JsonElement, sampling: Sampling?, create: () -> V): V = share(records, json, type, source, sampling, create)
 
     private fun <V : Any> share(
-        table: AtomicReferenceArray<Entry>,
+        table: Table<Entry>,
         json: Json,
         type: Class<*>,
         source: JsonElement,
@@ -94,8 +97,9 @@ internal object InstancePool {
             sampling?.count(false)
             return create()
         }
-        val index = spread(31 * type.name.hashCode() + text.hashCode()) and (SOURCE_SLOTS - 1)
-        val existing = table.get(index)
+        val index = sourceSlot(type, text)
+        val slots = table.slots()
+        val existing = slots.get(index)
         if (existing != null && existing.json === json && existing.type === type && existing.text == text) {
             sampling?.count(true)
             @Suppress("UNCHECKED_CAST")
@@ -103,9 +107,12 @@ internal object InstancePool {
         }
         sampling?.count(false)
         val value = create()
-        table.lazySet(index, Entry(json, type, text, value))
+        slots.lazySet(index, Entry(json, type, text, value))
         return value
     }
+
+    /** Returns the slot of the loaded ref or record of the given type that was read from the given text. */
+    fun sourceSlot(type: Class<*>, text: String): Int = spread(31 * type.name.hashCode() + text.hashCode()) and (SOURCE_SLOTS - 1)
 
     private fun spread(hash: Int): Int = hash xor (hash ushr 16)
 
@@ -149,6 +156,30 @@ internal object InstancePool {
         text.append(content.length).append(':')
         // A content that is too long by itself is not copied; its length alone takes the text over the limit.
         if (content.length <= MAX_SOURCE_LENGTH) text.append(content) else text.setLength(MAX_SOURCE_LENGTH + 1)
+    }
+
+    /** Lets go of every instance, as the memory manager does when memory runs short. */
+    fun release() {
+        unloadedRefs.release()
+        loadedRefs.release()
+        records.release()
+    }
+
+    /**
+     * The slots of one table, held softly as a whole: the memory manager takes a table back when memory runs
+     * short or the table has not been used for a while, and the next read starts an empty one. The instances,
+     * and the classes they belong to, are therefore not held for the life of the application.
+     */
+    private class Table<E : Any>(private val size: Int) {
+        @Volatile
+        private var slots = SoftReference<AtomicReferenceArray<E>>(null)
+
+        // Two threads that both find the table gone each start one, and one of the two stays.
+        fun slots(): AtomicReferenceArray<E> = slots.get() ?: AtomicReferenceArray<E>(size).also { slots = SoftReference(it) }
+
+        fun release() {
+            slots.clear()
+        }
     }
 
     /**

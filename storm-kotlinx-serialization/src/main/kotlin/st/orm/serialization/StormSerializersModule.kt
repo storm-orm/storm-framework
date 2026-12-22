@@ -293,8 +293,10 @@ public class RefSerializer<T : Data> internal constructor(
                 val idElement = obj[ID_FIELD]
                     ?: throw SerializationException("$PROJECTION_FIELD requires $ID_FIELD field")
                 // For @projection, @id must be present and non-null.
+                if (idElement is JsonNull) {
+                    throw SerializationException("$PROJECTION_FIELD requires non-null $ID_FIELD")
+                }
                 val id = decodeId(json, idElement, targetClass)
-                    ?: throw SerializationException("$PROJECTION_FIELD requires non-null $ID_FIELD")
                 val data = decodeRecord(json, obj.getValue(PROJECTION_FIELD), unshared)
                 RefJsonSupport.loadedRef(targetClass, data, id) as Ref<T>
             }
@@ -318,10 +320,7 @@ public class RefSerializer<T : Data> internal constructor(
      * an earlier value holds for the type and id. A ref made by a ref factory outside a column value is its own
      * instance.
      */
-    private fun <D : Data> createRef(targetClass: Class<D>, id: Any?): Ref<D>? {
-        if (id == null) {
-            return null
-        }
+    private fun <D : Data> createRef(targetClass: Class<D>, id: Any): Ref<D>? {
         val scope = SHARING.get()
         val refFactory = refFactoryProvider?.invoke()
         if (scope == null && refFactory == null && sampling != null) {
@@ -389,15 +388,16 @@ public class RefSerializer<T : Data> internal constructor(
         }
     }
 
-    private fun decodeId(json: Json, element: JsonElement, targetClass: Class<*>): Any? {
-        if (element is JsonNull) return null
+    /** Decodes the id from the given element, which is not JSON null. */
+    private fun decodeId(json: Json, element: JsonElement, targetClass: Class<*>): Any {
         val pkType = RefJsonSupport.pkType(targetClass)
         if (pkType != null) {
             val serializer = json.serializerOrNull(pkType)
                 ?: throw SerializationException(
                     "Cannot decode Ref id: no serializer found for PK type '$pkType'.",
                 )
-            return json.decodeFromJsonElement(serializer, element)
+            @Suppress("UNCHECKED_CAST")
+            return json.decodeFromJsonElement(serializer as KSerializer<Any>, element)
         }
         // Fallback for unknown PK type.
         return when (element) {

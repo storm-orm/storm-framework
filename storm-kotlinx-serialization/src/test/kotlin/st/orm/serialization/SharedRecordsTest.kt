@@ -16,11 +16,15 @@ import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import st.orm.Data
 import st.orm.Entity
 import st.orm.PK
 import st.orm.Ref
 import st.orm.core.spi.RefFactory
+import java.net.URLClassLoader
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.IdentityHashMap
 
 /**
@@ -71,6 +75,11 @@ internal class SharedRecordsTest {
     data class Page<T>(
         @PK val id: Int = 0,
         val content: List<T>,
+    ) : Entity<Int>
+
+    /** A data type that kotlinx.serialization does not read, which the module leaves alone. */
+    data class Unserializable(
+        @PK val id: Int = 0,
     ) : Entity<Int>
 
     private val json = Json {
@@ -250,6 +259,33 @@ internal class SharedRecordsTest {
         )
         result[0] shouldNotBeSameInstanceAs result[1]
         result[0] shouldBe Country(1, name)
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Test
+    fun `the module takes the entity types from the type index`(@TempDir directory: Path) {
+        val index = directory.resolve("META-INF/storm/st.orm.Data.idx")
+        Files.createDirectories(index.parent)
+        Files.writeString(index, listOf(Country::class.java, City::class.java, Owner::class.java, Page::class.java, Unserializable::class.java).joinToString("\n") { it.name })
+        val thread = Thread.currentThread()
+        val outer = thread.contextClassLoader
+        val indexed = try {
+            thread.contextClassLoader = URLClassLoader(arrayOf(directory.toUri().toURL()), outer)
+            Json { serializersModule = StormSerializersModule() }
+        } finally {
+            thread.contextClassLoader = outer
+        }
+        val text = """[{"id":1,"city":$amsterdam},{"id":2,"city":$amsterdam}]"""
+        val result = indexed.decodeFromString(owners, text)
+        result[0].city shouldBeSameInstanceAs result[1].city
+        result[0].city.country shouldBeSameInstanceAs result[1].city.country
+        indexed.encodeToString(owners, result) shouldBe text
+        indexed.serializersModule.getContextual(Unserializable::class) shouldBe null
+        indexed.serializersModule.getContextual(Page::class) shouldBe null
+        indexed.serializersModule.getContextual(Country::class)!!.descriptor shouldBe Country.serializer().descriptor
+        // Without an index the same field is read with the serializer of its type.
+        val unindexed = Json { serializersModule = StormSerializersModule() }.decodeFromString(owners, text)
+        unindexed[0].city shouldNotBeSameInstanceAs unindexed[1].city
     }
 
     @OptIn(ExperimentalSerializationApi::class)

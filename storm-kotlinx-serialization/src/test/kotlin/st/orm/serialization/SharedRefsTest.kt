@@ -231,6 +231,20 @@ internal class SharedRefsTest {
     }
 
     @Test
+    fun `instances that were let go are read again, and shared from there`() {
+        val text = """[{"id":1,"owner":7},{"id":2,"owner":$betty}]"""
+        val before = json.decodeFromString(pets, text)
+        InstancePool.release()
+        val first = json.decodeFromString(pets, text)
+        val second = json.decodeFromString(pets, text)
+        first[0].owner shouldNotBeSameInstanceAs before[0].owner
+        first[1].owner shouldNotBeSameInstanceAs before[1].owner
+        first shouldBe before
+        second[0].owner shouldBeSameInstanceAs first[0].owner
+        second[1].owner shouldBeSameInstanceAs first[1].owner
+    }
+
+    @Test
     fun `a polymorphic value and a tree share their refs as text does`() {
         val event = json.decodeFromString(Event.serializer(), """{"type":"adopted","from":7,"to":7}""") as Adopted
         event.from shouldBeSameInstanceAs event.to
@@ -275,6 +289,42 @@ internal class SharedRefsTest {
         result[0].owner shouldNotBeSameInstanceAs result[2].owner
         result[0].owner shouldBe result[2].owner
         result[1].owner.id() shouldBe other
+    }
+
+    @Test
+    fun `a ref of another type in the same slot is not taken for it`() {
+        // The slot comes from 31 times the hash of the type name plus the hash of the id.
+        val other = 7 + 31 * (Owner::class.java.name.hashCode() - OwnerSummary::class.java.name.hashCode())
+        InstancePool.unloadedRefSlot(OwnerSummary::class.java, other) shouldBe InstancePool.unloadedRefSlot(Owner::class.java, 7)
+        val owner = json.decodeFromString(pets, """[{"id":1,"owner":7}]""")[0].owner
+        val summary = json.decodeFromString(Summaries.serializer(), """{"refs":[$other]}""").refs[0]
+        summary.type() shouldBe OwnerSummary::class.java
+        summary.id() shouldBe other
+        json.decodeFromString(pets, """[{"id":1,"owner":7}]""")[0].owner shouldNotBeSameInstanceAs owner
+    }
+
+    private fun entity(name: String) = Json.parseToJsonElement("""{"@entity":{"id":7,"name":"$name"}}""")
+
+    @Test
+    fun `a loaded ref of other JSON, or of another type, in the same slot is not taken for it`() {
+        val slot = InstancePool.sourceSlot(Owner::class.java, InstancePool.sourceText(entity("Betty"))!!)
+        val name = generateSequence(0) { it + 1 }.map { "Betty $it" }
+            .first { InstancePool.sourceSlot(Owner::class.java, InstancePool.sourceText(entity(it))!!) == slot }
+        val result = json.decodeFromString(
+            pets,
+            """[{"id":1,"owner":$betty},{"id":2,"owner":{"@entity":{"id":7,"name":"$name"}}},{"id":3,"owner":$betty}]""",
+        )
+        result[1].owner.getOrNull() shouldBe Owner(7, name)
+        result[2].owner.getOrNull() shouldBe Owner(7, "Betty")
+        result[2].owner shouldNotBeSameInstanceAs result[0].owner
+
+        fun projection(id: Int) = Json.parseToJsonElement("""{"@id":$id,"@projection":{"id":$id,"name":"Betty"}}""")
+        val id = generateSequence(0) { it + 1 }
+            .first { InstancePool.sourceSlot(OwnerSummary::class.java, InstancePool.sourceText(projection(it))!!) == slot }
+        val owner = json.decodeFromString(pets, """[{"id":1,"owner":$betty}]""")[0].owner
+        val summary = json.decodeFromString(Summaries.serializer(), """{"refs":[${projection(id)}]}""").refs[0]
+        summary.getOrNull() shouldBe OwnerSummary(id, "Betty")
+        json.decodeFromString(pets, """[{"id":1,"owner":$betty}]""")[0].owner shouldNotBeSameInstanceAs owner
     }
 
     /** A module of its own, so that what it learned about a type starts here. */
