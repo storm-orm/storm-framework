@@ -30,6 +30,7 @@ import st.orm.core.template.impl.RefJsonSupport
 import st.orm.core.template.impl.RefJsonSupport.ENTITY_FIELD
 import st.orm.core.template.impl.RefJsonSupport.ID_FIELD
 import st.orm.core.template.impl.RefJsonSupport.PROJECTION_FIELD
+import st.orm.core.template.impl.RefSharing
 import java.util.function.Supplier
 import kotlin.reflect.KClass
 import kotlin.reflect.full.starProjectedType
@@ -103,6 +104,40 @@ public fun StormSerializersModule(
     }
 }
 
+/** The refs of the read in progress on this thread, when the value being read is [sharingRefs]. */
+private val SHARING = ThreadLocal<RefSharing?>()
+
+/**
+ * Returns a strategy that reads the same value and shares equal [Ref]s among it, as a query shares them among its
+ * rows: the unloaded refs of one type and id are one instance, and so are the loaded refs read from equal JSON,
+ * whose record is decoded once. A list of 100,000 pets of 2,000 owners then holds 2,000 `Ref<Owner>`.
+ *
+ * ```
+ * val pets = json.decodeFromString(ListSerializer(Pet.serializer()).sharingRefs(), text)
+ * ```
+ *
+ * Wrap the strategy of the whole value being read: the refs are shared from the start of its read to the end, and
+ * two reads share nothing. An unloaded ref stays unloaded when the same read also holds its loaded form.
+ *
+ * @since 1.17
+ */
+public fun <T> DeserializationStrategy<T>.sharingRefs(): DeserializationStrategy<T> = this as? SharingStrategy<T> ?: SharingStrategy(this)
+
+private class SharingStrategy<T>(private val delegate: DeserializationStrategy<T>) : DeserializationStrategy<T> {
+    override val descriptor: SerialDescriptor get() = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): T {
+        val outer = SHARING.get()
+        SHARING.set(RefSharing())
+        try {
+            // Through the decoder rather than the delegate, which reads a polymorphic value by its discriminator.
+            return decoder.decodeSerializableValue(delegate)
+        } finally {
+            if (outer == null) SHARING.remove() else SHARING.set(outer)
+        }
+    }
+}
+
 /**
  * Serializer for Storm ORM [Ref] types.
  *
@@ -115,6 +150,7 @@ public fun StormSerializersModule(
  * - Supports nullable Ref values *and* nullable values inside collections, e.g. `List<Ref<Foo>?>` and
  *   `List<Ref<Foo>>` containing `null` elements (JSON `null`).
  * - Requires JSON format (kotlinx.serialization Json).
+ * - Every occurrence of a ref reads as its own instance, unless the value being read is [sharingRefs].
  */
 public class RefSerializer<T : Data>(
     private val targetClass: Class<out Data>,
@@ -173,10 +209,17 @@ public class RefSerializer<T : Data>(
 
     @Suppress("UNCHECKED_CAST")
     private fun deserializeObject(json: Json, obj: JsonObject): Ref<T>? = try {
+        val sharing = SHARING.get()
+        val shared = if (obj.containsKey(ENTITY_FIELD) || obj.containsKey(PROJECTION_FIELD)) {
+            sharing?.loaded(targetClass, obj)
+        } else {
+            null
+        }
         when {
+            shared != null -> shared as Ref<T>
             obj.containsKey(ENTITY_FIELD) -> {
                 val entity = json.decodeFromJsonElement(targetSerializer, obj.getValue(ENTITY_FIELD))
-                RefJsonSupport.loadedRef(entity) as Ref<T>
+                share(sharing, obj, RefJsonSupport.loadedRef(entity) as Ref<T>)
             }
             obj.containsKey(PROJECTION_FIELD) -> {
                 val idElement = obj[ID_FIELD]
@@ -185,7 +228,7 @@ public class RefSerializer<T : Data>(
                 val id = decodeId(json, idElement, targetClass)
                     ?: throw SerializationException("$PROJECTION_FIELD requires non-null $ID_FIELD")
                 val data = json.decodeFromJsonElement(targetSerializer, obj.getValue(PROJECTION_FIELD))
-                RefJsonSupport.loadedRef(targetClass, data, id) as Ref<T>
+                share(sharing, obj, RefJsonSupport.loadedRef(targetClass, data, id) as Ref<T>)
             }
             else -> {
                 val pkType = RefJsonSupport.pkType(targetClass)
@@ -204,8 +247,12 @@ public class RefSerializer<T : Data>(
 
     private fun <D : Data> createRef(targetClass: Class<D>, id: Any?): Ref<D>? {
         val refFactory = refFactoryProvider?.let { provider -> Supplier { provider() } }
-        return RefJsonSupport.refOf(targetClass, id, refFactory)
+        val ref = RefJsonSupport.refOf(targetClass, id, refFactory)
+        val sharing = SHARING.get() ?: return ref
+        return sharing.unloaded(ref)
     }
+
+    private fun share(sharing: RefSharing?, source: JsonObject, ref: Ref<T>): Ref<T> = sharing?.loaded(targetClass, source, ref) ?: ref
 
     private fun encodeId(json: Json, targetClass: Class<*>?, id: Any?): JsonElement {
         if (id == null || targetClass == null) return JsonNull

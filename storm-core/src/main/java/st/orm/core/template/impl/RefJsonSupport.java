@@ -38,6 +38,8 @@ import st.orm.mapping.RecordField;
  * a raw id and a compound key object create a ref through the ref factory of the conversion in progress, when
  * there is one, so the ref is attached.</p>
  *
+ * <p>Every call creates a ref of its own; {@link RefSharing} makes the equal refs of one read one instance.</p>
+ *
  * @since 1.16
  */
 public final class RefJsonSupport {

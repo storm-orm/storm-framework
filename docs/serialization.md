@@ -362,6 +362,40 @@ pet.owner().getOrNull();  // Owner(id=1, firstName="Betty", lastName="Davis")
 
 Note that refs deserialized from JSON are **detached**: they carry the type and primary key but have no connection to a database context. Calling `fetch()` on a deserialized ref will throw a `PersistenceException`. If you need to fetch the referenced entity, use the deserialized ID to query the database directly. See [Detached Ref Behavior](refs.md#detached-ref-behavior) for more details.
 
+### Sharing Equal Refs
+
+A query gives every referenced row one `Ref` instance, however many rows point at it. A read from JSON can do the same: equal refs among the values of one read are one instance. A list of 100,000 pets of 2,000 owners then holds 2,000 `Ref<Owner>`, as it does when it is read from the database, where it would otherwise hold 100,000.
+
+Sharing does not change what a value reads as, only how many instances carry it:
+
+- Unloaded refs with the same type and ID are one instance.
+- Loaded refs read from equal JSON are one instance, and their record is decoded once. Two loaded refs with the same ID and different content, such as a record before and after a change, each keep their own record.
+- An unloaded ref stays unloaded when the same read also holds its loaded form.
+- Two reads share nothing.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+With Jackson, every read shares its refs. With kotlinx.serialization a serializer cannot see where a read starts and ends, so you say so by wrapping the strategy of the value you read with `sharingRefs()`:
+
+```kotlin
+val pets = json.decodeFromString(ListSerializer(Pet.serializer()).sharingRefs(), text)
+```
+
+Wrap the strategy of the whole value, such as the list: the refs are shared from the start of its read to the end. A read without the wrapper gives every occurrence its own instance.
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+Every read shares its refs: one `readValue` call, or one `MappingIterator`. No configuration is needed.
+
+```java
+List<Pet> pets = mapper.readValue(jsonString, new TypeReference<List<Pet>>() {});
+```
+
+</TabItem>
+</Tabs>
+
 ---
 
 ## See Also
