@@ -43,6 +43,7 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 ### Fixed
 
 - A foreign key annotated `@UK` is a `Metamodel.Key` in the generated metamodel, in Java and in Kotlin (#978). It navigates to the referenced entity like any foreign key, and it is passed directly to `findBy`, `getBy` and `scroll`: `profiles.findBy(UserProfile_.user, Ref.of(User.class, userId))`. It took `Metamodel.key(...)` before.
+- A Spring transaction that suspends another, as `REQUIRES_NEW` does, has its own entity cache. It shared the cache of the transaction it suspended when that transaction had already run a Storm statement, so at `REPEATABLE_READ` or higher it returned the rows the suspended transaction had read where its own snapshot held newer ones.
 - The type index lists only repository interfaces. It also listed classes that implement one, Storm's own `EntityRepositoryImpl` and `ProjectionRepositoryImpl` among them, so the Spring AOT hints asked for a JDK proxy of a class, and every native image build of a Spring application warned that it could not create one.
 
 ## [1.16.1] - 2026-12-17
