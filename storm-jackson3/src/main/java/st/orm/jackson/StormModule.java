@@ -30,7 +30,7 @@ import st.orm.Data;
 import st.orm.Entity;
 import st.orm.Ref;
 import st.orm.core.spi.RefFactory;
-import st.orm.core.template.impl.RefSharing;
+import st.orm.core.template.impl.InstanceSharing;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
@@ -256,7 +256,7 @@ public class StormModule extends SimpleModule {
         private Ref<?> deserializeObject(JsonParser parser, DeserializationContext ctx, Class<Data> targetClass)
                 throws JacksonException {
             ObjectNode node = parser.readValueAsTree();
-            RefSharing sharing = sharing(ctx);
+            InstanceSharing sharing = sharing(ctx);
             try {
                 if (node.has(ENTITY_FIELD)) {
                     Ref<?> shared = sharing.loaded(targetClass, node);
@@ -294,12 +294,12 @@ public class StormModule extends SimpleModule {
          * Returns the refs of the read in progress, kept as an attribute of its context: equal refs among the
          * values of one read are one instance, and two reads share nothing.
          */
-        private static RefSharing sharing(DeserializationContext context) {
-            if (context.getAttribute(RefSharing.class) instanceof RefSharing sharing) {
+        private static InstanceSharing sharing(DeserializationContext context) {
+            if (context.getAttribute(InstanceSharing.class) instanceof InstanceSharing sharing) {
                 return sharing;
             }
-            RefSharing sharing = new RefSharing();
-            context.setAttribute(RefSharing.class, sharing);
+            InstanceSharing sharing = new InstanceSharing();
+            context.setAttribute(InstanceSharing.class, sharing);
             return sharing;
         }
 

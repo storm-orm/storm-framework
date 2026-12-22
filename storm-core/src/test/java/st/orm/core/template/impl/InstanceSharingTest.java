@@ -29,10 +29,10 @@ import st.orm.PK;
 import st.orm.Ref;
 
 /**
- * The refs of one JSON read: equal unloaded refs are one instance, loaded refs are shared by the JSON they are
- * read from, and neither stands in for the other.
+ * The refs and records of one JSON read: equal unloaded refs are one instance, loaded refs and records are shared
+ * by the JSON they are read from, and none stands in for another.
  */
-class RefSharingTest {
+class InstanceSharingTest {
 
     record Owner(@PK Integer id, String name) implements Entity<Integer> {}
 
@@ -40,7 +40,7 @@ class RefSharingTest {
 
     @Test
     void equalUnloadedRefsAreOneInstance() {
-        var sharing = new RefSharing();
+        var sharing = new InstanceSharing();
         Ref<Owner> first = Ref.of(Owner.class, 1);
         assertSame(first, sharing.unloaded(first));
         assertSame(first, sharing.unloaded(Ref.of(Owner.class, 1)));
@@ -51,7 +51,7 @@ class RefSharingTest {
 
     @Test
     void aLoadedRefIsSharedByTheJsonItIsReadFrom() {
-        var sharing = new RefSharing();
+        var sharing = new InstanceSharing();
         var source = List.of("id", 1, "name", "Betty");
         assertNull(sharing.loaded(Owner.class, source));
         Ref<Owner> first = Ref.of(new Owner(1, "Betty"));
@@ -64,8 +64,22 @@ class RefSharingTest {
     }
 
     @Test
+    void aRecordIsSharedByTheJsonItIsReadFrom() {
+        var sharing = new InstanceSharing();
+        assertNull(sharing.record(Owner.class, "betty"));
+        var first = new Owner(1, "Betty");
+        assertSame(first, sharing.record(Owner.class, "betty", first));
+        assertSame(first, sharing.record(Owner.class, "betty"));
+        assertNull(sharing.record(Owner.class, "elizabeth"));
+        assertNull(sharing.record(Pet.class, "betty"));
+        assertNull(sharing.<Owner>record(Owner.class, "betty", null));
+        // A record and a loaded ref read from the same JSON are kept apart.
+        assertNull(sharing.loaded(Owner.class, "betty"));
+    }
+
+    @Test
     void anUnloadedRefStaysUnloadedNextToItsLoadedForm() {
-        var sharing = new RefSharing();
+        var sharing = new InstanceSharing();
         Ref<Owner> loaded = sharing.loaded(Owner.class, "betty", Ref.of(new Owner(1, "Betty")));
         Ref<Owner> unloaded = sharing.unloaded(Ref.of(Owner.class, 1));
         assertEquals(loaded, unloaded);
@@ -75,7 +89,7 @@ class RefSharingTest {
 
     @Test
     void aLoadedRefThatIsNoLongerHeldIsReleasedWithItsJson() throws Exception {
-        var sharing = new RefSharing();
+        var sharing = new InstanceSharing();
         var released = new WeakReference<>(sharing.loaded(Owner.class, "betty", Ref.of(new Owner(1, "Betty"))));
         for (int attempt = 0; attempt < 50 && released.get() != null; attempt++) {
             System.gc();

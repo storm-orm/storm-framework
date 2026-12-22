@@ -100,6 +100,8 @@ data class TeamMembers(
 
 This requirement does not apply to Jackson, which resolves serializers at runtime through reflection and does not need compile-time annotations for `Ref`.
 
+A field that holds an entity directly needs no annotation to be read and written. It may carry `@Contextual` as well, so that equal records are shared when many values are read: see [Entities Held Directly](#entities-held-directly).
+
 ---
 
 ## Serialization Format
@@ -362,9 +364,9 @@ pet.owner().getOrNull();  // Owner(id=1, firstName="Betty", lastName="Davis")
 
 Note that refs deserialized from JSON are **detached**: they carry the type and primary key but have no connection to a database context. Calling `fetch()` on a deserialized ref will throw a `PersistenceException`. If you need to fetch the referenced entity, use the deserialized ID to query the database directly. See [Detached Ref Behavior](refs.md#detached-ref-behavior) for more details.
 
-### Sharing Equal Refs
+### Sharing Equal Instances
 
-A query gives every referenced row one `Ref` instance, however many rows point at it. A read from JSON can do the same: equal refs among the values of one read are one instance. A list of 100,000 pets of 2,000 owners then holds 2,000 `Ref<Owner>`, as it does when it is read from the database, where it would otherwise hold 100,000.
+A query gives every referenced row one instance, however many rows point at it. A read from JSON can do the same: equal refs among the values of one read are one instance, and with kotlinx.serialization so are equal records that are [held directly](#entities-held-directly). A list of 100,000 pets of 2,000 owners then holds 2,000 `Ref<Owner>`, as it does when it is read from the database, where it would otherwise hold 100,000.
 
 Sharing does not change what a value reads as, only how many instances carry it:
 
@@ -376,10 +378,10 @@ Sharing does not change what a value reads as, only how many instances carry it:
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
-With Jackson, every read shares its refs. With kotlinx.serialization a serializer cannot see where a read starts and ends, so you say so by wrapping the strategy of the value you read with `sharingRefs()`:
+With Jackson, every read shares its refs. With kotlinx.serialization a serializer cannot see where a read starts and ends, so you say so by wrapping the strategy of the value you read with `sharingInstances()`:
 
 ```kotlin
-val pets = json.decodeFromString(ListSerializer(Pet.serializer()).sharingRefs(), text)
+val pets = json.decodeFromString(ListSerializer(Pet.serializer()).sharingInstances(), text)
 ```
 
 Wrap the strategy of the whole value, such as the list: the refs are shared from the start of its read to the end. A read without the wrapper gives every occurrence its own instance.
@@ -387,7 +389,7 @@ Wrap the strategy of the whole value, such as the list: the refs are shared from
 A read that takes several decode calls, such as an envelope whose parts are decoded one by one, uses the block form. Every read inside the block shares with the others, whatever strategy it uses:
 
 ```kotlin
-val study = sharingRefs {
+val study = sharingInstances {
     val envelope = json.parseToJsonElement(text).jsonObject
     Study(
         users = json.decodeFromJsonElement(envelope.getValue("users")),
@@ -396,12 +398,30 @@ val study = sharingRefs {
 }
 ```
 
-A `sharingRefs` inside another one shares its own refs only. The block is not a suspending one: the refs belong to the thread that runs it.
+A `sharingInstances` inside another one shares its own instances only. The block is not a suspending one: the instances belong to the thread that runs it.
+
+#### Entities Held Directly
+
+A query also shares an entity that other entities hold directly: 100,000 owners in 40 cities hold 40 `City` records. For a read from JSON to do the same, mark the field `@Contextual`, as a `Ref` field is:
+
+```kotlin
+@Serializable
+data class Owner(
+    @PK val id: Int = 0,
+    @FK @Contextual val city: City,
+) : Entity<Int>
+```
+
+Inside `sharingInstances`, records read from equal JSON are then one instance, and the JSON of a repeated record is not decoded again. This works at every level (`Owner` to `City` to `Country`, each field marked), for a nullable field, for the elements of a `List<@Contextual City>`, and the record of a loaded `Ref<City>` is the instance a field holds directly. Two records with the same ID and different content each stay their own.
+
+The annotation changes nothing else: the JSON is the same, and a read outside `sharingInstances`, or with a `Json` that has no Storm module, reads the field as before. `StormSerializersModule` knows the entity types from the type index that the Storm metamodel processor writes, so a build without the processor shares refs only.
+
+This is available with kotlinx.serialization. With Jackson, a read shares its refs; to share a referenced record there, hold it by a `Ref`.
 
 </TabItem>
 <TabItem value="java" label="Java">
 
-Every read shares its refs: one `readValue` call, or one `MappingIterator`. No configuration is needed.
+Every read shares its refs: one `readValue` call, or one `MappingIterator`. No configuration is needed. An entity held directly by another is read once per occurrence; hold it by a `Ref` to share it.
 
 ```java
 List<Pet> pets = mapper.readValue(jsonString, new TypeReference<List<Pet>>() {});

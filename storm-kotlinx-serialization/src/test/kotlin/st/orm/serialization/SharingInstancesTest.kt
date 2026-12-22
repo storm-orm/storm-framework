@@ -28,10 +28,10 @@ import st.orm.serialization.model.VetSpecialty
 import st.orm.serialization.model.VetSpecialtyPK
 
 /**
- * The refs of the values read inside [sharingRefs], as a strategy or as a block: equal unloaded refs are one instance, loaded refs are shared by
+ * The refs of the values read inside [sharingInstances], as a strategy or as a block: equal unloaded refs are one instance, loaded refs are shared by
  * the JSON they are read from, and neither a read without the wrapper nor another read shares anything.
  */
-internal class SharingRefsTest {
+internal class SharingInstancesTest {
 
     @Serializable
     data class Owner(
@@ -76,7 +76,7 @@ internal class SharingRefsTest {
 
         override fun deserialize(decoder: Decoder): Inner {
             val jsonDecoder = decoder as JsonDecoder
-            return Inner(jsonDecoder.json.decodeFromJsonElement(pets.sharingRefs(), jsonDecoder.decodeJsonElement()))
+            return Inner(jsonDecoder.json.decodeFromJsonElement(pets.sharingInstances(), jsonDecoder.decodeJsonElement()))
         }
     }
 
@@ -90,7 +90,7 @@ internal class SharingRefsTest {
     @Test
     fun `equal unloaded refs of one read are one instance`() {
         val result = json.decodeFromString(
-            pets.sharingRefs(),
+            pets.sharingInstances(),
             """[{"id":1,"owner":7},{"id":2,"owner":8},{"id":3,"owner":7}]""",
         )
         result[0].owner shouldBeSameInstanceAs result[2].owner
@@ -101,7 +101,7 @@ internal class SharingRefsTest {
     @Test
     fun `equal unloaded refs with a compound key are one instance`() {
         val result = json.decodeFromString(
-            VetSpecialties.serializer().sharingRefs(),
+            VetSpecialties.serializer().sharingInstances(),
             """{"refs":[{"vetId":1,"specialtyId":2},{"vetId":1,"specialtyId":3},{"vetId":1,"specialtyId":2}]}""",
         )
         result.refs[0] shouldBeSameInstanceAs result.refs[2]
@@ -112,13 +112,13 @@ internal class SharingRefsTest {
     @Test
     fun `loaded refs read from equal JSON are one instance`() {
         val result = json.decodeFromString(
-            pets.sharingRefs(),
+            pets.sharingInstances(),
             """[{"id":1,"owner":{"@entity":{"id":7,"name":"Betty"}}},{"id":2,"owner":{"@entity":{"id":7,"name":"Betty"}}}]""",
         )
         result[0].owner shouldBeSameInstanceAs result[1].owner
         result[1].owner.getOrNull() shouldBe Owner(7, "Betty")
         val summaries = json.decodeFromString(
-            Summaries.serializer().sharingRefs(),
+            Summaries.serializer().sharingInstances(),
             """{"refs":[{"@id":7,"@projection":{"id":7,"name":"Betty"}},{"@id":7,"@projection":{"id":7,"name":"Betty"}}]}""",
         )
         summaries.refs[0] shouldBeSameInstanceAs summaries.refs[1]
@@ -128,7 +128,7 @@ internal class SharingRefsTest {
     @Test
     fun `loaded refs with the same id and other content keep their own record`() {
         val result = json.decodeFromString(
-            pets.sharingRefs(),
+            pets.sharingInstances(),
             """[{"id":1,"owner":{"@entity":{"id":7,"name":"Betty"}}},{"id":2,"owner":{"@entity":{"id":7,"name":"Elizabeth"}}}]""",
         )
         result[0].owner.getOrNull() shouldBe Owner(7, "Betty")
@@ -138,7 +138,7 @@ internal class SharingRefsTest {
     @Test
     fun `an unloaded ref stays unloaded next to its loaded form`() {
         val text = """[{"id":1,"owner":7},{"id":2,"owner":{"@entity":{"id":7,"name":"Betty"}}},{"id":3,"owner":7}]"""
-        val result = json.decodeFromString(pets.sharingRefs(), text)
+        val result = json.decodeFromString(pets.sharingInstances(), text)
         result[0].owner.isLoaded shouldBe false
         result[1].owner.isLoaded shouldBe true
         result[0].owner shouldBeSameInstanceAs result[2].owner
@@ -153,7 +153,7 @@ internal class SharingRefsTest {
 
     @Test
     fun `two reads share nothing`() {
-        val strategy = pets.sharingRefs()
+        val strategy = pets.sharingInstances()
         val first = json.decodeFromString(strategy, """[{"id":1,"owner":7}]""")
         val second = json.decodeFromString(strategy, """[{"id":1,"owner":7}]""")
         first[0].owner shouldNotBeSameInstanceAs second[0].owner
@@ -162,7 +162,7 @@ internal class SharingRefsTest {
     @Test
     fun `a read inside a read shares its own refs and leaves the outer read its own`() {
         val result = json.decodeFromString(
-            Outer.serializer().sharingRefs(),
+            Outer.serializer().sharingInstances(),
             """{"before":{"id":1,"owner":7},"inner":[{"id":2,"owner":7},{"id":3,"owner":7}],"after":{"id":4,"owner":7}}""",
         )
         result.inner.pets[0].owner shouldBeSameInstanceAs result.inner.pets[1].owner
@@ -172,21 +172,21 @@ internal class SharingRefsTest {
 
     @Test
     fun `the reads of one block share their refs, whatever strategy they use`() {
-        val (first, second) = sharingRefs {
+        val (first, second) = sharingInstances {
             json.decodeFromString(pets, """[{"id":1,"owner":7}]""") to
                 json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""")
         }
         first[0].owner shouldBeSameInstanceAs second.owner
-        val later = sharingRefs { json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""") }
+        val later = sharingInstances { json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""") }
         later.owner shouldNotBeSameInstanceAs second.owner
     }
 
     @Test
     fun `a block inside a block shares its own refs, and a failed block leaves nothing shared`() {
-        sharingRefs {
+        sharingInstances {
             val before = json.decodeFromString(Pet.serializer(), """{"id":1,"owner":7}""")
-            val inner = sharingRefs { json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""") }
-            shouldThrow<IllegalStateException> { sharingRefs { error("failed") } }
+            val inner = sharingInstances { json.decodeFromString(Pet.serializer(), """{"id":2,"owner":7}""") }
+            shouldThrow<IllegalStateException> { sharingInstances { error("failed") } }
             val after = json.decodeFromString(Pet.serializer(), """{"id":3,"owner":7}""")
             inner.owner shouldNotBeSameInstanceAs before.owner
             after.owner shouldBeSameInstanceAs before.owner
@@ -198,7 +198,7 @@ internal class SharingRefsTest {
     @Test
     fun `a failed read leaves nothing shared`() {
         shouldThrow<SerializationException> {
-            json.decodeFromString(pets.sharingRefs(), """[{"id":1,"owner":7},{"id":2,"owner":true}]""")
+            json.decodeFromString(pets.sharingInstances(), """[{"id":1,"owner":7},{"id":2,"owner":true}]""")
         }
         val result = json.decodeFromString(pets, """[{"id":1,"owner":7},{"id":2,"owner":7}]""")
         result[0].owner shouldNotBeSameInstanceAs result[1].owner
@@ -218,7 +218,7 @@ internal class SharingRefsTest {
         }
         val attached = Json { serializersModule = StormSerializersModule { factory } }
         val result = attached.decodeFromString(
-            pets.sharingRefs(),
+            pets.sharingInstances(),
             """[{"id":1,"owner":7},{"id":2,"owner":8},{"id":3,"owner":7}]""",
         )
         created shouldBe 3
@@ -228,13 +228,13 @@ internal class SharingRefsTest {
 
     @Test
     fun `the wrapper reads a polymorphic value by its discriminator and a tree as it reads text`() {
-        val strategy = Event.serializer().sharingRefs()
-        strategy.sharingRefs() shouldBeSameInstanceAs strategy
+        val strategy = Event.serializer().sharingInstances()
+        strategy.sharingInstances() shouldBeSameInstanceAs strategy
         strategy.descriptor shouldBe Event.serializer().descriptor
         val event = json.decodeFromString(strategy, """{"type":"adopted","from":7,"to":7}""") as Adopted
         event.from shouldBeSameInstanceAs event.to
         val tree = json.encodeToJsonElement(pets, listOf(Pet(1, Ref.of(Owner::class.java, 7)), Pet(2, Ref.of(Owner::class.java, 7))))
-        val result = json.decodeFromJsonElement(pets.sharingRefs(), tree)
+        val result = json.decodeFromJsonElement(pets.sharingInstances(), tree)
         result[0].owner shouldBeSameInstanceAs result[1].owner
     }
 }
