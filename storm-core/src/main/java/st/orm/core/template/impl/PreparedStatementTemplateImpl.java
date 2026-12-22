@@ -50,7 +50,6 @@ import org.jspecify.annotations.Nullable;
 import st.orm.BindVars;
 import st.orm.IntegrityViolationException;
 import st.orm.PersistenceException;
-import st.orm.ReadOnlyTransactionException;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.core.spi.ConnectionProvider;
@@ -342,9 +341,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
             default -> false;
         };
         if (write) {
-            throw new ReadOnlyTransactionException(
-                    "Cannot execute %s in a read-only transaction; a write needs a transaction of its own, opened with REQUIRES_NEW, or a read-write enclosing transaction."
-                            .formatted(sql.upsert() ? "UPSERT" : sql.operation()));
+            throw ReadOnlyTransactions.refusal(sql.upsert() ? "UPSERT" : sql.operation().name());
         }
     }
 

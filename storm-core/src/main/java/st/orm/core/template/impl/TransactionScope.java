@@ -210,6 +210,73 @@ public final class TransactionScope {
         return provider.getTransactionTemplate().currentContext().orElse(null);
     }
 
+    /**
+     * What is known, without opening a transaction block, about a write issued now.
+     *
+     * @since 1.17
+     */
+    public enum WriteRefusal {
+
+        /** The write runs in no read-only transaction. */
+        ACCEPTED,
+
+        /** The write is refused: the transaction it runs in is read-only. */
+        REFUSED,
+
+        /**
+         * The write runs in a block that has run no statement yet, so the block's frame is not open, and a
+         * read-only transaction is in reach: the block or one around it declares read-only, or the transaction
+         * around them is read-only. Whether the write is refused is decided when the frame opens, by its
+         * propagation: it joins that transaction, or runs outside it or in one of its own.
+         */
+        DECIDED_ON_OPEN
+    }
+
+    /**
+     * Returns what is known about a write issued now, without materializing any scope.
+     *
+     * <p>A caller that decides before a statement exists whether to issue one, as a repository does in its dirty
+     * check, asks here: it refuses the write itself when the answer is {@link WriteRefusal#REFUSED}, and issues
+     * the statement when it is {@link WriteRefusal#DECIDED_ON_OPEN}, so the template refuses or runs it against
+     * the frame the block opens.</p>
+     *
+     * @param provider the transaction template provider of the executing template.
+     * @return what is known about the write.
+     * @since 1.17
+     */
+    public static WriteRefusal peekWriteRefusal(TransactionTemplateProvider provider) {
+        var scope = CURRENT.get();
+        if (scope == null) {
+            return isReadOnly(provider.getTransactionTemplate().currentContext().orElse(null))
+                    ? WriteRefusal.REFUSED
+                    : WriteRefusal.ACCEPTED;
+        }
+        var scopeHandle = scope.handle;
+        if (scopeHandle != null) {
+            return scope.owner == provider && scopeHandle.context().isReadOnly()
+                    ? WriteRefusal.REFUSED
+                    : WriteRefusal.ACCEPTED;
+        }
+        for (var candidate = scope; candidate != null; candidate = candidate.parent) {
+            var candidateHandle = candidate.handle;
+            if (candidateHandle != null) {
+                return candidate.owner == provider && candidateHandle.context().isReadOnly()
+                        ? WriteRefusal.DECIDED_ON_OPEN
+                        : WriteRefusal.ACCEPTED;
+            }
+            if (Boolean.TRUE.equals(candidate.options.readOnly())) {
+                return WriteRefusal.DECIDED_ON_OPEN;
+            }
+        }
+        return isReadOnly(provider.getTransactionTemplate().currentContext().orElse(null))
+                ? WriteRefusal.DECIDED_ON_OPEN
+                : WriteRefusal.ACCEPTED;
+    }
+
+    private static boolean isReadOnly(@Nullable TransactionContext context) {
+        return context != null && context.isReadOnly();
+    }
+
     private final TransactionOptions options;
     private final boolean suspendMode;
     private final @Nullable TransactionScope parent;

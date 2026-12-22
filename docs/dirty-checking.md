@@ -547,7 +547,7 @@ Dirty checking relies on Storm's [entity cache](entity-cache.md), which stores o
 - Memory management and retention configuration
 - Query optimization and cache-first lookups
 
-**Key point for dirty checking:** Cache writes for observed state occur at all isolation levels when dirty checking is enabled. This means dirty checking works even at `READ_COMMITTED` and `READ_UNCOMMITTED`, where cached instances are not returned on reads. A read-only transaction refuses every update, so Storm stores no observed state in it at those levels.
+**Key point for dirty checking:** Cache writes for observed state occur at all isolation levels when dirty checking is enabled. This means dirty checking works even at `READ_COMMITTED` and `READ_UNCOMMITTED`, where cached instances are not returned on reads. A read-only transaction refuses every update, so Storm stores no observed state in it at those levels. The update is refused before the dirty check, so it is refused whether or not the entity changed.
 
 ---
 
