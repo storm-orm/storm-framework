@@ -2,6 +2,7 @@ package st.orm.serialization
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import kotlinx.serialization.Contextual
@@ -26,9 +27,9 @@ import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 
 /**
- * The refs read through the Storm module: equal detached refs are one instance while in use, among the values of
- * one read and among reads, loaded refs are shared by the JSON they are read from, and the refs made by a ref
- * factory are shared within one `@Json` column value only.
+ * The refs read through the Storm module: equal detached refs share one instance, among the values of one read and
+ * among reads, loaded refs are shared by the JSON they are read from, and the refs made by a ref factory are
+ * shared within one `@Json` column value only.
  */
 internal class SharedRefsTest {
 
@@ -134,7 +135,7 @@ internal class SharedRefsTest {
     }
 
     @Test
-    fun `equal refs of two reads are one instance while the first is in use`() {
+    fun `equal refs of two reads are one instance`() {
         val text = """[{"id":1,"owner":7},{"id":2,"owner":$betty}]"""
         val first = json.decodeFromString(pets, text)
         val second = json.decodeFromString(pets, text)
@@ -226,7 +227,7 @@ internal class SharedRefsTest {
     }
 
     @Test
-    fun `reads on several threads end with one instance`() {
+    fun `reads on several threads read equal values, and a later read shares`() {
         val threads = 8
         val barrier = CyclicBarrier(threads)
         val executor = Executors.newFixedThreadPool(threads)
@@ -242,31 +243,65 @@ internal class SharedRefsTest {
                     )
                 }
                 .map { it.get() }
-            results.forEach {
-                it[0].owner shouldBeSameInstanceAs results[0][0].owner
-                it[1].owner shouldBeSameInstanceAs results[0][1].owner
-            }
+            results.forEach { it shouldBe results[0] }
+            val first = json.decodeFromString(pets, text)
+            val second = json.decodeFromString(pets, text)
+            second[0].owner shouldBeSameInstanceAs first[0].owner
+            second[1].owner shouldBeSameInstanceAs first[1].owner
         } finally {
             executor.shutdownNow()
         }
     }
 
     @Test
-    fun `an instance that is no longer in use leaves the pool`() {
-        val key = UnloadedKey(Owner::class.java, 987_654)
-        val kept = Any()
-        InstancePool.put(key, kept) shouldBeSameInstanceAs kept
-        InstancePool.put(key, Any()) shouldBeSameInstanceAs kept
-        val released = UnloadedKey(Owner::class.java, 987_655)
-        InstancePool.put(released, Any())
-        var attempts = 0
-        while (InstancePool.get<Any>(released) != null && attempts++ < 100) {
-            System.gc()
-            Thread.sleep(10)
-        }
-        InstancePool.get<Any>(released) shouldBe null
-        val next = Any()
-        InstancePool.put(released, next) shouldBeSameInstanceAs next
-        InstancePool.get<Any>(key) shouldBeSameInstanceAs kept
+    fun `a ref that lands in the slot of another takes it, and both read as they are`() {
+        val slot = InstancePool.unloadedRefSlot(Owner::class.java, 7)
+        val other = generateSequence(8) { it + 1 }.first { InstancePool.unloadedRefSlot(Owner::class.java, it) == slot }
+        val result = json.decodeFromString(pets, """[{"id":1,"owner":7},{"id":2,"owner":$other},{"id":3,"owner":7}]""")
+        result[0].owner shouldNotBeSameInstanceAs result[2].owner
+        result[0].owner shouldBe result[2].owner
+        result[1].owner.id() shouldBe other
+    }
+
+    /** A module of its own, so that what it learned about a type starts here. */
+    private val fresh = Json { serializersModule = StormSerializersModule() }
+
+    private fun loaded(ids: Iterable<Int>) = fresh.decodeFromString(
+        pets,
+        ids.joinToString(",", "[", "]") { """{"id":1,"owner":{"@entity":{"id":$it,"name":"Owner $it"}}}""" },
+    )
+
+    @Test
+    fun `loaded refs of a type that does not repeat are read directly for a while, and then shared again`() {
+        loaded(1..Sampling.EARLY)
+        val paused = loaded(List(Sampling.PAUSE) { 0 })
+        paused[0].owner shouldNotBeSameInstanceAs paused[1].owner
+        paused[0].owner.getOrNull() shouldNotBeSameInstanceAs paused[1].owner.getOrNull()
+        paused[0].owner shouldBe paused[1].owner
+        val resumed = loaded(List(4) { 0 })
+        resumed[1].owner shouldBeSameInstanceAs resumed[0].owner
+    }
+
+    @Test
+    fun `a loaded ref with JSON over the limit is read as its own instance`() {
+        val name = "x".repeat(InstancePool.MAX_SOURCE_LENGTH + 1)
+        val long = """{"@entity":{"id":7,"name":"$name"}}"""
+        val result = json.decodeFromString(pets, """[{"id":1,"owner":$long},{"id":2,"owner":$long}]""")
+        result[0].owner shouldNotBeSameInstanceAs result[1].owner
+        result[0].owner.getOrNull() shouldBe Owner(7, name)
+        val nested = "[".repeat(600) + "]".repeat(600)
+        InstancePool.sourceText(Json.parseToJsonElement(nested)) shouldBe null
+        InstancePool.sourceText(Json.parseToJsonElement("""{"a":[$nested]}""")) shouldBe null
+    }
+
+    @Test
+    fun `the text of a JSON value keeps unequal values apart`() {
+        fun text(source: String) = InstancePool.sourceText(Json.parseToJsonElement(source))
+        text("""{"a":"1","b":[null,true,1.0]}""") shouldBe text("""{ "a" : "1", "b" : [null, true, 1.0] }""")
+        text("""{"a":"1"}""") shouldNotBe text("""{"a":1}""")
+        text("""["ab","c"]""") shouldNotBe text("""["a","bc"]""")
+        text("""{"a":{"b":1}}""") shouldNotBe text("""{"a":[{"b":1}]}""")
+        text("""[1,[2]]""") shouldNotBe text("""[[1],2]""")
+        text("""["a\"b"]""") shouldNotBe text("""["a","b"]""")
     }
 }

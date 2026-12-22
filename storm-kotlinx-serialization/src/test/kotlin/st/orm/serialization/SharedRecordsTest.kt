@@ -25,8 +25,8 @@ import java.util.IdentityHashMap
 
 /**
  * The records read through the Storm module: an entity held directly by a `@Contextual` field is shared by the
- * JSON it is read from while it is in use, with the record of a loaded ref too, and is read and written as its
- * own serializer does everywhere else.
+ * JSON it is read from, with the record of a loaded ref too, for as long as its type repeats, and is read and
+ * written as its own serializer does everywhere else.
  */
 internal class SharedRecordsTest {
 
@@ -181,7 +181,7 @@ internal class SharedRecordsTest {
     }
 
     @Test
-    fun `equal records of two reads are one instance while the first is in use`() {
+    fun `equal records of two reads are one instance`() {
         val text = """[{"id":1,"city":$amsterdam}]"""
         val first = json.decodeFromString(owners, text)
         val second = json.decodeFromString(owners, text)
@@ -206,6 +206,50 @@ internal class SharedRecordsTest {
         column[0].city shouldBeSameInstanceAs column[1].city
         column[0].born!!.getOrNull() shouldBeSameInstanceAs column[0].city
         column[0].city shouldNotBeSameInstanceAs result[0].city
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun countries(ids: Iterable<Int>) = json.decodeFromString(
+        ListSerializer(ContextualSerializer(Country::class)),
+        ids.joinToString(",", "[", "]") { """{"id":$it,"name":"Country $it"}""" },
+    )
+
+    @Test
+    fun `a type whose records do not repeat is read directly for a while, and then shared again`() {
+        countries(1..Sampling.EARLY)
+        // The pause has begun: equal records are read as they come.
+        val paused = countries(List(Sampling.PAUSE) { 0 })
+        paused[0] shouldNotBeSameInstanceAs paused[1]
+        paused[0] shouldBe paused[1]
+        val resumed = countries(List(4) { 0 })
+        resumed[1] shouldBeSameInstanceAs resumed[0]
+    }
+
+    @Test
+    fun `a type that shares fewer than one in ten of its records is paused as well`() {
+        // One repeat early keeps the type past the first check; the window as a whole shares too little.
+        countries(listOf(1, 1) + (2 until Sampling.WINDOW))
+        val paused = countries(listOf(1, 1))
+        paused[0] shouldNotBeSameInstanceAs paused[1]
+    }
+
+    @Test
+    fun `a type that keeps repeating keeps being shared`() {
+        val result = countries(List(3 * Sampling.WINDOW) { it % 5 })
+        result[3 * Sampling.WINDOW - 1] shouldBeSameInstanceAs result[3 * Sampling.WINDOW - 6]
+        result[3 * Sampling.WINDOW - 1] shouldBeSameInstanceAs result[(3 * Sampling.WINDOW - 1) % 5]
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Test
+    fun `a record with JSON over the limit is read as its own instance`() {
+        val name = "x".repeat(InstancePool.MAX_SOURCE_LENGTH)
+        val result = json.decodeFromString(
+            ListSerializer(ContextualSerializer(Country::class)),
+            """[{"id":1,"name":"$name"},{"id":1,"name":"$name"}]""",
+        )
+        result[0] shouldNotBeSameInstanceAs result[1]
+        result[0] shouldBe Country(1, name)
     }
 
     @OptIn(ExperimentalSerializationApi::class)

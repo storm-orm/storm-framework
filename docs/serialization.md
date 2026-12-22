@@ -366,7 +366,7 @@ Note that refs deserialized from JSON are **detached**: they carry the type and 
 
 ### Sharing Equal Instances
 
-A query gives every referenced row one instance, however many rows point at it. A read from JSON does the same: equal refs are one instance, and with kotlinx.serialization so are equal records that are [held directly](#entities-held-directly). A list of 100,000 pets of 2,000 owners holds 2,000 `Ref<Owner>`, as it does when it is read from the database. There is nothing to call or configure.
+A query gives every referenced row one instance, however many rows point at it. A read from JSON does the same: equal refs share one instance, and with kotlinx.serialization so do equal records that are [held directly](#entities-held-directly). A list of 100,000 pets of 2,000 owners holds 2,000 `Ref<Owner>` instead of 100,000. There is nothing to call or configure.
 
 Sharing does not change what a value reads as, only how many instances carry it:
 
@@ -377,13 +377,15 @@ Sharing does not change what a value reads as, only how many instances carry it:
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
-With kotlinx.serialization, equal instances are shared for as long as they are in use, among the values of one read and among reads. A thousand cached pages that name the same owner hold one `Ref<Owner>`. Instances are held weakly, so nothing is kept alive for it, and loaded refs and records are shared per `Json` instance, whose settings decide what the JSON reads as.
+With kotlinx.serialization, Storm remembers a fixed number of the instances it read most recently and returns one of them for an equal value. Values that repeat therefore usually share one instance, within one read and from one read to the next, and what Storm remembers does not grow with what you read. When very many distinct values alternate, some of them keep an instance of their own; the value reads the same either way.
 
 ```kotlin
 val pets = json.decodeFromString<List<Pet>>(text)
 ```
 
-Refs made by a `RefFactory` are attached: they remember what they fetch. Every read with a ref factory therefore has its own instances. A `@Json` column shares its instances within one column value.
+- Loaded refs and records are shared per `Json` instance, whose settings decide what the JSON reads as, and only when their JSON is short (up to about 1,000 characters).
+- A type whose loaded refs or records do not repeat is read directly, and checked again later.
+- Refs made by a `RefFactory` are attached: they remember what they fetch. Every read with a ref factory therefore has its own instances. A `@Json` column shares its instances within one column value.
 
 With Jackson, sharing is within one read, and two reads share nothing.
 
@@ -399,7 +401,7 @@ data class Owner(
 ) : Entity<Int>
 ```
 
-Records read from equal JSON are then one instance, and the JSON of a repeated record is not decoded again. This works at every level (`Owner` to `City` to `Country`, each field marked), for a nullable field, for the elements of a `List<@Contextual City>`, and the record of a loaded `Ref<City>` is the instance a field holds directly. Two records with the same ID and different content each stay their own.
+Records read from equal JSON then share one instance, and the JSON of a repeated record is not decoded again. This works at every level (`Owner` to `City` to `Country`, each field marked), for a nullable field, for the elements of a `List<@Contextual City>`, and the record of a loaded `Ref<City>` is the instance a field holds directly. Two records with the same ID and different content each stay their own.
 
 The annotation changes nothing else: the JSON is the same, a field without it holds a record of its own, and a `Json` that has no Storm module reads the field with the type's own serializer. `StormSerializersModule` knows the entity types from the type index that the Storm metamodel processor writes, so a build without the processor shares refs only.
 
