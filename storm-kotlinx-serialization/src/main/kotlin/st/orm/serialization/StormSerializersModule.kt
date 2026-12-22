@@ -219,13 +219,18 @@ public class RefSerializer<T : Data> internal constructor(
     private val targetClass: Class<out Data>,
     targetSerializerProvider: () -> KSerializer<T>,
     private val refFactoryProvider: (() -> RefFactory?)?,
-    private val sampling: Sampling,
+    private val sampling: Sampling?,
 ) : KSerializer<Ref<T>?> {
+    /**
+     * Creates a serializer that stands on its own. Its refs are shared within one `@Json` column value only: the
+     * instances that reads share with each other come from the serializer of [StormSerializersModule], whose ref
+     * factory is also the one of the refs inside the records it reads.
+     */
     public constructor(
         targetClass: Class<out Data>,
         targetSerializerProvider: () -> KSerializer<T>,
         refFactoryProvider: (() -> RefFactory?)? = null,
-    ) : this(targetClass, targetSerializerProvider, refFactoryProvider, Sampling())
+    ) : this(targetClass, targetSerializerProvider, refFactoryProvider, null)
 
     // Lazy - Only resolved when serializing/deserializing loaded entities.
     private val targetSerializer: KSerializer<T> by lazy(targetSerializerProvider)
@@ -319,7 +324,7 @@ public class RefSerializer<T : Data> internal constructor(
         }
         val scope = SHARING.get()
         val refFactory = refFactoryProvider?.invoke()
-        if (scope == null && refFactory == null) {
+        if (scope == null && refFactory == null && sampling != null) {
             return InstancePool.unloadedRef(targetClass, id)
         }
         val ref = RefJsonSupport.refOf(targetClass, id, refFactory?.let { factory -> Supplier { factory } })
@@ -337,7 +342,7 @@ public class RefSerializer<T : Data> internal constructor(
             @Suppress("UNCHECKED_CAST")
             return scope.loaded(targetClass, source) as Ref<T>? ?: scope.loaded(targetClass, source, create(attached))!!
         }
-        if (attached || !sampling.sharing()) {
+        if (attached || sampling == null || !sampling.sharing()) {
             return create(true)
         }
         return InstancePool.loadedRef(json, targetClass, source, sampling) { create(false) }

@@ -217,6 +217,20 @@ internal class SharedRefsTest {
     }
 
     @Test
+    fun `a serializer made by hand shares within one column value only`() {
+        val serializer = ListSerializer(RefSerializer(Owner::class.java, { Owner.serializer() }))
+        val text = """[7,7,$betty,$betty]"""
+        val result = json.decodeFromString(serializer, text)
+        result[0] shouldNotBeSameInstanceAs result[1]
+        result[2] shouldNotBeSameInstanceAs result[3]
+        result[2]!!.getOrNull() shouldNotBeSameInstanceAs result[3]!!.getOrNull()
+        result[0] shouldBe result[1]
+        val column = sharingInstances { json.decodeFromString(serializer, text) }
+        column[0] shouldBeSameInstanceAs column[1]
+        column[2] shouldBeSameInstanceAs column[3]
+    }
+
+    @Test
     fun `a polymorphic value and a tree share their refs as text does`() {
         val event = json.decodeFromString(Event.serializer(), """{"type":"adopted","from":7,"to":7}""") as Adopted
         event.from shouldBeSameInstanceAs event.to
