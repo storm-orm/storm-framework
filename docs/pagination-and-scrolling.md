@@ -83,13 +83,13 @@ A slice is a page without the count query. `slice(pageable)` takes the same `Pag
 
 ```kotlin
 val pageable = Pageable.ofSize(20).sortBy(User_.email)
-val first: Slice<User> = userRepository.slice(pageable)
+val first: Slice<User> = users.slice(pageable)
 if (first.hasNext()) {
-    val second = userRepository.slice(pageable.next())
+    val second = users.slice(pageable.next())
 }
 
 // On the query builder, with the query's own ordering
-val slice = userRepository.select()
+val slice = users.select()
     .where(User_.city eq city)
     .slice(0, 20)
 ```
@@ -99,13 +99,13 @@ val slice = userRepository.select()
 
 ```java
 Pageable pageable = Pageable.ofSize(20).sortBy(User_.email);
-Slice<User> first = userRepository.slice(pageable);
+Slice<User> first = users.slice(pageable);
 if (first.hasNext()) {
-    Slice<User> second = userRepository.slice(pageable.next());
+    Slice<User> second = users.slice(pageable.next());
 }
 
 // On the query builder, with the query's own ordering
-Slice<User> slice = userRepository.select()
+Slice<User> slice = users.select()
     .where(User_.city, EQUALS, city)
     .slice(0, 20);
 ```
@@ -241,18 +241,18 @@ A scroll request is a `Scrollable`: an ordering, a window size, and optionally t
 
 ```kotlin
 // First window, twenty users ordered by id
-val window: Window<User> = userRepository.scroll(Scrollable.of(User_.id, 20))
+val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 
 // The window after it, and the window before it, both in id order;
 // next() and previous() are null when the window is empty
-val next: Window<User>? = window.next()?.let { userRepository.scroll(it) }
-val previous: Window<User>? = next?.previous()?.let { userRepository.scroll(it) }
+val next: Window<User>? = window.next()?.let { users.scroll(it) }
+val previous: Window<User>? = next?.previous()?.let { users.scroll(it) }
 
 // Newest first: the key descending
-val latest = userRepository.scroll(Scrollable.of(User_.id, 20).descending())
+val latest = users.scroll(Scrollable.of(User_.id, 20).descending())
 
 // Sorted by city, then birth date, with id as tiebreaker
-val byName = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate))
+val byName = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate))
 ```
 
 </TabItem>
@@ -260,17 +260,17 @@ val byName = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city
 
 ```java
 // First window, twenty users ordered by id
-Window<User> window = userRepository.scroll(Scrollable.of(User_.id, 20));
+Window<User> window = users.scroll(Scrollable.of(User_.id, 20));
 
 // The window after it, and the window before it, both in id order
-Window<User> next = userRepository.scroll(window.next());
-Window<User> previous = userRepository.scroll(next.previous());
+Window<User> next = users.scroll(window.next());
+Window<User> previous = users.scroll(next.previous());
 
 // Newest first: the key descending
-var latest = userRepository.scroll(Scrollable.of(User_.id, 20).descending());
+var latest = users.scroll(Scrollable.of(User_.id, 20).descending());
 
 // Sorted by city, then birth date, with id as tiebreaker
-var byName = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate));
+var byName = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate));
 ```
 
 </TabItem>
@@ -298,12 +298,12 @@ The tokens are always there when the window has content. The sort and key values
 
 ```kotlin
 // Wrong: orderBy conflicts with the request's ordering
-userRepository.select()
+users.select()
     .orderBy(User_.email)         // PersistenceException at runtime
     .scroll(Scrollable.of(User_.id, 10))
 
 // Right: the request orders
-userRepository.select()
+users.select()
     .scroll(Scrollable.of(User_.id, 10).sortBy(User_.email))
 ```
 
@@ -312,12 +312,12 @@ userRepository.select()
 
 ```java
 // Wrong: orderBy conflicts with the request's ordering
-userRepository.select()
+users.select()
     .orderBy(User_.email)         // PersistenceException at runtime
     .scroll(Scrollable.of(User_.id, 10));
 
 // Right: the request orders
-userRepository.select()
+users.select()
     .scroll(Scrollable.of(User_.id, 10).sortBy(User_.email));
 ```
 
@@ -335,16 +335,16 @@ A sort field alone cannot address a row, because its values repeat, so the key s
 
 ```kotlin
 // Oldest first: creation date ascending, id as tiebreaker
-val window = postRepository.select()
+val window = posts.select()
     .scroll(Scrollable.of(Post_.id, 20).sortBy(Post_.createdAt))
 
 // Newest first: creation date descending, and the key descending to match
-val latest = postRepository.select()
+val latest = posts.select()
     .scroll(Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending())
 
 // The next and the previous window, both in the same order as the window they came from
-val next = window.next()?.let { postRepository.select().scroll(it) }
-val previous = window.previous()?.let { postRepository.select().scroll(it) }
+val next = window.next()?.let { posts.select().scroll(it) }
+val previous = window.previous()?.let { posts.select().scroll(it) }
 ```
 
 </TabItem>
@@ -352,16 +352,16 @@ val previous = window.previous()?.let { postRepository.select().scroll(it) }
 
 ```java
 // Oldest first: creation date ascending, id as tiebreaker
-var window = postRepository.select()
+var window = posts.select()
     .scroll(Scrollable.of(Post_.id, 20).sortBy(Post_.createdAt));
 
 // Newest first: creation date descending, and the key descending to match
-var latest = postRepository.select()
+var latest = posts.select()
     .scroll(Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending());
 
 // The next and the previous window, both in the same order as the window they came from
-var next = postRepository.select().scroll(window.next());
-var previous = postRepository.select().scroll(window.previous());
+var next = posts.select().scroll(window.next());
+var previous = posts.select().scroll(window.previous());
 ```
 
 </TabItem>
@@ -400,7 +400,7 @@ A sort field may belong to any table in the query, as a field passed to `orderBy
 
 ```kotlin
 // Visits in order of the pet's name, scrolled by the visit's id
-val window = visitRepository.select()
+val window = visits.select()
     .scroll(Scrollable.of(Visit_.id, 20).sortBy(Visit_.pet.name))
 ```
 
@@ -409,7 +409,7 @@ val window = visitRepository.select()
 
 ```java
 // Visits in order of the pet's name, scrolled by the visit's id
-var window = visitRepository.select()
+var window = visits.select()
     .scroll(Scrollable.of(Visit_.id, 20).sortBy(Visit_.pet.name));
 ```
 
@@ -423,7 +423,7 @@ A table joined explicitly serves sort fields as well. The key addresses a row of
 `orderFirst` puts the rows matching a condition first, and `scroll` follows it: the keys `orderFirst` added lead the ordering, before the sort fields and the key, so a search can list owners whose last name equals the input first, then those whose last name starts with it, then the rest by first name, a window at a time. See [Ranking the Matches](search.md#ranking-the-matches).
 
 ```kotlin
-ownerRepository.select()
+owners.select()
     .where(search(input, Owner_.lastName))
     .orderFirst(Owner_.lastName eqIgnoreCase input)
     .orderFirst(Owner_.lastName startsWithIgnoreCase input)
@@ -440,16 +440,16 @@ Each rank is the expression `CASE WHEN <predicate> THEN 0 ELSE 1 END`. A window 
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val afterAlice = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).after("alice@example.com", 3))
-val beforeAlice = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).before("alice@example.com", 3))
+val afterAlice = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).after("alice@example.com", 3))
+val beforeAlice = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).before("alice@example.com", 3))
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-var afterAlice = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).after("alice@example.com", 3));
-var beforeAlice = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).before("alice@example.com", 3));
+var afterAlice = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).after("alice@example.com", 3));
+var beforeAlice = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).before("alice@example.com", 3));
 ```
 
 </TabItem>

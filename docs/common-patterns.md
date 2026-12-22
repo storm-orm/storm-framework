@@ -370,20 +370,20 @@ Use the `page()` method on any entity or projection repository. Storm executes t
 
 ```kotlin
 // First page of 20 users (page numbers are zero-based)
-val page: Page<User> = userRepository.page(0, 20)
+val page: Page<User> = users.page(0, 20)
 
 // With sort order using Pageable
 val pageable = Pageable.ofSize(20).sortBy(User_.name)
-val sortedPage: Page<User> = userRepository.page(pageable)
+val sortedPage: Page<User> = users.page(pageable)
 
 // Navigate forward
 if (sortedPage.hasNext()) {
-    val nextPage = userRepository.page(sortedPage.next())
+    val nextPage = users.page(sortedPage.next())
 }
 
 // Navigate backward
 if (sortedPage.hasPrevious()) {
-    val previousPage = userRepository.page(sortedPage.previous())
+    val previousPage = users.page(sortedPage.previous())
 }
 ```
 
@@ -392,20 +392,20 @@ if (sortedPage.hasPrevious()) {
 
 ```java
 // First page of 20 users (page numbers are zero-based)
-Page<User> page = userRepository.page(0, 20);
+Page<User> page = users.page(0, 20);
 
 // With sort order using Pageable
 Pageable pageable = Pageable.ofSize(20).sortBy(User_.name);
-Page<User> sortedPage = userRepository.page(pageable);
+Page<User> sortedPage = users.page(pageable);
 
 // Navigate forward
 if (sortedPage.hasNext()) {
-    Page<User> nextPage = userRepository.page(sortedPage.next());
+    Page<User> nextPage = users.page(sortedPage.next());
 }
 
 // Navigate backward
 if (sortedPage.hasPrevious()) {
-    Page<User> previousPage = userRepository.page(sortedPage.previous());
+    Page<User> previousPage = users.page(sortedPage.previous());
 }
 ```
 
@@ -430,14 +430,14 @@ To load only primary keys instead of full entities, use `pageRef()`:
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val refPage: Page<Ref<User>> = userRepository.pageRef(0, 20)
+val refPage: Page<Ref<User>> = users.pageRef(0, 20)
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-Page<Ref<User>> refPage = userRepository.pageRef(0, 20);
+Page<Ref<User>> refPage = users.pageRef(0, 20);
 ```
 
 </TabItem>
@@ -452,15 +452,15 @@ Use the `scroll()` method on any entity repository with a `Scrollable` that capt
 
 ```kotlin
 // First page of 20 users ordered by ID
-val window: Window<User> = userRepository.scroll(Scrollable.of(User_.id, 20))
+val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 
 // Navigate forward: next() is non-null whenever the window has content.
 // hasNext() is an informational flag indicating whether more rows existed at
 // query time, but the developer decides whether to follow the cursor.
-val next: Window<User> = userRepository.scroll(window.next())
+val next: Window<User> = users.scroll(window.next())
 
 // Navigate backward
-val previous: Window<User> = userRepository.scroll(window.previous())
+val previous: Window<User> = users.scroll(window.previous())
 ```
 
 </TabItem>
@@ -468,15 +468,15 @@ val previous: Window<User> = userRepository.scroll(window.previous())
 
 ```java
 // First page of 20 users ordered by ID
-Window<User> window = userRepository.scroll(Scrollable.of(User_.id, 20));
+Window<User> window = users.scroll(Scrollable.of(User_.id, 20));
 
 // Navigate forward: next() is non-null whenever the window has content.
 // hasNext() is an informational flag indicating whether more rows existed at
 // query time, but the developer decides whether to follow the cursor.
-Window<User> next = userRepository.scroll(window.next());
+Window<User> next = users.scroll(window.next());
 
 // Navigate backward
-Window<User> previous = userRepository.scroll(window.previous());
+Window<User> previous = users.scroll(window.previous());
 ```
 
 </TabItem>

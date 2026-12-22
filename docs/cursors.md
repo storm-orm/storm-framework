@@ -19,7 +19,7 @@ val nextCursor: String? = window.nextCursor()
 // Client sends the cursor back with the next request
 // Server: the ordering is code, the position is the client's cursor, the size is the client's parameter
 fun nextWindow(cursor: String, size: Int): Window<User> =
-    userRepository.scroll(Scrollable.of(User_.id, size).sortBy(User_.email).from(cursor))
+    users.scroll(Scrollable.of(User_.id, size).sortBy(User_.email).from(cursor))
 ```
 
 </TabItem>
@@ -32,7 +32,7 @@ String nextCursor = window.nextCursor();
 // Client sends the cursor back with the next request
 // Server: the ordering is code, the position is the client's cursor, the size is the client's parameter
 Window<User> nextWindow(String cursor, int size) {
-    return userRepository.scroll(Scrollable.of(User_.id, size).sortBy(User_.email).from(cursor));
+    return users.scroll(Scrollable.of(User_.id, size).sortBy(User_.email).from(cursor));
 }
 ```
 
@@ -48,7 +48,7 @@ A cursor string also resumes a `windows` iteration, which is how a long-running 
 
 ```kotlin
 val start = checkpoint.load()?.let { Scrollable.of(User_.id, 1000).from(it) } ?: Scrollable.of(User_.id, 1000)
-userRepository.windows(start).collect { window ->
+users.windows(start).collect { window ->
     process(window.content())
     checkpoint.store(window.nextCursor())
 }
@@ -60,7 +60,7 @@ userRepository.windows(start).collect { window ->
 ```java
 String cursor = checkpoint.load();
 var start = cursor == null ? Scrollable.of(User_.id, 1000) : Scrollable.of(User_.id, 1000).from(cursor);
-userRepository.windows(start).forEach(window -> {
+users.windows(start).forEach(window -> {
     process(window.content());
     checkpoint.store(window.nextCursor());
 });
@@ -88,9 +88,9 @@ A refused cursor throws `InvalidCursorException`, a `PersistenceException`. A cu
 ```kotlin
 val request = Scrollable.of(User_.id, size).sortBy(User_.email)
 val window = try {
-    userRepository.scroll(if (cursor != null) request.from(cursor) else request)
+    users.scroll(if (cursor != null) request.from(cursor) else request)
 } catch (e: InvalidCursorException) {
-    userRepository.scroll(request)   // the client's cursor no longer fits: first window again
+    users.scroll(request)   // the client's cursor no longer fits: first window again
 }
 ```
 
@@ -101,9 +101,9 @@ val window = try {
 var request = Scrollable.of(User_.id, size).sortBy(User_.email);
 Window<User> window;
 try {
-    window = userRepository.scroll(cursor != null ? request.from(cursor) : request);
+    window = users.scroll(cursor != null ? request.from(cursor) : request);
 } catch (InvalidCursorException e) {
-    window = userRepository.scroll(request);   // the client's cursor no longer fits: first window again
+    window = users.scroll(request);   // the client's cursor no longer fits: first window again
 }
 ```
 

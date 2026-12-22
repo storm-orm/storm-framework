@@ -283,20 +283,20 @@ For large tables where users scroll through results sequentially, prefer **scrol
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val window = userRepository.scroll(Scrollable.of(User_.id, 20))
+val window = users.scroll(Scrollable.of(User_.id, 20))
 // next() is non-null when the window has content.
 // hasNext() is informational; the developer decides whether to follow the cursor.
-val next = userRepository.scroll(window.next())
+val next = users.scroll(window.next())
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-Window<User> window = userRepository.scroll(Scrollable.of(User_.id, 20));
+Window<User> window = users.scroll(Scrollable.of(User_.id, 20));
 // next() is non-null when the window has content.
 // hasNext() is informational; the developer decides whether to follow the cursor.
-Window<User> next = userRepository.scroll(window.next());
+Window<User> next = users.scroll(window.next());
 ```
 
 </TabItem>
@@ -314,12 +314,12 @@ This protection is particularly valuable because `QueryBuilder` is immutable. If
 ```kotlin
 // This throws PersistenceException: the where() return value is discarded,
 // so the delete has no WHERE clause and Storm blocks it.
-val builder = userRepository.delete()
+val builder = users.delete()
 builder.where(User_.city eq city)
 builder.executeUpdate()
 
 // Correct: chain the calls so the WHERE clause is included.
-userRepository.delete()
+users.delete()
     .where(User_.city eq city)
     .executeUpdate()
 ```
@@ -330,12 +330,12 @@ userRepository.delete()
 ```java
 // This throws PersistenceException: the where() return value is discarded,
 // so the delete has no WHERE clause and Storm blocks it.
-var builder = userRepository.delete();
+var builder = users.delete();
 builder.where(User_.city, EQUALS, city);
 builder.executeUpdate();
 
 // Correct: chain the calls so the WHERE clause is included.
-userRepository.delete()
+users.delete()
     .where(User_.city, EQUALS, city)
     .executeUpdate();
 ```
@@ -349,14 +349,14 @@ If you genuinely need to delete all rows from a table, use the `removeAll()` con
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-userRepository.removeAll()
+users.removeAll()
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-userRepository.removeAll();
+users.removeAll();
 ```
 
 </TabItem>
@@ -368,14 +368,14 @@ Alternatively, you can use the builder approach and call `unsafe()` to opt out o
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-userRepository.delete().unsafe().executeUpdate()
+users.delete().unsafe().executeUpdate()
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-userRepository.delete().unsafe().executeUpdate();
+users.delete().unsafe().executeUpdate();
 ```
 
 </TabItem>
@@ -533,12 +533,12 @@ When you read an entity within a transaction, Storm stores the original field va
 
 ```kotlin
 // Wrong: the where clause is discarded
-val builder = userRepository.select()
+val builder = users.select()
 builder.where(User_.email like "%@example.com")   // returns a new builder, but it's ignored
 builder.resultList                    // executes without the WHERE clause
 
 // Correct: chain the calls
-val results = userRepository.select()
+val results = users.select()
     .where(User_.email like "%@example.com")
     .resultList
 ```
@@ -548,12 +548,12 @@ val results = userRepository.select()
 
 ```java
 // Wrong: the where clause is discarded
-var builder = userRepository.select();
+var builder = users.select();
 builder.where(User_.email, LIKE, "%@example.com");   // returns a new builder, but it's ignored
 builder.getResultList();                      // executes without the WHERE clause
 
 // Correct: chain the calls
-var results = userRepository.select()
+var results = users.select()
         .where(User_.email, LIKE, "%@example.com")
         .getResultList();
 ```

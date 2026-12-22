@@ -108,7 +108,7 @@ When you intentionally need to perform such an operation, call `unsafe()` on the
 
 ```kotlin
 // This would throw: "DELETE without a WHERE clause is potentially unsafe. Use Query.unsafe() to allow this operation."
-// userRepository.delete().executeUpdate()
+// users.delete().executeUpdate()
 
 // Explicitly marking as unsafe allows the operation.
 orm.entity(User::class).delete().unsafe().executeUpdate()
@@ -119,7 +119,7 @@ orm.entity(User::class).delete().unsafe().executeUpdate()
 
 ```java
 // This would throw: "DELETE without a WHERE clause is potentially unsafe. Use Query.unsafe() to allow this operation."
-// userRepository.delete().executeUpdate();
+// users.delete().executeUpdate();
 
 // Explicitly marking as unsafe allows the operation.
 orm.entity(User.class).delete().unsafe().executeUpdate();

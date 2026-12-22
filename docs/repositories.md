@@ -18,7 +18,7 @@ Storm provides two ways to obtain a repository. The generic `entity()` method re
 val orm = ORMTemplate.of(dataSource)
 
 // Generic entity repository: EntityRepository<User, Int>, the ID type inferred from User
-val userRepository = orm.entity(User::class)
+val users = orm.entity(User::class)
 ```
 
 </TabItem>
@@ -30,7 +30,7 @@ The Java API follows the same pattern as Kotlin. The generic `entity()` method p
 var orm = ORMTemplate.of(dataSource);
 
 // Generic entity repository
-EntityRepository<User, Integer> userRepository = orm.entity(User.class);
+EntityRepository<User, Integer> users = orm.entity(User.class);
 ```
 
 </TabItem>
@@ -115,7 +115,7 @@ Java CRUD operations use the fluent builder pattern. Since Java records are immu
 
 ```java
 // Insert
-User user = userRepository.insertAndFetch(User_.builder()
+User user = users.insertAndFetch(User_.builder()
     .email("alice@example.com")
     .name("Alice")
     .birthDate(LocalDate.of(1990, 5, 15))
@@ -123,25 +123,25 @@ User user = userRepository.insertAndFetch(User_.builder()
     .build());
 
 // Read
-Optional<User> found = userRepository.select()
+Optional<User> found = users.select()
     .where(User_.id, EQUALS, user.id())
     .getOptionalResult();
 
-List<User> all = userRepository.select()
+List<User> all = users.select()
     .where(User_.city, EQUALS, city)
     .getResultList();
 
 // Update
-userRepository.update(User_.builder(user).name("Alice Johnson").build());
+users.update(User_.builder(user).name("Alice Johnson").build());
 
 // Remove
-userRepository.remove(user);
+users.remove(user);
 
 // Remove all
-userRepository.removeAll();
+users.removeAll();
 
 // Delete all (builder approach, requires unsafe() to confirm intent)
-userRepository.delete().unsafe().executeUpdate();
+users.delete().unsafe().executeUpdate();
 ```
 
 </TabItem>
@@ -221,18 +221,18 @@ Which to use depends on whether the transaction read the rows. Rows it did not r
 For result sets that may be large, streaming avoids loading all rows into memory at once. Kotlin's `Flow` provides automatic resource management through structured concurrency: the underlying database cursor and connection are released when the flow completes or is cancelled, without requiring explicit cleanup.
 
 ```kotlin
-val users: Flow<User> = userRepository.select().resultFlow
-val count = users.count()
+val stream: Flow<User> = users.select().resultFlow
+val count = stream.count()
 
 // Collect to list
-val userList: List<User> = users.toList()
+val userList: List<User> = stream.toList()
 ```
 
 A flow is one open statement, and the connection it reads from is consume-only until its last row is emitted or collection is cancelled: a query, a `Ref.fetch()` or a write from inside the collector is refused inside a transaction, on every database. A loop that needs the connection iterates in windows instead, one closed statement per window:
 
 ```kotlin
-userRepository.windows(1000).collect { window ->
-    userRepository.update(window.content().map { it.copy(email = it.email.lowercase()) })
+users.windows(1000).collect { window ->
+    users.update(window.content().map { it.copy(email = it.email.lowercase()) })
 }
 ```
 
@@ -242,16 +242,16 @@ userRepository.windows(1000).collect { window ->
 Java streams over database results hold open a database cursor and connection. You must close the stream explicitly, either with try-with-resources or by calling `close()`. Failing to close the stream leaks database connections.
 
 ```java
-try (Stream<User> users = userRepository.select().getResultStream()) {
-    List<Integer> userIds = users.map(User::id).toList();
+try (Stream<User> stream = users.select().getResultStream()) {
+    List<Integer> userIds = stream.map(User::id).toList();
 }
 ```
 
 A stream is one open statement, and the connection it reads from is consume-only until it is read to its end or closed: a query, a `Ref.fetch()` or a write from inside the loop is refused inside a transaction, on every database. A loop that needs the connection iterates in windows instead, one closed statement per window, with nothing to close:
 
 ```java
-userRepository.windows(1000).forEach(window ->
-    userRepository.update(window.content().stream()
+users.windows(1000).forEach(window ->
+    users.update(window.content().stream()
         .map(user -> User_.builder(user).email(user.email().toLowerCase()).build())
         .toList()));
 ```
@@ -271,16 +271,16 @@ When a field is annotated with `@UK`, the metamodel generates a `Metamodel.Key` 
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val user: User? = userRepository.findBy(User_.email, "alice@example.com")
-val user: User = userRepository.getBy(User_.email, "alice@example.com")  // throws if not found
+val user: User? = users.findBy(User_.email, "alice@example.com")
+val user: User = users.getBy(User_.email, "alice@example.com")  // throws if not found
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-Optional<User> user = userRepository.findBy(User_.email, "alice@example.com");
-User user = userRepository.getBy(User_.email, "alice@example.com");  // throws if not found
+Optional<User> user = users.findBy(User_.email, "alice@example.com");
+User user = users.getBy(User_.email, "alice@example.com");  // throws if not found
 ```
 
 </TabItem>
@@ -327,15 +327,15 @@ The simplest way to paginate is to call `page(pageNumber, pageSize)` on a reposi
 
 ```kotlin
 // First page of 20 users
-val page1: Page<User> = userRepository.page(0, 20)
+val page1: Page<User> = users.page(0, 20)
 
 // Using Pageable with sort order
 val pageable = Pageable.ofSize(20).sortBy(User_.name)
-val page: Page<User> = userRepository.page(pageable)
+val page: Page<User> = users.page(pageable)
 
 // Navigate to next page
 if (page.hasNext()) {
-    val nextPage = userRepository.page(page.next())
+    val nextPage = users.page(page.next())
 }
 ```
 
@@ -344,15 +344,15 @@ if (page.hasNext()) {
 
 ```java
 // First page of 20 users
-Page<User> page1 = userRepository.page(0, 20);
+Page<User> page1 = users.page(0, 20);
 
 // Using Pageable with sort order
 Pageable pageable = Pageable.ofSize(20).sortBy(User_.name);
-Page<User> page = userRepository.page(pageable);
+Page<User> page = users.page(pageable);
 
 // Navigate to next page
 if (page.hasNext()) {
-    Page<User> nextPage = userRepository.page(page.next());
+    Page<User> nextPage = users.page(page.next());
 }
 ```
 
@@ -368,9 +368,9 @@ if (page.hasNext()) {
 
 ```kotlin
 val pageable = Pageable.ofSize(20).sortBy(User_.email)
-val slice: Slice<User> = userRepository.slice(pageable)
+val slice: Slice<User> = users.slice(pageable)
 if (slice.hasNext()) {
-    val more = userRepository.slice(pageable.next())
+    val more = users.slice(pageable.next())
 }
 ```
 
@@ -379,9 +379,9 @@ if (slice.hasNext()) {
 
 ```java
 Pageable pageable = Pageable.ofSize(20).sortBy(User_.email);
-Slice<User> slice = userRepository.slice(pageable);
+Slice<User> slice = users.slice(pageable);
 if (slice.hasNext()) {
-    Slice<User> more = userRepository.slice(pageable.next());
+    Slice<User> more = users.slice(pageable.next());
 }
 ```
 
@@ -396,14 +396,14 @@ Use `pageRef` and `sliceRef` to load only primary keys instead of full entities,
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val refPage: Page<Ref<User>> = userRepository.pageRef(0, 20)
+val refPage: Page<Ref<User>> = users.pageRef(0, 20)
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-Page<Ref<User>> refPage = userRepository.pageRef(0, 20);
+Page<Ref<User>> refPage = users.pageRef(0, 20);
 ```
 
 </TabItem>
@@ -424,14 +424,14 @@ The `scroll` method accepts a `Scrollable<E>`, which states the ordering, the wi
 
 ```kotlin
 // First window of 20 users ordered by id
-val window: Window<User> = userRepository.scroll(Scrollable.of(User_.id, 20))
+val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 
 // The window after it, and the window before that, both in id order
-val next: Window<User> = userRepository.scroll(window.next())
-val previous: Window<User> = userRepository.scroll(next.previous())
+val next: Window<User> = users.scroll(window.next())
+val previous: Window<User> = users.scroll(next.previous())
 
 // Newest first: the key descending
-val latest: Window<User> = userRepository.scroll(Scrollable.of(User_.id, 20).descending())
+val latest: Window<User> = users.scroll(Scrollable.of(User_.id, 20).descending())
 
 // Optionally check hasNext/hasPrevious to decide whether to follow a token.
 // These flags reflect a snapshot at query time; new data may appear afterward.
@@ -443,10 +443,10 @@ if (window.hasNext()) {
 To scroll through a filtered subset, use the query builder with `scroll` as a terminal operation. The filter and the keyset condition are combined with AND.
 
 ```kotlin
-val cityWindow = userRepository.select()
+val cityWindow = users.select()
     .where(User_.city eq city)
     .scroll(Scrollable.of(User_.id, 20))
-val nextInCity = userRepository.select()
+val nextInCity = users.select()
     .where(User_.city eq city)
     .scroll(cityWindow.next())
 ```
@@ -460,14 +460,14 @@ The same scrolling methods described in the Kotlin section are available on Java
 
 ```java
 // First window of 20 users ordered by id
-Window<User> window = userRepository.scroll(Scrollable.of(User_.id, 20));
+Window<User> window = users.scroll(Scrollable.of(User_.id, 20));
 
 // The window after it, and the window before that, both in id order
-Window<User> next = userRepository.scroll(window.next());
-Window<User> previous = userRepository.scroll(next.previous());
+Window<User> next = users.scroll(window.next());
+Window<User> previous = users.scroll(next.previous());
 
 // Newest first: the key descending
-Window<User> latest = userRepository.scroll(Scrollable.of(User_.id, 20).descending());
+Window<User> latest = users.scroll(Scrollable.of(User_.id, 20).descending());
 
 // Optionally check hasNext/hasPrevious to decide whether to follow a token.
 // These flags reflect a snapshot at query time; new data may appear afterward.
@@ -479,7 +479,7 @@ if (window.hasNext()) {
 For filtered results, use the query builder and call `scroll` as a terminal operation. The filter and the keyset condition are combined with AND.
 
 ```java
-Window<User> cityWindow = userRepository.select()
+Window<User> cityWindow = users.select()
     .where(User_.city, EQUALS, city)
     .scroll(Scrollable.of(User_.id, 20));
 ```
@@ -498,19 +498,19 @@ When you need to sort by a non-unique column (for example, a date or status), ad
 
 ```kotlin
 // Oldest first: creation date ascending, id as tiebreaker
-val window: Window<Post> = postRepository.scroll(Scrollable.of(Post_.id, 20).sortBy(Post_.createdAt))
+val window: Window<Post> = posts.scroll(Scrollable.of(Post_.id, 20).sortBy(Post_.createdAt))
 
 // Newest first: creation date descending, key descending to match
-val latest: Window<Post> = postRepository.scroll(Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending())
+val latest: Window<Post> = posts.scroll(Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending())
 
 // City, then birth date, then id
-val byName: Window<User> = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate))
+val byName: Window<User> = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate))
 
 // Next window
-val next: Window<Post> = postRepository.scroll(window.next())
+val next: Window<Post> = posts.scroll(window.next())
 
 // With filter (use query builder)
-val matching = postRepository.select()
+val matching = posts.select()
     .where(Post_.title like "%storm%")
     .scroll(Scrollable.of(Post_.id, 20).sortBy(Post_.createdAt))
 ```
@@ -520,16 +520,16 @@ val matching = postRepository.select()
 
 ```java
 // Oldest first: creation date ascending, id as tiebreaker
-Window<Post> window = postRepository.scroll(Scrollable.of(Post_.id, 20).sortBy(Post_.createdAt));
+Window<Post> window = posts.scroll(Scrollable.of(Post_.id, 20).sortBy(Post_.createdAt));
 
 // Newest first: creation date descending, key descending to match
-Window<Post> latest = postRepository.scroll(Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending());
+Window<Post> latest = posts.scroll(Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending());
 
 // City, then birth date, then id
-Window<User> byName = userRepository.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate));
+Window<User> byName = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate));
 
 // Next window
-Window<Post> next = postRepository.scroll(window.next());
+Window<Post> next = posts.scroll(window.next());
 ```
 
 </TabItem>
@@ -569,13 +569,13 @@ Refs are lightweight identifiers that carry only the record type and primary key
 
 ```kotlin
 // Select refs (lightweight identifiers)
-val refs: List<Ref<User>> = userRepository.selectRef().resultList
+val refs: List<Ref<User>> = users.selectRef().resultList
 
 // Load the records of refs
-val users: List<User> = userRepository.findAllByRef(refs)
+val loaded: List<User> = users.findAllByRef(refs)
 
 // Or read them as a flow of rows
-val flow: Flow<User> = userRepository.select().whereRef(refs).resultFlow
+val flow: Flow<User> = users.select().whereRef(refs).resultFlow
 ```
 
 </TabItem>
@@ -585,13 +585,13 @@ Refs carry only the primary key and record type, making them suitable for batch 
 
 ```java
 // Select refs (lightweight identifiers)
-List<Ref<User>> refs = userRepository.selectRef().getResultList();
+List<Ref<User>> refs = users.selectRef().getResultList();
 
 // Load the records of refs
-List<User> users = userRepository.findAllByRef(refs);
+List<User> loaded = users.findAllByRef(refs);
 
 // Or read them as a stream of rows
-try (Stream<User> stream = userRepository.select().whereRef(refs).getResultStream()) {
+try (Stream<User> stream = users.select().whereRef(refs).getResultStream()) {
     // Process users
 }
 ```
