@@ -2196,7 +2196,7 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      */
     private boolean refuseUpdateInReadOnlyTransaction() {
         return switch (TransactionScope.peekWriteRefusal(ormTemplate.transactionTemplateProvider())) {
-            case REFUSED -> throw ReadOnlyTransactions.refusal(UPDATE);
+            case REFUSED -> throw ReadOnlyTransactions.refusal(UPDATE.name());
             case DECIDED_ON_OPEN -> true;
             case ACCEPTED -> false;
         };

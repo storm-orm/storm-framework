@@ -34,7 +34,7 @@ public final class ReadOnlyTransactions {
      * @param operation the operation as the message names it, such as {@code UPDATE}.
      * @return the exception to throw.
      */
-    public static ReadOnlyTransactionException refusal(Object operation) {
+    public static ReadOnlyTransactionException refusal(String operation) {
         return new ReadOnlyTransactionException(
                 "Cannot execute %s in a read-only transaction; a write needs a transaction of its own, opened with REQUIRES_NEW, or a read-write enclosing transaction."
                         .formatted(operation));

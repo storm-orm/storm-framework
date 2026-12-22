@@ -341,7 +341,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
             default -> false;
         };
         if (write) {
-            throw ReadOnlyTransactions.refusal(sql.upsert() ? "UPSERT" : sql.operation());
+            throw ReadOnlyTransactions.refusal(sql.upsert() ? "UPSERT" : sql.operation().name());
         }
     }
 
