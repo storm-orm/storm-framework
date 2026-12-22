@@ -97,7 +97,7 @@
                      24 or later toolchain. -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
-                <version>3.5.2</version>
+                <version>3.7.0</version>
                 <executions>
                     <execution>
                         <id>java24-repositories</id>
