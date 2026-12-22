@@ -249,10 +249,16 @@
             <artifactId>ktor-server-test-host-jvm</artifactId>
             <version>${ktor.version}</version>
         </dependency>
-        <!-- ktor-server-test-host carries the Apache HTTP client, whose httpcore5 5.3 line has open High
-             advisories (CVE-2026-54399, CVE-2026-54428). The 5.4 line fixes them and keeps the 5.3 API. Declared
-             here, the version also wins in the application's test classpath, where a managed version would not
-             reach. -->
+        <!-- ktor-server-test-host carries the Apache HTTP client. Its httpclient5 5.5 line has an open Critical
+             advisory (CVE-2026-71290), fixed in 5.6.4, and its httpcore5 5.3 line has open High advisories
+             (CVE-2026-54399, CVE-2026-54428). The 5.4 line of httpcore5 fixes them and keeps the 5.3 API.
+             Declared here, the versions also win in the application's test classpath, where a managed version
+             would not reach. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+            <version>5.6.4</version>
+        </dependency>
         <dependency>
             <groupId>org.apache.httpcomponents.core5</groupId>
             <artifactId>httpcore5</artifactId>
