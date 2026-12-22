@@ -624,6 +624,8 @@ val users: List<User> = ...  // Each User has all fields loaded
 val userRefs: List<Ref<User>> = ...  // Only IDs in memory
 ```
 
+The rows of a query that point at the same row share one `Ref` instance. Values read from JSON share theirs as well: see [Sharing Equal Instances](serialization.md#sharing-equal-instances).
+
 ### Efficient Collections
 
 Refs implement `equals()` and `hashCode()` based on their entity type and primary key, making them reliable keys in maps and sets. This lets you build lookup structures keyed by entity identity without loading the full entity data.

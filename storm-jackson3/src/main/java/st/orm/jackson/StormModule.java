@@ -30,6 +30,7 @@ import st.orm.Data;
 import st.orm.Entity;
 import st.orm.Ref;
 import st.orm.core.spi.RefFactory;
+import st.orm.core.template.impl.InstanceSharing;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
@@ -67,6 +68,10 @@ import tools.jackson.databind.ser.std.StdSerializer;
  *
  * <p>On deserialization, raw id values use the RefFactory (if provided) to create attached Refs,
  * while object formats with {@code @entity}/{@code @projection} always create Refs via {@code Ref.of()}.
+ *
+ * <p>Equal Refs among the values of one read are one instance, as they are among the rows of a query: the
+ * unloaded Refs of one type and id, and the loaded Refs read from equal JSON, whose record is decoded once. An
+ * unloaded Ref stays unloaded when the same read also holds its loaded form, and two reads share nothing.
  *
  * <p>Also supports nullable Ref values inside collections, e.g. {@code List<Ref<Foo>>} containing {@code null}.
  */
@@ -239,7 +244,8 @@ public class StormModule extends SimpleModule {
             return switch (parser.currentToken()) {
                 case START_OBJECT -> deserializeObject(parser, context, targetClass);
                 case VALUE_NUMBER_INT, VALUE_NUMBER_FLOAT, VALUE_STRING ->
-                        refOf(targetClass, deserializeId(parser, context), refFactorySupplier);
+                        sharing(context).unloaded(
+                                refOf(targetClass, deserializeId(parser, context), refFactorySupplier));
                 default -> throw DatabindException.from(
                         parser,
                         "Unexpected token " + parser.currentToken() + " when deserializing Ref"
@@ -250,29 +256,51 @@ public class StormModule extends SimpleModule {
         private Ref<?> deserializeObject(JsonParser parser, DeserializationContext ctx, Class<Data> targetClass)
                 throws JacksonException {
             ObjectNode node = parser.readValueAsTree();
+            InstanceSharing sharing = sharing(ctx);
             try {
                 if (node.has(ENTITY_FIELD)) {
+                    Ref<?> shared = sharing.loaded(targetClass, node);
+                    if (shared != null) {
+                        return shared;
+                    }
                     JsonNode entityNode = node.get(ENTITY_FIELD);
                     Data entity = entityNode.isNull() ? null : ctx.readTreeAsValue(entityNode, targetType);
-                    return loadedRef(entity);
+                    return sharing.loaded(targetClass, node, loadedRef(entity));
                 } else if (node.has(PROJECTION_FIELD)) {
+                    Ref<?> shared = sharing.loaded(targetClass, node);
+                    if (shared != null) {
+                        return shared;
+                    }
                     if (!node.has(ID_FIELD)) {
                         throw DatabindException.from(parser, "@projection requires @id field");
                     }
                     Object id = deserializeIdFromNode(node.get(ID_FIELD), ctx);
                     JsonNode projectionNode = node.get(PROJECTION_FIELD);
                     Data projection = projectionNode.isNull() ? null : ctx.readTreeAsValue(projectionNode, targetType);
-                    return loadedRef(targetClass, projection, id);
+                    return sharing.loaded(targetClass, node, loadedRef(targetClass, projection, id));
                 } else if (pkType != null && isCompoundKey(pkType)) {
                     // A plain object is the inline record of a compound PK; unloaded refs serialize compound PKs
                     // this way.
-                    return refOf(targetClass, deserializeIdFromNode(node, ctx), refFactorySupplier);
+                    return sharing.unloaded(refOf(targetClass, deserializeIdFromNode(node, ctx), refFactorySupplier));
                 } else {
                     throw DatabindException.from(parser, "Ref object must contain @entity or @projection field");
                 }
             } catch (IllegalArgumentException e) {
                 throw DatabindException.from(parser, e.getMessage());
             }
+        }
+
+        /**
+         * Returns the refs of the read in progress, kept as an attribute of its context: equal refs among the
+         * values of one read are one instance, and two reads share nothing.
+         */
+        private static InstanceSharing sharing(DeserializationContext context) {
+            if (context.getAttribute(InstanceSharing.class) instanceof InstanceSharing sharing) {
+                return sharing;
+            }
+            InstanceSharing sharing = new InstanceSharing();
+            context.setAttribute(InstanceSharing.class, sharing);
+            return sharing;
         }
 
         private Object deserializeIdFromNode(JsonNode node, DeserializationContext ctx) throws JacksonException {

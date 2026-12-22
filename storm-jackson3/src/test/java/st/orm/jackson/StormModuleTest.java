@@ -1,9 +1,12 @@
 package st.orm.jackson;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,6 +67,8 @@ class StormModuleTest {
     public record NoPkProjectionHolder(@Nullable Ref<NoPkProjection> projection) {}
 
     public record EntityListHolder(List<Ref<SimpleEntity>> entities) {}
+
+    public record CompoundPkListHolder(List<Ref<VetSpecialty>> entities) {}
 
     public record EntitySetHolder(Set<Ref<SimpleEntity>> entities) {}
 
@@ -454,5 +459,88 @@ class StormModuleTest {
     @Test
     void aRawRefWithoutATargetTypeIsRefused() {
         assertThrows(DatabindException.class, () -> mapper().readValue("42", Ref.class));
+    }
+
+    // Sharing the refs of one read.
+
+    @Test
+    void equalUnloadedRefsOfOneReadAreOneInstance() throws Exception {
+        var holder = mapper().readValue("{\"entities\":[1,2,1]}", EntityListHolder.class);
+        assertSame(holder.entities().get(0), holder.entities().get(2));
+        assertNotSame(holder.entities().get(0), holder.entities().get(1));
+        var compound = mapper().readValue("""
+                {"entities":[{"vetId":1,"specialtyId":2},{"vetId":1,"specialtyId":3},{"vetId":1,"specialtyId":2}]}""",
+                CompoundPkListHolder.class);
+        assertSame(compound.entities().get(0), compound.entities().get(2));
+        assertNotSame(compound.entities().get(0), compound.entities().get(1));
+        assertEquals(new VetSpecialtyPK(1, 2), compound.entities().get(2).id());
+    }
+
+    @Test
+    void equalRefsOfDifferentFieldsOfOneReadAreOneInstance() throws Exception {
+        var holders = mapper().readValue("[{\"entity\":7},{\"entity\":7}]", EntityHolder[].class);
+        assertSame(holders[0].entity(), holders[1].entity());
+    }
+
+    @Test
+    void loadedRefsReadFromEqualJsonAreOneInstance() throws Exception {
+        var holder = mapper().readValue("""
+                {"entities":[{"@entity":{"id":1,"name":"Betty"}},{"@entity":{"id":1,"name":"Betty"}}]}""",
+                EntityListHolder.class);
+        assertSame(holder.entities().get(0), holder.entities().get(1));
+        assertEquals(new SimpleEntity(1, "Betty"), holder.entities().get(1).getOrNull());
+        var projections = mapper().readValue("""
+                {"projections":[{"@id":1,"@projection":{"id":1,"label":"A"}},
+                                {"@id":1,"@projection":{"id":1,"label":"A"}}]}""",
+                ProjectionListHolder.class);
+        assertSame(projections.projections().get(0), projections.projections().get(1));
+    }
+
+    @Test
+    void loadedRefsWithTheSameIdAndOtherContentKeepTheirOwnRecord() throws Exception {
+        var holder = mapper().readValue("""
+                {"entities":[{"@entity":{"id":1,"name":"Betty"}},{"@entity":{"id":1,"name":"Elizabeth"}}]}""",
+                EntityListHolder.class);
+        assertEquals(new SimpleEntity(1, "Betty"), holder.entities().get(0).getOrNull());
+        assertEquals(new SimpleEntity(1, "Elizabeth"), holder.entities().get(1).getOrNull());
+    }
+
+    @Test
+    void anUnloadedRefStaysUnloadedNextToItsLoadedForm() throws Exception {
+        var holder = mapper().readValue("""
+                {"entities":[1,{"@entity":{"id":1,"name":"Betty"}},1]}""", EntityListHolder.class);
+        assertFalse(holder.entities().get(0).isLoaded());
+        assertTrue(holder.entities().get(1).isLoaded());
+        assertSame(holder.entities().get(0), holder.entities().get(2));
+        assertEquals("{\"entities\":[1,{\"@entity\":{\"id\":1,\"name\":\"Betty\"}},1]}",
+                mapper().writeValueAsString(holder));
+    }
+
+    @Test
+    void twoReadsShareNothing() throws Exception {
+        var mapper = mapper();
+        var first = mapper.readValue("{\"entities\":[1]}", EntityListHolder.class);
+        var second = mapper.readValue("{\"entities\":[1]}", EntityListHolder.class);
+        assertNotSame(first.entities().get(0), second.entities().get(0));
+        var reader = mapper.readerFor(EntityListHolder.class);
+        EntityListHolder third = reader.readValue("{\"entities\":[1]}");
+        EntityListHolder fourth = reader.readValue("{\"entities\":[1]}");
+        assertNotSame(third.entities().get(0), fourth.entities().get(0));
+    }
+
+    @Test
+    void theValuesOfOneIteratorShareTheirRefs() throws Exception {
+        try (var values = mapper().readerFor(EntityHolder.class)
+                .<EntityHolder>readValues("{\"entity\":7} {\"entity\":7}")) {
+            assertSame(values.next().entity(), values.next().entity());
+        }
+    }
+
+    @Test
+    void refsCreatedByARefFactoryAreSharedTheSameWay() throws Exception {
+        var holder = mapper(new StormModule(new CountingRefFactory()))
+                .readValue("{\"entities\":[1,2,1]}", EntityListHolder.class);
+        assertSame(holder.entities().get(0), holder.entities().get(2));
+        assertNotSame(holder.entities().get(0), holder.entities().get(1));
     }
 }

@@ -29,6 +29,7 @@ import st.orm.core.template.impl.JsonConverterSupport
 import st.orm.mapping.RecordField
 import st.orm.serialization.RefSerializer
 import st.orm.serialization.StormSerializersModule
+import st.orm.serialization.sharingInstances
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
@@ -160,5 +161,6 @@ internal class JsonORMConverterImpl private constructor(
 
     override fun write(value: Any): String = json.encodeToString(serializer, value)
 
-    override fun read(json: String): Any? = this.json.decodeFromString(serializer, json)
+    // One column value is one read: its refs come from the ref factory of the conversion, and are shared among it.
+    override fun read(json: String): Any? = sharingInstances { this.json.decodeFromString(serializer, json) }
 }

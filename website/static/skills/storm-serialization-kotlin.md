@@ -132,6 +132,18 @@ val serializer = KotlinxSerializationRedisSerializer(
 
 The cascade rule and the `@Contextual` rule apply to every cached entity.
 
+**A cached value read from JSON shares its equal instances, as a query does.** Equal `Ref`s usually share one instance, within one value and across values, with nothing to call. An entity held directly (`@FK val city: City`) is shared only when its field is `@Contextual` too, so mark it when many rows point at few:
+
+```kotlin
+@Serializable
+data class Owner(
+    @PK val id: Int = 0,
+    @FK @Contextual val city: City,    // equal City records become one instance
+) : Entity<Int>
+```
+
+The JSON does not change. Sharing is by equal JSON, never by id alone, so two versions of a row stay apart. Storm remembers a fixed number of recent instances, so sharing is likely for values that repeat, not guaranteed; never rely on `===`. With a `RefFactory` every read has its own instances.
+
 **Spring cache annotations: back the cache with serialized values, not object references.** With `@EnableCaching` + `@Cacheable` on the service method, use, for example, a `ConcurrentMapCache` subclass whose `toStoreValue`/`fromStoreValue` encode and decode JSON with kotlinx.serialization, or Redis as above. Serialized JSON mirrors production external caches and proves the entities round-trip losslessly (immutable data classes decode value-equal). Two caveats:
 - `@Cacheable` does not support suspend functions without the Reactor bridge (`kotlinx-coroutines-reactor`). Make the cached method non-suspend and open its transaction with `transactionBlocking { }`.
 - kotlinx.serialization has no built-in `BigDecimal` or `java.time` support, so such fields need custom serializers.
@@ -150,7 +162,8 @@ The format is fully round-trippable. Jackson and kotlinx.serialization produce i
 ## Rules
 
 - **Refs deserialized from JSON are detached by default.** They carry the ID but have no database connection, so calling `fetch()` on one throws `PersistenceException`. Pass the ref itself to `findByRef`, `getByRef` or `findAllByRef`, which read it by its id; never unwrap it into an id to query. Supplying a `RefFactory` to the Storm module yields attached, fetchable refs instead.
+- **Equal refs read from JSON usually share one instance** with no call or setting; add `@Contextual` to a directly held entity field to share its records too (see Caching). That needs the type index of the Storm metamodel processor. Jackson shares the refs of one read and does not share directly held entities.
 - Entities without `Ref` fields need no Storm module registration.
 - Both Jackson modules (`storm-jackson2`, `storm-jackson3`) provide the same `StormModule` API.
 - **Kotlinx cascade**: if an entity is `@Serializable`, every entity it references (directly or via `Ref<T>`) must also be `@Serializable`.
-- **`@Contextual` on `Ref<T>`**: every `Ref` field of a `@Serializable` class needs it (see Kotlinx Serialization Setup).
+- **`@Contextual` on `Ref<T>`**: every `Ref` field of a `@Serializable` class needs it (see Kotlinx Serialization Setup). On a directly held entity field it is optional and only enables sharing.

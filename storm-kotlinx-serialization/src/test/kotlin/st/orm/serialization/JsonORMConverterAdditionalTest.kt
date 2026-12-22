@@ -11,6 +11,8 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonClassDiscriminator
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNotSame
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -80,6 +82,15 @@ internal open class JsonORMConverterAdditionalTest {
         assertEquals(1, result.ownerRefs[0].id())
         assertEquals(2, result.ownerRefs[1].id())
         assertEquals(3, result.ownerRefs[2].id())
+    }
+
+    @Test
+    fun `equal refs of one column value are one instance`() {
+        val orm = ORMTemplate.of(dataSource)
+        val query = orm.query("SELECT 1 AS id, '[1, 2, 1]' AS owner_refs")
+        val result = query.getSingleResult(OwnerRefListHolder::class)
+        assertSame(result.ownerRefs[0], result.ownerRefs[2])
+        assertNotSame(result.ownerRefs[0], result.ownerRefs[1])
     }
 
     // Set<Ref<Owner>> exercises tryCreateRefAwareSerializer for Set
