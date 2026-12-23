@@ -27,10 +27,14 @@ const CODE_ERROR = P([
   '  symbol:   variable emial',
 ].join('\n'));
 
-const CODE_CONCAT = highlightJava([
-  'List<User> found = users.select()',
-  '    .where(sql(User_.email + " = " + email))',
-  '    .getResultList();',
+const CODE_PLAIN = highlightJava([
+  'import static st.orm.template.Templates.template;',
+  '',
+  'List<User> users = orm.query(template("""',
+  '        SELECT \\0',
+  '        FROM \\0',
+  '        WHERE \\0 = \\0""", User.class, User.class, User_.email, email))',
+  '    .getResultList(User.class);',
 ].join('\n'));
 
 const CODE_BUILDER = highlightJava([
@@ -76,15 +80,16 @@ const BODY = `
   <p>In 1.17 a Java template is written inside <code>sql(...)</code>.</p>
   ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_TEMPLATE})}
   <p>A string literal inside <code>sql(...)</code> is SQL text, and a <code>\${...}</code> in that text is a value. <code>User.class</code> expands to the columns in the <code>SELECT</code> and to the table in the <code>FROM</code>. <code>User_.email</code> becomes a column name, and <code>email</code> becomes a bind variable. A value is never written into the SQL text, so a template is safe from SQL injection.</p>
-  <p>Java does not know <code>\${</code>, so a compiler plugin does this work. It rewrites every <code>sql(...)</code> call when the file is compiled, before the compiler resolves any names. The expression in a hole is then compiled like any other Java expression. If you make a typo, you get a normal compile error that points into the string.</p>
+  <p>Java does not know <code>\${</code>, so a compiler plugin does this work. It rewrites every <code>sql(...)</code> call when the file is compiled, before the compiler resolves any names. The expression inside <code>\${...}</code> is then compiled like any other Java expression. If you make a typo, you get a normal compile error that points into the string.</p>
   ${editor({file: 'console', tag: 'javac', code: CODE_ERROR})}
   <p>Nothing is left that needs a flag at runtime. The Java API is published as <code>storm-java</code>, and it builds and runs on JDK 21 and on every later version.</p>
 
-  <h2>What it costs</h2>
-  <p>This solution has two costs, and you should know them before you start.</p>
-  <p>The first is in the build. The plugin works on the syntax tree of the compiler, and the JDK does not export that. The compiler therefore runs in its own JVM with five <code>--add-exports</code> options. Our Gradle plugin sets this up for you. With Maven it is a block in the compiler configuration that you copy from the <a class="tlink" href="/docs/installation">installation page</a>. The options are for the compiler only. Tests and the application run without them.</p>
-  <p>The second is in the IDE. An IDE reads a string literal as text. It does not complete a name inside a hole, and it does not count that name as used. When a class is referenced only from holes, import cleanup removes its import, and the compiler then reports the missing name. For such a value you can write the template with <code>+</code>. Every operand that is not a string literal is a value, exactly like a hole.</p>
-  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_CONCAT})}
+  <h2>Setting it up</h2>
+  <p>The compiler plugin goes on the annotation processor path, next to the metamodel processor. Our Gradle plugin adds it for you. With Maven it is a block in the compiler configuration that you copy from the <a class="tlink" href="/docs/installation">installation page</a>. The plugin works on the syntax tree of the compiler, so the compiler runs in its own JVM with five <code>--add-exports</code> options. These options are for the compiler only. Tests and the application run without them.</p>
+  <p>A template is a normal Java string, so it works in every IDE, and when you make a typo the compiler shows you where.</p>
+  <p>A build that cannot run a compiler plugin writes the template with <code>template(...)</code>. The SQL text has a <code>\\0</code> at the place of each value, and the values follow in the same order.</p>
+  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_PLAIN})}
+  <p>The values are handled in the same way as in <code>sql(...)</code>.</p>
 
   <h2>Still built for string templates</h2>
   <p><code>sql(...)</code> is how a template is written until Java has a syntax for it. The model below it did not change. A template is a value that holds text fragments and values, and the library that receives it decides what to do with each value. This is the model of Java's own string templates.</p>
