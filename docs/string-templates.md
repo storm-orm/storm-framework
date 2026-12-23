@@ -375,23 +375,23 @@ tasks.withType<JavaCompile>().configureEach {
 </TabItem>
 <TabItem value="maven" label="Maven">
 
-Add the plugin next to the metamodel processor:
-
-```xml
-<dependency>
-    <groupId>st.orm</groupId>
-    <artifactId>storm-java-compiler-plugin</artifactId>
-    <scope>provided</scope>
-</dependency>
-```
-
-Then run the compiler in its own JVM and pass the exports to it:
+Add the plugin to the compiler's processor path, next to the metamodel processor, run the compiler in its own JVM and pass the exports to it:
 
 ```xml
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-compiler-plugin</artifactId>
     <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>st.orm</groupId>
+                <artifactId>storm-metamodel-processor</artifactId>
+            </path>
+            <path>
+                <groupId>st.orm</groupId>
+                <artifactId>storm-java-compiler-plugin</artifactId>
+            </path>
+        </annotationProcessorPaths>
         <fork>true</fork>
         <compilerArgs>
             <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
@@ -404,7 +404,7 @@ Then run the compiler in its own JVM and pass the exports to it:
 </plugin>
 ```
 
-A build that keeps the compiler inside the Maven JVM puts the same five options, without the `-J` prefix, in `.mvn/jvm.config` instead.
+With the [BOM](installation.md#add-the-bom) imported, the two paths need no version (`maven-compiler-plugin` 3.12 or later). A build that keeps the compiler inside the Maven JVM puts the same five options, without the `-J` prefix, in `.mvn/jvm.config` instead.
 
 </TabItem>
 </Tabs>
