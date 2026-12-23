@@ -30,6 +30,7 @@ Storm can be configured through `StormConfig`, system properties, Spring Boot's 
 | `storm.advice.entity_budget.joins` | `10` | The most tables the [design budget](entity-design.md#the-budget) lets an entity's read join; at least 1 |
 | `storm.advice.entity_budget.columns` | `96` | The most columns the [design budget](entity-design.md#the-budget) lets an entity's read select beyond its own; at least 1 |
 | `storm.advice.repeat_floor` | `50ms` | Time a repeated statement must have taken on the clock before it carries [advice](advice.md#repeated-select); `0` advises on every repeat past ten executions |
+| `storm.json.instance_pool` | `true` | Whether `storm-kotlinx-serialization` remembers the instances it read from JSON most recently, so that a later read of an equal value shares them; with `false` every read holds its own instances. A system property only, since a `Json` is built without a template configuration; it is read when the serializers module is made (see [Sharing Equal Instances](serialization.md#sharing-equal-instances)) |
 
 ### Setting Properties
 

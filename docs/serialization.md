@@ -377,7 +377,7 @@ Sharing does not change what a value reads as, only how many instances carry it:
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
-With kotlinx.serialization, Storm remembers the instances it read most recently and returns one of them for an equal value. Values that repeat therefore usually share one instance, within one read and from one read to the next. What Storm remembers is bounded. For unloaded refs it starts at about 65,000 and grows when many of them repeat, up to about a million; for loaded refs and records it is a few thousand of each. All of it is given back when memory runs short. When more distinct values alternate than Storm remembers, some of them keep an instance of their own; the value reads the same either way.
+With kotlinx.serialization, Storm remembers a fixed number of the instances it read most recently and returns one of them for an equal value. Values that repeat therefore usually share one instance, within one read and from one read to the next, and what Storm remembers does not grow with what you read. When very many distinct values alternate, some of them keep an instance of their own; the value reads the same either way.
 
 ```kotlin
 val pets = json.decodeFromString<List<Pet>>(text)
@@ -386,6 +386,7 @@ val pets = json.decodeFromString<List<Pet>>(text)
 - Loaded refs and records are shared per `Json` instance, whose settings decide what the JSON reads as, and only when their JSON is short (up to about 1,000 characters).
 - A type whose loaded refs or records do not repeat is read directly, and checked again later.
 - Refs made by a `RefFactory` are attached: they remember what they fetch. Every read with a ref factory therefore has its own instances. A `@Json` column shares its instances within one column value.
+- The system property `storm.json.instance_pool=false` makes Storm remember nothing between reads: every read then holds its own instances, and only a `@Json` column still shares within one column value. Set it before the `Json` is built.
 
 With Jackson, sharing is within one read, and two reads share nothing.
 

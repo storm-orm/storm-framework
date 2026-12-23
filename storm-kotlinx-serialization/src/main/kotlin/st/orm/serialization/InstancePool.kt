@@ -32,8 +32,8 @@ import java.util.concurrent.atomic.AtomicReferenceArray
  * hold the instances that joined that group last. A value that is not in its group joins it, and when the group is
  * full the instance that joined first leaves. Repeated values therefore usually share one instance.
  *
- * The table of detached refs grows when refs that repeat do not fit, up to [MAX_REF_SLOTS] slots; the tables keyed
- * by JSON keep their size. All of them are held softly, so they go when memory runs short.
+ * The tables are of a fixed size, so what they hold does not grow with what is read, and they are held softly, so
+ * they go when memory runs short.
  *
  * Only instances without state of their own belong here: detached refs, loaded refs and records. A ref made by a
  * ref factory remembers what it fetched and stays out.
@@ -44,11 +44,8 @@ internal object InstancePool {
     /** The slots that one hash names. */
     const val GROUP: Int = 4
 
-    /** The slots the table of detached refs starts with. A slot is one reference, so the table can be large. */
+    /** The slots of the table of detached refs. A slot is one reference, so the table can be large. */
     const val REF_SLOTS: Int = 1 shl 16
-
-    /** The slots the table of detached refs grows to at most. */
-    const val MAX_REF_SLOTS: Int = 1 shl 20
 
     /** The slots of a table keyed by JSON. A slot of these tables also holds the JSON its instance was read from. */
     const val SOURCE_SLOTS: Int = 1 shl 12
@@ -56,19 +53,7 @@ internal object InstancePool {
     /** The longest JSON, in the form of [sourceText], that is shared; it bounds what one slot holds. */
     const val MAX_SOURCE_LENGTH: Int = 1024
 
-    /** The number of refs not found in their group after which the table of detached refs decides whether to grow. */
-    const val WINDOW: Int = 4096
-
-    /** The table grows when at least one in this many of those refs had left its group last. */
-    private const val RETURNING = 32
-
-    /** The number of groups that are looked at to tell how full the table is. */
-    private const val SAMPLED_GROUPS = 256
-
-    /** A table that grows becomes this many times its size. */
-    private const val GROWTH = 4
-
-    private val unloadedRefs = RefTable()
+    private val unloadedRefs = Table<Ref<*>>(REF_SLOTS)
     private val loadedRefs = Table<Entry>(SOURCE_SLOTS)
     private val records = Table<Entry>(SOURCE_SLOTS)
 
@@ -76,13 +61,23 @@ internal object InstancePool {
      * Returns the detached ref for the given type and id: the one its group holds, or else a new one, which
      * joins the group.
      */
-    fun <T : Data> unloadedRef(type: Class<T>, id: Any): Ref<T> = unloadedRefs.ref(type, id)
+    fun <T : Data> unloadedRef(type: Class<T>, id: Any): Ref<T> {
+        val slots = unloadedRefs.slots()
+        val first = group(unloadedRefHash(type, id), slots.length())
+        for (position in 0 until GROUP) {
+            val existing = slots.get(first + position) ?: break
+            if (existing.type() === type && existing.id() == id) {
+                @Suppress("UNCHECKED_CAST")
+                return existing as Ref<T>
+            }
+        }
+        val ref = Ref.of(type, id)
+        unloadedRefs.join(slots, first, ref)
+        return ref
+    }
 
     /** Returns the hash that places the detached ref for the given type and id in its table. */
     fun unloadedRefHash(type: Class<*>, id: Any): Int = spread(31 * type.name.hashCode() + id.hashCode())
-
-    /** Returns the number of slots the groups of the table of detached refs have now. */
-    fun unloadedRefSlots(): Int = unloadedRefs.size(unloadedRefs.slots())
 
     /**
      * Returns the loaded ref read from the given JSON: the one its group holds that was read from equal JSON, or
@@ -195,12 +190,12 @@ internal object InstancePool {
      * threads that join one group at the same time can drop an instance or leave it in two slots, which costs a
      * share and nothing else.
      */
-    private open class Table<E : Any>(private val length: Int) {
+    private class Table<E : Any>(private val size: Int) {
         @Volatile
-        protected var slots = SoftReference<AtomicReferenceArray<E>>(null)
+        private var slots = SoftReference<AtomicReferenceArray<E>>(null)
 
         // Two threads that both find the table gone each start one, and one of the two stays.
-        fun slots(): AtomicReferenceArray<E> = slots.get() ?: AtomicReferenceArray<E>(length).also { slots = SoftReference(it) }
+        fun slots(): AtomicReferenceArray<E> = slots.get() ?: AtomicReferenceArray<E>(size).also { slots = SoftReference(it) }
 
         /** Puts the instance in front of the group that starts at the given slot; the last one of a full group leaves. */
         fun join(slots: AtomicReferenceArray<E>, first: Int, instance: E) {
@@ -212,81 +207,6 @@ internal object InstancePool {
 
         fun release() {
             slots.clear()
-        }
-    }
-
-    /**
-     * The table of detached refs, which grows when refs that repeat do not fit. After its groups it has one more
-     * slot per group, for the ref that left that group last. A ref found there is back right after it left: it
-     * joins its group again as the instance it was, and it shows that the group holds too few refs.
-     *
-     * Per [WINDOW] refs that were not found in their group, the table counts the ones found in that slot. It
-     * grows when they are at least one in [RETURNING] and at least half of its slots are taken:
-     *
-     * - Refs that never repeat are found in neither place. A few refs that repeat often among many that never do
-     *   are found in their group, or now and then in that slot, which is far fewer than one in [RETURNING].
-     * - Refs that fit are found in their group, and a table with room in which a few groups are crowded is not
-     *   helped by more room.
-     *
-     * The counters are not synchronized: a lost update moves a decision by a few refs and nothing else, and of
-     * the tables that two threads grow at the same time one stays.
-     */
-    private class RefTable : Table<Ref<*>>(REF_SLOTS + REF_SLOTS / GROUP) {
-        private var missed = 0
-        private var returned = 0
-
-        /** Returns the number of slots that the groups of the given table have. */
-        fun size(slots: AtomicReferenceArray<Ref<*>>): Int = slots.length() / (GROUP + 1) * GROUP
-
-        fun <T : Data> ref(type: Class<T>, id: Any): Ref<T> {
-            val slots = slots()
-            val size = size(slots)
-            val first = group(unloadedRefHash(type, id), size)
-            for (position in 0 until GROUP) {
-                val existing = slots.get(first + position) ?: break
-                if (existing.type() === type && existing.id() == id) {
-                    @Suppress("UNCHECKED_CAST")
-                    return existing as Ref<T>
-                }
-            }
-            val leftSlot = size + first / GROUP
-            val left = slots.get(leftSlot)
-            val ref = if (left != null && left.type() === type && left.id() == id) left.also { returned++ } else Ref.of(type, id)
-            // The last ref of a full group leaves it, and takes the slot of the one that left before.
-            slots.get(first + GROUP - 1)?.let { slots.lazySet(leftSlot, it) }
-            join(slots, first, ref)
-            if (++missed >= WINDOW) {
-                val grows = returned * RETURNING >= missed && size < MAX_REF_SLOTS && halfFull(slots, size)
-                missed = 0
-                returned = 0
-                if (grows) grow(slots, size)
-            }
-            @Suppress("UNCHECKED_CAST")
-            return ref as Ref<T>
-        }
-
-        /** Returns whether at least half of the slots are taken, going by [SAMPLED_GROUPS] groups across the table. */
-        private fun halfFull(slots: AtomicReferenceArray<Ref<*>>, size: Int): Boolean {
-            val distance = size / SAMPLED_GROUPS
-            var taken = 0
-            for (sample in 0 until SAMPLED_GROUPS) {
-                for (position in 0 until GROUP) {
-                    if (slots.get(sample * distance + position) != null) taken++
-                }
-            }
-            return taken * 2 >= SAMPLED_GROUPS * GROUP
-        }
-
-        /** Replaces the given table by a larger one that holds its refs, each group in its order. */
-        private fun grow(current: AtomicReferenceArray<Ref<*>>, size: Int) {
-            val largerSize = size * GROWTH
-            val larger = AtomicReferenceArray<Ref<*>>(largerSize + largerSize / GROUP)
-            // From the back: the refs that left come first and end up behind, and the front of a group comes last.
-            for (index in current.length() - 1 downTo 0) {
-                val ref = current.get(index) ?: continue
-                join(larger, group(unloadedRefHash(ref.type(), ref.id()), largerSize), ref)
-            }
-            slots = SoftReference(larger)
         }
     }
 

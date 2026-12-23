@@ -19,6 +19,7 @@ import st.orm.Entity
 import st.orm.PK
 import st.orm.Projection
 import st.orm.Ref
+import st.orm.StormConfig.JSON_INSTANCE_POOL
 import st.orm.core.spi.RefFactory
 import st.orm.serialization.model.VetSpecialty
 import st.orm.serialization.model.VetSpecialtyPK
@@ -308,17 +309,7 @@ internal class SharedRefsTest {
     }
 
     @Test
-    fun `the ref that left its group last is the same instance when it comes back`() {
-        InstancePool.release()
-        val ids = ownersOfOneGroup(7, InstancePool.GROUP)
-        val first = owners(ids[0], ids[1], ids[2], ids[3], ids[4])
-        owners(ids[0])[0] shouldBeSameInstanceAs first[0]
-        owners(ids[1])[0] shouldBeSameInstanceAs first[1]
-        owners(ids[4])[0] shouldBeSameInstanceAs first[4]
-    }
-
-    @Test
-    fun `a ref of another type with the same hash is not taken for it, in its group or after it left`() {
+    fun `a ref of another type with the same hash is not taken for it, and both stay shared`() {
         InstancePool.release()
         // The hash comes from 31 times the hash of the type name plus the hash of the id.
         val other = 7 + 31 * (Owner::class.java.name.hashCode() - OwnerSummary::class.java.name.hashCode())
@@ -328,12 +319,29 @@ internal class SharedRefsTest {
         summary.type() shouldBe OwnerSummary::class.java
         summary.id() shouldBe other
         owners(7)[0] shouldBeSameInstanceAs owner
-        // Four more owners take the group: the owner leaves it first, and then the summary, which left last.
-        val ids = ownersOfOneGroup(7, InstancePool.GROUP)
-        owners(ids[1], ids[2], ids[3], ids[4])
-        val again = owners(7)[0]
-        again shouldNotBeSameInstanceAs owner
-        again shouldBe owner
+        json.decodeFromString(Summaries.serializer(), """{"refs":[$other]}""").refs[0] shouldBeSameInstanceAs summary
+    }
+
+    @Test
+    fun `a module made with the instance pool turned off reads its own refs, and shares within one column value`() {
+        System.setProperty(JSON_INSTANCE_POOL, "false")
+        val unpooled = try {
+            Json { serializersModule = StormSerializersModule() }
+        } finally {
+            System.clearProperty(JSON_INSTANCE_POOL)
+        }
+        val text = """[{"id":1,"owner":7},{"id":2,"owner":7},{"id":3,"owner":$betty},{"id":4,"owner":$betty}]"""
+        val result = unpooled.decodeFromString(pets, text)
+        result[0].owner shouldNotBeSameInstanceAs result[1].owner
+        result[0].owner shouldBe result[1].owner
+        result[2].owner shouldNotBeSameInstanceAs result[3].owner
+        result[2].owner.getOrNull() shouldNotBeSameInstanceAs result[3].owner.getOrNull()
+        result[2].owner.getOrNull() shouldBe Owner(7, "Betty")
+        val column = sharingInstances { unpooled.decodeFromString(pets, text) }
+        column[0].owner shouldBeSameInstanceAs column[1].owner
+        column[2].owner shouldBeSameInstanceAs column[3].owner
+        // A module made after the property is gone shares between reads as before.
+        owners(7)[0] shouldBeSameInstanceAs owners(7)[0]
     }
 
     private fun sourceGroup(type: Class<*>, source: String) = InstancePool.group(

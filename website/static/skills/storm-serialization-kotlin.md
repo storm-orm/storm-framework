@@ -142,7 +142,7 @@ data class Owner(
 ) : Entity<Int>
 ```
 
-The JSON does not change. Sharing is by equal JSON, never by id alone, so two versions of a row stay apart. Storm remembers a bounded number of recent instances, more of them when many unloaded refs repeat, so sharing is likely for values that repeat, not guaranteed; never rely on `===`. With a `RefFactory` every read has its own instances.
+The JSON does not change. Sharing is by equal JSON, never by id alone, so two versions of a row stay apart. Storm remembers a fixed number of recent instances, so sharing is likely for values that repeat, not guaranteed; never rely on `===`. With a `RefFactory` every read has its own instances. The system property `storm.json.instance_pool=false`, set before the `Json` is built, makes every read hold its own instances.
 
 **Spring cache annotations: back the cache with serialized values, not object references.** With `@EnableCaching` + `@Cacheable` on the service method, use, for example, a `ConcurrentMapCache` subclass whose `toStoreValue`/`fromStoreValue` encode and decode JSON with kotlinx.serialization, or Redis as above. Serialized JSON mirrors production external caches and proves the entities round-trip losslessly (immutable data classes decode value-equal). Two caveats:
 - `@Cacheable` does not support suspend functions without the Reactor bridge (`kotlinx-coroutines-reactor`). Make the cached method non-suspend and open its transaction with `transactionBlocking { }`.

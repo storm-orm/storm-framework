@@ -148,6 +148,16 @@ public final class StormConfig {
      */
     public static final String ADVICE_REPEAT_FLOOR = "storm.advice.repeat_floor";
 
+    /**
+     * Whether {@code storm-kotlinx-serialization} remembers the instances it read from JSON most recently, so that
+     * a later read of an equal value shares them. Values: {@code true}, {@code false}; with {@code false} every
+     * read holds its own instances. Defaults to {@code true}. A system property only, read when a serializers
+     * module is made, which happens without a template configuration.
+     *
+     * @since 1.17
+     */
+    public static final String JSON_INSTANCE_POOL = "storm.json.instance_pool";
+
     private static final Set<String> SQL_SHAPING_KEYS = sqlShapingKeysFromDeclarations();
 
     private static final StormConfig DEFAULTS = new StormConfig(Map.of());

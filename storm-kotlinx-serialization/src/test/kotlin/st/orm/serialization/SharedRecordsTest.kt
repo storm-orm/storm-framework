@@ -21,6 +21,7 @@ import st.orm.Data
 import st.orm.Entity
 import st.orm.PK
 import st.orm.Ref
+import st.orm.StormConfig.JSON_INSTANCE_POOL
 import st.orm.core.spi.RefFactory
 import java.net.URLClassLoader
 import java.nio.file.Files
@@ -215,6 +216,31 @@ internal class SharedRecordsTest {
         column[0].city shouldBeSameInstanceAs column[1].city
         column[0].born!!.getOrNull() shouldBeSameInstanceAs column[0].city
         column[0].city shouldNotBeSameInstanceAs result[0].city
+    }
+
+    @Test
+    fun `a module made with the instance pool turned off reads its own records, and shares within one column value`() {
+        System.setProperty(JSON_INSTANCE_POOL, "false")
+        val unpooled = try {
+            Json {
+                serializersModule = stormSerializersModule(
+                    null,
+                    listOf(Country::class.java, City::class.java, Animal::class.java, Owner::class.java),
+                )
+            }
+        } finally {
+            System.clearProperty(JSON_INSTANCE_POOL)
+        }
+        val text = """[{"id":1,"city":$amsterdam,"born":{"@entity":$amsterdam}},{"id":2,"city":$amsterdam,"born":7}]"""
+        val result = unpooled.decodeFromString(owners, text)
+        result[0].city shouldNotBeSameInstanceAs result[1].city
+        result[0].city.country shouldNotBeSameInstanceAs result[1].city.country
+        result[0].born!!.getOrNull() shouldNotBeSameInstanceAs result[0].city
+        result[0].city shouldBe result[1].city
+        unpooled.encodeToString(owners, result) shouldBe text
+        val column = sharingInstances { unpooled.decodeFromString(owners, text) }
+        column[0].city shouldBeSameInstanceAs column[1].city
+        column[0].born!!.getOrNull() shouldBeSameInstanceAs column[0].city
     }
 
     @OptIn(ExperimentalSerializationApi::class)
