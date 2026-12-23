@@ -68,7 +68,6 @@ const BODY = `
     <li>The compiler, the tests and the application all needed <code>--enable-preview</code>.</li>
     <li>A team that had moved to JDK 25 could not use the Java API at all.</li>
   </ul>
-  <p>Kotlin had none of these limits. Over time the difference became visible in other places too. Some documentation pages had only Kotlin examples, and so did the tutorials.</p>
   <p>Our documentation said what would change this.</p>
   <div class="note">If the JDK reintroduces string templates as a stable feature, the Java API moves front and center alongside Kotlin: same first-class status, no preview flags, no version pin.</div>
   <p>So the plan was to wait for the JDK. String templates have not come back yet, and there is no date for them. With 1.17 we stop waiting.</p>
