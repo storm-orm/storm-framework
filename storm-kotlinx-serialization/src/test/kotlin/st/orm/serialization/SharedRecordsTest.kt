@@ -217,6 +217,28 @@ internal class SharedRecordsTest {
         column[0].city shouldNotBeSameInstanceAs result[0].city
     }
 
+    @Test
+    fun `a module made for a pool of size zero reads its own records, and shares within one column value`() {
+        val unpooled = withInstancePoolSize(0) {
+            Json {
+                serializersModule = stormSerializersModule(
+                    null,
+                    listOf(Country::class.java, City::class.java, Animal::class.java, Owner::class.java),
+                )
+            }
+        }
+        val text = """[{"id":1,"city":$amsterdam,"born":{"@entity":$amsterdam}},{"id":2,"city":$amsterdam,"born":7}]"""
+        val result = unpooled.decodeFromString(owners, text)
+        result[0].city shouldNotBeSameInstanceAs result[1].city
+        result[0].city.country shouldNotBeSameInstanceAs result[1].city.country
+        result[0].born!!.getOrNull() shouldNotBeSameInstanceAs result[0].city
+        result[0].city shouldBe result[1].city
+        unpooled.encodeToString(owners, result) shouldBe text
+        val column = sharingInstances { unpooled.decodeFromString(owners, text) }
+        column[0].city shouldBeSameInstanceAs column[1].city
+        column[0].born!!.getOrNull() shouldBeSameInstanceAs column[0].city
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     private fun countries(ids: Iterable<Int>) = json.decodeFromString(
         ListSerializer(ContextualSerializer(Country::class)),
@@ -250,6 +272,28 @@ internal class SharedRecordsTest {
     }
 
     @OptIn(ExperimentalSerializationApi::class)
+    @Test
+    fun `records whose JSON shares a group stay shared, and the one that joined first makes room`() {
+        InstancePool.release()
+        fun city(name: String) = """{"id":7,"name":"$name","country":null}"""
+
+        fun group(name: String) = InstancePool.group(
+            InstancePool.sourceHash(City::class.java, InstancePool.sourceText(Json.parseToJsonElement(city(name)))!!),
+            InstancePool.SOURCE_SLOTS,
+        )
+
+        fun cities(vararg names: String) = json.decodeFromString(owners, names.joinToString(",", "[", "]") { """{"id":1,"city":${city(it)}}""" }).map { it.city }
+        val names = listOf("City") + generateSequence(0) { it + 1 }.map { "City $it" }.filter { group(it) == group("City") }.take(InstancePool.GROUP)
+        val first = cities(names[0], names[1], names[2], names[3])
+        val second = cities(names[0], names[1], names[2], names[3])
+        second.indices.forEach { second[it] shouldBeSameInstanceAs first[it] }
+        cities(names[4])
+        cities(names[3])[0] shouldBeSameInstanceAs first[3]
+        val again = cities(names[0])[0]
+        again shouldNotBeSameInstanceAs first[0]
+        again shouldBe first[0]
+    }
+
     @Test
     fun `a record with JSON over the limit is read as its own instance`() {
         val name = "x".repeat(InstancePool.MAX_SOURCE_LENGTH)

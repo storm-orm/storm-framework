@@ -148,6 +148,22 @@ public final class StormConfig {
      */
     public static final String ADVICE_REPEAT_FLOOR = "storm.advice.repeat_floor";
 
+    /**
+     * The number of unloaded refs that {@code storm-kotlinx-serialization} remembers of the JSON an application
+     * decodes itself, such as a value from a cache, so that a later read of an equal ref shares its instance.
+     * Rounded up to a power of two, at most {@code 16777216}; {@code 0} remembers nothing, also of loaded refs and
+     * records, so that every such read holds its own instances. Defaults to {@code 65536}.
+     *
+     * <p>A query and the {@code @Json} columns it reads are not affected: they share their instances within the
+     * result and within one column value, whatever this size is.</p>
+     *
+     * <p>A system property only, read once, when the first serializers module is made, which happens without a
+     * template configuration.</p>
+     *
+     * @since 1.17
+     */
+    public static final String JSON_INSTANCE_POOL_SIZE = "storm.json.instance_pool.size";
+
     private static final Set<String> SQL_SHAPING_KEYS = sqlShapingKeysFromDeclarations();
 
     private static final StormConfig DEFAULTS = new StormConfig(Map.of());

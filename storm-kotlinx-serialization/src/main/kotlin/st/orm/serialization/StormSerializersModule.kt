@@ -102,6 +102,10 @@ public val StormSerializers: SerializersModule = StormSerializersModule()
  * next. An unloaded ref stays unloaded next to its loaded form. With a [RefFactory] every read has its own
  * instances, because an attached ref remembers what it fetched.
  *
+ * The system property `storm.json.instance_pool.size` sets how many detached refs are remembered. With a size of
+ * zero the module remembers nothing: every value it reads holds its own instances, except within one `@Json`
+ * column value.
+ *
  * @param refFactoryProvider optional provider for [RefFactory] to create attached refs.
  *   When null, refs are created as detached via [Ref.of].
  *   The provider is invoked on each deserialization, allowing for ThreadLocal or
@@ -118,11 +122,16 @@ internal fun stormSerializersModule(
     refFactoryProvider: (() -> RefFactory?)?,
     dataTypes: Collection<Class<out Data>>,
 ): SerializersModule = SerializersModule {
+    // Decided once, here: a module shares in one way for as long as it is used.
+    val pooled = InstancePool.refSlots() > 0
     for (dataType in dataTypes) {
         // A generic type has no serializer of its own to wrap: its serializer depends on its type arguments.
         if (dataType.isAnnotationPresent(Serializable::class.java) && dataType.typeParameters.isEmpty()) {
             @Suppress("UNCHECKED_CAST")
-            contextual(dataType.kotlin as KClass<Data>, SharedDataSerializer(dataType as Class<Data>, refFactoryProvider))
+            contextual(
+                dataType.kotlin as KClass<Data>,
+                SharedDataSerializer(dataType as Class<Data>, refFactoryProvider, if (pooled) Sampling() else null),
+            )
         }
     }
     // A ref serializer is made for every field that is read, so what it learned about its type is kept here.
@@ -138,7 +147,7 @@ internal fun stormSerializersModule(
             targetClass = targetClass,
             targetSerializerProvider = { targetSerializerAny as KSerializer<Data> },
             refFactoryProvider = refFactoryProvider,
-            sampling = samplings.computeIfAbsent(targetClass) { Sampling() },
+            sampling = if (pooled) samplings.computeIfAbsent(targetClass) { Sampling() } else null,
         ) as KSerializer<*>
     }
 }
@@ -163,17 +172,16 @@ internal fun <R> sharingInstances(block: () -> R): R {
 
 /**
  * Reads and writes a data type as its own serializer does, and returns the record an earlier value holds for equal
- * JSON, which is then not decoded again.
+ * JSON, which is then not decoded again. Without a sampling, only the values of one `@Json` column value share.
  */
 private class SharedDataSerializer<T : Data>(
     private val type: Class<T>,
     private val refFactoryProvider: (() -> RefFactory?)?,
+    private val sampling: Sampling?,
 ) : KSerializer<T> {
     // Lazy: the module is built before the first value is read, and resolving a serializer initializes its class.
     @OptIn(InternalSerializationApi::class)
     private val delegate: KSerializer<T> by lazy { type.kotlin.serializer() }
-
-    private val sampling = Sampling()
 
     override val descriptor: SerialDescriptor get() = delegate.descriptor
 
@@ -184,8 +192,8 @@ private class SharedDataSerializer<T : Data>(
     override fun deserialize(decoder: Decoder): T {
         val scope = SHARING.get()
         // With a ref factory the record holds attached refs, which only the column value being read may share.
-        val pooled = scope == null && refFactoryProvider?.invoke() == null
-        if (decoder !is JsonDecoder || (scope == null && !(pooled && sampling.sharing()))) {
+        val pooling = if (scope == null && refFactoryProvider?.invoke() == null) sampling else null
+        if (decoder !is JsonDecoder || (scope == null && pooling?.sharing() != true)) {
             // Through the decoder rather than the delegate, which reads a polymorphic value by its discriminator.
             return decoder.decodeSerializableValue(delegate)
         }
@@ -195,7 +203,7 @@ private class SharedDataSerializer<T : Data>(
             return scope.record(type, source) as T?
                 ?: scope.record(type, source, decoder.json.decodeFromJsonElement(delegate, source))!!
         }
-        return InstancePool.record(decoder.json, type, source, sampling) {
+        return InstancePool.record(decoder.json, type, source, pooling) {
             decoder.json.decodeFromJsonElement(delegate, source)
         }
     }

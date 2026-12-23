@@ -23,15 +23,21 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import st.orm.Data
 import st.orm.Ref
+import st.orm.StormConfig
+import st.orm.StormConfig.JSON_INSTANCE_POOL_SIZE
+import st.orm.core.spi.StormConfigHelper.getInt
 import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
  * The instances most recently read from JSON, so that a read of an equal value returns the instance an earlier
- * value holds. Each table is direct-mapped and of a fixed size: a value takes the slot of its hash, and a value
- * that lands in a taken slot replaces what was there. Repeated values therefore usually share one instance, and
- * what the tables hold does not grow with what is read. The tables are held softly, so they go when memory runs
- * short.
+ * value holds. Each table is indexed by hash: the hash of a value names a group of [GROUP] adjacent slots, which
+ * hold the instances that joined that group last. A value that is not in its group joins it, and when the group is
+ * full the instance that joined first leaves. Repeated values therefore usually share one instance.
+ *
+ * The tables are of a fixed size, so what they hold does not grow with what is read, and they are held softly, so
+ * they go when memory runs short. The size of the table of detached refs comes from configuration, and a size of
+ * zero means that nothing is held: the pool is then not asked at all.
  *
  * Only instances without state of their own belong here: detached refs, loaded refs and records. A ref made by a
  * ref factory remembers what it fetched and stays out.
@@ -39,48 +45,78 @@ import java.util.concurrent.atomic.AtomicReferenceArray
  * @since 1.17
  */
 internal object InstancePool {
-    /** A slot of this table is one reference, so it can be large: a value of 20,000 distinct refs fits. */
-    private const val REF_SLOTS = 1 shl 16
+    /** The slots that one hash names. */
+    const val GROUP: Int = 4
 
-    /** A slot of these tables also holds the JSON its instance was read from. */
-    private const val SOURCE_SLOTS = 1 shl 12
+    /** The slots of the table of detached refs unless configured. A slot is one reference, so the table can be large. */
+    const val REF_SLOTS: Int = 1 shl 16
+
+    /** The most slots the table of detached refs can be configured to have. */
+    const val MAX_REF_SLOTS: Int = 1 shl 24
+
+    /** The slots of a table keyed by JSON. A slot of these tables also holds the JSON its instance was read from. */
+    const val SOURCE_SLOTS: Int = 1 shl 12
 
     /** The longest JSON, in the form of [sourceText], that is shared; it bounds what one slot holds. */
     const val MAX_SOURCE_LENGTH: Int = 1024
 
-    private val unloadedRefs = Table<Ref<*>>(REF_SLOTS)
+    /** The table of detached refs, or null for a pool that holds nothing. */
+    @Volatile
+    private var unloadedRefs: Table<Ref<*>>? = null
     private val loadedRefs = Table<Entry>(SOURCE_SLOTS)
     private val records = Table<Entry>(SOURCE_SLOTS)
 
+    init {
+        configure()
+    }
+
     /**
-     * Returns the detached ref for the given type and id: the one in its slot, or else a new one, which takes
-     * the slot.
+     * Applies the size from configuration ([StormConfig.defaults], which reads system properties): the slots of
+     * the table of detached refs, rounded up to a power of two between [GROUP] and [MAX_REF_SLOTS], or zero for a
+     * pool that holds nothing. The table starts empty.
+     */
+    fun configure() {
+        val size = getInt(StormConfig.defaults(), JSON_INSTANCE_POOL_SIZE, REF_SLOTS)
+        unloadedRefs = if (size <= 0) null else Table(roundedUp(size.coerceIn(GROUP, MAX_REF_SLOTS)))
+    }
+
+    private fun roundedUp(size: Int): Int = Integer.highestOneBit(size - 1) shl 1
+
+    /** Returns the slots of the table of detached refs; zero for a pool that holds nothing. */
+    fun refSlots(): Int = unloadedRefs?.size ?: 0
+
+    /**
+     * Returns the detached ref for the given type and id: the one its group holds, or else a new one, which
+     * joins the group.
      */
     fun <T : Data> unloadedRef(type: Class<T>, id: Any): Ref<T> {
-        val index = unloadedRefSlot(type, id)
+        val unloadedRefs = unloadedRefs ?: return Ref.of(type, id)
         val slots = unloadedRefs.slots()
-        val existing = slots.get(index)
-        if (existing != null && existing.type() === type && existing.id() == id) {
-            @Suppress("UNCHECKED_CAST")
-            return existing as Ref<T>
+        val first = group(unloadedRefHash(type, id), slots.length())
+        for (position in 0 until GROUP) {
+            val existing = slots.get(first + position) ?: break
+            if (existing.type() === type && existing.id() == id) {
+                @Suppress("UNCHECKED_CAST")
+                return existing as Ref<T>
+            }
         }
         val ref = Ref.of(type, id)
-        slots.lazySet(index, ref)
+        unloadedRefs.join(slots, first, ref)
         return ref
     }
 
-    /** Returns the slot of the detached ref for the given type and id. */
-    fun unloadedRefSlot(type: Class<*>, id: Any): Int = spread(31 * type.name.hashCode() + id.hashCode()) and (REF_SLOTS - 1)
+    /** Returns the hash that places the detached ref for the given type and id in its table. */
+    fun unloadedRefHash(type: Class<*>, id: Any): Int = spread(31 * type.name.hashCode() + id.hashCode())
 
     /**
-     * Returns the loaded ref read from the given JSON: the one in its slot when that was read from equal JSON,
-     * or else the created one, which takes the slot. The sampling is told whether the ref was shared.
+     * Returns the loaded ref read from the given JSON: the one its group holds that was read from equal JSON, or
+     * else the created one, which joins the group. The sampling is told whether the ref was shared.
      */
     fun <V : Any> loadedRef(json: Json, type: Class<*>, source: JsonElement, sampling: Sampling, create: () -> V): V = share(loadedRefs, json, type, source, sampling, create)
 
     /**
-     * Returns the record read from the given JSON: the one in its slot when that was read from equal JSON, or
-     * else the created one, which takes the slot. The sampling, if any, is told whether the record was shared.
+     * Returns the record read from the given JSON: the one its group holds that was read from equal JSON, or
+     * else the created one, which joins the group. The sampling, if any, is told whether the record was shared.
      */
     fun <V : Any> record(json: Json, type: Class<*>, source: JsonElement, sampling: Sampling?, create: () -> V): V = share(records, json, type, source, sampling, create)
 
@@ -97,22 +133,30 @@ internal object InstancePool {
             sampling?.count(false)
             return create()
         }
-        val index = sourceSlot(type, text)
         val slots = table.slots()
-        val existing = slots.get(index)
-        if (existing != null && existing.json === json && existing.type === type && existing.text == text) {
-            sampling?.count(true)
-            @Suppress("UNCHECKED_CAST")
-            return existing.value as V
+        val first = group(sourceHash(type, text), slots.length())
+        for (position in 0 until GROUP) {
+            val existing = slots.get(first + position) ?: break
+            if (existing.json === json && existing.type === type && existing.text == text) {
+                sampling?.count(true)
+                @Suppress("UNCHECKED_CAST")
+                return existing.value as V
+            }
         }
         sampling?.count(false)
         val value = create()
-        slots.lazySet(index, Entry(json, type, text, value))
+        table.join(slots, first, Entry(json, type, text, value))
         return value
     }
 
-    /** Returns the slot of the loaded ref or record of the given type that was read from the given text. */
-    fun sourceSlot(type: Class<*>, text: String): Int = spread(31 * type.name.hashCode() + text.hashCode()) and (SOURCE_SLOTS - 1)
+    /** Returns the hash that places the loaded ref or record of the given type, read from the given text. */
+    fun sourceHash(type: Class<*>, text: String): Int = spread(31 * type.name.hashCode() + text.hashCode())
+
+    /**
+     * Returns the first slot of the group that the given hash names in a table of the given number of slots.
+     * The slots of a group are adjacent, so consecutive hashes fill a table without sharing a slot.
+     */
+    fun group(hash: Int, slots: Int): Int = hash and (slots - 1) and -GROUP
 
     private fun spread(hash: Int): Int = hash xor (hash ushr 16)
 
@@ -160,7 +204,7 @@ internal object InstancePool {
 
     /** Lets go of every instance, as the memory manager does when memory runs short. */
     fun release() {
-        unloadedRefs.release()
+        unloadedRefs?.release()
         loadedRefs.release()
         records.release()
     }
@@ -169,13 +213,26 @@ internal object InstancePool {
      * The slots of one table, held softly as a whole: the memory manager takes a table back when memory runs
      * short or the table has not been used for a while, and the next read starts an empty one. The instances,
      * and the classes they belong to, are therefore not held for the life of the application.
+     *
+     * A group holds its instances in the order in which they joined, the last one in front and the empty slots
+     * at the back. A lookup that finds its instance writes nothing. A slot holds one complete instance, and two
+     * threads that join one group at the same time can drop an instance or leave it in two slots, which costs a
+     * share and nothing else.
      */
-    private class Table<E : Any>(private val size: Int) {
+    private class Table<E : Any>(val size: Int) {
         @Volatile
         private var slots = SoftReference<AtomicReferenceArray<E>>(null)
 
         // Two threads that both find the table gone each start one, and one of the two stays.
         fun slots(): AtomicReferenceArray<E> = slots.get() ?: AtomicReferenceArray<E>(size).also { slots = SoftReference(it) }
+
+        /** Puts the instance in front of the group that starts at the given slot; the last one of a full group leaves. */
+        fun join(slots: AtomicReferenceArray<E>, first: Int, instance: E) {
+            for (position in GROUP - 1 downTo 1) {
+                slots.lazySet(first + position, slots.get(first + position - 1))
+            }
+            slots.lazySet(first, instance)
+        }
 
         fun release() {
             slots.clear()
