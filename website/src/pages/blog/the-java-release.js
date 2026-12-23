@@ -128,7 +128,7 @@ const BODY = `
 
   <h2>SQL templates on the Java you have</h2>
   <p>When you do write SQL yourself, a Java template in 1.17 goes inside <code>sql(...)</code>.</p>
-  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_TEMPLATE})}
+  ${editor({file: 'UserRepository.java', tag: 'Java · ST/ORM', code: CODE_TEMPLATE})}
   <p>A string literal inside <code>sql(...)</code> is SQL text, and a <code>\${...}</code> in that text is a value. <code>User.class</code> expands to the columns in the <code>SELECT</code> and to the table in the <code>FROM</code>. <code>User_.email</code> becomes a column name, and <code>email</code> becomes a bind variable. A value is never written into the SQL text, so a template is safe from SQL injection.</p>
   <p>Java does not know <code>\${</code>, so a compiler plugin does this work. It rewrites every <code>sql(...)</code> call when the file is compiled, before the compiler resolves any names. The expression inside <code>\${...}</code> is then compiled like any other Java expression. If you make a typo, you get a normal compile error that points into the string.</p>
   ${editor({file: 'console', tag: 'javac', code: CODE_ERROR})}
@@ -136,21 +136,21 @@ const BODY = `
 
   <h2>Where a template is useful</h2>
   <p>A template is for the part of a query that the query builder cannot express, such as a SQL function or an aggregate. You do not have to write the whole query as SQL for that. A template can be one expression inside a query that is otherwise built in code.</p>
-  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_AGGREGATE})}
+  ${editor({file: 'UserRepository.java', tag: 'Java · ST/ORM', code: CODE_AGGREGATE})}
   <p>Here the <code>SELECT</code> expression and the <code>HAVING</code> condition are templates. The grouping and the mapping of the result into <code>CityCount</code> are still done by ST/ORM. A query that the builder cannot compose at all, for example one with a window function, is written as one template, like the query in the previous section.</p>
 
   <h2>Setting it up</h2>
   <p>The compiler plugin goes on the annotation processor path, next to the metamodel processor. The ST/ORM Gradle plugin adds it for you. With Maven it is a block in the compiler configuration that you copy from the <a class="tlink" href="/docs/installation">installation page</a>. The plugin works on the syntax tree of the compiler, so the compiler runs in its own JVM with five <code>--add-exports</code> options. These options are for the compiler only. Tests and the application run without them.</p>
   <p>A template is a normal Java string, so it works in every IDE, and when you make a typo the compiler shows you where.</p>
   <p>A build that cannot run a compiler plugin writes the template with <code>template(...)</code>. The SQL text has a <code>\\0</code> at the place of each value, and the values follow in the same order.</p>
-  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_PLAIN})}
+  ${editor({file: 'UserRepository.java', tag: 'Java · ST/ORM', code: CODE_PLAIN})}
   <p>The values are handled in the same way as in <code>sql(...)</code>.</p>
 
   <h2>Still built for string templates</h2>
   <p><code>sql(...)</code> is how a template is written until Java has a syntax for it. The model below it did not change. A template is a value that holds text fragments and values, and the library that receives it decides what to do with each value. This is the model of Java's own string templates.</p>
   <p>When Java delivers the feature, ST/ORM will accept the language's template wherever it accepts a <code>sql(...)</code> template today. <code>sql(...)</code> keeps working next to it, so a code base can move one template at a time.</p>
   <p>This is how the query from above will look then.</p>
-  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_FUTURE_TEMPLATE})}
+  ${editor({file: 'UserRepository.java', tag: 'Java · ST/ORM', code: CODE_FUTURE_TEMPLATE})}
   <p>The second form assumes that a template is passed to a method as it is, without a processor such as <code>RAW.</code> in front of it. The final syntax is for the Java designers to decide. The fragments and the values will be the same in any case, and so will the SQL.</p>
   <p>We write <code>\${</code> where the Java designers chose <code>\\{</code>. This is not a preference of ours. Today's compiler rejects <code>\\{</code> as an illegal escape sequence before a plugin gets to see the file, so <code>\${</code> is the form that compiles on every supported Java version. The documentation has <a class="tlink" href="/docs/string-templates#built-for-java-string-templates">the full comparison</a>.</p>
 
