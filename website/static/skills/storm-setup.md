@@ -89,8 +89,8 @@ dependencies {
 - Import `st.orm:storm-bom` in dependencyManagement
 - `st.orm:storm-java`
 - `st.orm:storm-core` (runtime scope)
-- `st.orm:storm-metamodel-processor` (provided scope)
-- `st.orm:storm-java-compiler-plugin` (provided scope). It rewrites `sql(...)` templates. A project that writes them sets `<fork>true</fork>` on maven-compiler-plugin and passes `-J--add-exports=jdk.compiler/com.sun.tools.javac.<package>=ALL-UNNAMED` for the packages `api`, `code`, `parser`, `tree` and `util`
+- `st.orm:storm-metamodel-processor` under `<annotationProcessorPaths>` of maven-compiler-plugin, not as a `provided` dependency: from JDK 23 the compiler no longer runs a processor that it finds on the class path. No version is needed with the BOM (maven-compiler-plugin 3.12+)
+- `st.orm:storm-java-compiler-plugin` under `<annotationProcessorPaths>` as well. It rewrites `sql(...)` templates. A project that writes them sets `<fork>true</fork>` on maven-compiler-plugin and passes `-J--add-exports=jdk.compiler/com.sun.tools.javac.<package>=ALL-UNNAMED` for the packages `api`, `code`, `parser`, `tree` and `util`
 
 ### Spring Boot
 - Kotlin: `st.orm:storm-kotlin-spring-boot-starter` (replaces `storm-kotlin` + `storm-core`).

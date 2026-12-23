@@ -75,13 +75,22 @@ annotationProcessor("st.orm:storm-metamodel-processor:@@STORM_VERSION@@")
 ### Maven (Java)
 
 ```xml
-<dependency>
-    <groupId>st.orm</groupId>
-    <artifactId>storm-metamodel-processor</artifactId>
-    <version>@@STORM_VERSION@@</version>
-    <scope>provided</scope>
-</dependency>
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>st.orm</groupId>
+                <artifactId>storm-metamodel-processor</artifactId>
+                <version>@@STORM_VERSION@@</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
 ```
+
+The version can be left out when the [BOM](installation.md#add-the-bom) is imported. The processor belongs on the processor path: from JDK 23 the compiler no longer runs a processor it finds on the class path, so a `provided` dependency generates no metamodel there. [Installation](installation.md#add-the-core-dependencies) shows the full compiler configuration, with the Storm compiler plugin for `sql(...)` templates.
 
 > **Important:** Metamodel classes are generated at compile time. When you create or modify an entity, you must rebuild your project (or run the KSP/annotation processor task) before the corresponding metamodel class becomes available. Until then, your IDE will show errors for references like `User_`.
 
