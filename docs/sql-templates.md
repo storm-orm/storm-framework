@@ -110,11 +110,11 @@ For reusable types with repository support (`findById`, `insert`, `update`, etc.
 
 See [Entities](entities.md) and [Projections](projections.md) for details.
 
-| Type | Template Support | Repository Support |
-|------|------------------|-------------------|
-| Plain record | No | No |
-| `Data` | Yes | No |
-| `Entity`/`Projection` | Yes | Yes |
+| Type | Result Type | Template Support | Repository Support |
+|------|-------------|------------------|-------------------|
+| Plain record | Yes | No | No |
+| `Data` | Yes | Yes | No |
+| `Entity`/`Projection` | Yes | Yes | Yes |
 
 For plain records with manual SQL, see [Hydration](hydration.md).
 
