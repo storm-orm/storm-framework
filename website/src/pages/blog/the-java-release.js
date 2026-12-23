@@ -10,6 +10,26 @@ const DESC =
 const SLUG = 'the-java-release';
 const DATE = '2027-01-01';
 
+const CODE_ORM = highlightJava([
+  'var user = users.getById(1);',
+  'var city = user.city();   // loaded in the same statement',
+  '',
+  'List<User> admins = users.select()',
+  '    .where(User_.role, EQUALS, adminRole)',
+  '    .orderBy(User_.name)',
+  '    .getResultList();',
+].join('\n'));
+
+const CODE_AGGREGATE = highlightJava([
+  'record CityCount(City city, long count) {}',
+  '',
+  'List<CityCount> busy = orm.entity(User.class)',
+  '    .select(CityCount.class, sql("${City.class}, COUNT(*)"))',
+  '    .groupBy(User_.city)',
+  '    .having(sql("COUNT(*) > ${minimum}"))',
+  '    .getResultList();',
+].join('\n'));
+
 const CODE_TEMPLATE = highlightJava([
   'import static st.orm.template.Templates.sql;',
   '',
@@ -87,7 +107,7 @@ const BODY = `
 <div class="art">
   <div class="crumbs"><a href="/blog/">Blog</a><span class="sep">/</span>The Java release</div>
   <h1>The <span class="grad">Java</span> release</h1>
-  <div class="meta"><span>January 1, 2027</span><span>Release</span><span>6 min read</span></div>
+  <div class="meta"><span>January 1, 2027</span><span>Release</span><span>7 min read</span></div>
 
   <p>ST/ORM started with a Java feature. When string templates arrived as a preview in JDK 21, we saw how SQL could be written in Java: as real SQL with typed values in it, where the library decides what happens with each value. We built our template engine on that idea.</p>
   <p>Then Java withdrew string templates to redesign them. Our Java API stayed on the preview, and that had consequences for every Java project that used ST/ORM.</p>
@@ -100,13 +120,24 @@ const BODY = `
   <div class="note">If the JDK reintroduces string templates as a stable feature, the Java API moves front and center alongside Kotlin: same first-class status, no preview flags, no version pin.</div>
   <p>So the plan was to wait for the JDK. String templates have not come back yet, and there is no date for them. With 1.17 we stop waiting.</p>
 
+  <h2>What the ORM is built on</h2>
+  <p>SQL templates are the foundation of ST/ORM. The repositories and the query builder are built on top of them, and the same template engine produces the SQL for both. This is why the whole Java API was tied to the preview, and not only the part where you write SQL yourself.</p>
+  <p>It does not mean that you write templates all day. In most code you use the ORM part of ST/ORM: you define records, call a repository and build a query with the metamodel. We expect that this covers most of what an application needs.</p>
+  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_ORM})}
+  <p>There is no SQL in this code and no template. ST/ORM writes the statements.</p>
+
   <h2>SQL templates on the Java you have</h2>
-  <p>In 1.17 a Java template is written inside <code>sql(...)</code>.</p>
+  <p>When you do write SQL yourself, a Java template in 1.17 goes inside <code>sql(...)</code>.</p>
   ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_TEMPLATE})}
   <p>A string literal inside <code>sql(...)</code> is SQL text, and a <code>\${...}</code> in that text is a value. <code>User.class</code> expands to the columns in the <code>SELECT</code> and to the table in the <code>FROM</code>. <code>User_.email</code> becomes a column name, and <code>email</code> becomes a bind variable. A value is never written into the SQL text, so a template is safe from SQL injection.</p>
   <p>Java does not know <code>\${</code>, so a compiler plugin does this work. It rewrites every <code>sql(...)</code> call when the file is compiled, before the compiler resolves any names. The expression inside <code>\${...}</code> is then compiled like any other Java expression. If you make a typo, you get a normal compile error that points into the string.</p>
   ${editor({file: 'console', tag: 'javac', code: CODE_ERROR})}
   <p>Nothing is left that needs a flag at runtime. The Java API is published as <code>storm-java</code>, and it builds and runs on JDK 21 and on every later version.</p>
+
+  <h2>Where a template is useful</h2>
+  <p>A template is for the part of a query that the query builder cannot express, such as a SQL function or an aggregate. You do not have to write the whole query as SQL for that. A template can be one expression inside a query that is otherwise built in code.</p>
+  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_AGGREGATE})}
+  <p>Here the <code>SELECT</code> expression and the <code>HAVING</code> condition are templates. The grouping and the mapping of the result into <code>CityCount</code> are still done by ST/ORM. A query that the builder cannot compose at all, for example one with a window function, is written as one template, like the query in the previous section.</p>
 
   <h2>Setting it up</h2>
   <p>The compiler plugin goes on the annotation processor path, next to the metamodel processor. The ST/ORM Gradle plugin adds it for you. With Maven it is a block in the compiler configuration that you copy from the <a class="tlink" href="/docs/installation">installation page</a>. The plugin works on the syntax tree of the compiler, so the compiler runs in its own JVM with five <code>--add-exports</code> options. These options are for the compiler only. Tests and the application run without them.</p>
