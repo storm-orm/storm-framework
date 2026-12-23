@@ -237,13 +237,7 @@ List<User> users = orm.query(sql("""
     .getResultList(User.class);
 ```
 
-Storm's Java compiler plugin rewrites every `sql(...)` call when the file is compiled. It splits the literal at its holes and passes the fragments and the values as separate arguments, as if you had written:
-
-```java
-orm.query(sql(
-        new String[] {"SELECT ", "\nFROM ", "\nWHERE ", " = ", ""},
-        new Object[] {User.class, User.class, User_.email, email}));
-```
+Storm's Java compiler plugin rewrites every `sql(...)` call when the file is compiled. It splits the literal at its holes, so the SQL text and the values reach Storm apart and a value is never part of the text.
 
 The rewrite happens before the compiler resolves names, so the expression in a hole is compiled like any other Java expression. It can be a variable, a method call or a metamodel path, and a typo in it is a normal compile error that points into the string:
 

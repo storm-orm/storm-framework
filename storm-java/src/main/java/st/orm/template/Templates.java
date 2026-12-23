@@ -1511,9 +1511,9 @@ public interface Templates {
      * source stands for the two characters <code>${</code>.
      *
      * <p>The Storm compiler plugin, {@code storm-java-compiler-plugin} on the annotation processor path, rewrites
-     * each call at compile time into {@link #sql(String[], Object[])}. The compiler resolves and type-checks the
-     * expression of a hole like any other expression. A call that the plugin did not rewrite cannot tell SQL text
-     * from a concatenated value, so it throws instead of building a template.
+     * each call at compile time, so the SQL text and the values reach Storm apart. The compiler resolves and
+     * type-checks the expression of a hole like any other expression. A call that the plugin did not rewrite cannot
+     * tell SQL text from a concatenated value, so it throws instead of building a template.
      * {@link #template(String, Object...)} is the form for a build without the plugin.
      *
      * @param template the string literals and values of the template.
@@ -1530,15 +1530,14 @@ public interface Templates {
     }
 
     /**
-     * Creates a SQL template from its fragments and values.
-     *
-     * <p>This is the form that the Storm compiler plugin rewrites {@link #sql(String)} into; application code calls
-     * {@link #sql(String)}.
+     * The call that the Storm compiler plugin compiles {@link #sql(String)} into. It is public because compiled
+     * application code calls it; application code itself writes {@link #sql(String)}.
      *
      * @param fragments the SQL text around the values; one more than there are values.
      * @param values the values of the template, in order.
      * @return the SQL template.
      * @since 1.17
+     * @hidden
      */
     static Template sql(String[] fragments, @Nullable Object[] values) {
         return new Template(List.of(fragments), Arrays.asList(values));
