@@ -32,9 +32,9 @@ const DISCORD = 'https://discord.gg/SgQpcweUJD';
 // conduct reports have their own address, dev@orm.st.
 const CONTACT_EMAIL = 'hello@orm.st';
 
-// The CLI commands. The hero's terminal scene runs `init` through npx, so a
-// visitor can copy one line without installing anything; the agentic coding
-// section installs the CLI once and then uses the `storm` commands.
+// The CLI commands. The terminal example runs `init` through npx, so a
+// visitor can copy one line without installing anything; the agent setup
+// further down installs the CLI once and then uses the `storm` commands.
 const CLI_INIT = 'npx @storm-orm/cli init';
 const CLI_INSTALL = 'npm install -g @storm-orm/cli';
 
@@ -274,8 +274,8 @@ const CSS = `
   .storm-home .sqlc{color:var(--com)}
 
   /* The floor matches the tallest snippet (16 lines), so the block is the same
-     height from first paint through every example the visitor opens: the
-     typewriter never grows the box and nothing below it moves. */
+     height from first paint through every example the visitor opens: nothing
+     below it moves while the first one types or when another is opened. */
   .storm-home .codearea{display:flex;min-height:450px;background:var(--panel)}
   /* Opaque background (see #sqlpanel note): the horizontal scroller must paint
      its own background or iOS renders the off-screen columns black. */
@@ -290,8 +290,7 @@ const CSS = `
   .storm-home .codearea.show-benefits #code{display:none}
   .storm-home .codearea.show-benefits #benefits{display:grid;flex:1}
   .storm-home .bgrid{grid-template-columns:repeat(3,1fr);gap:0 28px;padding:10px 22px 16px;align-content:start}
-  .storm-home .bcell{padding:12px 0 13px;border-bottom:1px solid var(--border-soft);opacity:0;transition:opacity .3s ease}
-  .storm-home .bcell.in{opacity:1}
+  .storm-home .bcell{padding:12px 0 13px;border-bottom:1px solid var(--border-soft)}
   .storm-home .bcell .bt{display:block;font-size:14.5px;font-weight:600;color:var(--text);margin-bottom:3px}
   .storm-home .bcell .bd{display:block;font-size:13px;line-height:1.5;color:var(--body)}
   .storm-home .cursor{display:inline-block;width:8px;height:1.05em;background:var(--accent);vertical-align:text-bottom;
@@ -313,31 +312,37 @@ const CSS = `
 
   /* Sections do not share one rhythm. The space before a section says how
      far it stands from the one above: the readout follows the demo closely,
-     the two arguments of the page (agentic coding, production) each open
+     the two arguments of the page (the design, production) each open
      after a long pause. */
   .storm-home h2{font-family:var(--display);font-size:clamp(38px,5.2vw,60px);line-height:.94;letter-spacing:.005em;font-weight:900;text-transform:uppercase;margin:0;text-wrap:balance}
   .storm-home h2 .hline{display:block}
   .storm-home .lede{color:var(--body);font-size:17px;line-height:1.62;margin:22px 0 0;max-width:62ch;text-wrap:pretty}
 
-  /* Agentic coding. Two unequal columns on one grid: the claim and its
-     argument on the left, the three reasons as a plain ruled list on the
-     right. No cards, no icons: three sentences do not need a container each.
-     The agent setup below continues on the same two columns. */
+  /* Why Storm is built the way it is. Two unequal columns on one grid: the
+     claim and its argument on the left, the decisions behind it as a plain
+     ruled list on the right. No cards, no icons: a few sentences do not need
+     a container each. The agent setup below continues on the same two
+     columns. */
   .storm-home section.agents{padding:132px 0 104px}
   .storm-home .split,.storm-home .agentkit{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,9fr);gap:40px 72px;align-items:start}
   .storm-home .points{border-top:1px solid var(--border)}
   .storm-home .point{padding:20px 0 22px;border-bottom:1px solid var(--border)}
   .storm-home .point h3{margin:0 0 6px;font-size:18px;font-weight:600;letter-spacing:-.005em}
   .storm-home .point p{margin:0;color:var(--body);font-size:15px;line-height:1.62;text-wrap:pretty}
+  .storm-home .point p code{font-family:var(--mono);font-size:13px;color:var(--text);background:none;border:0;padding:0}
+  .storm-home .point p a{color:var(--accent);font-weight:600;white-space:nowrap}
+  .storm-home .point p a::after{content:" →"}
+  .storm-home .point p a:hover{text-decoration:underline;text-underline-offset:4px}
+  .storm-home .lede + .lede{margin-top:14px}
   /* On the split the first rule of the list aligns with the cap height of the
      headline beside it, not with the top of its line box. */
   @media(min-width:921px){.storm-home .points{margin-top:7px}}
-  /* The plate between the argument and the setup: the statement one call
-     runs, drawn. Its lines stand down the left edge in the order they are
+  /* The plate between the argument and the agent setup: the statement one
+     call runs, drawn. Its lines stand down the left edge in the order they are
      written, and under each clause that names a table the rule the line
      stands on sweeps out to that table and on to the head of the plate. It
      is a drawing for a wide page; below the two-column layout it is left out
-     and the three points above carry the argument alone. */
+     and the points above carry the argument alone. */
   .storm-home .plate{margin-top:76px}
   .storm-home .plate svg{display:block;width:100%;height:auto;overflow:visible}
   .storm-home .plate text{font-family:var(--mono);font-size:12.5px;fill:var(--body)}
@@ -490,11 +495,10 @@ const CSS = `
     .storm-home #sqlpanel{white-space:pre-wrap;overflow-wrap:break-word;overflow-x:visible}
   }
   /* Reduced motion: the page must arrive finished, not slowed down. This
-     retires the caret blink, the tile reveal and the status fade so every
-     element renders in its end state. */
+     retires the caret blink and the color fades of the controls. */
   @media(prefers-reduced-motion:reduce){
     .storm-home .cursor{animation:none}
-    .storm-home .bcell,.storm-home .btn{transition:none}
+    .storm-home .btn,.storm-home .lang .lg,.storm-home .scenes .s,.storm-home .vs-chips button,.storm-home .sqlbar,.storm-home .sqlbtn,.storm-home .clichip{transition:none}
   }
 `;
 
@@ -521,42 +525,12 @@ const K = (x) => ({x, c: 'code-k'}),
   A = (x) => ({x, c: 'code-a'}),
   P = (x) => ({x, c: 'code-pl'});
 
+// The examples of "Storm at a glance", in the order a project meets them: the
+// model first, then what the model gives you, then the setup for a coding
+// agent and the principles behind all of it.
 const SCENES = [
-  // The first scene is the Storm CLI, so the one animation above the fold
-  // shows how to start. The prompts, files and closing line follow what
-  // `storm init` prints for Claude Code, Kotlin and a PostgreSQL connection
-  // with data access left at its default (off), in a project that already has
-  // a CLAUDE.md: the CLI adds its marked block and leaves the rest as it was.
-  // `typed` marks the end of the command: it types, the output then appears
-  // line by line, as a terminal prints it.
-  { name:'Agent setup', file:'Terminal', copy:CLI_INIT, typed:CLI_INIT.length + 2,
-    caption:"up and running with your agent in one minute",
-    code:[
-      A("$ "),P(CLI_INIT+"\n"),
-      S("✔ "),P("Which AI tools do you use? "),A("Claude Code\n"),
-      S("✔ "),P("Which language(s) does this project use? "),A("Kotlin\n"),
-      S("✔ "),P("Connect to a local database? "),A("Yes"),C(" · PostgreSQL\n"),
-      S("✔ "),P("Allow AI tools to query data? (read-only SELECT) "),A("No\n\n"),
-      A("  Created:\n"),
-      P("    + .claude/skills/storm-entity-kotlin/SKILL.md"),C("  + 11 more skills\n"),
-      P("    + .mcp.json"),C("  local, read-only, schema only\n"),
-      A("  Updated:\n"),
-      P("    ~ CLAUDE.md"),C("  Storm block added, your own content kept\n\n"),
-      S("  You're all set!") ],
-    java:{ code:[
-      A("$ "),P(CLI_INIT+"\n"),
-      S("✔ "),P("Which AI tools do you use? "),A("Claude Code\n"),
-      S("✔ "),P("Which language(s) does this project use? "),A("Java\n"),
-      S("✔ "),P("Connect to a local database? "),A("Yes"),C(" · PostgreSQL\n"),
-      S("✔ "),P("Allow AI tools to query data? (read-only SELECT) "),A("No\n\n"),
-      A("  Created:\n"),
-      P("    + .claude/skills/storm-entity-java/SKILL.md"),C("  + 11 more skills\n"),
-      P("    + .mcp.json"),C("  local, read-only, schema only\n"),
-      A("  Updated:\n"),
-      P("    ~ CLAUDE.md"),C("  Storm block added, your own content kept\n\n"),
-      S("  You're all set!") ] } },
   { name:'Entities', file:'Entities.kt',
-    caption:"the most concise way to define your entities",
+    caption:"one immutable type per table, and nothing beside it",
     code:[ C("// Entities are immutable, and the only place you describe your schema.\n"),
       K("data class "),T("Country"),P("("),A("@PK"),P(" "),K("val "),P("id: "),T("Int"),P(" = "),N("0"),P(", "),K("val "),P("name: "),T("String"),P(") : "),T("Entity"),P("<"),T("Int"),P(">\n\n"),
       K("data class "),T("City"),P("(\n"),
@@ -684,10 +658,41 @@ const SCENES = [
       P("        "),K("WHERE "),T("${City_.population}"),P(" > "),T("${minimum}"),S('"""'),P("))   "),C("// typed columns · bound value\n"),
       P("    ."),F("getResultList"),P("("),T("RankedCity"),P("."),K("class"),P(");") ] } },
 
+  // The Storm CLI. The prompts, files and closing line follow what
+  // `storm init` prints for Claude Code, Kotlin and a PostgreSQL connection
+  // with data access left at its default (off), in a project that already has
+  // a CLAUDE.md: the CLI adds its marked block and leaves the rest as it was.
+  { name:'Agent setup', file:'Terminal', copy:CLI_INIT,
+    caption:"up and running with your agent in one minute",
+    code:[
+      A("$ "),P(CLI_INIT+"\n"),
+      S("✔ "),P("Which AI tools do you use? "),A("Claude Code\n"),
+      S("✔ "),P("Which language(s) does this project use? "),A("Kotlin\n"),
+      S("✔ "),P("Connect to a local database? "),A("Yes"),C(" · PostgreSQL\n"),
+      S("✔ "),P("Allow AI tools to query data? (read-only SELECT) "),A("No\n\n"),
+      A("  Created:\n"),
+      P("    + .claude/skills/storm-entity-kotlin/SKILL.md"),C("  + 11 more skills\n"),
+      P("    + .mcp.json"),C("  local, read-only, schema only\n"),
+      A("  Updated:\n"),
+      P("    ~ CLAUDE.md"),C("  Storm block added, your own content kept\n\n"),
+      S("  You're all set!") ],
+    java:{ code:[
+      A("$ "),P(CLI_INIT+"\n"),
+      S("✔ "),P("Which AI tools do you use? "),A("Claude Code\n"),
+      S("✔ "),P("Which language(s) does this project use? "),A("Java\n"),
+      S("✔ "),P("Connect to a local database? "),A("Yes"),C(" · PostgreSQL\n"),
+      S("✔ "),P("Allow AI tools to query data? (read-only SELECT) "),A("No\n\n"),
+      A("  Created:\n"),
+      P("    + .claude/skills/storm-entity-java/SKILL.md"),C("  + 11 more skills\n"),
+      P("    + .mcp.json"),C("  local, read-only, schema only\n"),
+      A("  Updated:\n"),
+      P("    ~ CLAUDE.md"),C("  Storm block added, your own content kept\n\n"),
+      S("  You're all set!") ] } },
+
   { name:'Principles', file:'Core Principles',
     caption:"the core principles",
     grid:[
-      { t:"Enjoyable", d:"Write code that's a pleasure to read and maintain." },
+      { t:"Enjoyable", d:"Built as the model we wanted to program against ourselves." },
       { t:"Minimalist", d:"Concise entities and one-line queries. No ceremony." },
       { t:"Modern", d:"Keeps pace with modern language features, e.g. coroutine-aware tx.", java:"Keeps pace with modern language features, e.g. records and sealed types." },
       { t:"Predictable", d:"All database calls are explicit. No surprises like hidden N+1 queries." },
@@ -714,7 +719,6 @@ const OWNER_GRAPH =
 
 // Generated SQL per scene (index-aligned with SCENES). Shown by the bar under the code.
 const SQL = [
-  null, // cli: no query, so the SQL bar is hidden for this scene
   null, // entities: no query, so the SQL bar is hidden for this scene
 
   '<span class="sqlc">-- getById(1): one statement loads the owner, its city and the city\'s country</span>\n'+
@@ -749,6 +753,8 @@ const SQL = [
   '<span class="sqlk">SELECT</span> c.name, <span class="sqlk">RANK</span>() <span class="sqlk">OVER</span> (<span class="sqlk">ORDER BY</span> c.population <span class="sqlk">DESC</span>)\n'+
   '<span class="sqlk">FROM</span> city c\n'+
   '<span class="sqlk">WHERE</span> c.population > <span class="sqlq">?</span>',
+
+  null, // agent setup: no query
 ];
 
 // Storm-vs-X figures from the published 5-fork benchmark run, median fork, with
@@ -766,7 +772,7 @@ const VS = {
   },
   jooq: {
     label: 'jOOQ',
-    speed: ['10 of 12', 'workloads faster than jOOQ', 'jOOQ takes only the object graph, with a clever JSON-aggregate query; Storm leads the other ten, including all four writes.'],
+    speed: ['10 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the projection is level; Storm leads the other ten, including all four writes.'],
     entities: ['31 lines', 'instead of manual mapping', 'jOOQ maps results by hand into DTOs; Storm turns one 31-line model into typed rows everywhere.'],
     queries: ['17%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 194 in jOOQ, no hand-written row mapping.'],
   },
@@ -963,7 +969,7 @@ function buildBody(version) {
 
   // The index is rendered here rather than built by the effect, so the control
   // exists on first paint. Each entry carries its number: the scenes build on
-  // one another in this order (set the agent up, define entities, query them).
+  // one another in this order (define entities, query them, take control).
   // A scene's caption, the one line on what it shows, is the entry's tooltip.
   const tabs = SCENES.map(
     (s, i) =>
@@ -1006,8 +1012,8 @@ ${stormFieldHtml('home')}
     <span class="hline">Radically Simple. Fast.</span>
     <span class="hline">ST<span class="mark-slash mark-slash--wood">/</span>ORM <span class="ol only-kotlin">for Kotlin.</span><span class="ol only-java">for Java.</span></span>
   </h1>
-  <p class="sub sub-lead">A modern alternative to Hibernate, built for agentic coding and performance.</p>
-  <p class="sub" style="max-width:700px">Your <span class="only-kotlin">data class</span><span class="only-java">record</span> is the type-safe model. Your agent gets the exact details it needs to act on, and your queries generally run faster than with any other ORM.</p>
+  <p class="sub sub-lead">A modern alternative to Hibernate.</p>
+  <p class="sub">Immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span>, type-safe queries and explicit database access. Built for developers and their coding agents.</p>
   <div class="cta hero-cta">
     <a href="/quickstart" class="btn primary go">Try it in 5 minutes →</a>
     <a href="/comparison" class="btn">Compare with your ORM</a>
@@ -1022,7 +1028,7 @@ ${stormFieldHtml('home')}
       <div class="editor">
         <div class="ebar">
           <span class="fname" id="fname">${esc(SCENES[0].file)}</span>
-          <button type="button" class="sqlbtn clicopy" id="copybtn" data-copy="${escAttr(CLI_INIT)}" aria-label="Copy command: ${escAttr(CLI_INIT)}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="cptext">Copy command</span></button>
+          <button type="button" class="sqlbtn clicopy" id="copybtn" data-copy="${escAttr(CLI_INIT)}" aria-label="Copy command: ${escAttr(CLI_INIT)}" style="display:none"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="cptext">Copy command</span></button>
         </div>
         <div class="codearea" id="scene-panel" role="tabpanel" aria-labelledby="stab-0" tabindex="0">
           <pre id="code"></pre>
@@ -1049,21 +1055,22 @@ ${stormFieldHtml('home')}
 <section class="agents" id="agents"><div class="wrap">
   <div class="split">
   <div class="split-head">
-  <h2><span class="hline">Good for your agent.</span> <span class="hline ol">Good for you.</span></h2>
-  <p class="lede">A coding agent is only as right as what it can read. In Storm every detail lives in the model: your <span class="only-kotlin">data classes</span><span class="only-java">records</span> define the tables, keys and relations, and the queries follow from them. Underneath is a thin layer over JDBC, so nothing sits between the model and the database. The agent reads the model and has everything it needs, and the code it reads is exactly what runs.</p>
+  <h2><span class="hline">What you read</span> <span class="hline ol">is what runs.</span></h2>
+  <p class="lede">Hibernate dates from a time when Java gave you mutable beans, so it manages them: a session tracks every entity, proxies stand in for rows not yet read, and a flush decides when a change becomes SQL. <span class="only-kotlin">Data classes</span><span class="only-java">Records</span> remove the reason for that machinery. Storm maps rows to immutable values and values back to statements, and keeps no state in between: no persistence context, no flush. Every database call is a line of code you can see. Underneath is a thin layer over JDBC.</p>
+  <p class="lede">That is also why Storm suits a coding agent. An agent is only as right as what it can read, and here the model is the whole schema and every call is a statement in plain sight. Nothing is left for a runtime to decide later.</p>
   </div>
   <div class="points">
     <div class="point">
-      <h3>What you see is what runs</h3>
-      <p>No proxies, no lazy loading, no persistence context, no flush. An entity is a value, and every database call is a visible line of code. Nothing happens that the agent cannot see.</p>
+      <h3>One definition</h3>
+      <p>One <span class="only-kotlin">data class</span><span class="only-java">record</span> is the table, its keys and its relations. There is no second table definition beside it, and no session state deciding at runtime what a field holds.</p>
     </div>
     <div class="point">
-      <h3>All in one place</h3>
-      <p>One <span class="only-kotlin">data class</span><span class="only-java">record</span> is the table, its keys and its relations. No second table definition beside it, and no session state deciding at runtime what a field holds. The agent reads one file and has the full picture.</p>
+      <h3>Queries come from the model</h3>
+      <p>Entities give you one-line, type-safe queries across relations, with the whole graph loaded in one statement. When that is not enough you write SQL, and the tables and columns in it stay typed.</p>
     </div>
     <div class="point">
-      <h3>Queries come from the domain</h3>
-      <p>Your entities already give you one-line, type-safe queries across relations, with the whole graph loaded in one statement. Less for the agent to write, and fewer joins and mappings to get wrong.</p>
+      <h3>Left out on purpose</h3>
+      <p>No lazy-loading proxies, no second-level cache, no schema generation. Deferred loading is an explicit <code>Ref</code>, caching belongs to a cache, and migrations belong to Flyway or Liquibase. <a href="/docs/#what-storm-does-not-do">What Storm does not do</a></p>
     </div>
   </div>
   </div>
@@ -1071,7 +1078,7 @@ ${stormFieldHtml('home')}
   <div class="agentkit">
     <div class="akcopy">
       <h3>Set up your agent in one minute</h3>
-      <p>The Storm CLI installs rules and skills for Claude Code, Cursor, GitHub Copilot, Windsurf and Codex, plus an optional MCP server that runs on your machine and is read-only. The agent sees your schema, never your credentials, and sees data only if you allow it. The agent then checks its own work: <code>validateSchema()</code> proves the entities match the database, and <code>SqlCapture</code> shows the SQL a query really runs.</p>
+      <p>The Storm CLI installs rules and skills for Claude Code, Cursor, GitHub Copilot, Windsurf and Codex, and optionally an MCP server through which the agent reads your schema. The agent can then check its own work: <code>validateSchema()</code> confirms the entities match the database, and <code>SqlCapture</code> shows the SQL a query runs.</p>
       <div class="aksafe"><span>Runs locally</span><span>Read-only</span><span>Schema only by default</span><span>Credentials never reach the AI</span></div>
       <a href="/docs/ai">Agentic coding guide →</a>
       <a href="/docs/database-and-mcp#security">How access is secured →</a>
@@ -1090,6 +1097,8 @@ ${stormFieldHtml('home')}
   <i class="sheet" aria-hidden="true"><i class="under"></i><i class="face"></i></i>
   <i class="nail nail--left" aria-hidden="true"></i>
   <i class="nail nail--right" aria-hidden="true"></i>
+  <i class="nail nail--low nail--left" aria-hidden="true"></i>
+  <i class="nail nail--low nail--right" aria-hidden="true"></i>
   <div class="wrap strip">
     <div class="db-label">Optimized for</div>
     <div class="dbs">
@@ -1183,9 +1192,9 @@ ${stormFieldHtml('home')}
 
 const TITLE = 'ST/ORM · The type-safe Kotlin ORM and Java ORM';
 const DESC =
-  'Storm is a type-safe, SQL-first ORM for Kotlin and Java, built for agentic coding and performance. ' +
+  'Storm is a type-safe, SQL-first ORM for Kotlin and Java. ' +
   'Immutable entities, one-line queries checked at compile time, no proxies, no N+1. ' +
-  'Try it in 5 minutes.';
+  'Built for developers and their coding agents.';
 
 export default function Home() {
   const {siteConfig} = useDocusaurusContext();
@@ -1340,30 +1349,43 @@ export default function Home() {
     }
 
     const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // `gen` invalidates an in-flight animation when the visitor picks another
-    // scene (or the page unmounts) mid-type.
-    let timer=null, gen=0;
-    const wait=(ms)=>new Promise(res=>{const g=gen;timer=setTimeout(()=>{if(g===gen)res();},ms);});
+    // `gen` invalidates the typing in flight when the visitor opens another
+    // scene (or the page unmounts) before it has finished.
+    let gen=0;
 
-    // Length-independent write driven by rAF, so a tab click fills the snippet
-    // in a fixed time regardless of how long it is.
-    function typeFast(tokens,text,duration){
+    // Types a snippet at a keystroke rhythm: a beat at the end of a line, a
+    // shorter one after punctuation, next to none on a space. The rhythm is
+    // laid out ahead as the moment each character is due and then paced to a
+    // fixed budget, so a long snippet is finished and readable as soon as a
+    // short one. It plays once per visit, and the visitor should not be
+    // waiting on it to find out what the page is showing them.
+    const TYPING_BUDGET=4000;
+    function type(tokens,text){
       return new Promise(resolve=>{
-        const g=gen, start=performance.now();
+        const g=gen, due=[0];
+        for(const ch of text){
+          due.push(due[due.length-1]+(ch==='\n'?55:ch===' '?4:'(){}.,'.includes(ch)?22:6+Math.random()*10));
+        }
+        const pace=Math.min(1,TYPING_BUDGET/due[text.length]);
+        const start=performance.now();
+        let shown=-1;
         (function frame(now){
           if(g!==gen){resolve();return;}
-          const t=Math.min(1,(now-start)/duration);
-          codeEl.innerHTML=render(tokens,Math.round(t*text.length),true);
-          if(t<1) requestAnimationFrame(frame); else resolve();
-        })(performance.now());
+          const at=(now-start)/pace;
+          let n=Math.max(shown,0);
+          while(n<text.length&&due[n+1]<=at) n++;
+          if(n!==shown){ shown=n; codeEl.innerHTML=render(tokens,n,true); }
+          if(n<text.length) requestAnimationFrame(frame); else resolve();
+        })(start);
       });
     }
 
-    // Renders one scene and stops there. Nothing schedules a successor: the
-    // editor holds the finished snippet until the visitor opens another tab.
-    async function play(idx,{fast=false, animate=true}={}){
+    // Renders one scene and stops there. Only the first scene of a visit is
+    // typed (`animate`). A scene the visitor opens is there at once and in
+    // full: they asked to read it, and code that is still appearing cannot be
+    // read.
+    async function play(idx,{animate=false}={}){
       const myGen=++gen;
-      clearTimeout(timer);
       const sc=sceneOf(idx);
       curIdx=idx;
       const hasSql=!!SQL[idx];
@@ -1383,21 +1405,10 @@ export default function Home() {
       codeareaEl.setAttribute('aria-labelledby','stab-'+idx);
       fnameEl.textContent=sc.file;
 
-      // Principles scene: render the grid of tiles instead of typed code.
+      // Principles scene: a list of terms in place of code.
       if(sc.grid){
         codeareaEl.classList.add('show-benefits');
         benefitsEl.innerHTML=sc.grid.map(b=>'<div class="bcell"><span class="bt">'+esc(b.t)+'</span><span class="bd">'+esc(lang==='java'&&b.java?b.java:b.d)+'</span></div>').join('');
-        const cells=[...benefitsEl.children];
-        if(reduce||!animate){
-          cells.forEach(c=>c.classList.add('in'));
-        } else {
-          // Reveal the tiles one by one, top-left to bottom-right (DOM order = row-major).
-          for(const cell of cells){
-            if(myGen!==gen) return;
-            cell.classList.add('in');
-            await wait(70);
-          }
-        }
         return;
       }
       codeareaEl.classList.remove('show-benefits');
@@ -1411,40 +1422,11 @@ export default function Home() {
       // each line cut off.
       codeEl.scrollLeft=0;
 
-      // Reduced motion (and any non-animated switch) lands on the finished
-      // snippet immediately: complete content, not a slower animation.
-      if(reduce||!animate){
-        codeEl.innerHTML=render(sc.code,text.length,false);
-        return;
+      // Under reduced motion the first scene is not typed either.
+      if(animate&&!reduce){
+        await type(sc.code,text);
+        if(myGen!==gen) return;
       }
-
-      if(fast){
-        await typeFast(sc.code,text,500);
-      } else {
-        // Keystroke rhythm, paced so the snippet is finished and readable in
-        // roughly four seconds. It plays once per visit, so the visitor should
-        // not be waiting on it to find out what the page is showing them.
-        for(let n=0;n<=text.length;n++){
-          // A terminal scene types its command, then prints the output a
-          // whole line at a time.
-          if(sc.typed!=null&&n>sc.typed){
-            const nl=text.indexOf('\n',n);
-            n=nl<0?text.length:nl+1;
-          }
-          codeEl.innerHTML=render(sc.code,n,true);
-          if(myGen!==gen) return;
-          const ch=text[n-1];
-          let d=6+Math.random()*10;
-          // Output pacing: a beat after the command while it "runs", then a
-          // line every third of a second, so the run reads as a live terminal
-          // rather than a flash of text.
-          if(sc.typed!=null&&n===sc.typed)d=800;
-          else if(sc.typed!=null&&n>sc.typed)d=320;
-          else if(ch==='\n')d=55; else if(ch===' ')d=4; else if('(){}.,'.includes(ch))d=22;
-          await wait(d);
-        }
-      }
-      if(myGen!==gen) return;
       codeEl.innerHTML=render(sc.code,text.length,false);
       codeEl.scrollLeft=0; // settle the finished snippet at its line starts
     }
@@ -1454,7 +1436,7 @@ export default function Home() {
     // arrows work, because the index is a column on wide screens and a row on
     // narrow ones.
     function selectTab(i,{focus=false}={}){
-      play(i,{fast:true});
+      play(i);
       if(focus) tabs[i].focus();
     }
     const langHandlers = langButtons.map((button) => {
@@ -1465,7 +1447,7 @@ export default function Home() {
         decided = true;
         try { window.localStorage.setItem(LANG_KEY, lang); } catch (e) { /* the choice lasts for this visit */ }
         showLang();
-        if (changed) play(curIdx, {fast: true});
+        if (changed) play(curIdx);
       };
       button.addEventListener('click', onClick);
       return [button, onClick];
@@ -1490,12 +1472,11 @@ export default function Home() {
 
     // The one automatic animation on the page: the first snippet types itself
     // once, then the editor rests. Under reduced motion it is simply there.
-    play(0);
+    play(0,{animate:true});
 
     // Stop any in-flight animation and undo DOM mutations when the page unmounts.
     return () => {
       gen++;
-      clearTimeout(timer);
       vsChipHandlers.forEach(([chip, handler]) => chip.removeEventListener('click', handler));
       cliHandlers.forEach(([chip, handler]) => chip.removeEventListener('click', handler));
       cliTimers.forEach((t) => clearTimeout(t));

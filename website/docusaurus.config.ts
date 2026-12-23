@@ -55,7 +55,7 @@ const stormPrismTheme = {
 
 const config: Config = {
   title: 'Storm Framework',
-  tagline: 'A modern ORM for Kotlin 2.0+ and Java 21+, built for agentic coding and performance',
+  tagline: 'A modern ORM for Kotlin 2.0+ and Java 21+: immutable entities, type-safe queries and explicit database access',
   // The logo on a square of the page ground, so it holds on light and dark
   // tab bars alike.
   favicon: 'img/storm-icon.png',

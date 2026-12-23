@@ -8,7 +8,7 @@ import TabItem from '@theme/TabItem';
 
 # Storm
 
-**Storm** is an ORM for Kotlin 2.0+ and Java 21+, built for agentic coding and performance on a SQL template engine. Entities are plain immutable data classes and records, queries are checked at compile time, and every database call is explicit: no proxies, no persistence context, no accidental N+1 queries.
+**Storm** is an ORM for Kotlin 2.0+ and Java 21+, built on a SQL template engine. Entities are plain immutable data classes and records, queries are checked at compile time, and every database call is explicit: no proxies, no persistence context, no accidental N+1 queries.
 
 ## Start Here
 
@@ -189,7 +189,7 @@ See [Database Dialects](dialects.md) for installation and configuration details.
 
 ## Agentic Coding
 
-Storm is built for agentic coding. What you see in the source code is exactly what runs: no hidden proxies, no lazy loading surprises, no persistence context rules that trip up generated code. One data class is the table, its keys and its relations, and the domain model already gives one-line, type-safe queries, so your agent has the exact details it needs and less to write.
+The properties that make Storm predictable for a developer do the same for a coding agent. What you see in the source code is exactly what runs: no hidden proxies, no lazy loading surprises, no persistence context rules that trip up generated code. One data class is the table, its keys and its relations, and the domain model already gives one-line, type-safe queries, so your agent has the exact details it needs and less to write.
 
 One command configures your tool (Claude Code, Cursor, Copilot, Windsurf, or Codex) with Storm's rules, skills, and slash commands, and can connect it to your development database through a local, read-only MCP server for schema-aware generation:
 
