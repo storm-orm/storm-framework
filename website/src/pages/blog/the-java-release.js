@@ -37,6 +37,30 @@ const CODE_PLAIN = highlightJava([
   '    .getResultList(User.class);',
 ].join('\n'));
 
+const CODE_FUTURE_TEMPLATE = highlightJava([
+  '// Today.',
+  'List<User> users = orm.query(sql("""',
+  '        SELECT ${User.class}',
+  '        FROM ${User.class}',
+  '        WHERE ${User_.email} = ${email}"""))',
+  '    .getResultList(User.class);',
+  '',
+  '// With string templates in the language.',
+  'List<User> users = orm.query("""',
+  '        SELECT \\{User.class}',
+  '        FROM \\{User.class}',
+  '        WHERE \\{User_.email} = \\{email}""")',
+  '    .getResultList(User.class);',
+].join('\n'));
+
+const CODE_FUTURE_COPY = highlightJava([
+  '// Today.',
+  'var updated = User_.builder(user).email("new@example.com").build();',
+  '',
+  '// With derived record creation.',
+  'var updated = user with { email = "new@example.com"; };',
+].join('\n'));
+
 const CODE_BUILDER = highlightJava([
   'var created = User_.builder().email("alice@example.com").name("Alice").city(city).build();',
   '',
@@ -94,12 +118,18 @@ const BODY = `
   <h2>Still built for string templates</h2>
   <p><code>sql(...)</code> is how a template is written until Java has a syntax for it. The model below it did not change. A template is a value that holds text fragments and values, and the library that receives it decides what to do with each value. This is the model of Java's own string templates.</p>
   <p>When Java delivers the feature, ST/ORM will accept the language's template wherever it accepts a <code>sql(...)</code> template today. <code>sql(...)</code> keeps working next to it, so a code base can move one template at a time.</p>
+  <p>This is how the query from above will look then.</p>
+  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_FUTURE_TEMPLATE})}
+  <p>The second form assumes that a template is passed to a method as it is, without a processor such as <code>RAW.</code> in front of it. The final syntax is for the Java designers to decide. The fragments and the values will be the same in any case, and so will the SQL.</p>
   <p>We write <code>\${</code> where the Java designers chose <code>\\{</code>. This is not a preference of ours. Today's compiler rejects <code>\\{</code> as an illegal escape sequence before a plugin gets to see the file, so <code>\${</code> is the form that compiles on every supported Java version. The documentation has <a class="tlink" href="/docs/string-templates#built-for-java-string-templates">the full comparison</a>.</p>
 
   <h2>The rest of the API</h2>
   <p>Templates were the largest difference between the two languages. There were smaller ones, and 1.17 closes those as well.</p>
   <p>A Kotlin data class has <code>copy()</code>, and a Java record has nothing like it. The metamodel processor now generates a builder for every record. <code>User_.builder()</code> creates a record and leaves out a primary key that the database generates. <code>User_.builder(user)</code> copies a record with some components changed. You do not need Lombok for either.</p>
   ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_BUILDER})}
+  <p>For this, too, Java has proposed a language feature. Derived record creation (<a class="tlink" href="https://openjdk.org/jeps/468">JEP 468</a>) copies a record with some components changed, in the language itself. ST/ORM reads and writes a record however it was created, so nothing has to change in ST/ORM for this. Once the feature is in a released JDK, a copy needs no builder anymore.</p>
+  ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_FUTURE_COPY})}
+  <p>The builder stays for creating a record.</p>
   <p>A predicate is a value in Java now. You can store it, reuse it and combine it with <code>and</code> and <code>or</code>. The repository methods accept it, and so does the query builder.</p>
   ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_PREDICATE})}
   <p>The query builder also builds its own subqueries with <code>whereExists</code> and <code>whereNotExists</code>, and every package of Java sources is null-marked with JSpecify.</p>
