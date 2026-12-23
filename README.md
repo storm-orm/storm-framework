@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Docs](https://img.shields.io/badge/docs-orm.st-blue)](https://orm.st)
 [![Kotlin 2.0+](https://img.shields.io/badge/Kotlin-2.0%2B-purple)](https://kotlinlang.org/)
-[![Java 21](https://img.shields.io/badge/Java-21-blue)](https://openjdk.org/projects/jdk/21/)
+[![Java 21+](https://img.shields.io/badge/Java-21%2B-blue)](https://openjdk.org/projects/jdk/21/)
 
 **Storm is the type-safe, SQL-first ORM for Kotlin 2.0+ and Java 21+, built for agentic coding and performance.** Immutable data-class entities, one-line queries checked at compile time, and none of the machinery you fight in traditional ORMs: no proxies, no N+1, no persistence context.
 
@@ -161,7 +161,7 @@ Storm is modular; you add only what your stack uses. Versions come from the BOM,
 | **Kotlin** (any)        | `storm-kotlin` + `storm-core` (runtime) + `storm-metamodel-ksp` (ksp) + `storm-compiler-plugin-2.x` |
 | **Kotlin + Spring Boot** | `storm-kotlin-spring-boot-starter` |
 | **Kotlin + Ktor**       | `storm-kotlin` + `storm-ktor` |
-| **Java 21**             | `storm-java` + `storm-core` (runtime) + `storm-metamodel-processor` |
+| **Java 21+**            | `storm-java` + `storm-core` (runtime) + `storm-metamodel-processor` |
 | **Java + Spring Boot**  | `storm-spring-boot-starter` |
 | **+ your database**     | one dialect (runtime): `storm-postgresql`, `storm-mysql`, `storm-mariadb`, `storm-oracle`, `storm-mssqlserver`, `storm-sqlite`, `storm-h2` |
 | **+ JSON columns**      | `storm-jackson2`, `storm-jackson3`, or `storm-kotlinx-serialization` |
