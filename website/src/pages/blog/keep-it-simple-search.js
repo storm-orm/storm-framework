@@ -21,7 +21,7 @@ const CODE_COMBINED = [
   K('val '), P('movies = orm.'), F('entity'), P('<'), T('Movie'), P('>()\n'),
   P('    .'), F('select'), P('()\n'),
   P('    .'), F('where'), P('('), F('search'), P('(input, '), T('Movie_'), P('.title, '), T('Movie_'), P('.director.name) '),
-  K('and'), P(' ('), T('Movie_'), P('.year '), K('gt'), P(' '), N('1960'), P('))\n'),
+  K('and'), P(' ('), T('Movie_'), P('.year '), K('greater'), P(' '), N('1960'), P('))\n'),
   P('    .'), F('orderByDescending'), P('('), T('Movie_'), P('.year)\n'),
   P('    .'), F('resultList'),
 ].join('');
