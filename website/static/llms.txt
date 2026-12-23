@@ -1,7 +1,8 @@
 # Storm Framework
 
-> Storm is an ORM for Kotlin 2.0+ and Java 21+, built for agentic coding and
-> performance.
+> Storm is an ORM for Kotlin 2.0+ and Java 21+: immutable entities, type-safe
+> queries and explicit database access, built for developers and their coding
+> agents.
 >
 > Every detail lives in the model. Entities are plain Kotlin data classes or Java
 > records: one class is the table, its keys and its relations, and the queries

@@ -187,7 +187,7 @@ ${navHtml('')}
 <div class="art">
   <div class="crumbs"><a href="/">Home</a><span class="sep">/</span>Quickstart</div>
   <h1>Zero to Storm<br><span class="grad"><span class="ol">in</span> 5 minutes.</span></h1>
-  <p class="dek">Install Storm, define two linked entities as plain <span class="only-kotlin">data classes</span><span class="only-java">records</span>, and query across the relation in one type-safe line. No persistence context, no proxies, no XML. Hand the path to your coding agent, or take it by hand: both end at the same code.</p>
+  <p class="dek">Install Storm, define two linked entities as plain <span class="only-kotlin">data classes</span><span class="only-java">records</span>, and query across the relation in one type-safe line. No persistence context and no proxies. Hand the path to your coding agent, or take it by hand: both end at the same code.</p>
   <div class="meta"><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span><span>~5 min</span><span>JDK 21+</span></div>
 
   <div class="agentpath">

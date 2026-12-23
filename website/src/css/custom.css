@@ -223,9 +223,9 @@ html[data-theme='dark'] {
 }
 
 /* The storm board of the landing page: a sheet of unfinished OSB, nailed up
-   the way one is nailed over a window before the storm arrives. The sheet is
-   far larger than what shows of it: it runs on down behind the next section,
-   which cuts it off, so it has no lower edge and no lower nails.
+   the way one is nailed over a window before the storm arrives. It is a whole
+   sheet: four sawn edges, a nail near each corner, and the thickness of the
+   board showing along its lower edge, where it stands off the wall.
 
    Sheet and nails take their place from the same measures. The images are
    drawn by scripts/osb.mjs. */
@@ -247,19 +247,26 @@ html[data-theme='dark'] {
   --strands: clamp(880px, 50vw + 560px, 1280px);
   position: relative;
   overflow: hidden;
-  /* Room for the shade of the top edge. */
-  padding-top: 10px;
+  /* How much of the sheet's thickness shows under its lower edge. */
+  --thick: 3px;
+  /* Room above for the shade of the top edge, and below for the thickness of
+     the sheet and the shadow it throws on the wall. */
+  --below: 26px;
+  padding: 10px 0 var(--below);
   color: #0a0f13;
 }
-/* The sheet shades the wall along its edges, and its upper arris catches the
-   light. */
+/* Light falls from above. The upper arris of the sheet catches it; the lower
+   edge is in shade, so the thickness of the board shows there as a dark band
+   of the same cut. Under that the sheet touches the wall with a close, dense
+   shadow and throws a wider, fainter one further down. */
 .storm-board .sheet {
   position: absolute;
   top: calc(10px - var(--proud));
-  bottom: -24px;
+  bottom: calc(var(--below) - var(--proud));
   left: calc(var(--edge) - var(--proud));
   right: calc(var(--edge) - var(--proud));
-  filter: drop-shadow(0 -1px 0 rgba(255, 247, 230, 0.4)) drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.8)) drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 -1px 0 rgba(255, 247, 230, 0.4)) drop-shadow(0 var(--thick) 0 #3f2d13) drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.9))
+    drop-shadow(0 7px 9px rgba(0, 0, 0, 0.6));
 }
 /* The sheet is two layers: its face, and the strands under the face, in its
    shade. A saw never leaves OSB quite clean, so each has its own cut edge at
@@ -267,9 +274,10 @@ html[data-theme='dark'] {
    the face one that breaks further back where a strand has come away, which
    shows the wood under it.
 
-   A layer is cut twice, its top by the element and its two ends by what is
-   inside it, so the corners are cut by both. Each mask is a strip along its
-   edge and a plain rest that overlaps it, so no seam opens between them. */
+   A layer is cut twice, its top and bottom by the element and its two ends by
+   what is inside it, so the corners are cut by both. Each mask is a strip
+   along its edge and a plain rest that overlaps it, so no seam opens between
+   them. */
 .storm-board .sheet i,
 .storm-board .sheet i::before {
   position: absolute;
@@ -283,8 +291,10 @@ html[data-theme='dark'] {
   mask: var(--ends);
 }
 .storm-board .sheet .under {
-  -webkit-mask: url(/img/osb/edge-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
-  mask: url(/img/osb/edge-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
+  --cuts: url(/img/osb/edge-top.svg) 50% 0 / 1280px 14px repeat-x, url(/img/osb/edge-bottom.svg) 50% 100% / 1280px 14px repeat-x,
+    linear-gradient(#000, #000) 0 10px / 100% calc(100% - 20px) no-repeat;
+  -webkit-mask: var(--cuts);
+  mask: var(--cuts);
 }
 /* The color is the average of the image, for as long as that is on its way. */
 .storm-board .sheet .under::before {
@@ -292,18 +302,19 @@ html[data-theme='dark'] {
     #dab881 url(/img/osb/osb.webp) calc(50% + 437px) 211px / var(--strands) calc(var(--strands) / 2);
 }
 .storm-board .sheet .face {
-  -webkit-mask: url(/img/osb/face-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
-  mask: url(/img/osb/face-top.svg) 50% 0 / 1280px 14px repeat-x, linear-gradient(#000, #000) 0 10px / 100% 100% no-repeat;
+  --cuts: url(/img/osb/face-top.svg) 50% 0 / 1280px 14px repeat-x, url(/img/osb/face-bottom.svg) 50% 100% / 1280px 14px repeat-x,
+    linear-gradient(#000, #000) 0 10px / 100% calc(100% - 20px) no-repeat;
+  -webkit-mask: var(--cuts);
+  mask: var(--cuts);
 }
 .storm-board .sheet .face::before {
   --ends: url(/img/osb/face-left.svg) 0 0 / 14px 1280px no-repeat, url(/img/osb/face-right.svg) 100% 0 / 14px 1280px no-repeat,
     linear-gradient(#000, #000) 10px 0 / calc(100% - 20px) 100% no-repeat;
   background: #dab881 url(/img/osb/osb.webp) 50% 0 / var(--strands) calc(var(--strands) / 2);
 }
-/* Two nails near the upper corners: a dark steel head, lit from above,
-   pressed a little into the wood. They were driven in by hand, so neither
-   sits true and the two are not level. Each is off by its own share of the
-   inset. */
+/* A nail near each corner: a dark steel head, lit from above, pressed a
+   little into the wood. They were driven in by hand, so none sits true and
+   no two are level or plumb. Each is off by its own share of the inset. */
 .storm-board .nail {
   position: absolute;
   top: calc(10px + var(--nail-inset) * var(--down));
@@ -322,6 +333,18 @@ html[data-theme='dark'] {
 .storm-board .nail--right {
   right: calc(var(--edge) + var(--nail-inset) * 0.84);
   --down: 1.7;
+}
+.storm-board .nail--low {
+  top: auto;
+  bottom: calc(var(--below) + var(--nail-inset) * var(--up));
+}
+.storm-board .nail--low.nail--left {
+  left: calc(var(--edge) + var(--nail-inset) * 0.78);
+  --up: 1.52;
+}
+.storm-board .nail--low.nail--right {
+  right: calc(var(--edge) + var(--nail-inset) * 1.24);
+  --up: 0.96;
 }
 
 /* Navbar links: quiet by default, full strength on hover, and the active one

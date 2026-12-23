@@ -24,13 +24,13 @@ const FRAMEWORKS = [
   {
     name: 'JPA / Hibernate',
     slug: 'storm-vs-jpahibernate',
-    desc: 'The default for Java persistence. Storm trades managed entities, proxies, and lazy loading for immutable records and explicit, single-query loading.',
+    desc: 'The default for Java persistence. Storm trades managed entities, proxies, and lazy loading for immutable records and explicit, single-query loading. Hibernate remains the better call if you rely on second-level caching or deep inheritance hierarchies.',
     chips: ['Java + Kotlin', 'Mutable, managed'],
   },
   {
     name: 'Spring Data JPA',
     slug: 'storm-vs-spring-data-jpa',
-    desc: 'Repositories over JPA, with queries derived from method names. Storm keeps the repository convenience but writes explicit query bodies over stateless entities.',
+    desc: 'Repositories over JPA, with queries derived from method names. Storm keeps the repository convenience but writes explicit query bodies over stateless entities. Stay with it if you like derived queries and are invested in JPA.',
     chips: ['Java + Kotlin', 'Derived queries'],
   },
   {
@@ -42,25 +42,25 @@ const FRAMEWORKS = [
   {
     name: 'Jimmer',
     slug: 'storm-vs-jimmer',
-    desc: 'The closest peer: a modern, immutable, stateless Kotlin and Java ORM that also prevents N+1. The difference is conciseness. Storm keeps a plain data class and one-line queries; Jimmer uses interface entities, @IdView, and explicit fetchers for GraphQL-style shaping.',
+    desc: 'The closest peer: a modern, immutable, stateless Kotlin and Java ORM that also prevents N+1. The difference is conciseness. Storm keeps a plain data class and one-line queries; Jimmer uses interface entities, @IdView, and explicit fetchers, which make it the better call for GraphQL-style object shaping.',
     chips: ['Java + Kotlin', 'Immutable'],
   },
   {
     name: 'MyBatis',
     slug: 'storm-vs-mybatis',
-    desc: 'A SQL mapper: you write every statement, Storm infers the common ones from entities and lets you drop to SQL templates for the rest.',
+    desc: 'A SQL mapper: you write every statement, Storm infers the common ones from entities and lets you drop to SQL templates for the rest. MyBatis fits better when the work is stored procedures, or SQL that has to live outside the code.',
     chips: ['Java + Kotlin', 'Hand-written SQL'],
   },
   {
     name: 'Exposed',
     slug: 'storm-vs-exposed',
-    desc: 'JetBrains’ Kotlin framework, defining tables as DSL objects. Storm declares the model once as annotated data classes and supports seven Spring-style transaction propagation modes without requiring Spring.',
+    desc: 'JetBrains’ Kotlin framework, defining tables as DSL objects. Storm declares the model once as annotated data classes and supports seven Spring-style transaction propagation modes without requiring Spring. Exposed is the better call if you need R2DBC or its built-in schema and migration tooling.',
     chips: ['Kotlin only', 'DSL tables'],
   },
   {
     name: 'Ktorm',
     slug: 'storm-vs-ktorm',
-    desc: 'A lightweight Kotlin ORM built on mutable entity interfaces and DSL tables. Storm uses immutable data classes and loads relationships in a single query.',
+    desc: 'A lightweight Kotlin ORM built on mutable entity interfaces and DSL tables. Storm uses immutable data classes and loads relationships in a single query. Ktorm needs no code generation.',
     chips: ['Kotlin only', 'Mutable interfaces'],
   },
 ];
@@ -109,11 +109,10 @@ ${navHtml('comparison')}
   ${matrix}
 
   <h2>When an agent writes the code</h2>
-  <p>Three rows above decide how well a coding agent does with a framework. <b>Entity model</b>: in Storm one data class is the table, its keys and its relations, so the agent reads one file and has the full picture. <b>Session state</b>: with none, the code the agent reads is exactly what runs, and no flush or proxy acts on it later. <b>Query across relations</b>: the domain model already gives one-line, type-safe queries with the whole entity graph loaded, so there is less for the agent to write and fewer joins and mappings to get wrong.</p>
-  <p>On top of that, one command, <code>npx @storm-orm/cli init</code>, installs Storm's rules and skills for Claude Code, Cursor, GitHub Copilot, Windsurf and Codex, plus a local, read-only MCP server that gives the agent your schema without your credentials. See the <a class="tlink" href="/docs/ai">agentic coding guide</a>.</p>
+  <p>Three rows above matter most once a coding agent writes the code: <b>Entity model</b>, <b>Session state</b> and <b>Query across relations</b>. With one definition per table and no session, what the agent reads is what runs, and one-line queries leave it fewer joins and mappings to get wrong. Setting an agent up is one command, covered in the <a class="tlink" href="/docs/ai">agentic coding guide</a>.</p>
 
   <h2>Framework by framework</h2>
-  <p>A short, fair take on each. Every card links to the full pairing in the docs, with feature tables and code.</p>
+  <p>A short take on each, including where the other framework is the better call. Every entry links to the full pairing in the docs, with feature tables and code.</p>
   <div class="cards">
     ${FRAMEWORKS.map((f) => `
     <a class="tcard" href="/docs/comparison#${f.slug}">

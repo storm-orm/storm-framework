@@ -413,11 +413,11 @@ function thin(points, slack) {
   return kept;
 }
 
-/* The masks of the top edge and of the two ends. The sheet has no lower edge:
-   the page cuts it off. */
+/* The masks of the four cut edges of the sheet. */
 const {length, breadth} = EDGE;
 const SIDES = {
   top: {seed: 53, size: [length, breadth], place: ([along, inward]) => [along, inward], close: [[length, breadth], [0, breadth]]},
+  bottom: {seed: 67, size: [length, breadth], place: ([along, inward]) => [along, breadth - inward], close: [[length, 0], [0, 0]]},
   left: {seed: 59, size: [breadth, length], place: ([along, inward]) => [inward, along], close: [[breadth, length], [breadth, 0]]},
   right: {seed: 61, size: [breadth, length], place: ([along, inward]) => [breadth - inward, along], close: [[0, length], [0, 0]]},
 };
