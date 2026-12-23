@@ -1,0 +1,10 @@
+# Advisories the dependency check in .github/workflows/ci.yml does not fail on. Each entry says why it does not
+# apply to what Storm ships, and when it can go.
+
+# Spring Boot: possible authorization bypass when the base path of the Actuator, the path mapping of an endpoint
+# or the path of the H2 console is configured with a trailing slash, through the EndpointRequest and PathRequest
+# request matchers. Storm uses neither matcher and configures none of these paths: an application is exposed by
+# its own security configuration, on the Spring Boot version it chooses. The 3.5 line, which the starters are
+# built against, has no open-source release with the fix; the fixed open-source releases are 4.0.10 and 4.1.3.
+# Remove this entry when the starters are built against a release that has the fix.
+CVE-2026-59414

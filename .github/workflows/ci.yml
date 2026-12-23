@@ -124,7 +124,8 @@ jobs:
   # Known-vulnerability gate over the dependency graph Storm ships (compile and runtime scope): the CycloneDX
   # bill of materials of the reactor, scanned by Trivy, failing on a High or Critical advisory. Test and provided
   # scope are the application's own dependencies and stay out of it. Trivy carries its own advisory database and
-  # needs no key, so the gate runs on every PR, Dependabot's and forks' included.
+  # needs no key, so the gate runs on every PR, Dependabot's and forks' included. An advisory that does not apply
+  # to what Storm ships is listed in .trivyignore, with the reason.
   dependency-check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -156,6 +157,7 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           exit-code: '1'
+          trivyignores: .trivyignore
 
       - name: Upload the bill of materials
         if: always()
