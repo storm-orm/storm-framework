@@ -85,7 +85,7 @@ const BODY = `
   <p>Nothing is left that needs a flag at runtime. The Java API is published as <code>storm-java</code>, and it builds and runs on JDK 21 and on every later version.</p>
 
   <h2>Setting it up</h2>
-  <p>The compiler plugin goes on the annotation processor path, next to the metamodel processor. Our Gradle plugin adds it for you. With Maven it is a block in the compiler configuration that you copy from the <a class="tlink" href="/docs/installation">installation page</a>. The plugin works on the syntax tree of the compiler, so the compiler runs in its own JVM with five <code>--add-exports</code> options. These options are for the compiler only. Tests and the application run without them.</p>
+  <p>The compiler plugin goes on the annotation processor path, next to the metamodel processor. The ST/ORM Gradle plugin adds it for you. With Maven it is a block in the compiler configuration that you copy from the <a class="tlink" href="/docs/installation">installation page</a>. The plugin works on the syntax tree of the compiler, so the compiler runs in its own JVM with five <code>--add-exports</code> options. These options are for the compiler only. Tests and the application run without them.</p>
   <p>A template is a normal Java string, so it works in every IDE, and when you make a typo the compiler shows you where.</p>
   <p>A build that cannot run a compiler plugin writes the template with <code>template(...)</code>. The SQL text has a <code>\\0</code> at the place of each value, and the values follow in the same order.</p>
   ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_PLAIN})}
@@ -113,7 +113,7 @@ const BODY = `
   <ul>
     <li>Depend on <code>storm-java</code>. The old <code>storm-java21</code> coordinate relocates to it, so an existing build keeps resolving.</li>
     <li>Remove <code>--enable-preview</code> from the compiler, the tests and the application.</li>
-    <li>Add the compiler plugin. With our Gradle plugin this happens by itself.</li>
+    <li>Add the compiler plugin. With the Gradle plugin this happens by itself.</li>
     <li>Rewrite each template from <code>RAW."... \\{email}"</code> to <code>sql("... \${email}")</code>.</li>
   </ul>
   <p>After that the JDK version is your own choice again, as long as it is 21 or later.</p>
