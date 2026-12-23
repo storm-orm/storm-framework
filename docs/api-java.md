@@ -66,15 +66,22 @@ See [Spring Integration: Spring Boot Starter](spring-integration.md#spring-boot-
 The `storm-metamodel-processor` annotation processor generates type-safe metamodel classes (e.g., `User_`) at compile time. These classes provide static references to entity fields for use in the query DSL, enabling compile-time checked queries.
 
 ```xml
-<dependency>
-    <groupId>st.orm</groupId>
-    <artifactId>storm-metamodel-processor</artifactId>
-    <version>@@STORM_VERSION@@</version>
-    <scope>provided</scope>
-</dependency>
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>st.orm</groupId>
+                <artifactId>storm-metamodel-processor</artifactId>
+                <version>@@STORM_VERSION@@</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
 ```
 
-See [Metamodel](metamodel.md) for setup and usage.
+See [Metamodel](metamodel.md) for setup and usage, and [Installation](installation.md#add-the-core-dependencies) for the full Maven and Gradle configuration.
 
 ## Differences from the Kotlin API
 

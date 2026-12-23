@@ -222,7 +222,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 ```
 
-Both paths add the metamodel processor, which generates the `User_` and `City_` classes queries are written against, and the Java path adds the compiler plugin that rewrites `sql(...)` templates, with the [compiler options](docs/string-templates.md#java-setup) it needs. The Gradle plugin does all of that for you.
+Both paths add the metamodel processor, which generates the `User_` and `City_` classes queries are written against, and the Java path adds the compiler plugin that rewrites `sql(...)` templates, with the [compiler options](docs/string-templates.md#java-setup) it needs. The Gradle plugin does all of that for you. A Java build with Maven puts both on the processor path of `maven-compiler-plugin`: [Installation](docs/installation.md#add-the-core-dependencies) has the full `pom.xml`.
 
 With the BOM imported, add Storm modules without specifying versions.
 

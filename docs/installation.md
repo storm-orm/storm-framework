@@ -256,20 +256,10 @@ tasks.withType<JavaCompile>().configureEach {
         <artifactId>storm-core</artifactId>
         <scope>runtime</scope>
     </dependency>
-    <dependency>
-        <groupId>st.orm</groupId>
-        <artifactId>storm-metamodel-processor</artifactId>
-        <scope>provided</scope>
-    </dependency>
-    <dependency>
-        <groupId>st.orm</groupId>
-        <artifactId>storm-java-compiler-plugin</artifactId>
-        <scope>provided</scope>
-    </dependency>
 </dependencies>
 ```
 
-`storm-java-compiler-plugin` rewrites SQL templates written with `sql(...)`. It works through the compiler's syntax tree, so the compiler runs in its own JVM with five `--add-exports` options:
+The metamodel processor and `storm-java-compiler-plugin`, which rewrites SQL templates written with `sql(...)`, go on the compiler's processor path. The compiler plugin works through the compiler's syntax tree, so the compiler runs in its own JVM with five `--add-exports` options:
 
 ```xml
 <plugin>
@@ -277,6 +267,16 @@ tasks.withType<JavaCompile>().configureEach {
     <artifactId>maven-compiler-plugin</artifactId>
     <configuration>
         <release>21</release>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>st.orm</groupId>
+                <artifactId>storm-metamodel-processor</artifactId>
+            </path>
+            <path>
+                <groupId>st.orm</groupId>
+                <artifactId>storm-java-compiler-plugin</artifactId>
+            </path>
+        </annotationProcessorPaths>
         <fork>true</fork>
         <compilerArgs>
             <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
@@ -288,6 +288,8 @@ tasks.withType<JavaCompile>().configureEach {
     </configuration>
 </plugin>
 ```
+
+The two paths take their version from the BOM, which needs `maven-compiler-plugin` 3.12 or later. List them here and not as `provided` dependencies: from JDK 23 the compiler no longer runs a processor that it finds on the class path, so a `provided` dependency generates no metamodel there.
 
 The exports are for the compiler only; tests and the application run without extra flags. See [String Templates](string-templates.md#java-setup) for details.
 
