@@ -25,9 +25,7 @@ import kotlinx.serialization.json.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import st.orm.*
-import st.orm.StormConfig.JSON_INSTANCE_POOL
 import st.orm.core.spi.RefFactory
-import st.orm.core.spi.StormConfigHelper.getBoolean
 import st.orm.core.spi.TypeDiscovery
 import st.orm.core.template.impl.InstanceSharing
 import st.orm.core.template.impl.RefJsonSupport
@@ -104,8 +102,9 @@ public val StormSerializers: SerializersModule = StormSerializersModule()
  * next. An unloaded ref stays unloaded next to its loaded form. With a [RefFactory] every read has its own
  * instances, because an attached ref remembers what it fetched.
  *
- * A module made while the system property `storm.json.instance_pool` is `false` remembers nothing: every value it
- * reads holds its own instances, except within one `@Json` column value.
+ * The system property `storm.json.instance_pool.size` sets how many detached refs are remembered. With a size of
+ * zero the module remembers nothing: every value it reads holds its own instances, except within one `@Json`
+ * column value.
  *
  * @param refFactoryProvider optional provider for [RefFactory] to create attached refs.
  *   When null, refs are created as detached via [Ref.of].
@@ -123,8 +122,8 @@ internal fun stormSerializersModule(
     refFactoryProvider: (() -> RefFactory?)?,
     dataTypes: Collection<Class<out Data>>,
 ): SerializersModule = SerializersModule {
-    // Read once, here: a module shares in one way for as long as it is used.
-    val pooled = getBoolean(StormConfig.defaults(), JSON_INSTANCE_POOL, true)
+    // Decided once, here: a module shares in one way for as long as it is used.
+    val pooled = InstancePool.refSlots() > 0
     for (dataType in dataTypes) {
         // A generic type has no serializer of its own to wrap: its serializer depends on its type arguments.
         if (dataType.isAnnotationPresent(Serializable::class.java) && dataType.typeParameters.isEmpty()) {

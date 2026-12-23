@@ -149,14 +149,15 @@ public final class StormConfig {
     public static final String ADVICE_REPEAT_FLOOR = "storm.advice.repeat_floor";
 
     /**
-     * Whether {@code storm-kotlinx-serialization} remembers the instances it read from JSON most recently, so that
-     * a later read of an equal value shares them. Values: {@code true}, {@code false}; with {@code false} every
-     * read holds its own instances. Defaults to {@code true}. A system property only, read when a serializers
+     * The number of unloaded refs that {@code storm-kotlinx-serialization} remembers of the JSON it read most
+     * recently, so that a later read of an equal ref shares its instance. Rounded up to a power of two, at most
+     * {@code 16777216}; {@code 0} remembers nothing, also of loaded refs and records, so that every read holds its
+     * own instances. Defaults to {@code 65536}. A system property only, read once, when the first serializers
      * module is made, which happens without a template configuration.
      *
      * @since 1.17
      */
-    public static final String JSON_INSTANCE_POOL = "storm.json.instance_pool";
+    public static final String JSON_INSTANCE_POOL_SIZE = "storm.json.instance_pool.size";
 
     private static final Set<String> SQL_SHAPING_KEYS = sqlShapingKeysFromDeclarations();
 

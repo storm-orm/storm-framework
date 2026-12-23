@@ -19,7 +19,6 @@ import st.orm.Entity
 import st.orm.PK
 import st.orm.Projection
 import st.orm.Ref
-import st.orm.StormConfig.JSON_INSTANCE_POOL
 import st.orm.core.spi.RefFactory
 import st.orm.serialization.model.VetSpecialty
 import st.orm.serialization.model.VetSpecialtyPK
@@ -323,13 +322,8 @@ internal class SharedRefsTest {
     }
 
     @Test
-    fun `a module made with the instance pool turned off reads its own refs, and shares within one column value`() {
-        System.setProperty(JSON_INSTANCE_POOL, "false")
-        val unpooled = try {
-            Json { serializersModule = StormSerializersModule() }
-        } finally {
-            System.clearProperty(JSON_INSTANCE_POOL)
-        }
+    fun `a module made for a pool of size zero reads its own refs, and shares within one column value`() {
+        val unpooled = withInstancePoolSize(0) { Json { serializersModule = StormSerializersModule() } }
         val text = """[{"id":1,"owner":7},{"id":2,"owner":7},{"id":3,"owner":$betty},{"id":4,"owner":$betty}]"""
         val result = unpooled.decodeFromString(pets, text)
         result[0].owner shouldNotBeSameInstanceAs result[1].owner
@@ -340,7 +334,7 @@ internal class SharedRefsTest {
         val column = sharingInstances { unpooled.decodeFromString(pets, text) }
         column[0].owner shouldBeSameInstanceAs column[1].owner
         column[2].owner shouldBeSameInstanceAs column[3].owner
-        // A module made after the property is gone shares between reads as before.
+        // A module made for a pool that holds refs shares between reads.
         owners(7)[0] shouldBeSameInstanceAs owners(7)[0]
     }
 

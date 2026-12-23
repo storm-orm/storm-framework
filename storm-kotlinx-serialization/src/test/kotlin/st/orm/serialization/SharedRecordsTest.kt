@@ -21,7 +21,6 @@ import st.orm.Data
 import st.orm.Entity
 import st.orm.PK
 import st.orm.Ref
-import st.orm.StormConfig.JSON_INSTANCE_POOL
 import st.orm.core.spi.RefFactory
 import java.net.URLClassLoader
 import java.nio.file.Files
@@ -219,17 +218,14 @@ internal class SharedRecordsTest {
     }
 
     @Test
-    fun `a module made with the instance pool turned off reads its own records, and shares within one column value`() {
-        System.setProperty(JSON_INSTANCE_POOL, "false")
-        val unpooled = try {
+    fun `a module made for a pool of size zero reads its own records, and shares within one column value`() {
+        val unpooled = withInstancePoolSize(0) {
             Json {
                 serializersModule = stormSerializersModule(
                     null,
                     listOf(Country::class.java, City::class.java, Animal::class.java, Owner::class.java),
                 )
             }
-        } finally {
-            System.clearProperty(JSON_INSTANCE_POOL)
         }
         val text = """[{"id":1,"city":$amsterdam,"born":{"@entity":$amsterdam}},{"id":2,"city":$amsterdam,"born":7}]"""
         val result = unpooled.decodeFromString(owners, text)

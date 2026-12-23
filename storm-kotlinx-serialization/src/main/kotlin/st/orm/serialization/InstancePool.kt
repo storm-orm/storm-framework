@@ -23,6 +23,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import st.orm.Data
 import st.orm.Ref
+import st.orm.StormConfig
+import st.orm.StormConfig.JSON_INSTANCE_POOL_SIZE
+import st.orm.core.spi.StormConfigHelper.getInt
 import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicReferenceArray
 
@@ -33,7 +36,8 @@ import java.util.concurrent.atomic.AtomicReferenceArray
  * full the instance that joined first leaves. Repeated values therefore usually share one instance.
  *
  * The tables are of a fixed size, so what they hold does not grow with what is read, and they are held softly, so
- * they go when memory runs short.
+ * they go when memory runs short. The size of the table of detached refs comes from configuration, and a size of
+ * zero means that nothing is held: the pool is then not asked at all.
  *
  * Only instances without state of their own belong here: detached refs, loaded refs and records. A ref made by a
  * ref factory remembers what it fetched and stays out.
@@ -44,8 +48,11 @@ internal object InstancePool {
     /** The slots that one hash names. */
     const val GROUP: Int = 4
 
-    /** The slots of the table of detached refs. A slot is one reference, so the table can be large. */
+    /** The slots of the table of detached refs unless configured. A slot is one reference, so the table can be large. */
     const val REF_SLOTS: Int = 1 shl 16
+
+    /** The most slots the table of detached refs can be configured to have. */
+    const val MAX_REF_SLOTS: Int = 1 shl 24
 
     /** The slots of a table keyed by JSON. A slot of these tables also holds the JSON its instance was read from. */
     const val SOURCE_SLOTS: Int = 1 shl 12
@@ -53,15 +60,37 @@ internal object InstancePool {
     /** The longest JSON, in the form of [sourceText], that is shared; it bounds what one slot holds. */
     const val MAX_SOURCE_LENGTH: Int = 1024
 
-    private val unloadedRefs = Table<Ref<*>>(REF_SLOTS)
+    /** The table of detached refs, or null for a pool that holds nothing. */
+    @Volatile
+    private var unloadedRefs: Table<Ref<*>>? = null
     private val loadedRefs = Table<Entry>(SOURCE_SLOTS)
     private val records = Table<Entry>(SOURCE_SLOTS)
+
+    init {
+        configure()
+    }
+
+    /**
+     * Applies the size from configuration ([StormConfig.defaults], which reads system properties): the slots of
+     * the table of detached refs, rounded up to a power of two between [GROUP] and [MAX_REF_SLOTS], or zero for a
+     * pool that holds nothing. The table starts empty.
+     */
+    fun configure() {
+        val size = getInt(StormConfig.defaults(), JSON_INSTANCE_POOL_SIZE, REF_SLOTS)
+        unloadedRefs = if (size <= 0) null else Table(roundedUp(size.coerceIn(GROUP, MAX_REF_SLOTS)))
+    }
+
+    private fun roundedUp(size: Int): Int = Integer.highestOneBit(size - 1) shl 1
+
+    /** Returns the slots of the table of detached refs; zero for a pool that holds nothing. */
+    fun refSlots(): Int = unloadedRefs?.size ?: 0
 
     /**
      * Returns the detached ref for the given type and id: the one its group holds, or else a new one, which
      * joins the group.
      */
     fun <T : Data> unloadedRef(type: Class<T>, id: Any): Ref<T> {
+        val unloadedRefs = unloadedRefs ?: return Ref.of(type, id)
         val slots = unloadedRefs.slots()
         val first = group(unloadedRefHash(type, id), slots.length())
         for (position in 0 until GROUP) {
@@ -175,7 +204,7 @@ internal object InstancePool {
 
     /** Lets go of every instance, as the memory manager does when memory runs short. */
     fun release() {
-        unloadedRefs.release()
+        unloadedRefs?.release()
         loadedRefs.release()
         records.release()
     }
@@ -190,7 +219,7 @@ internal object InstancePool {
      * threads that join one group at the same time can drop an instance or leave it in two slots, which costs a
      * share and nothing else.
      */
-    private class Table<E : Any>(private val size: Int) {
+    private class Table<E : Any>(val size: Int) {
         @Volatile
         private var slots = SoftReference<AtomicReferenceArray<E>>(null)
 
