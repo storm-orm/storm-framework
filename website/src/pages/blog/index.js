@@ -17,6 +17,14 @@ const DESC =
 // hub reads top to bottom in series order, starting from the origin post.
 const POSTS = [
   {
+    slug: 'the-java-release',
+    date: 'January 1, 2027',
+    tag: 'Release',
+    title: 'ST/ORM 1.17: the Java release',
+    blurb:
+      'ST/ORM started with a Java feature, string templates, and then Java withdrew it. Since then the Java API needed JDK 21 exactly and a preview flag. With 1.17 that is over: Java is supported in full, on JDK 21 and later.',
+  },
+  {
     slug: 'keep-it-simple-search',
     date: 'October 20, 2026',
     tag: 'Feature',
