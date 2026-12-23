@@ -161,7 +161,7 @@ Storm is modular; you add only what your stack uses. Versions come from the BOM,
 | **Kotlin** (any)        | `storm-kotlin` + `storm-core` (runtime) + `storm-metamodel-ksp` (ksp) + `storm-compiler-plugin-2.x` |
 | **Kotlin + Spring Boot** | `storm-kotlin-spring-boot-starter` |
 | **Kotlin + Ktor**       | `storm-kotlin` + `storm-ktor` |
-| **Java 21+**            | `storm-java` + `storm-core` (runtime) + `storm-metamodel-processor` |
+| **Java 21+**            | `storm-java` + `storm-core` (runtime) + `storm-metamodel-processor` + `storm-java-compiler-plugin` |
 | **Java + Spring Boot**  | `storm-spring-boot-starter` |
 | **+ your database**     | one dialect (runtime): `storm-postgresql`, `storm-mysql`, `storm-mariadb`, `storm-oracle`, `storm-mssqlserver`, `storm-sqlite`, `storm-h2` |
 | **+ JSON columns**      | `storm-jackson2`, `storm-jackson3`, or `storm-kotlinx-serialization` |
