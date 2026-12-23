@@ -386,7 +386,7 @@ val pets = json.decodeFromString<List<Pet>>(text)
 - Loaded refs and records are shared per `Json` instance, whose settings decide what the JSON reads as, and only when their JSON is short (up to about 1,000 characters).
 - A type whose loaded refs or records do not repeat is read directly, and checked again later.
 - Refs made by a `RefFactory` are attached: they remember what they fetch. Every read with a ref factory therefore has its own instances. A `@Json` column shares its instances within one column value.
-- Storm remembers about 65,000 unloaded refs. The system property `storm.json.instance_pool.size` changes that number: raise it for values that hold more distinct refs, or set it to `0` to make Storm remember nothing between reads, of loaded refs and records too. Every read then holds its own instances, and only a `@Json` column still shares within one column value. See [Configuration](configuration.md#properties).
+- Storm remembers about 65,000 unloaded refs. The system property `storm.json.instance_pool.size` changes that number: raise it for values that hold more distinct refs, or set it to `0` to make Storm remember nothing between reads, of loaded refs and records too. Every read then holds its own instances. The size is about JSON your code decodes itself, such as a value from a cache: a query and the `@Json` columns it reads share within the result and within one column value, whatever the size is. See [Configuration](configuration.md#properties).
 
 With Jackson, sharing is within one read, and two reads share nothing.
 
