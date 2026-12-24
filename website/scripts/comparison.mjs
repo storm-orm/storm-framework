@@ -1,0 +1,197 @@
+// Writes src/components/benchmarks/comparison.js: the entity models and the queries of the benchmark
+// suite, as the landing page prints them next to each other. The text comes from the files in the
+// storm-benchmarks repository and is not edited, so the lines on the page are the lines written there.
+//
+//   node scripts/comparison.mjs <path to a storm-benchmarks checkout> [commit, HEAD by default]
+//
+// The suite runs Storm from Kotlin. Its Java form comes from the test sources of storm-java
+// (st.orm.tutorial.comparison), where StormQueriesTest runs it. Hibernate, jOOQ, Jimmer and JDBC run
+// from Java. Their Kotlin form comes from the kotlin-forms module of the suite, where a test runs it.
+//
+// The rule for what counts is that of scripts/count_loc.py in the suite: imports, the package,
+// comments and blank lines do not. The @Benchmark annotation is left out for every library alike.
+import {execFileSync} from 'node:child_process';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+
+const [repository, commit = 'HEAD'] = process.argv.slice(2);
+if (!repository) {
+  console.error('Usage: node scripts/comparison.mjs <path to a storm-benchmarks checkout> [commit]');
+  process.exit(1);
+}
+const git = (...args) => execFileSync('git', ['-C', repository, ...args], {encoding: 'utf8'});
+// The committed file, whatever the state of the checkout.
+const committed = (path) => git('show', `${commit}:${path}`);
+const countLines = (source) =>
+  source.split('\n').filter((line) => line.trim() && !line.trim().startsWith('//')).length;
+
+const SUITE = 'https://github.com/storm-orm/storm-benchmarks';
+const FRAMEWORK = 'https://github.com/storm-orm/storm-framework';
+const JAVA_FORM = 'storm-java/src/test/java/st/orm/tutorial/comparison';
+const javaForm = (file) => readFileSync(fileURLToPath(new URL(`../../${JAVA_FORM}/${file}`, import.meta.url)), 'utf8');
+
+const uncommented = (source) =>
+  source.replace(/^[ \t]*\/\*[\s\S]*?\*\/[ \t]*\n/gm, '').replace(/^[ \t]*\/\/.*\n/gm, '');
+function dedent(source) {
+  const lines = source.replace(/\s+$/, '').split('\n');
+  const indent = Math.min(...lines.filter((line) => line.trim()).map((line) => line.match(/^ */)[0].length));
+  return lines.map((line) => line.slice(indent)).join('\n');
+}
+function snippet(source, name) {
+  const match = source.match(new RegExp(`^[ \\t]*// snippet: ${name}\\n([\\s\\S]*?)^[ \\t]*// end$`, 'm'));
+  if (!match) throw new Error(`No snippet named ${name}.`);
+  return dedent(match[1]);
+}
+
+// ---- the entity models ----
+const kotlin = (module, file) => `bench-${module}/src/main/kotlin/st/orm/benchmarks/${module.replace('-', '')}/${file}`;
+const java = (module) => (name) => `bench-${module}/src/main/java/st/orm/benchmarks/${module}/${name}.java`;
+const kotlinForm = (library, name) => `kotlin-forms/src/main/kotlin/st/orm/benchmarks/forms/${library}/${name}.kt`;
+const MODEL_FILES = {
+  storm: [kotlin('storm', 'Entities.kt')],
+  hibernate: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'PetRow'].map(java('hibernate')),
+  // The Lombok form is compiled in the suite and not measured. The row type is the same in both.
+  hibernateLombok: [...['City', 'Owner', 'PetType', 'Pet', 'Visit'].map((name) => java('hibernate')(name).replace('/main/', '/lombok/')),
+    java('hibernate')('PetRow')],
+  exposed: [kotlin('exposed', 'Tables.kt')],
+  exposedDao: [kotlin('exposed-dao', 'Entities.kt')],
+  ktorm: [kotlin('ktorm', 'Tables.kt')],
+  jimmer: ['City', 'Owner', 'PetType', 'Pet', 'Visit'].map(java('jimmer')),
+  hibernateKotlin: [kotlinForm('hibernate', 'Entities')],
+  jimmerKotlin: ['City', 'Owner', 'PetType', 'Pet', 'Visit'].map((name) => kotlinForm('jimmer', name)),
+};
+// The suite counts a shape made for one workload with the queries, not with the model. So does the
+// page: it is taken out of the model, with a comment in its place, and printed with that query.
+const QUERY_SHAPE = /@DbTable\("owner"\)\n[\s\S]*?\n\) : Entity<Long>\n/;
+const QUERY_SHAPE_NOTE = '// OwnerCityRef: made for one workload, counted with its queries\n';
+
+const link = (site, path) => ({
+  file: path.split('/').pop() + (/\.\w+$/.test(path) ? '' : '/'),
+  language: path.includes('/java/') ? 'java' : 'kotlin',
+  href: `${site}/${/\.\w+$/.test(path) ? 'blob' : 'tree'}/main/${path}`,
+});
+function model(library, path) {
+  let source = uncommented(committed(path));
+  if (library === 'storm') {
+    if (!QUERY_SHAPE.test(source)) throw new Error('The query shape of Storm is not where it was.');
+    source = source.replace(QUERY_SHAPE, QUERY_SHAPE_NOTE);
+  }
+  return source.replace(/^(package|import) .*\n/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+const MODELS = Object.fromEntries(Object.entries(MODEL_FILES).map(([library, files]) => [library, {
+  ...link(SUITE, files.length === 1 ? files[0] : files[0].replace(/\/[^/]+$/, '')),
+  source: files.map((path) => model(library, path)).join('\n\n'),
+}]));
+MODELS.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/Entities.java`), source: snippet(javaForm('Entities.java'), 'model')};
+
+// ---- the queries ----
+const WORKLOADS = ['singleRowById', 'joinWithMapping', 'projection', 'dynamic', 'keyset', 'objectGraph',
+  'updateById', 'batchInsert', 'multiStatement', 'graphInsert'];
+const query = (library, language, name) => {
+  const module = {exposedDao: 'exposed-dao'}[library] ?? library;
+  const extension = language === 'java' ? 'java' : 'kt';
+  return `bench-${module}/src/jmh/${language}/st/orm/benchmarks/${module.replace('-', '')}/${name}Benchmark.${extension}`;
+};
+const QUERY_FILES = {
+  storm: query('storm', 'kotlin', 'Storm'),
+  hibernate: query('hibernate', 'java', 'Hibernate'),
+  jooq: query('jooq', 'java', 'Jooq'),
+  exposed: query('exposed', 'kotlin', 'Exposed'),
+  exposedDao: query('exposedDao', 'kotlin', 'ExposedDao'),
+  ktorm: query('ktorm', 'kotlin', 'Ktorm'),
+  jimmer: query('jimmer', 'java', 'Jimmer'),
+  jdbc: query('jdbc', 'java', 'Jdbc'),
+  hibernateKotlin: kotlinForm('hibernate', 'HibernateQueries'),
+  jooqKotlin: kotlinForm('jooq', 'JooqQueries'),
+  jimmerKotlin: kotlinForm('jimmer', 'JimmerQueries'),
+  jdbcKotlin: kotlinForm('jdbc', 'JdbcQueries'),
+};
+
+// The members of a workload class, each from its first line to the line that closes it. A member is
+// indented by four spaces and ends at the next line indented by as much, or by less, that is not the
+// tail of its own signature or body.
+function members(source) {
+  const result = new Map();
+  const lines = uncommented(source).split('\n');
+  for (let start = 0; start < lines.length; start++) {
+    const name = lines[start].match(/^ {4}(?! )(?!@|\}|\))[^=]*?(?:\b([A-Za-z]\w*)\((?!\))|\b([A-Za-z]\w*)\(\)|interface ([A-Z]\w*)|static final .*?\b([A-Z][A-Z_]+) =|private val (\w+) =)/);
+    if (!name) continue;
+    let end = start, depth = 0, opened = false;
+    for (; end < lines.length; end++) {
+      // Text blocks and strings can hold brackets of their own.
+      const code = lines[end].replace(/"(?:[^"\\]|\\.)*"/g, '""');
+      for (const character of code) {
+        if ('({'.includes(character)) depth++;
+        if (')}'.includes(character)) depth--;
+        if (character === '{') opened = true;
+      }
+      // A body in braces, or a Kotlin function that is one expression.
+      opened ||= /\)[^()]* =(?: \S|$)/.test(code);
+      // An expression can go on in a chain of calls on the lines below it.
+      if (depth === 0 && (opened || /;\s*$/.test(code)) && !/^ {5}/.test(lines[end + 1] ?? '')) break;
+    }
+    const text = lines.slice(start, end + 1).join('\n');
+    const key = name[1] ?? name[2] ?? name[3] ?? name[4] ?? name[5];
+    const receiver = lines[start].match(/fun (?:<[^>]*> )?([\w<>]+)\.\w+\(/)?.[1];
+    // A benchmark method hands its parameters to the query of the same name, which stands under it.
+    if (!result.has(key) || WORKLOADS.includes(key)) result.set(receiver ? `${receiver}.${key}` : key, dedent(text));
+    start = end;
+  }
+  return result;
+}
+
+// The methods a query calls in its own class, and those that they call. They are printed under the
+// query and counted apart, because more than one query uses them.
+function helpersOf(name, all) {
+  const found = [];
+  const visit = (text) => {
+    for (const [key, source] of all) {
+      const simple = key.split('.').pop();
+      if (key === name || WORKLOADS.includes(simple) || found.includes(key)) continue;
+      if (new RegExp(`\\b${simple}\\b`).test(text)) { found.push(key); visit(source); }
+    }
+  };
+  visit(all.get(name));
+  return [...all.keys()].filter((key) => found.includes(key));
+}
+
+const QUERIES = {};
+const HELPER_LINES = {};
+for (const [library, path] of Object.entries(QUERY_FILES)) {
+  const all = members(committed(path));
+  const shared = new Set();
+  QUERIES[library] = {...link(SUITE, path), sources: Object.fromEntries(WORKLOADS.map((name) => {
+    if (!all.has(name)) throw new Error(`${library} has no ${name}.`);
+    const helpers = helpersOf(name, all);
+    helpers.forEach((key) => shared.add(key));
+    let source = all.get(name);
+    if (library === 'storm' && name === 'updateById') {
+      source += '\n\n' + uncommented(committed(MODEL_FILES.storm[0])).match(QUERY_SHAPE)[0].trim();
+    }
+    return [name, helpers.length ? [source, helpers.map((key) => all.get(key)).join('\n\n')] : [source]];
+  }))};
+  HELPER_LINES[library] = [...shared].reduce((sum, key) => sum + countLines(all.get(key)), 0);
+}
+const javaQueries = javaForm('StormQueries.java');
+QUERIES.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/StormQueries.java`), sources: Object.fromEntries(WORKLOADS.map((name) =>
+  [name, [name === 'updateById'
+    ? `${snippet(javaQueries, name)}\n\n${snippet(javaForm('Entities.java'), 'ownerCityRef')}` : snippet(javaQueries, name)]]))};
+// All ten, with a method that more than one of them uses counted once.
+for (const [library, queries] of Object.entries(QUERIES)) {
+  queries.total = Object.values(queries.sources).reduce((sum, [source]) => sum + countLines(source), 0) + (HELPER_LINES[library] ?? 0);
+}
+
+const out = fileURLToPath(new URL('../src/components/benchmarks/comparison.js', import.meta.url));
+writeFileSync(out, `// Written by scripts/comparison.mjs from the storm-benchmarks repository. Do not edit.\n` +
+  `export const MODELS = ${JSON.stringify(MODELS, null, 2)};\n\n` +
+  `// Per query its own text and, where it has any, the methods it shares with other queries.\n` +
+  `export const QUERIES = ${JSON.stringify(QUERIES, null, 2)};\n\n` +
+  `// The numbered lines: blank lines and comments do not count.\n` +
+  `export const countLines = (source) =>\n` +
+  `  source.split('\\n').filter((line) => line.trim() && !line.trim().startsWith('//')).length;\n`);
+
+const count = (queries, name) => queries.sources[name].map(countLines).join('+');
+console.log(['', 'model', ...WORKLOADS, 'total'].join('\t'));
+for (const [library, queries] of Object.entries(QUERIES)) {
+  console.log([library, MODELS[library] ? countLines(MODELS[library].source) : '-', ...WORKLOADS.map((name) => count(queries, name)), queries.total].join('\t'));
+}

@@ -1,22 +1,33 @@
 import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
 import {stormFieldHtml, useStormField} from '../components/storm/stormField';
+import {comparisonCss, libraryTabs, modelsHtml, queriesHtml, VS_DEFAULT, wireComparison} from '../components/benchmarks/comparisonView';
 import {TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles} from '../components/tutorial/tutorialTheme';
 
 // The comparison page at /comparison, in the landing/tutorial style. A
-// scannable, code-light companion to the in-depth docs/comparison.md: a
-// decision matrix plus a compact card per framework, each linking to the full
-// docs pairing. Jimmer has a card but no matrix column: the matrix stays at
+// scannable companion to the in-depth docs/comparison.md: a decision matrix,
+// the five tables and ten queries of the benchmark suite in Storm and in the
+// library a visitor picks, and a compact card per framework, each linking to
+// the full docs pairing. Jimmer has a card but no matrix column: the matrix stays at
 // the mainstream decision set for readability, while the card and its docs
 // pairing cover the closest peer in the place that can express the real
 // difference (conciseness). Kept fair per the project's competitor-copy rule:
 // only differences that are real and that the rival does not already cover
 // are called out.
 
+const CSS = `
+  ${TUT_CSS}
+  ${comparisonCss('.storm-tut')}
+  .storm-tut .sidebyside{max-width:1080px;margin:0 auto;padding:14px 24px 0;scroll-margin-top:58px}
+  .storm-tut .sidebyside .vs-chips + .models{margin-top:40px}
+  .storm-tut .sidebyside h2{font-family:inherit;font-size:25px;line-height:inherit;letter-spacing:-.015em;font-weight:700;text-transform:none}
+  .storm-tut .sidebyside button:focus-visible,.storm-tut .sidebyside select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+`;
+
 const TITLE = 'Comparison · ST/ORM vs JPA, jOOQ, Exposed, Jimmer';
 const DESC =
   'How Storm compares to Hibernate/JPA, Spring Data, jOOQ, Exposed, Ktorm, ' +
-  'MyBatis, and Jimmer. A decision matrix plus a short, fair take on each, with ' +
+  'MyBatis, and Jimmer. A decision matrix, the same tables and queries side by side in code, and a short take on each, with ' +
   'links to the full comparison.';
 
 // One card per framework, in the same order and format for all of them.
@@ -70,6 +81,7 @@ function buildBody() {
   // rather than squeeze. The wrapper is the scroller and carries the card
   // chrome; it is focusable and labelled, because a scrollable region a
   // keyboard cannot reach is a region a keyboard user cannot read.
+  // The line counts are those of the five entities in the side-by-side below.
   const matrix = `
 <div class="cmp-scroll" tabindex="0" role="region" aria-label="Framework comparison matrix">
 <table class="cmp cmp-brand">
@@ -77,7 +89,7 @@ function buildBody() {
     <th>Feature</th><th>Storm</th><th>JPA / Hibernate</th><th>jOOQ</th><th>Exposed</th><th>Ktorm</th>
   </tr></thead>
   <tbody>
-    <tr><td>Entity model</td><td>Immutable data class (~5 lines)</td><td>Mutable class (~30, ~10 with Lombok)</td><td>Generated from schema</td><td>DSL table object (+ optional DAO)</td><td>Mutable interface (+ DSL table)</td></tr>
+    <tr><td>Entity model</td><td>Immutable data class (4 to 8 lines)</td><td>Mutable class (10 to 36 lines in Java, 8 to 16 in Kotlin)</td><td>Generated from schema</td><td>DSL table object (+ optional DAO)</td><td>Mutable interface (+ DSL table)</td></tr>
     <tr><td>Immutable entities</td><td>Yes</td><td>No</td><td>Yes</td><td>DSL only</td><td>No</td></tr>
     <tr><td>Type-safe queries</td><td>Yes</td><td>Criteria API</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
     <tr><td>N+1 handling</td><td>Single-query entity graph</td><td>Common pitfall</td><td>Manual</td><td>Manual joins (DSL) · eager-load (DAO)</td><td>Manual</td></tr>
@@ -107,9 +119,17 @@ ${navHtml('comparison')}
   <h2>At a glance</h2>
   <p>Decision-relevant differences across the most common choices. This page compares the designs; the measured numbers, on identical workloads, live on the <a class="tlink" href="/benchmarks">benchmarks page</a>.</p>
   ${matrix}
+</div>
 
+<div class="sidebyside" id="side-by-side">
+  <div class="vs-chips" role="group" aria-labelledby="vs-label"><span class="vs-label label" id="vs-label">Storm next to</span>${libraryTabs(VS_DEFAULT)}</div>
+  ${modelsHtml(VS_DEFAULT)}
+  ${queriesHtml(VS_DEFAULT)}
+</div>
+
+<div class="art art-wide">
   <h2>When an agent writes the code</h2>
-  <p>Three rows above matter most once a coding agent writes the code: <b>Entity model</b>, <b>Session state</b> and <b>Query across relations</b>. With one definition per table and no session, what the agent reads is what runs, and one-line queries leave it fewer joins and mappings to get wrong. Setting an agent up is one command, covered in the <a class="tlink" href="/docs/ai">agentic coding guide</a>.</p>
+  <p>Three rows of the table matter most once a coding agent writes the code: <b>Entity model</b>, <b>Session state</b> and <b>Query across relations</b>. With one definition per table and no session, what the agent reads is what runs, and one-line queries leave it fewer joins and mappings to get wrong. Setting an agent up is one command, covered in the <a class="tlink" href="/docs/ai">agentic coding guide</a>.</p>
 
   <h2>Framework by framework</h2>
   <p>A short take on each, including where the other framework is the better call. Every entry links to the full pairing in the docs, with feature tables and code.</p>
@@ -136,6 +156,7 @@ ${FOOT_HTML}
 export default function Comparison() {
   useStormField();
   useEffect(() => wireSqlToggles(), []);
+  useEffect(() => wireComparison(), []);
   const url = 'https://orm.st/comparison';
   return (
     <>
@@ -156,7 +177,7 @@ export default function Comparison() {
           rel="stylesheet"
         />
       </Head>
-      <style dangerouslySetInnerHTML={{__html: TUT_CSS}} />
+      <style dangerouslySetInnerHTML={{__html: CSS}} />
       <div className="storm-tut" dangerouslySetInnerHTML={{__html: buildBody()}} />
     </>
   );

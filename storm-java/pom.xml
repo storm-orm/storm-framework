@@ -73,6 +73,7 @@
                         --add-opens storm.java/st.orm.tutorial.advice=storm.core
                         --add-opens storm.java/st.orm.tutorial.auditing=storm.core
                         --add-opens storm.java/st.orm.tutorial.collections=storm.core
+                        --add-opens storm.java/st.orm.tutorial.comparison=storm.core
                         --add-opens storm.java/st.orm.tutorial.graphs=storm.core
                         --add-opens storm.java/st.orm.tutorial.json=storm.core
                         --add-opens storm.java/st.orm.tutorial.locking=storm.core
