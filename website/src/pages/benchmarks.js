@@ -1484,8 +1484,7 @@ const BM_CSS = `
   .bm-note{margin:10px 0 0;color:var(--faint);font-size:12px}
   .bm-card:not(.bm-loc) .bm-note{font-size:10.5px}
   .bm-mark{color:var(--faint);font-size:9px;margin-left:2px}
-  .bm-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:0 32px;margin:30px 0 6px;border-top:1px solid var(--border)}
-  @media(max-width:1180px){.bm-stats{grid-template-columns:repeat(2,1fr)}}
+  .bm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:0 40px;margin:30px 0 6px;border-top:1px solid var(--border)}
   @media(max-width:900px){.bm-stats{grid-template-columns:1fr}}
   .bm-stat{padding:16px 0 0}
   .bm-stat b{display:block;font-family:var(--display);font-size:38px;font-weight:900;line-height:1;text-transform:uppercase;margin-bottom:6px}
@@ -1600,14 +1599,13 @@ ${navHtml('benchmarks')}
 
 <div class="pagehero">
   <h1>Concise <span class="ol">by design.</span><br><span class="grad">Fast <span class="ol">by default.</span></span></h1>
-  <p class="dek">Across twelve workloads Storm runs 11% behind hand-written JDBC on average. The next closest framework runs 24% behind. Storm is in the leading group on ten of the twelve workloads, and it needs the fewest lines of code for the same work.</p>
+  <p class="dek">Across twelve workloads Storm adds less than half the overhead of the next closest framework: 11% over hand-written JDBC on average, against 24%. Storm is in the leading group on ten of the twelve workloads, and it needs the fewest lines of code for the same work.</p>
   <p class="dek">Eight implementations run against the same database with identical schema, data, and transaction boundaries. Every result includes a real TCP round trip, and the source behind every number is open for inspection.</p>
   <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.17.0 · measured 2026-12-24</p>
 
   <div class="bm-stats">
-    <div class="bm-stat"><b>11%</b><span>average time over hand-written JDBC across the twelve workloads. The next closest framework averages 24%.</span></div>
+    <div class="bm-stat"><b>2x</b><span>less overhead than the next closest framework. Storm averages 11% over hand-written JDBC across the twelve workloads, the next closest 24%.</span></div>
     <div class="bm-stat"><b>10 <span class="ol">of 12</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than four.</span></div>
-    <div class="bm-stat"><b>35%</b><span>over hand-written JDBC on Storm's most expensive workload. Every other framework has a workload that costs 89% or more.</span></div>
     <div class="bm-stat"><b>111 <span class="ol">lines</span></b><span>of query code for all twelve workloads, the fewest of the eight implementations. The next needs 125.</span></div>
   </div>
   ${stormFieldHtml('benchmarks')}
