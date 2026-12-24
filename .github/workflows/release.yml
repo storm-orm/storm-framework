@@ -275,10 +275,11 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
 
-      # These build files pin the st.orm Gradle plugin version; the Storm artifacts
+      # The Gradle build files pin the st.orm plugin version; the Storm artifacts
       # themselves are managed by the plugin's BOM, so only that coordinate needs
-      # bumping. Toolchain versions (Kotlin, Ktor, Spring Boot) track their own
-      # upstreams and are left untouched. RELEASE_TOKEN must have write access to
+      # bumping. The Maven template pins the version in its storm.version property.
+      # Toolchain versions (Kotlin, Ktor, Spring Boot) track their own upstreams and
+      # are left untouched. RELEASE_TOKEN must have write access to
       # each storm-orm repository listed below, starter templates included.
       - name: Bump the st.orm plugin version in each template and example
         # The repos are a post-release convenience: by the time this job runs
@@ -299,10 +300,15 @@ jobs:
             git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/storm-orm/${repo}.git" "$repo" || return 1
             # Replace the whole quoted version so any -SNAPSHOT/-rc suffix is dropped
             # and the template pins the exact release.
-            sed -i -E "s/(id\(\"st\.orm\"\) version \")[^\"]*(\")/\1${V}\2/g" "$repo/build.gradle.kts" || return 1
-            # Same guard as the README sync: a template whose plugin line drifts
-            # from the pattern would otherwise silently stay on the old release.
-            grep -q "id(\"st.orm\") version \"${V}\"" "$repo/build.gradle.kts" || return 1
+            # The grep is the same guard as the README sync: a template whose version
+            # line drifts from the pattern would otherwise silently stay on the old release.
+            if [ -f "$repo/pom.xml" ]; then
+              sed -i -E "s#(<storm\.version>)[^<]*(</storm\.version>)#\1${V}\2#" "$repo/pom.xml" || return 1
+              grep -q "<storm.version>${V}</storm.version>" "$repo/pom.xml" || return 1
+            else
+              sed -i -E "s/(id\(\"st\.orm\"\) version \")[^\"]*(\")/\1${V}\2/g" "$repo/build.gradle.kts" || return 1
+              grep -q "id(\"st.orm\") version \"${V}\"" "$repo/build.gradle.kts" || return 1
+            fi
             git -C "$repo" config user.name "github-actions[bot]" || return 1
             git -C "$repo" config user.email "github-actions[bot]@users.noreply.github.com" || return 1
             if git -C "$repo" diff --quiet; then
@@ -319,13 +325,15 @@ jobs:
             storm-template-kotlin-ktor \
             storm-template-kotlin-spring-boot \
             storm-template-java-spring-boot \
+            storm-template-java-spring-boot-maven \
             storm-example-java-spring-boot-4 \
+            storm-example-java-spring-boot-4-graalvm \
             storm-example-kotlin-spring-boot-4 \
             storm-example-kotlin-spring-boot-4-graalvm \
             storm-example-kotlin-ktor \
             storm-example-kotlin-ktor-graalvm; do
             if ! sync_repo "$repo"; then
-              echo "::warning::Failed to sync ${repo} to ${V}. Bump build.gradle.kts there manually or re-run this job."
+              echo "::warning::Failed to sync ${repo} to ${V}. Bump the version there manually or re-run this job."
               FAILED+=("$repo")
             fi
           done
