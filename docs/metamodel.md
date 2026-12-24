@@ -124,13 +124,13 @@ val users = orm.entity(User::class)
 // Type-safe field reference
 List<User> users = orm.entity(User.class)
     .select()
-    .where(User_.email, email)
+    .where(User_.email, EQUALS, email)
     .getResultList();
 
 // Type-safe access to nested fields throughout the entire entity graph
 List<User> users = orm.entity(User.class)
     .select()
-    .where(User_.city.country.code, "US")
+    .where(User_.city.country.code, EQUALS, "US")
     .getResultList();
 ```
 
@@ -562,7 +562,7 @@ record UserProfile(@PK Integer id,
 ) implements Entity<Integer> {}
 
 Optional<UserProfile> profile = profiles.findBy(UserProfile_.user, Ref.of(User.class, userId));
-List<UserProfile> inCity = profiles.findAll(where(UserProfile_.user.city, city));
+List<UserProfile> inCity = profiles.findAll(where(UserProfile_.user.city, EQUALS, city));
 ```
 
 </TabItem>

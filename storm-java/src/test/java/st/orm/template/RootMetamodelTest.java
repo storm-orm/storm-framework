@@ -72,11 +72,11 @@ public class RootMetamodelTest {
     @Test
     public void recordsAndRefsCompareThePrimaryKey() {
         var pets = orm.entity(Pet.class);
-        assertEquals(List.of(4), ids(pets.select().where(PET, pets.getById(4)).getResultList()));
-        assertEquals(List.of(5, 6), ids(pets.select().where(PET, pets(5, 6)).getResultList()));
-        assertEquals(List.of(9), ids(pets.select().where(PET, Ref.of(Pet.class, 9)).getResultList()));
+        assertEquals(List.of(4), ids(pets.select().where(PET, EQUALS, pets.getById(4)).getResultList()));
+        assertEquals(List.of(5, 6), ids(pets.select().where(PET, IN, pets(5, 6)).getResultList()));
+        assertEquals(List.of(9), ids(pets.select().whereRef(PET, EQUALS, Ref.of(Pet.class, 9)).getResultList()));
         assertEquals(List.of(2, 7), ids(pets.select()
-                .whereRef(PET, List.of(Ref.of(Pet.class, 2), Ref.of(Pet.class, 7))).getResultList()));
+                .whereRef(PET, IN, List.of(Ref.of(Pet.class, 2), Ref.of(Pet.class, 7))).getResultList()));
     }
 
     @Test

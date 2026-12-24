@@ -110,14 +110,32 @@ public interface PredicateBuilderFactory {
      * @param <T> the type of the record
      * @param <R> the type of the result
      * @param <ID> the type of the ID
-     * @param <V> the type of the values
      * @return a new instance of {@link PredicateBuilder}
      */
-    static <T extends Data, R, ID, V> PredicateBuilder<T, R, ID> createWithId(
-            Metamodel<?, V> path,
+    static <T extends Data, R, ID> PredicateBuilder<T, R, ID> createWithId(
+            Metamodel<?, ?> path,
             Operator operator,
-            Iterable<V> o) {
+            Iterable<?> o) {
         return new PredicateBuilderImpl<>(wrap(new ObjectExpression(path, operator, o)));
+    }
+
+    /**
+     * Creates a predicate comparing the column at a path with the column at another path of the query, with an ID.
+     *
+     * @param path the path to the column on the left of the operator.
+     * @param operator the operator.
+     * @param other the path to the column on the right of the operator.
+     * @param <T> the type of the record.
+     * @param <R> the type of the result.
+     * @param <ID> the type of the ID.
+     * @return the predicate.
+     * @since 1.17
+     */
+    static <T extends Data, R, ID> PredicateBuilder<T, R, ID> compareWithId(
+            Metamodel<?, ?> path,
+            Operator operator,
+            Metamodel<?, ?> other) {
+        return new PredicateBuilderImpl<>(wrap(new PathExpression(path, operator, other)));
     }
 
     /**

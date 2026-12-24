@@ -266,7 +266,7 @@ public interface UserRepository extends EntityRepository<User, Integer> {
 
     default Optional<User> findByEmail(String email) {
         return select()
-            .where(User_.email, email)
+            .where(User_.email, EQUALS, email)
             .getOptionalResult();
     }
 }

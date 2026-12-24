@@ -306,7 +306,7 @@ val count = ownerViews.selectCount()
 ```java
 // Filter by field value
 List<OwnerView> owners = ownerViews.select()
-    .where(OwnerView_.lastName, "Smith")
+    .where(OwnerView_.lastName, EQUALS, "Smith")
     .getResultList();
 
 // Filter with comparison operators
@@ -316,7 +316,7 @@ List<VisitView> recentVisits = orm.projection(VisitView.class).select()
 
 // Filter by nested foreign key
 List<PetView> ownerPets = orm.projection(PetView.class).select()
-    .where(PetView_.owner.id, 1)
+    .where(PetView_.owner.id, EQUALS, 1)
     .getResultList();
 ```
 

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IN;
 import static st.orm.core.template.TemplateString.raw;
 
 import java.util.ArrayList;
@@ -287,7 +288,7 @@ public class RefGraphTraversalIntegrationTest {
         assertFalse(sql.contains("join owner"), sql);
         // The reference itself resolves to that same column.
         List<Integer> viaRef = orm.entity(PetOwnerRef.class).select()
-                .whereRef(Metamodel.of(PetOwnerRef.class, "owner"), List.of(Ref.of(Owner.class, 1)))
+                .whereRef(Metamodel.of(PetOwnerRef.class, "owner"), IN, List.of(Ref.of(Owner.class, 1)))
                 .getResultList().stream().map(PetOwnerRef::id).sorted().toList();
         assertFalse(ids.isEmpty());
         assertEquals(viaRef, ids);
@@ -398,7 +399,7 @@ public class RefGraphTraversalIntegrationTest {
         // The reference itself is the foreign key column, so it stays usable: only navigation past it is rejected.
         Metamodel<SelfRefNode, SelfRefNode> parent = Metamodel.of(SelfRefNode.class, "parent");
         List<Integer> ids = orm.entity(SelfRefNode.class).select()
-                .whereRef(parent, List.of(Ref.of(SelfRefNode.class, 1)))
+                .whereRef(parent, IN, List.of(Ref.of(SelfRefNode.class, 1)))
                 .getResultList().stream().map(SelfRefNode::id).sorted().toList();
         assertEquals(List.of(2), ids);
     }

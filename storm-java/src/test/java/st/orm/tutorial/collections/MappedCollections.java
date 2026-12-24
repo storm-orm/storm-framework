@@ -1,5 +1,7 @@
 package st.orm.tutorial.collections;
 
+import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IN;
 import static st.orm.template.Predicates.where;
 
 import java.util.List;
@@ -42,7 +44,7 @@ class MappedCollections {
     void oneToMany(ORMTemplate orm, Owner owner) {
         // snippet: one-to-many-use
         // The "collection" is a query: one line, loaded when you ask
-        var pets = orm.entity(Pet.class).findAll(where(Pet_.owner, owner));
+        var pets = orm.entity(Pet.class).findAll(where(Pet_.owner, EQUALS, owner));
         // end
     }
 
@@ -50,14 +52,14 @@ class MappedCollections {
         // snippet: compose
         // The association is a query, so it takes an order and a limit
         var firstTen = orm.entity(Pet.class).select()
-            .where(Pet_.owner, owner)
+            .where(Pet_.owner, EQUALS, owner)
             .orderBy(Pet_.name)
             .limit(10)
             .getResultList();
 
         // The pets of many owners in one query, grouped per owner
         Map<Owner, List<Pet>> petsByOwner = orm.entity(Pet.class).select()
-            .where(Pet_.owner, owners)
+            .where(Pet_.owner, IN, owners)
             .getResultGroupedBy(Pet_.owner);
         // end
     }
@@ -65,13 +67,13 @@ class MappedCollections {
     void manyToMany(ORMTemplate orm, User user) {
         // snippet: many-to-many-use
         // Roles of a user, through the join entity ...
-        var roles = orm.entity(UserRole.class).findAll(where(UserRole_.user, user))
+        var roles = orm.entity(UserRole.class).findAll(where(UserRole_.user, EQUALS, user))
             .stream().map(UserRole::role).toList();
 
         // ... or Role filtered by the join table, which adds no rows
         var sameRoles = orm.entity(Role.class).select()
             .semiJoin(UserRole.class).on(Role.class)
-            .where(UserRole_.user, user)
+            .where(UserRole_.user, EQUALS, user)
             .getResultList();
         // end
     }

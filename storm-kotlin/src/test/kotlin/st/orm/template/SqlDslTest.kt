@@ -124,7 +124,7 @@ internal open class SqlDslTest(
         val cityRepository = orm.entity(City::class)
         val namePath = metamodel<City, String>(cityRepository.model, "name")
         val cities = cityRepository.select {
-            where(namePath, IN, listOf("Madison", "Monona"))
+            where(namePath inList listOf("Madison", "Monona"))
         }.resultList
         cities shouldHaveSize 2
     }
@@ -136,7 +136,7 @@ internal open class SqlDslTest(
         val ownerRepository = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(ownerRepository.model, "city_id")
         val selectedCities = cityRepository.select().resultList.filter { it.id in listOf(2, 5) }
-        val owners = ownerRepository.select { where(cityPath, selectedCities) }.resultList
+        val owners = ownerRepository.select { where(cityPath inList selectedCities) }.resultList
         owners shouldHaveSize 6
     }
 
@@ -146,7 +146,7 @@ internal open class SqlDslTest(
         val ownerRepository = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(ownerRepository.model, "city_id")
         val cityRefs = listOf(Ref.of(City::class.java, 2), Ref.of(City::class.java, 5))
-        val owners = ownerRepository.select { whereRef(cityPath, cityRefs) }.resultList
+        val owners = ownerRepository.select { where(cityPath inRefs cityRefs) }.resultList
         owners shouldHaveSize 6
     }
 
@@ -467,7 +467,7 @@ internal open class SqlDslTest(
     fun `select entities with where path operator and values in the block`() {
         val namePath = metamodel<City, String>(orm.model(City::class), "name")
         val cities = orm.entity(City::class).select {
-            where(namePath, IN, "Madison", "Monona")
+            where(namePath inList listOf("Madison", "Monona"))
             orderBy(namePath)
         }.resultList
         cities.map { it.name } shouldBe listOf("Madison", "Monona")
@@ -478,7 +478,7 @@ internal open class SqlDslTest(
         // The record identifies the row by its key. data.sql: city 2 (Madison) has four owners.
         val cityPath = metamodel<Owner, City>(orm.model(Owner::class), "city_id")
         val owners = orm.entity(Owner::class).select {
-            where(cityPath, City(id = 2, name = "Madison"))
+            where(cityPath eq City(id = 2, name = "Madison"))
         }.resultList
         owners shouldHaveSize 4
     }
@@ -487,7 +487,7 @@ internal open class SqlDslTest(
     fun `select entities with where path and ref in the block`() {
         val cityPath = metamodel<Owner, City>(orm.model(Owner::class), "city_id")
         val owners = orm.entity(Owner::class).select {
-            where(cityPath, Ref.of(City::class.java, 2))
+            where(cityPath eq Ref.of(City::class.java, 2))
         }.resultList
         owners shouldHaveSize 4
     }
@@ -592,7 +592,7 @@ internal open class SqlDslTest(
         val namePath = metamodel<City, String>(orm.model(City::class), "name")
         val cities = orm.entity(City::class).select {
             groupBy(idPath, namePath)
-            having(namePath, IN, "Madison", "Monona")
+            having(namePath inList listOf("Madison", "Monona"))
             orderBy(namePath)
         }.resultList
         cities.map { it.name } shouldBe listOf("Madison", "Monona")

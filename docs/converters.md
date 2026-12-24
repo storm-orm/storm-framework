@@ -37,7 +37,7 @@ The type parameters are:
 
 Both methods receive a possibly-null value and may return null. This allows converters to handle nullable columns naturally.
 
-`toDatabase` runs on the entity's value when it is written, and on a value a query compares the field with or sets it to, `where(Product_.price, money)` or `update().set(Product_.price, money)`, so the database compares the converted value. A value given in the database type, such as the `BigDecimal` a `Money` is stored as, passes through as the stored value.
+`toDatabase` runs on the entity's value when it is written, and on a value a query compares the field with or sets it to, `where(Product_.price, EQUALS, money)` or `update().set(Product_.price, money)`, so the database compares the converted value. A value given in the database type, such as the `BigDecimal` a `Money` is stored as, passes through as the stored value.
 
 ### Requirements
 

@@ -160,14 +160,14 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testSelectByFk() {
         // Owner 1 (Betty Davis) has exactly 1 pet: Leo (id=1).
         var owner = ORMTemplate.of(dataSource).entity(Owner.class).getById(1);
-        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, owner).getResultCount());
+        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, EQUALS, owner).getResultCount());
     }
 
     @Test
     public void testSelectByFkNested() {
         // Owner 1 (Betty Davis) has 1 pet (Leo, id=1). Leo has 2 visits (ids 4, 8).
         var owner = ORMTemplate.of(dataSource).entity(Owner.class).getById(1);
-        assertEquals(2, ORMTemplate.of(dataSource).entity(Visit.class).select().where(Visit_.pet.owner, owner).getResultCount());
+        assertEquals(2, ORMTemplate.of(dataSource).entity(Visit.class).select().where(Visit_.pet.owner, EQUALS, owner).getResultCount());
     }
 
     @Test
@@ -241,7 +241,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     @Test
     public void testSelectByColumnRef() {
         // Owner 1 (Betty Davis) has exactly 1 pet: Leo (id=1).
-        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().where(Pet_.owner, Ref.of(Owner.class, 1)).getResultCount());
+        assertEquals(1, ORMTemplate.of(dataSource).entity(Pet.class).select().whereRef(Pet_.owner, EQUALS, Ref.of(Owner.class, 1)).getResultCount());
     }
 
     @Test
@@ -947,7 +947,7 @@ public class RepositoryPreparedStatementIntegrationTest {
         AtomicReference<Sql> sql = new AtomicReference<>();
         observe(sql::setPlain, () -> {
             relaxed(ORMTemplate.of(dataSource).entity(VisitWithTwoPetsOneRef.class).select())
-                    .where(it -> it.where(PetOwnerRef_.owner, owner)).getResultList();
+                    .where(it -> it.where(PetOwnerRef_.owner, EQUALS, owner)).getResultList();
         });
         assertEquals(expectedSql, sql.getPlain().statement());
     }
@@ -1123,17 +1123,9 @@ public class RepositoryPreparedStatementIntegrationTest {
     }
 
     @Test
-    public void testSelectWithInlinePathEqualsMultiArgument() {
-        var e = assertThrows(PersistenceException.class, () -> {
-            ORMTemplate.of(dataSource).entity(Owner.class).select().where(Owner_.address.city.name, EQUALS, "Madison", "Monona").getResultList();
-        });
-        assertInstanceOf(SqlTemplateException.class, e.getCause());
-    }
-
-    @Test
     public void testSelectWithInlinePathInMultiArgument() {
         // data.sql: Madison (city_id=2) has 4 owners, Monona (city_id=5) has 2 owners = 6 total.
-        var list = ORMTemplate.of(dataSource).entity(Owner.class).select().where(Owner_.address.city.name, IN, "Madison", "Monona").getResultList();
+        var list = ORMTemplate.of(dataSource).entity(Owner.class).select().where(Owner_.address.city.name, IN, List.of("Madison", "Monona")).getResultList();
         assertEquals(6, list.size());
     }
 
@@ -1925,7 +1917,7 @@ public class RepositoryPreparedStatementIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var repository = orm.entity(VisitWithCompoundFK.class);
         var vetSpecialty = orm.entity(VetSpecialty.class).getById(new VetSpecialtyPK(3, 2));
-        var visit = repository.select().where(VisitWithCompoundFK_.vetSpecialty, vetSpecialty).getSingleResult();
+        var visit = repository.select().where(VisitWithCompoundFK_.vetSpecialty, EQUALS, vetSpecialty).getSingleResult();
         assertEquals(3, visit.vetSpecialty().vet().id());
         assertEquals(2, visit.vetSpecialty().specialty().id());
     }

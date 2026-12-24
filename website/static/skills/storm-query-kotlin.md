@@ -763,9 +763,7 @@ val users = orm.entity(User::class)
 val users = orm.entity(User::class)
     .select()
     .whereBuilder {
-        where(User_.email, LIKE, "%@example.com")
-            .and(where(User_.email, IS_NOT_NULL))
-            .or(where(User_.role, EQUALS, "admin"))
+        ((User_.email like "%@example.com") and User_.email.isNotNull()) or (User_.role eq "admin")
     }
     .resultList
 ```

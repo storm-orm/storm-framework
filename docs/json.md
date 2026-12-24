@@ -118,7 +118,7 @@ A JSON column is stored as text while the record holds a map, a list, or a struc
 AbstractMetamodel<User, String, Map<String, String>> preferences
 
 orm.entity(User.class).select()
-    .where(User_.preferences, "{\"theme\":\"dark\"}")   // compares the stored text
+    .where(User_.preferences, EQUALS, "{\"theme\":\"dark\"}")   // compares the stored text
     .getResultList();
 
 Map<String, String> value = User_.preferences.getValue(user);   // returns the record's value

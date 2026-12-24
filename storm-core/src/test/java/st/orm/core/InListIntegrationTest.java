@@ -36,7 +36,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import st.orm.Entity;
 import st.orm.Metamodel;
-import st.orm.Operator;
 import st.orm.PK;
 import st.orm.StormConfig;
 import st.orm.core.template.ORMTemplate;
@@ -243,7 +242,7 @@ public class InListIntegrationTest {
     public void anEmptyListStaysTheEmptyComparison() {
         var orm = ORMTemplate.of(dataSource);
         for (var operator : List.of(IN, NOT_IN)) {
-            var sql = observe(() -> orm.entity(Customer.class).select().where(ID, (Operator) operator, List.of()).getResultList());
+            var sql = observe(() -> orm.entity(Customer.class).select().where(ID, operator, List.of()).getResultList());
             assertEquals(List.of(), values(sql), sql.statement());
         }
     }

@@ -1,5 +1,6 @@
 package st.orm.tutorial.sealed;
 
+import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.LIKE;
 
 import st.orm.Discriminator;
@@ -57,7 +58,7 @@ class SealedEntities {
 
         // A subtype is an entity of its own; its statements add the discriminator
         var indoorCats = orm.entity(Cat.class).select()
-            .where(Cat_.indoor, true)
+            .where(Cat_.indoor, EQUALS, true)
             .getResultList();   // List<Cat>
         // end
     }

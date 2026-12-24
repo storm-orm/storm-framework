@@ -101,7 +101,7 @@ orm.entity(User::class)
 // city is a Ref<City>, and the filter still reaches through it into country.
 List<User> users = orm.entity(User.class)
     .select()
-    .where(User_.city.country.name, "Netherlands")
+    .where(User_.city.country.name, EQUALS, "Netherlands")
     .getResultList();
 ```
 

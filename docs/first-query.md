@@ -41,17 +41,17 @@ var users = orm.entity(User.class);
 
 // Find all users in a city
 List<User> usersInCity = users.select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .getResultList();
 
 // Find a single user by email
 Optional<User> user = users.select()
-    .where(User_.email, "alice@example.com")
+    .where(User_.email, EQUALS, "alice@example.com")
     .getOptionalResult();
 
 // Combine conditions with and / or
 List<User> results = users.select()
-    .where(it -> it.where(User_.city, city)
+    .where(it -> it.where(User_.city, EQUALS, city)
             .and(it.where(User_.name, LIKE, "A%")))
     .getResultList();
 
@@ -105,14 +105,14 @@ interface UserRepository extends EntityRepository<User, Integer> {
 
     default Optional<User> findByEmail(String email) {
         return select()
-            .where(User_.email, email)
+            .where(User_.email, EQUALS, email)
             .getOptionalResult();
     }
 
     default List<User> findByNameInCity(String name, City city) {
         return select()
-            .where(it -> it.where(User_.city, city)
-                    .and(it.where(User_.name, name)))
+            .where(it -> it.where(User_.city, EQUALS, city)
+                    .and(it.where(User_.name, EQUALS, name)))
             .getResultList();
     }
 }
@@ -171,7 +171,7 @@ var users = orm.entity(User.class);
 
 // Ordering and pagination
 List<User> page = users.select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .orderBy(User_.name)
     .limit(10)
     .getResultList();
@@ -180,7 +180,7 @@ List<User> page = users.select()
 List<Role> roles = orm.entity(Role.class)
     .select()
     .innerJoin(UserRole.class).on(Role.class)
-    .where(UserRole_.user, user)
+    .where(UserRole_.user, EQUALS, user)
     .getResultList();
 
 // Aggregation

@@ -187,6 +187,7 @@ val users = orm.entity(User::class)
 | `endsWithIgnoreCase` / `notEndsWithIgnoreCase` | Ends with the text, matched literally and ignoring case |
 | `isNull` | IS NULL |
 | `isNotNull` | IS NOT NULL |
+| `between` | BETWEEN a lower and an upper bound |
 | `inList` | IN (list) |
 | `notInList` | NOT IN (list) |
 
@@ -203,18 +204,10 @@ val users = orm.findAll(User_.deletedAt.isNull())
 val users = orm.findAll(User_.role inList listOf(adminRole, userRole))
 ```
 
+A custom operator implements the kind of `Operator` that fits the number of values it takes and is passed to `compare`, as in `User_.name.compare(SOUNDS_LIKE, name)`.
+
 </TabItem>
 <TabItem value="java" label="Java">
-
-`where(path, value)` matches the value, and `where(path, values)` matches one of the values. Every other comparison names its operator, and so does a comparison with another column.
-
-```java
-List<User> users = orm.entity(User.class)
-    .select()
-    .where(User_.city.name, "Sunnyvale")
-    .where(User_.birthDate, LESS_THAN, LocalDate.of(2000, 1, 1))
-    .getResultList();
-```
 
 Combine conditions using the lambda-based `where` builder. The `it` parameter provides access to the condition factory, which you chain with `.and()` or `.or()` calls to compose compound predicates. A chain reads left to right: `a.or(b).and(c)` is `(a OR b) AND c`. To group differently, nest the call: `a.or(b.and(c))`.
 
@@ -222,15 +215,15 @@ Combine conditions using the lambda-based `where` builder. The `it` parameter pr
 // AND condition
 List<User> users = orm.entity(User.class)
     .select()
-    .where(it -> it.where(User_.city, city)
+    .where(it -> it.where(User_.city, EQUALS, city)
             .and(it.where(User_.birthDate, LESS_THAN, LocalDate.of(2000, 1, 1))))
     .getResultList();
 
 // OR condition
 List<User> users = orm.entity(User.class)
     .select()
-    .where(it -> it.where(User_.role, adminRole)
-            .or(it.where(User_.role, superUserRole)))
+    .where(it -> it.where(User_.role, EQUALS, adminRole)
+            .or(it.where(User_.role, EQUALS, superUserRole)))
     .getResultList();
 ```
 
@@ -241,8 +234,8 @@ List<User> users = orm.entity(User.class)
 ```java
 import static st.orm.template.Predicates.where;
 
-var adults = where(User_.city, city)
-        .and(where(User_.role, adminRole)
+var adults = where(User_.city, EQUALS, city)
+        .and(where(User_.role, EQUALS, adminRole)
                 .or(where(User_.birthDate, LESS_THAN_OR_EQUAL, LocalDate.of(1990, 1, 1))));
 
 List<User> found = users.findAll(adults);
@@ -264,7 +257,7 @@ The repository methods that take a predicate are `find`, `findRef`, `get`, `getR
 ```java
 List<Long> counts = users.selectCount()
     .groupBy(User_.city)
-    .having(where(User_.city, amsterdam).or(where(User_.city, rotterdam)))
+    .having(where(User_.city, EQUALS, amsterdam).or(where(User_.city, EQUALS, rotterdam)))
     .getResultList();
 ```
 
@@ -302,8 +295,21 @@ List<User> users = orm.query(sql("""
 | `ENDS_WITH_IGNORE_CASE` / `NOT_ENDS_WITH_IGNORE_CASE` | Ends with the text, matched literally and ignoring case |
 | `IS_NULL` | IS NULL |
 | `IS_NOT_NULL` | IS NOT NULL |
+| `BETWEEN` | BETWEEN a lower and an upper bound |
 | `IN` | IN (list) |
 | `NOT_IN` | NOT IN (list) |
+
+An operator takes a fixed number of values, and the compiler checks it. `IS_NULL` and `IS_NOT_NULL` take none, `BETWEEN` takes a lower and an upper bound, `IN` and `NOT_IN` take a list, and every other operator takes one value. A value is of the type of the path, so a path to an entity takes the entity; a `Ref` goes to `whereRef`, with the same operators.
+
+```java
+.where(User_.deletedAt, IS_NULL)
+.where(User_.email, EQUALS, email)
+.where(User_.birthDate, BETWEEN, from, to)
+.where(User_.role, IN, List.of(adminRole, userRole))
+.whereRef(User_.city, EQUALS, cityRef)
+```
+
+A custom operator implements the kind of `Operator` that fits the number of values it takes: `Operator.Check`, `Operator.Comparison`, `Operator.Range` or `Operator.Membership`.
 
 `CONTAINS`, `STARTS_WITH` and `ENDS_WITH` take text rather than a pattern. Storm escapes the characters the database reads as wildcards and adds the wildcards itself, so text a user typed, such as `50%` or `a_b`, matches exactly that text on every database. Use `LIKE` when you write the pattern yourself.
 
@@ -418,7 +424,7 @@ val pets = orm.entity(Pet::class)
 ```java
 List<Pet> pets = orm.entity(Pet.class)
     .select()
-    .where(it -> it.where(Pet_.owner, owners).and(it.where(Metamodel.root(Pet.class), NOT_IN, shown)))
+    .where(it -> it.where(Pet_.owner, IN, owners).and(it.where(Metamodel.root(Pet.class), NOT_IN, shown)))
     .getResultList();
 ```
 
@@ -431,7 +437,7 @@ FROM pet p
 WHERE p.owner_id IN (?, ?) AND p.id NOT IN (?, ?)
 ```
 
-`eq`, `neq`, `inList` and `notInList` take entities, `inRefs` and `notInRefs` take refs; in Java, `where(path, entity)`, `where(path, entities)`, `NOT_EQUALS` and `NOT_IN` take entities, and `where(path, ref)` and `whereRef(path, refs)` take refs. The row compares with a path to the same table as a foreign key does: `Pet_ neq outer(Pet_)` in a subquery names a pet other than the enclosing one, and `Visit_.pet eq Pet_` in a join predicate is a key match. `orderBy(Pet_)` and `groupBy(Pet_)` order and group by the primary key. A compound primary key compares column by column. `where(records)` matches the same rows as `Pet_ inList records`. A table without a primary key has nothing to compare the row by, and a comparison on its root is refused with an error naming the table.
+`eq`, `neq`, `inList` and `notInList` take entities, `inRefs` and `notInRefs` take refs; in Java, `EQUALS`, `NOT_EQUALS`, `IN` and `NOT_IN` take entities in `where` and refs in `whereRef`. The row compares with a path to the same table as a foreign key does: `Pet_ neq outer(Pet_)` in a subquery names a pet other than the enclosing one, and `Visit_.pet eq Pet_` in a join predicate is a key match. `orderBy(Pet_)` and `groupBy(Pet_)` order and group by the primary key. A compound primary key compares column by column. `where(records)` matches the same rows as `Pet_ inList records`. A table without a primary key has nothing to compare the row by, and a comparison on its root is refused with an error naming the table.
 
 ### IN Lists {#in-lists}
 
@@ -475,7 +481,7 @@ val results = orm.entity(User::class)
 List<User> results = orm.entity(User.class)
     .select()
     .where(User_.email, LIKE, "%@example.com")
-    .where(User_.city, city)     // AND-combined with previous where
+    .where(User_.city, EQUALS, city)     // AND-combined with previous where
     .getResultList();
 ```
 
@@ -485,8 +491,8 @@ Builder-style `where()` calls (with `and`/`or` predicates) compose with other `w
 List<User> results = orm.entity(User.class)
     .select()
     .where(User_.email, LIKE, "%@example.com")
-    .where(it -> it.where(User_.role, adminRole)  // AND-combined with the email filter
-            .or(it.where(User_.role, superUserRole)))
+    .where(it -> it.where(User_.role, EQUALS, adminRole)  // AND-combined with the email filter
+            .or(it.where(User_.role, EQUALS, superUserRole)))
     .getResultList();
 ```
 
@@ -521,7 +527,7 @@ SqlFunction<String> trim = SqlFunction.of("trim");
 
 User user = orm.entity(User.class)
     .select()
-    .where(trim.apply(User_.email), email)    // trim(u.email) = trim(?)
+    .where(trim.apply(User_.email), EQUALS, email)    // trim(u.email) = trim(?)
     .getSingleResult();
 ```
 
@@ -681,7 +687,7 @@ List<User> users = orm.entity(User.class)
 // Admins first, then by name
 List<User> users = orm.entity(User.class)
     .select()
-    .orderFirst(it -> it.where(User_.role, adminRole))
+    .orderFirst(it -> it.where(User_.role, EQUALS, adminRole))
     .orderBy(User_.name)
     .getResultList();
 ```
@@ -1162,7 +1168,7 @@ A join widens the query: from the join onward, every clause accepts paths from a
 List<Role> roles = orm.entity(Role.class)
     .select()
     .innerJoin(UserRole.class).on(Role.class)
-    .where(UserRole_.user, user)
+    .where(UserRole_.user, EQUALS, user)
     .getResultList();
 ```
 
@@ -1204,7 +1210,7 @@ val owners = orm.entity(Owner::class)
 ```java
 List<Owner> owners = orm.entity(Owner.class)
     .select()
-    .leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, "Leo"))
+    .leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Leo"))
     .getResultList();
 ```
 
@@ -1284,7 +1290,7 @@ val owners = orm.entity(Owner::class)
 List<Owner> owners = orm.entity(Owner.class)
     .select()
     .semiJoin(Pet.class).on(Owner.class)
-    .where(Pet_.type.name, "cat")
+    .where(Pet_.type.name, EQUALS, "cat")
     .getResultList();
 ```
 
@@ -1309,7 +1315,7 @@ WHERE EXISTS (
 - An `or` across two semi-joined tables holds where either side holds, each answered by a related row of its own table: with `semiJoin<Visit>().on<Pet>()` and `semiJoin<PetExtension>().on<Pet>()`, `(Visit_.description eq "neutered") or (PetExtension_.notes eq "Indoor cat")` finds the pets with either, as one `IN` over a `UNION` with a branch per table. Where the database runs an `IN` over a `UNION` once per outer row rather than once (`SqlDialect.flattensInOverUnion()`), the `or` renders as an `EXISTS` per table instead, each correlated through its foreign key. A term comparing columns of two semi-joined tables is refused, since no row of either answers it.
 - `search` matches each word on its own, so its words may match different related rows, of one semi-joined table or of several; see [Searching Related Rows](search.md#searching-related-rows).
 
-The condition may also be stated on the join, as `semiJoin<Pet>().on(Owner::class, Pet_.type.name eq "cat")` in Kotlin and `semiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.type.name, "cat"))` in Java, which finds the same owners. Both forms are supported, and which one to write is a matter of what reads best:
+The condition may also be stated on the join, as `semiJoin<Pet>().on(Owner::class, Pet_.type.name eq "cat")` in Kotlin and `semiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.type.name, EQUALS, "cat"))` in Java, which finds the same owners. Both forms are supported, and which one to write is a matter of what reads best:
 
 - With one semi-join, the condition in `where` reads well, as in the example above.
 - With several semi-joins or anti-joins, a condition on its join sits with the relation it filters.
@@ -1340,7 +1346,7 @@ val pets = orm.entity(Pet::class)
 // Pets that never had a rabies shot.
 List<Pet> pets = orm.entity(Pet.class)
     .select()
-    .antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot"))
+    .antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))
     .getResultList();
 ```
 
@@ -1378,7 +1384,7 @@ val owners = orm.entity(Owner::class)
 List<Owner> owners = orm.entity(Owner.class)
     .select()
     .innerJoin(Pet.class).on(Owner.class)
-    .antiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.type.name, "snake"))
+    .antiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.type.name, EQUALS, "snake"))
     .orderBy(Pet_.name)
     .getResultList();
 ```
@@ -1572,7 +1578,7 @@ val visits = orm.entity(Visit::class)
 ```java
 List<Visit> visits = orm.entity(Visit.class)
     .select()
-    .semiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot"))
+    .semiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))
     .where(Visit_.visitDate, GREATER_THAN_OR_EQUAL, LocalDate.of(2026, 1, 1))
     .getResultList();
 ```
@@ -1681,18 +1687,18 @@ owners.update {
 ```java
 pets.update()
     .set(Pet_.owner, newOwner)
-    .where(Pet_.owner, previousOwner)
+    .where(Pet_.owner, EQUALS, previousOwner)
     .executeUpdate();
 
 visits.update()
     .set(Visit_.description, "Rescheduled")
-    .where(Visit_.visitDate, closedDay)
+    .where(Visit_.visitDate, EQUALS, closedDay)
     .executeUpdate();
 
 // A value computed from the row.
 owners.update()
     .set(Owner_.lastName, sql("UPPER(${Owner_.lastName})"))
-    .where(Owner_.address.city, city)
+    .where(Owner_.address.city, EQUALS, city)
     .executeUpdate();
 ```
 
@@ -1760,7 +1766,7 @@ val owner = orm.entity(Owner::class)
 ```java
 Owner owner = orm.entity(Owner.class)
     .select()
-    .where(Owner_.address, address)
+    .where(Owner_.address, EQUALS, address)
     .getSingleResult();
 ```
 
@@ -1947,8 +1953,8 @@ boolean taken = orm.entity(User.class).existsBy(User_.email, email);
 
 boolean vaccinated = orm.entity(Pet.class)
     .select()
-    .where(Pet_.owner, owner)
-    .semiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot"))
+    .where(Pet_.owner, EQUALS, owner)
+    .semiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))
     .exists();
 ```
 
@@ -1977,7 +1983,7 @@ val count: Long = orm.entity(User::class)
 ```java
 long count = orm.entity(User.class)
     .select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .getResultCount();
 ```
 
@@ -2001,7 +2007,7 @@ val user: User? = orm.find(User_.email eq email)
 ```java
 Optional<User> user = orm.entity(User.class)
     .select()
-    .where(User_.email, email)
+    .where(User_.email, EQUALS, email)
     .getOptionalResult();
 ```
 

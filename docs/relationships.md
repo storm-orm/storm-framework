@@ -94,7 +94,7 @@ When you query a `User`, the related `City` is automatically loaded:
 ```java
 Optional<User> user = orm.entity(User.class)
     .select()
-    .where(User_.id, userId)
+    .where(User_.id, EQUALS, userId)
     .getOptionalResult();
 
 user.ifPresent(u -> System.out.println(u.city().name()));  // City is already loaded
@@ -166,7 +166,7 @@ val usersByCity: Map<City, List<User>> = orm.entity(User::class)
 // Find all users in a city
 List<User> usersInCity = orm.entity(User.class)
     .select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .getResultList();
 ```
 
@@ -268,7 +268,7 @@ Query through the join entity:
 // Find all roles for a user
 List<UserRole> userRoles = orm.entity(UserRole.class)
     .select()
-    .where(UserRole_.user, user)
+    .where(UserRole_.user, EQUALS, user)
     .getResultList();
 
 List<Role> roles = userRoles.stream()
@@ -278,7 +278,7 @@ List<Role> roles = userRoles.stream()
 // Find roles for many users at once, grouped per user
 Map<User, List<UserRole>> rolesByUser = orm.entity(UserRole.class)
     .select()
-    .where(UserRole_.user, users)
+    .where(UserRole_.user, IN, users)
     .getResultGroupedBy(UserRole_.user);
 ```
 
@@ -288,7 +288,7 @@ For more control, use explicit join queries:
 List<Role> roles = orm.entity(Role.class)
     .select()
     .innerJoin(UserRole.class).on(Role.class)
-    .where(UserRole_.user, user)
+    .where(UserRole_.user, EQUALS, user)
     .getResultList();
 ```
 

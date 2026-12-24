@@ -21,6 +21,7 @@ import st.orm.template.PredicateBuilder
 import st.orm.template.QueryBuilder
 import st.orm.template.eq
 import st.orm.template.inList
+import st.orm.template.inRefs
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
 
@@ -244,7 +245,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.findBy(field: Met
  * @param value the value to match against.
  * @return an optional record, or null if none found.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.findBy(field: Metamodel<T, V>, value: Ref<V>): T? = select<T>().where(field, value).optionalResult
+public inline fun <reified T : Data, V : Data> RepositoryLookup.findBy(field: Metamodel<T, V>, value: Ref<V>): T? = select<T>().where(field eq value).optionalResult
 
 /**
  * Retrieves records of type [T] matching a single field and a single value.
@@ -268,7 +269,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.findAllBy(field: 
  * @param value the value to match against.
  * @return list of matching records.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllBy(field: Metamodel<T, V>, value: Ref<V>): List<T> = select<T>().where(field, value).resultList
+public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllBy(field: Metamodel<T, V>, value: Ref<V>): List<T> = select<T>().where(field eq value).resultList
 
 /**
  * Retrieves records of type [T] matching a single field against multiple values.
@@ -292,7 +293,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.findAllBy(field: 
  * @param values Iterable of values to match against.
  * @return list of matching records.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllByRef(field: Metamodel<T, V>, values: Iterable<Ref<V>>): List<T> = select<T>().whereRef(field, values).resultList
+public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllByRef(field: Metamodel<T, V>, values: Iterable<Ref<V>>): List<T> = select<T>().where(field inRefs values).resultList
 
 /**
  * Retrieves exactly one record of type [T] based on a single field and its value.
@@ -320,7 +321,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.getBy(field: Meta
  * @throws st.orm.NoResultException if there is no result.
  * @throws st.orm.NonUniqueResultException if more than one result.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.getBy(field: Metamodel<T, V>, value: Ref<V>): T = select<T>().where(field, value).singleResult
+public inline fun <reified T : Data, V : Data> RepositoryLookup.getBy(field: Metamodel<T, V>, value: Ref<V>): T = select<T>().where(field eq value).singleResult
 
 /**
  * Retrieves an optional ref to a record of type [T] based on a single field and its value.
@@ -340,7 +341,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.findRefBy(field: 
  * @param value the value to match against.
  * @return a ref to the matching record, or null if none found.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.findRefBy(field: Metamodel<T, V>, value: Ref<V>): Ref<T>? = selectRef<T>().where(field, value).optionalResult
+public inline fun <reified T : Data, V : Data> RepositoryLookup.findRefBy(field: Metamodel<T, V>, value: Ref<V>): Ref<T>? = selectRef<T>().where(field eq value).optionalResult
 
 /**
  * Retrieves entities of type [T] matching a single field and a single value.
@@ -360,7 +361,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.findAllRefBy(fiel
  * @param value the value to match against.
  * @return list of matching entities.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllRefBy(field: Metamodel<T, V>, value: Ref<V>): List<Ref<T>> = selectRef<T>().where(field, value).resultList
+public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllRefBy(field: Metamodel<T, V>, value: Ref<V>): List<Ref<T>> = selectRef<T>().where(field eq value).resultList
 
 /**
  * Retrieves entities of type [T] matching a single field against multiple values.
@@ -380,7 +381,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.findAllRefBy(fiel
  * @param values Iterable of values to match against.
  * @return list of matching entities.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllRefByRef(field: Metamodel<T, V>, values: Iterable<Ref<V>>): List<Ref<T>> = selectRef<T>().whereRef(field, values).resultList
+public inline fun <reified T : Data, V : Data> RepositoryLookup.findAllRefByRef(field: Metamodel<T, V>, values: Iterable<Ref<V>>): List<Ref<T>> = selectRef<T>().where(field inRefs values).resultList
 
 /**
  * Retrieves exactly one entity of type [T] based on a single field and its value.
@@ -404,7 +405,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.getRefBy(field: M
  * @throws st.orm.NoResultException if there is no result.
  * @throws st.orm.NonUniqueResultException if more than one result.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.getRefBy(field: Metamodel<T, V>, value: Ref<V>): Ref<T> = selectRef<T>().where(field, value).singleResult
+public inline fun <reified T : Data, V : Data> RepositoryLookup.getRefBy(field: Metamodel<T, V>, value: Ref<V>): Ref<T> = selectRef<T>().where(field eq value).singleResult
 
 /**
  * Retrieves all records of type [T] matching the specified predicate.
@@ -542,7 +543,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.countBy(field: Me
  * @param value the referenced value to match against.
  * @return the count of matching entities.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.countBy(field: Metamodel<T, V>, value: Ref<V>): Long = selectCount<T>().where(field, value).singleResult
+public inline fun <reified T : Data, V : Data> RepositoryLookup.countBy(field: Metamodel<T, V>, value: Ref<V>): Long = selectCount<T>().where(field eq value).singleResult
 
 /**
  * Counts all entities of type [T].
@@ -580,7 +581,7 @@ public inline fun <reified T : Data, V : Any> RepositoryLookup.existsBy(field: M
  * @param value the referenced value to match against.
  * @return true if any matching entities exist, false otherwise.
  */
-public inline fun <reified T : Data, V : Data> RepositoryLookup.existsBy(field: Metamodel<T, V>, value: Ref<V>): Boolean = select<T>().where(field, value).exists()
+public inline fun <reified T : Data, V : Data> RepositoryLookup.existsBy(field: Metamodel<T, V>, value: Ref<V>): Boolean = select<T>().where(field eq value).exists()
 
 /**
  * Checks if any entities of type [T] exist.
@@ -765,7 +766,7 @@ public inline fun <reified T : Entity<ID>, ID : Any> RepositoryLookup.removeBy(f
  * @param value the ID value to match against.
  * @return the number of entities removed (0 or 1).
  */
-public inline fun <reified T : Entity<*>> RepositoryLookup.removeBy(field: Metamodel<T, T>, value: Ref<T>): Int = erasedEntity(T::class).delete().where(field, value).executeUpdate()
+public inline fun <reified T : Entity<*>> RepositoryLookup.removeBy(field: Metamodel<T, T>, value: Ref<T>): Int = erasedEntity(T::class).delete().where(field eq value).executeUpdate()
 
 /**
  * Removes entities of type [T] matching the specified field and value.
@@ -783,7 +784,7 @@ public inline fun <reified T : Entity<*>, V : Any> RepositoryLookup.removeAllBy(
  * @param value the referenced value to match against.
  * @return the number of entities removed.
  */
-public inline fun <reified T : Entity<*>, V : Data> RepositoryLookup.removeAllBy(field: Metamodel<T, V>, value: Ref<V>): Int = erasedEntity(T::class).delete().where(field, value).executeUpdate()
+public inline fun <reified T : Entity<*>, V : Data> RepositoryLookup.removeAllBy(field: Metamodel<T, V>, value: Ref<V>): Int = erasedEntity(T::class).delete().where(field eq value).executeUpdate()
 
 /**
  * Removes entities of type [T] matching the specified field against multiple values.
@@ -804,4 +805,4 @@ public inline fun <reified T : Entity<*>, V : Any> RepositoryLookup.removeAllBy(
 public inline fun <reified T, V> RepositoryLookup.removeAllByRef(
     field: Metamodel<T, V>,
     values: Iterable<Ref<V>>,
-): Int where T : Entity<*>, V : Data = erasedEntity(T::class).delete().whereRef(field, values).executeUpdate()
+): Int where T : Entity<*>, V : Data = erasedEntity(T::class).delete().where(field inRefs values).executeUpdate()

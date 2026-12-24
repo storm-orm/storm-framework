@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IN;
 import static st.orm.template.Templates.sql;
 
 import java.util.List;
@@ -112,13 +113,13 @@ public class RefFetchTest {
         // ref the same way a root-typed foreign key can.
         City city = orm.selectFrom(City.class).where(City_.id, EQUALS, 1).getSingleResult();
         List<PetOwnerRef> byRecord = orm.selectFrom(PetOwnerRef.class)
-                .where(PetOwnerRef_.owner.address.city, city)
+                .where(PetOwnerRef_.owner.address.city, EQUALS, city)
                 .getResultList();
         List<PetOwnerRef> byRef = orm.selectFrom(PetOwnerRef.class)
-                .where(PetOwnerRef_.owner.address.city, Ref.of(City.class, 1))
+                .whereRef(PetOwnerRef_.owner.address.city, EQUALS, Ref.of(City.class, 1))
                 .getResultList();
         List<PetOwnerRef> byRefs = orm.selectFrom(PetOwnerRef.class)
-                .whereRef(PetOwnerRef_.owner.address.city, List.of(Ref.of(City.class, 1)))
+                .whereRef(PetOwnerRef_.owner.address.city, IN, List.of(Ref.of(City.class, 1)))
                 .getResultList();
         assertFalse(byRecord.isEmpty());
         assertEquals(byRecord, byRef);

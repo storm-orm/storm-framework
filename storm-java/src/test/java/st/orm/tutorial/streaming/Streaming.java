@@ -1,5 +1,6 @@
 package st.orm.tutorial.streaming;
 
+import static st.orm.Operator.EQUALS;
 import static st.orm.template.Transactions.transaction;
 
 import java.util.List;
@@ -34,7 +35,7 @@ class Streaming {
         // snippet: filtered
         // Filter in the database, stream what remains
         try (Stream<User> residents = orm.selectFrom(User.class)
-                .where(User_.city, city)
+                .where(User_.city, EQUALS, city)
                 .getResultStream()) {
             residents.forEach(this::processUser);
         }
@@ -61,7 +62,7 @@ class Streaming {
         // One closed statement per 1000 rows; the connection is free in between
         transaction(tx -> {
             users.select()
-                .where(User_.city, city)
+                .where(User_.city, EQUALS, city)
                 .windows(1000)
                 .forEach(window -> users.update(window.content().stream()
                     .map(user -> User_.builder(user).email(user.email().toLowerCase()).build())

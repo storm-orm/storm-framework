@@ -454,7 +454,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @param value the value to match against.
      * @return an optional entity, or null if none found.
      */
-    public fun <V : Data> findBy(field: Metamodel<P, V>, value: Ref<V>): P? = select().where(field, value).optionalResult
+    public fun <V : Data> findBy(field: Metamodel<P, V>, value: Ref<V>): P? = select().where(field eq value).optionalResult
 
     /**
      * Retrieves entities of type [P] matching a single field and a single value.
@@ -474,7 +474,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @param value the value to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllBy(field: Metamodel<P, V>, value: Ref<V>): List<P> = select().where(field, value).resultList
+    public fun <V : Data> findAllBy(field: Metamodel<P, V>, value: Ref<V>): List<P> = select().where(field eq value).resultList
 
     /**
      * Retrieves entities of type [P] matching a single field against multiple values.
@@ -494,7 +494,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @param values Iterable of values to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllByRef(field: Metamodel<P, V>, values: Iterable<Ref<V>>): List<P> = select().whereRef(field, values).resultList
+    public fun <V : Data> findAllByRef(field: Metamodel<P, V>, values: Iterable<Ref<V>>): List<P> = select().where(field inRefs values).resultList
 
     /**
      * Retrieves exactly one entity of type [P] based on a single field and its value.
@@ -518,7 +518,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @throws st.orm.NoResultException if there is no result.
      * @throws st.orm.NonUniqueResultException if more than one result.
      */
-    public fun <V : Data> getBy(field: Metamodel<P, V>, value: Ref<V>): P = select().where(field, value).singleResult
+    public fun <V : Data> getBy(field: Metamodel<P, V>, value: Ref<V>): P = select().where(field eq value).singleResult
 
     /**
      * Retrieves an optional ref to a projection of type [P] based on a single field and its value.
@@ -538,7 +538,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @param value the value to match against.
      * @return a ref to the matching projection, or null if none found.
      */
-    public fun <V : Data> findRefBy(field: Metamodel<P, V>, value: Ref<V>): Ref<P>? = selectRef().where(field, value).optionalResult
+    public fun <V : Data> findRefBy(field: Metamodel<P, V>, value: Ref<V>): Ref<P>? = selectRef().where(field eq value).optionalResult
 
     /**
      * Retrieves entities of type [P] matching a single field and a single value.
@@ -558,7 +558,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @param value the value to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllRefBy(field: Metamodel<P, V>, value: Ref<V>): List<Ref<P>> = selectRef().where(field, value).resultList
+    public fun <V : Data> findAllRefBy(field: Metamodel<P, V>, value: Ref<V>): List<Ref<P>> = selectRef().where(field eq value).resultList
 
     /**
      * Retrieves entities of type [P] matching a single field against multiple values.
@@ -578,7 +578,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @param values Iterable of values to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllRefByRef(field: Metamodel<P, V>, values: Iterable<Ref<V>>): List<Ref<P>> = selectRef().whereRef(field, values).resultList
+    public fun <V : Data> findAllRefByRef(field: Metamodel<P, V>, values: Iterable<Ref<V>>): List<Ref<P>> = selectRef().where(field inRefs values).resultList
 
     /**
      * Retrieves exactly one entity of type [P] based on a single field and its value.
@@ -602,7 +602,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
      * @throws st.orm.NoResultException if there is no result.
      * @throws st.orm.NonUniqueResultException if more than one result.
      */
-    public fun <V : Data> getRefBy(field: Metamodel<P, V>, value: Ref<V>): Ref<P> = selectRef().where(field, value).singleResult
+    public fun <V : Data> getRefBy(field: Metamodel<P, V>, value: Ref<V>): Ref<P> = selectRef().where(field eq value).singleResult
 
     /**
      * Retrieves entities of type [P] matching the specified predicate.
@@ -684,7 +684,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
     public fun <V : Data> countBy(
         field: Metamodel<P, V>,
         value: Ref<V>,
-    ): Long = selectCount().where(field, value).singleResult
+    ): Long = selectCount().where(field eq value).singleResult
 
     /**
      * Counts entities of type [P] matching the specified predicate.
@@ -718,7 +718,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
     public fun <V : Data> existsBy(
         field: Metamodel<P, V>,
         value: Ref<V>,
-    ): Boolean = select().where(field, value).exists()
+    ): Boolean = select().where(field eq value).exists()
 
     /**
      * Checks if entities of type [P] matching the specified predicate exists.

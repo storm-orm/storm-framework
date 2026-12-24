@@ -16,6 +16,10 @@
 package st.orm.template
 
 import st.orm.*
+import st.orm.Operator.Check
+import st.orm.Operator.Comparison
+import st.orm.Operator.Membership
+import st.orm.Operator.Range
 import st.orm.core.template.impl.Elements
 import st.orm.core.template.impl.Elements.ObjectExpression
 import st.orm.core.template.impl.Elements.TemplateSource
@@ -871,37 +875,62 @@ public object Templates {
      */
     public fun <V : Any> where(
         path: Metamodel<*, V>,
-        operator: Operator,
+        operator: Membership,
         it: Iterable<V>,
     ): Element = Elements.Where(ObjectExpression(path, operator, it), null)
 
     /**
-     * Generates a WHERE clause based on the provided path, operator, and values or records.
+     * Generates a WHERE clause that tests the column at the path with an operator that takes no value.
      *
-     * This method creates a `WHERE` clause for the specified column or path using the given
-     * operator and values or records. The `path` parameter specifies the column or property to apply the
-     * condition on, which can include nested properties using dot notation.
-     *
-     * The objects in the array must match the type of the record component found at the specified path.
-     * If the path points to a record, the objects may also match the primary key type of that record.
-     *
-     * Example usage with primary keys:
      * ```
-     * SELECT ${t(MyTable::class)}
-     * FROM ${t(MyTable::class)}
-     * WHERE ${t(where(MyTable_.otherTable.id, Operator.BETWEEN, 1, 10))}
+     * SELECT ${MyTable::class}
+     * FROM ${MyTable::class}
+     * WHERE ${where(MyTable_.name, Operator.IS_NULL)}
      * ```
      *
-     * In this example, the query selects all entries in `Table` where the associated `MyTable`
-     * records have primary keys between `1` and `10`.
-     *
-     * @param V the type of values in the vararg.
      * @param path the path or column name to apply the condition on.
-     * @param operator the [Operator] to use in the condition.
-     * @param o the values or records for the condition.
+     * @param operator the operator to test the column with.
      * @return an [Element] representing the WHERE clause.
+     * @since 1.17
      */
-    public fun <V : Any> where(path: Metamodel<*, V>, operator: Operator, vararg o: V): Element = Elements.Where(ObjectExpression(path, operator, o), null)
+    public fun <V : Any> where(path: Metamodel<*, V>, operator: Check): Element = Elements.Where(ObjectExpression(path, operator, arrayOf<Any>()), null)
+
+    /**
+     * Generates a WHERE clause that compares the column at the path with a value.
+     *
+     * The value must match the type of the record component found at the specified path.
+     *
+     * ```
+     * SELECT ${MyTable::class}
+     * FROM ${MyTable::class}
+     * WHERE ${where(MyTable_.otherTable.id, Operator.GREATER_THAN, 10)}
+     * ```
+     *
+     * @param path the path or column name to apply the condition on.
+     * @param operator the operator to use in the condition.
+     * @param value the value or record for the condition.
+     * @return an [Element] representing the WHERE clause.
+     * @since 1.17
+     */
+    public fun <V : Any> where(path: Metamodel<*, V>, operator: Comparison, value: V): Element = Elements.Where(ObjectExpression(path, operator, arrayOf<Any>(value)), null)
+
+    /**
+     * Generates a WHERE clause that compares the column at the path with a lower and an upper bound.
+     *
+     * ```
+     * SELECT ${MyTable::class}
+     * FROM ${MyTable::class}
+     * WHERE ${where(MyTable_.otherTable.id, Operator.BETWEEN, 1, 10)}
+     * ```
+     *
+     * @param path the path or column name to apply the condition on.
+     * @param operator the operator to use in the condition.
+     * @param lower the lower bound.
+     * @param upper the upper bound.
+     * @return an [Element] representing the WHERE clause.
+     * @since 1.17
+     */
+    public fun <V : Any> where(path: Metamodel<*, V>, operator: Range, lower: V, upper: V): Element = Elements.Where(ObjectExpression(path, operator, arrayOf<Any>(lower, upper)), null)
 
     /**
      * Generates a WHERE clause using the specified [BindVars] for batch operations.

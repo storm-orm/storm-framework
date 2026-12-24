@@ -613,7 +613,7 @@ products.update {
 // Not: read the product, subtract one in code, update(product).
 products.update()
     .set(Product_.stock, sql("${Product_.stock} - 1"))
-    .where(Product_.id, productId)
+    .where(Product_.id, EQUALS, productId)
     .executeUpdate();
 ```
 

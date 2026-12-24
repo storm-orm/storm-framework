@@ -58,7 +58,7 @@ public class ProjectionPreparedStatementIntegrationTest {
         // Filtering visits by pet.owner = owner 1 should return those 2 visits.
         var orm = ORMTemplate.of(dataSource);
         var owner = orm.entity(Owner.class).getById(1);
-        assertEquals(2, orm.projection(VisitView.class).select().where(VisitView_.pet.owner, owner).getResultCount());
+        assertEquals(2, orm.projection(VisitView.class).select().where(VisitView_.pet.owner, EQUALS, owner).getResultCount());
     }
 
     @Test

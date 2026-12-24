@@ -24,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Operator.Comparison;
 import st.orm.PersistenceException;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
@@ -48,7 +49,7 @@ public class TextMatchIntegrationTest {
     @Autowired
     private DataSource dataSource;
 
-    private List<String> cityNames(st.orm.Operator operator, String text) {
+    private List<String> cityNames(Comparison operator, String text) {
         return ORMTemplate.of(dataSource).entity(City.class).select()
                 .where(City_.name, operator, text)
                 .getResultList().stream()

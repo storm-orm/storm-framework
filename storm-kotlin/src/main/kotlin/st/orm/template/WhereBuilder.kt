@@ -16,8 +16,6 @@
 package st.orm.template
 
 import st.orm.Data
-import st.orm.Navigable
-import st.orm.Operator
 import st.orm.Ref
 
 /**
@@ -196,113 +194,6 @@ public interface WhereBuilder<T : Data, R : Any, ID : Any> : SubqueryTemplate {
      * @return the predicate builder.
      */
     public fun where(it: Iterable<T>): PredicateBuilder<T, R, ID>
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified record. The record can represent any of
-     * the related tables in the table graph.
-     *
-     * @param path   the path to the object in the table graph.
-     * @param record the records to match.
-     * @return the predicate builder.
-     */
-    public fun <V : Data> where(path: Navigable<out T, V>, record: V): PredicateBuilder<T, R, ID> = where(path, Operator.EQUALS, record)
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified ref. The record can represent any of
-     * the related tables in the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param ref  the ref to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public fun <V : Data> where(
-        path: Navigable<out T, V>,
-        ref: Ref<V>,
-    ): PredicateBuilder<T, R, ID>
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified refs. The refs can represent any of
-     * the related tables in the table graph.
-     *
-     * @param path the path to the ref in the table graph.
-     * @param it   the refs to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public fun <V : Data> whereRef(
-        path: Navigable<out T, V>,
-        it: Iterable<Ref<V>>,
-    ): PredicateBuilder<T, R, ID>
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified records. The records can represent any of
-     * the related tables in the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param it   the records to match.
-     * @return the predicate builder.
-     */
-    public fun <V : Data> where(
-        path: Navigable<out T, V>,
-        it: Iterable<V>,
-    ): PredicateBuilder<T, R, ID> = where(path, Operator.IN, it)
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified objects at the specified path in the table
-     * graph.
-     *
-     * @param path     the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param it       the objects to match, which can be primary keys, records representing the table, or fields in the
-     * table graph.
-     * @param <V>      the type of the object that the metamodel represents.
-     * @return the query builder.
-     * @since 1.2
-     */
-    public fun <V : Any> where(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        it: Iterable<V>,
-    ): PredicateBuilder<T, R, ID>
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified objects at the specified path in the table
-     * graph.
-     *
-     * @param path     the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param o        the object(s) to match, which can be primary keys, records representing the table, or fields in the
-     * table graph.
-     * @param <V>      the type of the object that the metamodel represents.
-     * @return the query builder.
-     * @since 1.2
-     */
-    public fun <V : Any> where(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        vararg o: V,
-    ): PredicateBuilder<T, R, ID> = where(path, operator, o.toList())
-
-    /**
-     * Adds a condition to the WHERE clause that compares the column at the specified path with the column at another
-     * path of the query, such as a foreign key with a foreign key to the same table. Both paths resolve as they do
-     * in a value comparison: to a table of the query, or to a path joined on demand; a path on a table outside the
-     * query is refused when the query is built. A multi-column path compares component-wise with a path of as many
-     * columns.
-     *
-     * @param path the path to the column on the left of the operator.
-     * @param operator the operator to use for the comparison.
-     * @param other the path to the column on the right of the operator.
-     * @param <V> the type of the value both columns hold.
-     * @return the predicate builder.
-     * @since 1.16
-     */
-    public fun <V : Any> where(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        other: Navigable<*, V>,
-    ): PredicateBuilder<T, R, ID>
 
     /**
      * Appends a custom expression to the WHERE clause.

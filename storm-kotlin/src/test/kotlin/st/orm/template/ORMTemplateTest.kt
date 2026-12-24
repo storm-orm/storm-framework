@@ -1592,7 +1592,7 @@ internal open class ORMTemplateTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val city = City(id = 2, name = "Madison")
-        val owners = repo.select().whereBuilder { where(cityPath, city) }.resultList
+        val owners = repo.select().whereBuilder { cityPath eq city }.resultList
         owners shouldHaveSize 4
     }
 
@@ -1601,7 +1601,7 @@ internal open class ORMTemplateTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val cityRef: Ref<City> = Ref.of(City::class.java, 2)
-        val owners = repo.select().whereBuilder { where(cityPath, cityRef) }.resultList
+        val owners = repo.select().whereBuilder { cityPath eq cityRef }.resultList
         owners shouldHaveSize 4
     }
 
@@ -1610,7 +1610,7 @@ internal open class ORMTemplateTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val refs = listOf(Ref.of(City::class.java, 1), Ref.of(City::class.java, 2))
-        val owners = repo.select().whereBuilder { whereRef(cityPath, refs) }.resultList
+        val owners = repo.select().whereBuilder { cityPath inRefs refs }.resultList
         owners shouldHaveSize 5
     }
 
@@ -1619,7 +1619,7 @@ internal open class ORMTemplateTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val cities = listOf(City(id = 1, name = "Sun Paririe"), City(id = 3, name = "McFarland"))
-        val owners = repo.select().whereBuilder { where(cityPath, cities) }.resultList
+        val owners = repo.select().whereBuilder { cityPath inList cities }.resultList
         owners shouldHaveSize 2
     }
 

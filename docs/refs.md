@@ -71,7 +71,7 @@ Call `fetch()` to load the referenced entity on demand.
 ```java
 Optional<User> user = orm.entity(User.class)
     .select()
-    .where(User_.id, userId)
+    .where(User_.id, EQUALS, userId)
     .getOptionalResult();
 
 City city = user.map(u -> u.city().fetch()).orElse(null);  // Loads from database
@@ -258,7 +258,7 @@ Selecting refs in Java returns a `List` of `Ref<T>` objects. You can also use SQ
 Role role = ...;
 List<Ref<User>> users = orm.entity(UserRole.class)
     .selectRef(User.class)
-    .where(UserRole_.role, role)
+    .where(UserRole_.role, EQUALS, role)
     .getResultList();
 ```
 
@@ -303,7 +303,7 @@ List<Ref<User>> users = ...;
 List<Role> roles = orm.entity(UserRole.class)
     .select(Role.class)
     .distinct()
-    .whereRef(UserRole_.user, users)
+    .whereRef(UserRole_.user, IN, users)
     .getResultList();
 ```
 
@@ -350,7 +350,7 @@ val users = orm.entity(User::class)
 // the query navigates beyond the city foreign key.
 List<User> users = orm.entity(User.class)
     .select()
-    .where(User_.city.country.name, "United States")
+    .where(User_.city.country.name, EQUALS, "United States")
     .orderBy(User_.city.name)
     .getResultList();
 ```
@@ -384,7 +384,7 @@ record CountryName(String name) {}
 
 List<CountryName> names = orm.entity(User.class)
     .select(CountryName.class, sql("${User_.city.country.name}"))
-    .where(User_.city.country.name, "United States")
+    .where(User_.city.country.name, EQUALS, "United States")
     .getResultList();
 ```
 
@@ -407,7 +407,7 @@ orm.entity(Visit::class).select().where(Visit_.pet.name eq "Leo").resultList
 
 This is the same column the reference itself resolves to, so `Visit_.pet.id eq 42` and `Visit_.pet eq refById<Pet>(42)` produce identical SQL. It is also the same column an entity foreign key resolves its primary key to, so a path means the same thing whether the relationship is declared as an entity or as a `Ref`.
 
-A foreign key beyond a reference compares with a ref as well: `Visit_.pet.owner eq ownerRef` joins `pet` and compares its `owner_id` with the key the ref carries, and `inRefs` takes a list of them. In Java, `where(Visit_.pet.owner, ownerRef)` and `whereRef(Visit_.pet.owner, ownerRefs)` do the same.
+A foreign key beyond a reference compares with a ref as well: `Visit_.pet.owner eq ownerRef` joins `pet` and compares its `owner_id` with the key the ref carries, and `inRefs` takes a list of them. In Java, `whereRef(Visit_.pet.owner, EQUALS, ownerRef)` and `whereRef(Visit_.pet.owner, IN, ownerRefs)` do the same.
 
 Because the key is read from the row, a match does not require the referenced row to exist. Express that requirement explicitly with a join or an exists clause when you need it.
 

@@ -32,13 +32,13 @@ import st.orm.WriteSet;
  * interface UserRepository extends EntityRepository<User, Integer> {
  *     default Optional<User> findByName(String name) {
  *         return select().
- *             .where(User_.name, name) // Type-safe metamodel.
+ *             .where(User_.name, EQUALS, name) // Type-safe metamodel.
  *             .getOptionalResult();
  *     }
  *
  *     default List<User> findByCity(City city) {
  *         return select().
- *             .where(User_.city, city) // Type-safe metamodel.
+ *             .where(User_.city, EQUALS, city) // Type-safe metamodel.
  *             .getResultList();
  *     }
  * }}</pre>

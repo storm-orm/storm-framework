@@ -89,8 +89,10 @@ The Java and Kotlin APIs offer the same capabilities, and a page with Kotlin and
 
 | | Kotlin | Java |
 |---|---|---|
-| Predicate as a value | `User_.city eq city`, combined with `and` / `or` | `Predicates.where(User_.city, city)`, combined with `.and()` / `.or()` |
+| Predicate as a value | `User_.city eq city`, combined with `and` / `or` | `Predicates.where(User_.city, EQUALS, city)`, combined with `.and()` / `.or()` |
 | Predicate inside a query | `whereBuilder { ... }` | `where(it -> it.where(...))` |
+| Condition on a path | An infix function per operator: `User_.city eq city`, `User_.id inList ids` | The operator as an argument: `where(User_.city, EQUALS, city)`, `where(User_.id, IN, ids)` |
+| Custom operator | `User_.name.compare(SOUNDS_LIKE, name)` | `where(User_.name, SOUNDS_LIKE, name)` |
 | Assign `NULL` in an update | `set(field, null)` | `setNull(field)`; `set(field, null)` is ambiguous between the overloads |
 | Lazy results | `Flow`, closed when it completes | `Stream`, closed by the caller with try-with-resources |
 | Fetching writes from a stream | `insertAndFetch(Flow)` returns a `Flow` | `insertAndFetch(Stream)` returns a `List` |

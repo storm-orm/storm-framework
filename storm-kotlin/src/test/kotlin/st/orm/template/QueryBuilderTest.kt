@@ -1014,7 +1014,7 @@ internal open class QueryBuilderTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val cityRef: Ref<City> = Ref.of(City::class.java, 2)
-        val results = repo.select().whereBuilder { where(cityPath, cityRef) }.resultList
+        val results = repo.select().whereBuilder { cityPath eq cityRef }.resultList
         results shouldHaveSize 4
     }
 
@@ -1057,7 +1057,7 @@ internal open class QueryBuilderTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val cityRef: Ref<City> = Ref.of(City::class.java, 2)
-        val owners = repo.select().where(cityPath, cityRef).resultList
+        val owners = repo.select().where(cityPath eq cityRef).resultList
         owners shouldHaveSize 4
     }
 
@@ -1078,7 +1078,7 @@ internal open class QueryBuilderTest(
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val ref1: Ref<City> = Ref.of(City::class.java, 1)
         val ref3: Ref<City> = Ref.of(City::class.java, 3)
-        val owners = repo.select().whereRef(cityPath, listOf(ref1, ref3)).resultList
+        val owners = repo.select().where(cityPath inRefs listOf(ref1, ref3)).resultList
         // City 1: Betty (id=1), City 3: Eduardo (id=3)
         owners shouldHaveSize 2
     }
@@ -1617,7 +1617,7 @@ internal open class QueryBuilderTest(
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val cityRef: Ref<City> = Ref.of(City::class.java, 2)
         val result = repo.select().whereBuilder {
-            where(cityPath, cityRef)
+            cityPath eq cityRef
         }.resultList
         result shouldHaveSize 4
     }
@@ -1629,7 +1629,7 @@ internal open class QueryBuilderTest(
         val ref1: Ref<City> = Ref.of(City::class.java, 1)
         val ref3: Ref<City> = Ref.of(City::class.java, 3)
         val result = repo.select().whereBuilder {
-            whereRef(cityPath, listOf(ref1, ref3))
+            cityPath inRefs listOf(ref1, ref3)
         }.resultList
         result shouldHaveSize 2
     }
@@ -1639,9 +1639,8 @@ internal open class QueryBuilderTest(
         val repo = orm.entity(City::class)
         val city = City(id = 2, name = "Madison")
         val idPath = metamodel<City, City>(repo.model, "id")
-        // This tests the where(path eq record) default method.
         val result = repo.select().whereBuilder {
-            where(idPath, city)
+            idPath eq city
         }.resultList
         result shouldHaveSize 1
     }
@@ -1651,7 +1650,7 @@ internal open class QueryBuilderTest(
         val repo = orm.entity(City::class)
         val namePath = metamodel<City, String>(repo.model, "name")
         val result = repo.select().whereBuilder {
-            where(namePath, IN, listOf("Madison", "McFarland"))
+            namePath inList listOf("Madison", "McFarland")
         }.resultList
         result shouldHaveSize 2
     }
@@ -2680,7 +2679,7 @@ internal open class QueryBuilderTest(
         val madison = cityRepo.select().where(2).singleResult
         val ownerRepo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(ownerRepo.model, "city_id")
-        val owners = ownerRepo.select().where(cityPath, madison).resultList
+        val owners = ownerRepo.select().where(cityPath eq madison).resultList
         owners shouldHaveSize 4
     }
 
@@ -2978,14 +2977,14 @@ internal open class QueryBuilderTest(
     fun `where with operator and iterable should filter results`() {
         val repo = orm.entity(City::class)
         val idPath = metamodel<City, Int>(repo.model, "id")
-        repo.select().where(idPath, IN, listOf(1, 2)).resultList shouldHaveSize 2
+        repo.select().where(idPath inList listOf(1, 2)).resultList shouldHaveSize 2
     }
 
     @Test
     fun `where with operator and vararg should filter results`() {
         val repo = orm.entity(City::class)
         val idPath = metamodel<City, Int>(repo.model, "id")
-        repo.select().where(idPath, EQUALS, 1).resultList shouldHaveSize 1
+        repo.select().where(idPath eq 1).resultList shouldHaveSize 1
     }
 
     @Test
@@ -2998,7 +2997,7 @@ internal open class QueryBuilderTest(
     fun `having with operator should filter grouped results`() {
         val repo = orm.entity(City::class)
         val idPath = metamodel<City, Int>(repo.model, "id")
-        repo.selectCount().groupBy(idPath).having(idPath, EQUALS, 1).resultList shouldHaveSize 1
+        repo.selectCount().groupBy(idPath).having(idPath eq 1).resultList shouldHaveSize 1
     }
 
     // Base result terminals: a minimal subclass inherits the streaming defaults, so they are exercised directly.

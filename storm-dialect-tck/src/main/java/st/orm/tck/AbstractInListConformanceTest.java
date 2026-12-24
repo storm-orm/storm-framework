@@ -36,7 +36,7 @@ import org.junit.jupiter.api.Test;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.Metamodel;
-import st.orm.Operator;
+import st.orm.Operator.Membership;
 import st.orm.PK;
 import st.orm.StormConfig;
 import st.orm.core.template.ORMTemplate;
@@ -125,7 +125,7 @@ public abstract class AbstractInListConformanceTest {
     }
 
     /** The ids of the rows an IN list of the given ids selects, and the rest for NOT IN. */
-    private static TreeSet<Integer> expected(Operator operator, List<Integer> ids) {
+    private static TreeSet<Integer> expected(Membership operator, List<Integer> ids) {
         var expected = new TreeSet<Integer>();
         boolean holdsNull = ids.contains(null);
         for (int id = 1; id <= ROWS; id++) {
@@ -138,7 +138,7 @@ public abstract class AbstractInListConformanceTest {
         return expected;
     }
 
-    private static TreeSet<Integer> select(ORMTemplate orm, Operator operator, List<Integer> ids) {
+    private static TreeSet<Integer> select(ORMTemplate orm, Membership operator, List<Integer> ids) {
         var selected = new TreeSet<Integer>();
         orm.entity(Probe.class).select().where(ID, operator, ids).getResultList()
                 .forEach(probe -> selected.add(probe.id()));

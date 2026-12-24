@@ -124,11 +124,11 @@ User user = users.insertAndFetch(User_.builder()
 
 // Read
 Optional<User> found = users.select()
-    .where(User_.id, user.id())
+    .where(User_.id, EQUALS, user.id())
     .getOptionalResult();
 
 List<User> all = users.select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .getResultList();
 
 // Update
@@ -202,7 +202,7 @@ pets.update {
 ```java
 pets.update()
     .set(Pet_.owner, newOwner)
-    .where(Pet_.owner, previousOwner)
+    .where(Pet_.owner, EQUALS, previousOwner)
     .executeUpdate();
 ```
 
@@ -480,7 +480,7 @@ For filtered results, use the query builder and call `scroll` as a terminal oper
 
 ```java
 Window<User> cityWindow = users.select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .scroll(Scrollable.of(User_.id, 20));
 ```
 
@@ -640,15 +640,15 @@ interface UserRepository extends EntityRepository<User, Integer> {
     // Custom query method
     default Optional<User> findByEmail(String email) {
         return select()
-            .where(User_.email, email)
+            .where(User_.email, EQUALS, email)
             .getOptionalResult();
     }
 
     // Custom query with multiple conditions
     default List<User> findByNameInCity(String name, City city) {
         return select()
-            .where(it -> it.where(User_.city, city)
-                    .and(it.where(User_.name, name)))
+            .where(it -> it.where(User_.city, EQUALS, city)
+                    .and(it.where(User_.name, EQUALS, name)))
             .getResultList();
     }
 }

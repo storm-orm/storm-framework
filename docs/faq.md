@@ -331,12 +331,12 @@ users.delete()
 // This throws PersistenceException: the where() return value is discarded,
 // so the delete has no WHERE clause and Storm blocks it.
 var builder = users.delete();
-builder.where(User_.city, city);
+builder.where(User_.city, EQUALS, city);
 builder.executeUpdate();
 
 // Correct: chain the calls so the WHERE clause is included.
 users.delete()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .executeUpdate();
 ```
 

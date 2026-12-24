@@ -1,5 +1,6 @@
 package st.orm.tutorial;
 
+import static st.orm.Operator.EQUALS;
 
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -21,7 +22,7 @@ class Pagination {
         var pageable = Pageable.ofSize(10).sortBy(Owner_.lastName);
 
         var page = owners.select()
-            .where(Owner_.address.city, city)
+            .where(Owner_.address.city, EQUALS, city)
             .page(pageable);
 
         page.content();        // the rows

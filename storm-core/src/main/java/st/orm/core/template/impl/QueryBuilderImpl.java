@@ -57,7 +57,6 @@ import st.orm.core.template.TypedJoinBuilder;
 import st.orm.core.template.WhereBuilder;
 import st.orm.core.template.impl.Elements.Expression;
 import st.orm.core.template.impl.Elements.ObjectExpression;
-import st.orm.core.template.impl.Elements.PathExpression;
 import st.orm.core.template.impl.Elements.PositionExpression;
 import st.orm.core.template.impl.Elements.PredicateTarget;
 import st.orm.core.template.impl.Elements.RankingExpression;
@@ -1205,26 +1204,6 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         @Override
         public PredicateBuilder<TX, RX, IDX> where(Iterable<? extends TX> it) {
             return new PredicateBuilderImpl<>(wrap(new ObjectExpression(IN, it)));
-        }
-
-        @Override
-        public <V extends Data> PredicateBuilder<TX, RX, IDX> where(Navigable<? extends TX, V> path, Ref<V> ref) {
-            return new PredicateBuilderImpl<>(wrap(new ObjectExpression(path.asMetamodel(), EQUALS, ref)));
-        }
-
-        @Override
-        public <V extends Data> PredicateBuilder<TX, RX, IDX> whereRef(Navigable<? extends TX, V> path, Iterable<? extends Ref<V>> it) {
-            return new PredicateBuilderImpl<>(wrap(new ObjectExpression(path.asMetamodel(), IN, it)));
-        }
-
-        @Override
-        public <V> PredicateBuilder<TX, RX, IDX> where(Navigable<? extends TX, V> path, Operator operator, Iterable<? extends V> it) {
-            return new PredicateBuilderImpl<>(wrap(new ObjectExpression(path.asMetamodel(), operator, it)));
-        }
-
-        @Override
-        public <V> PredicateBuilder<TX, RX, IDX> where(Navigable<? extends TX, V> path, Operator operator, Navigable<?, V> other) {
-            return new PredicateBuilderImpl<>(wrap(new PathExpression(path.asMetamodel(), operator, other.asMetamodel())));
         }
 
         @Override

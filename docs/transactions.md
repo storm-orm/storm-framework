@@ -1572,7 +1572,7 @@ public class UserService {
     public List<User> findUsersByName(String name) {
         return orm.entity(User.class)
             .select()
-            .where(User_.name, name)
+            .where(User_.name, EQUALS, name)
             .getResultList();
     }
 

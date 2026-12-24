@@ -91,7 +91,7 @@ public Optional<OrderWithItems> findOrderWithItems(long orderId) {
         .map(order -> {
             List<LineItem> lineItems = orm.entity(LineItem.class)
                 .select()
-                .where(LineItem_.order, order)
+                .where(LineItem_.order, EQUALS, order)
                 .getResultList();
             return new OrderWithItems(order, lineItems);
         });

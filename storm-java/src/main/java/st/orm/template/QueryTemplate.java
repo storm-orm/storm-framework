@@ -48,7 +48,7 @@ import st.orm.Ref;
  * <h2>Example: Query with QueryBuilder</h2>
  * <pre>{@code
  * List<User> users = orm.selectFrom(User.class)
- *         .where(User_.name, "Alice")
+ *         .where(User_.name, EQUALS, "Alice")
  *         .getResultList();
  * }</pre>
  *

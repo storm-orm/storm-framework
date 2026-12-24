@@ -15,7 +15,7 @@ const CODE_ORM = highlightJava([
   'var city = user.city();   // loaded in the same statement',
   '',
   'List<User> admins = users.select()',
-  '    .where(User_.role, adminRole)',
+  '    .where(User_.role, EQUALS, adminRole)',
   '    .orderBy(User_.name)',
   '    .getResultList();',
 ].join('\n'));
@@ -90,8 +90,8 @@ const CODE_BUILDER = highlightJava([
 const CODE_PREDICATE = highlightJava([
   'import static st.orm.template.Predicates.where;',
   '',
-  'var admins = where(User_.city, city)',
-  '        .and(where(User_.role, adminRole));',
+  'var admins = where(User_.city, EQUALS, city)',
+  '        .and(where(User_.role, EQUALS, adminRole));',
   '',
   'List<User> found = users.findAll(admins);',
   'long count = users.count(admins);',
@@ -164,7 +164,7 @@ const BODY = `
   <p>A predicate is a value in Java now. You can store it, reuse it and combine it with <code>and</code> and <code>or</code>. The repository methods accept it, and so does the query builder.</p>
   ${editor({file: 'UserService.java', tag: 'Java · ST/ORM', code: CODE_PREDICATE})}
   <p>The query builder also builds its own subqueries with <code>whereExists</code> and <code>whereNotExists</code>, and every package of Java sources is null-marked with JSpecify.</p>
-  <p>The two APIs are not identical, and we do not try to make them identical. Java writes <code>where(User_.city, city)</code> where Kotlin writes <code>User_.city eq city</code>. Kotlin returns a <code>Flow</code> where Java returns a <code>Stream</code>. What Kotlin gets from the language itself, such as coroutines, has no Java counterpart. Everything else works in both languages, and the documentation lists <a class="tlink" href="/docs/api-java#differences-from-the-kotlin-api">every difference in one table</a>.</p>
+  <p>The two APIs are not identical, and we do not try to make them identical. Java writes <code>where(User_.city, EQUALS, city)</code> where Kotlin writes <code>User_.city eq city</code>. Kotlin returns a <code>Flow</code> where Java returns a <code>Stream</code>. What Kotlin gets from the language itself, such as coroutines, has no Java counterpart. Everything else works in both languages, and the documentation lists <a class="tlink" href="/docs/api-java#differences-from-the-kotlin-api">every difference in one table</a>.</p>
 
   <h2>Documentation in your language</h2>
   <p>The website has one switch for Kotlin and Java, and every page follows it: the home page, the documentation and the tutorials. You pick Java once and you read Java everywhere.</p>

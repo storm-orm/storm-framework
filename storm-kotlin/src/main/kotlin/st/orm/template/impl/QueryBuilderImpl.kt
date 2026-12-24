@@ -418,28 +418,6 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
 
         override fun where(it: Iterable<TX>): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where(it))
 
-        override fun <V : Data> where(
-            path: Navigable<out TX, V>,
-            ref: Ref<V>,
-        ): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where<V>(path, ref))
-
-        override fun <V : Data> whereRef(
-            path: Navigable<out TX, V>,
-            it: Iterable<Ref<V>>,
-        ): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.whereRef<V>(path, it))
-
-        override fun <V : Any> where(
-            path: Navigable<out TX, V>,
-            operator: Operator,
-            it: Iterable<V>,
-        ): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where<V>(path.asMetamodel(), operator, it))
-
-        override fun <V : Any> where(
-            path: Navigable<out TX, V>,
-            operator: Operator,
-            other: Navigable<*, V>,
-        ): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where<V>(path, operator, other))
-
         override fun where(template: Template): PredicateBuilder<TX, RX, IDX> = PredicateBuilderImpl<TX, RX, IDX>(core.where((template as TemplateHolder).templateString))
 
         override infix fun PredicateBuilder<out TX, *, *>.and(predicate: PredicateBuilder<out TX, *, *>): PredicateBuilder<TX, RX, IDX> {

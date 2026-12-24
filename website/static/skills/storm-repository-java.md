@@ -88,10 +88,10 @@ var userRepository = orm.repository(UserRepository.class);
 ```java
 interface UserRepository extends EntityRepository<User, Integer> {
     default Optional<User> findByEmail(String email) {
-        return select().where(User_.email, email).getOptionalResult();
+        return select().where(User_.email, EQUALS, email).getOptionalResult();
     }
     default List<User> findByCity(City city) {
-        return select().where(User_.city, city).getResultList();
+        return select().where(User_.city, EQUALS, city).getResultList();
     }
 }
 ```
@@ -137,7 +137,7 @@ Unlike Kotlin, Java has no `select(predicate)` / `delete(predicate)` shorthand a
 
 **Level 2: the builder** returns `QueryBuilder` for chaining ordering, pagination, or joins:
 ```java
-users.select().where(User_.city, city)
+users.select().where(User_.city, EQUALS, city)
     .orderBy(User_.name).getResultList();
 ```
 
@@ -170,18 +170,18 @@ users.update(User_.builder(user).name("Alice Johnson").build());
 // update builder: set columns on rows you did not read
 pets.update()
     .set(Pet_.owner, newOwner)
-    .where(Pet_.owner, previousOwner)
+    .where(Pet_.owner, EQUALS, previousOwner)
     .executeUpdate();
 
 visits.update()
     .set(Visit_.description, "Rescheduled")
-    .where(Visit_.visitDate, closedDay)
+    .where(Visit_.visitDate, EQUALS, closedDay)
     .executeUpdate();
 
 // a value computed from the row
 owners.update()
     .set(Owner_.lastName, sql("UPPER(${Owner_.lastName})"))
-    .where(Owner_.address.city, city)
+    .where(Owner_.address.city, EQUALS, city)
     .executeUpdate();
 ```
 
@@ -199,7 +199,7 @@ owners.update()
 ```java
 products.update()
     .set(Product_.stock, sql("${Product_.stock} - 1"))
-    .where(Product_.id, productId)
+    .where(Product_.id, EQUALS, productId)
     .executeUpdate();
 ```
 
@@ -218,7 +218,7 @@ List<User> firstPage = users.findAllBy(User_.city, city).stream()
 
 // ✅ ordered by the database, through its index, 20 rows read
 List<User> firstPage = users.select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .orderBy(User_.name)
     .limit(20)
     .getResultList();
@@ -229,7 +229,7 @@ cityUsers.sort(Comparator.comparing((User user) -> !user.city().equals(city)).th
 // ✅ orderFirst puts the rows matching a condition first; the keys after it order each part
 List<User> ranked = users.select()
     .where(User_.email, LIKE, "%@example.com")
-    .orderFirst(it -> it.where(User_.city, city))
+    .orderFirst(it -> it.where(User_.city, EQUALS, city))
     .orderBy(User_.name)
     .getResultList();
 
@@ -341,7 +341,7 @@ List<User> entities = users.findAllByRef(List.of(ref1, ref2));
 ```java
 /** Users in a country. The city is resolved, so {@code getOrThrow()} returns it without querying. */
 default List<User> findByCountry(Country country) {
-    return select().fetch(User_.city).where(User_.city.country, country).getResultList();
+    return select().fetch(User_.city).where(User_.city.country, EQUALS, country).getResultList();
 }
 ```
 
@@ -541,7 +541,7 @@ try (Stream<User> stream = users.select()
 // A stream with rows still unread is one statement: its connection is consume-only, so inside a transaction a query,
 // Ref.fetch() or write from the loop throws. Loops that need the database use windows: keyset windows
 // over the primary key, one closed statement per window, connection free in between, nothing to close.
-users.select().where(User_.city, city).windows(1000).forEach(window ->
+users.select().where(User_.city, EQUALS, city).windows(1000).forEach(window ->
     users.update(window.content().stream().map(user -> /* copy with changes */ user).toList()));
 
 // Count via Stream
@@ -603,7 +603,7 @@ transaction(tx -> {
 
 ```java
 transaction(tx -> {
-    users.select().where(User_.city, city).windows(1000).forEach(window ->
+    users.select().where(User_.city, EQUALS, city).windows(1000).forEach(window ->
         users.update(window.content().stream().map(user -> /* copy with changes */ user).toList()));
     return null;
 });

@@ -106,7 +106,7 @@ if (first.hasNext()) {
 
 // On the query builder, with the query's own ordering
 Slice<User> slice = users.select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .slice(0, 20);
 ```
 
@@ -156,14 +156,14 @@ if (page.hasNext()) {
 Pageable pageable = Pageable.ofSize(10);
 Page<User> page = orm.entity(User.class)
     .select()
-    .where(User_.city, city)
+    .where(User_.city, EQUALS, city)
     .page(pageable);
 
 // Navigate
 if (page.hasNext()) {
     Page<User> nextPage = orm.entity(User.class)
         .select()
-        .where(User_.city, city)
+        .where(User_.city, EQUALS, city)
         .page(page.next());
 }
 ```
