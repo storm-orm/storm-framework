@@ -8,3 +8,11 @@
 # built against, has no open-source release with the fix; the fixed open-source releases are 4.0.10 and 4.1.3.
 # Remove this entry when the starters are built against a release that has the fix.
 CVE-2026-59414
+
+# Spring Framework: denial of service when an application applies property paths from user input to an object that
+# holds a list which creates its elements on demand, through DataBinder, BeanWrapper or DirectFieldAccessor. Storm
+# uses none of them: its settings are bound from the configuration of the application, and a request is bound by the
+# application itself, on the Spring version it chooses. The 6.2 line, which the Spring modules are built against, has
+# no open-source release with the fix; the fixed open-source releases start at 7.0.9.
+# Remove this entry when the Spring modules are built against a release that has the fix.
+CVE-2026-59282
