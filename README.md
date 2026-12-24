@@ -39,12 +39,12 @@ record User(
 ) implements Entity<Integer> {}
 
 // Query nested properties in one line, checked at compile time.
-var users = orm.entity(User.class).findAll(where(User_.city.name, EQUALS, "Sunnyvale"));
+var users = orm.entity(User.class).findAll(where(User_.city.name, "Sunnyvale"));
 
 // Repositories inherit CRUD. Add only the queries that are yours.
 interface UserRepository extends EntityRepository<User, Integer> {
     default List<User> findByCity(String name) {
-        return findAll(where(User_.city.name, EQUALS, name));
+        return findAll(where(User_.city.name, name));
     }
 }
 ```
@@ -97,7 +97,7 @@ transaction {
 ```java
 // Fluent builder: where, orderBy, joins, pagination.
 var users = userRepository.select()
-    .where(User_.city.name, EQUALS, "Sunnyvale")
+    .where(User_.city.name, "Sunnyvale")
     .orderBy(User_.name)
     .getResultList();
 

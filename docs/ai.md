@@ -269,7 +269,7 @@ class OrderQueryTest {
     void findShippedOrders(ORMTemplate orm, SqlCapture capture) {
         List<Order> orders = capture.execute(() ->
             orm.entity(Order.class).select()
-                .where(Order_.status, EQUALS, "SHIPPED")
+                .where(Order_.status, "SHIPPED")
                 .orderBy(Order_.createdAt)
                 .getResultList());
         // Verify the query structure matches the intent.

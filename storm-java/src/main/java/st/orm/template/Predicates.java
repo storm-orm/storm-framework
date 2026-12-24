@@ -39,8 +39,8 @@ import st.orm.template.impl.QueryBuilderImpl.PredicateBuilderImpl;
  * <pre>{@code
  * import static st.orm.template.Predicates.where;
  *
- * var adults = where(User_.city, EQUALS, city)
- *         .and(where(User_.role, EQUALS, adminRole)
+ * var adults = where(User_.city, city)
+ *         .and(where(User_.role, adminRole)
  *                 .or(where(User_.birthDate, LESS_THAN_OR_EQUAL, cutoff)));
  *
  * List<User> found = users.findAll(adults);
@@ -115,30 +115,36 @@ public final class Predicates {
     }
 
     /**
-     * A predicate that matches the rows whose path refers to the record.
+     * A predicate that matches the rows with the value at the path: a plain value, or a record the path refers to. It
+     * is the short form of {@link Operator#EQUALS}; every other comparison names its operator.
      *
-     * @param path the path to a record.
-     * @param record the record to match.
+     * @param path the path to match.
+     * @param value the value to match.
      * @param <T> the root table of the path.
-     * @param <V> the type of the record.
+     * @param <V> the type of the path.
      * @return the predicate.
      */
-    public static <T extends Data, V extends Data> PredicateBuilder<T, ?, ?> where(Navigable<T, V> path, V record) {
-        return where(path, EQUALS, record);
+    public static <T extends Data, V> PredicateBuilder<T, ?, ?> where(Navigable<T, V> path, V value) {
+        // A path whose type is inferred, such as an inline Metamodel.of(...), accepts an operator as its value.
+        if (value instanceof Operator operator) {
+            return where(path, operator, List.<V>of());
+        }
+        return where(path, EQUALS, value);
     }
 
     /**
-     * A predicate that matches the rows whose path refers to one of the records.
+     * A predicate that matches the rows with one of the values at the path: plain values, or records the path refers
+     * to. It is the short form of {@link Operator#IN}.
      *
-     * @param path the path to a record.
-     * @param records the records to match.
+     * @param path the path to match.
+     * @param values the values to match.
      * @param <T> the root table of the path.
-     * @param <V> the type of the records.
+     * @param <V> the type of the path.
      * @return the predicate.
      */
-    public static <T extends Data, V extends Data> PredicateBuilder<T, ?, ?> where(Navigable<T, V> path,
-                                                                                  Iterable<V> records) {
-        return where(path, IN, records);
+    public static <T extends Data, V> PredicateBuilder<T, ?, ?> where(Navigable<T, V> path,
+                                                                     Iterable<? extends V> values) {
+        return where(path, IN, values);
     }
 
     /**

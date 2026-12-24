@@ -71,7 +71,7 @@ Call `fetch()` to load the referenced entity on demand.
 ```java
 Optional<User> user = orm.entity(User.class)
     .select()
-    .where(User_.id, EQUALS, userId)
+    .where(User_.id, userId)
     .getOptionalResult();
 
 City city = user.map(u -> u.city().fetch()).orElse(null);  // Loads from database
@@ -258,7 +258,7 @@ Selecting refs in Java returns a `List` of `Ref<T>` objects. You can also use SQ
 Role role = ...;
 List<Ref<User>> users = orm.entity(UserRole.class)
     .selectRef(User.class)
-    .where(UserRole_.role, EQUALS, role)
+    .where(UserRole_.role, role)
     .getResultList();
 ```
 
@@ -350,7 +350,7 @@ val users = orm.entity(User::class)
 // the query navigates beyond the city foreign key.
 List<User> users = orm.entity(User.class)
     .select()
-    .where(User_.city.country.name, EQUALS, "United States")
+    .where(User_.city.country.name, "United States")
     .orderBy(User_.city.name)
     .getResultList();
 ```
@@ -384,7 +384,7 @@ record CountryName(String name) {}
 
 List<CountryName> names = orm.entity(User.class)
     .select(CountryName.class, sql("${User_.city.country.name}"))
-    .where(User_.city.country.name, EQUALS, "United States")
+    .where(User_.city.country.name, "United States")
     .getResultList();
 ```
 

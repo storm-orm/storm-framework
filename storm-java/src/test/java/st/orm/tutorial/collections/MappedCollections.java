@@ -1,6 +1,5 @@
 package st.orm.tutorial.collections;
 
-import static st.orm.Operator.IN;
 import static st.orm.template.Predicates.where;
 
 import java.util.List;
@@ -58,7 +57,7 @@ class MappedCollections {
 
         // The pets of many owners in one query, grouped per owner
         Map<Owner, List<Pet>> petsByOwner = orm.entity(Pet.class).select()
-            .where(Pet_.owner, IN, owners)
+            .where(Pet_.owner, owners)
             .getResultGroupedBy(Pet_.owner);
         // end
     }

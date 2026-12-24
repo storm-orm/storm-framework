@@ -81,11 +81,11 @@ Map<City, List<User>> usersByCity = orm.entity(User.class)
 | Need | Use (simplest) | Don't use (unnecessarily complex) |
 |------|----------------|-----------------------------------|
 | All rows as list | `findAll()` | `select().getResultList()` |
-| Filter by single field | `findAllBy(field, value)` | `select().where(field, EQUALS, value).getResultList()` |
-| Single by unique key | `findBy(key, value)` | `select().where(key, EQUALS, value).getOptionalResult()` |
-| Count by field | `countBy(field, value)` | `selectCount().where(field, EQUALS, value).getSingleResult()` |
+| Filter by single field | `findAllBy(field, value)` | `select().where(field, value).getResultList()` |
+| Single by unique key | `findBy(key, value)` | `select().where(key, value).getOptionalResult()` |
+| Count by field | `countBy(field, value)` | `selectCount().where(field, value).getSingleResult()` |
 | Exists check | `existsBy(field, value)` | `countBy(field, value) > 0` |
-| Delete by field | `removeAllBy(field, value)` | `delete().where(field, EQUALS, value).executeUpdate()` |
+| Delete by field | `removeAllBy(field, value)` | `delete().where(field, value).executeUpdate()` |
 | Set columns on rows not read | `update().set(...).where(...).executeUpdate()` | a second, partial entity for the table, or an `orm.query(sql("UPDATE ..."))` template |
 | Parents with their children (one-to-many) | `select().getResultGroupedBy(parentPath)` | per-parent queries in a loop (N+1) or manual grouping after `getResultList()` |
 | Filtered + **ordering/pagination** | `select().where(...).orderBy(...).getResultList()` | convenience methods (can't add ordering) |
@@ -106,7 +106,7 @@ long count = users.count();
 **Level 2: builder** (returns `QueryBuilder`; chain ordering, pagination and a terminal):
 ```java
 List<User> list = users.select()
-    .where(User_.city, EQUALS, city)
+    .where(User_.city, city)
     .orderBy(User_.name)
     .getResultList();
 ```
@@ -114,7 +114,7 @@ List<User> list = users.select()
 Compound filters:
 ```java
 List<User> result = users.select()
-    .where(it -> it.where(User_.city, EQUALS, city)
+    .where(it -> it.where(User_.city, city)
             .and(it.where(User_.birthDate, LESS_THAN, LocalDate.of(2000, 1, 1))))
     .orderBy(User_.name)
     .getResultList();
@@ -124,7 +124,7 @@ A predicate as a value, to store, reuse or pass to a repository method. `Predica
 ```java
 import static st.orm.template.Predicates.where;
 
-var adults = where(User_.city, EQUALS, city)
+var adults = where(User_.city, city)
         .and(where(User_.birthDate, LESS_THAN, LocalDate.of(2000, 1, 1)));
 
 List<User> found = users.findAll(adults);
@@ -141,9 +141,9 @@ Builder quick reference:
 - Scrolling (keyset): `.scroll(Scrollable.of(User_.id, 20))`. Never combine it with `orderBy()`: the `Scrollable` manages ORDER BY (see **Keyset Scrolling**).
 - Streaming: `.getResultStream()` is consume-only while rows remain; a loop that queries or writes per row uses `.windows(size)` (see **Streams and the Connection**).
 - Explicit joins: `.innerJoin(Entity.class).on(OtherEntity.class)`, `.leftJoin(Entity.class).on(OtherEntity.class)`, `.rightJoin(Entity.class).on(OtherEntity.class)`.
-- A condition on the join: `.leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Leo"))` adds the condition to the resolved foreign key. On a left join it keeps the rows without a match, which the same condition in `where` would drop. The condition is a filter on the joined rows; a term equating a key states a relation, and a relation of two keys is one predicate in place of the table, `innerJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id).and(it.where(Transfer_.pet.id, EQUALS, Pet_.id)))`, never the table with the second key as its condition. A filter on top goes in the same predicate.
+- A condition on the join: `.leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, "Leo"))` adds the condition to the resolved foreign key. On a left join it keeps the rows without a match, which the same condition in `where` would drop. The condition is a filter on the joined rows; a term equating a key states a relation, and a relation of two keys is one predicate in place of the table, `innerJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id).and(it.where(Transfer_.pet.id, EQUALS, Pet_.id)))`, never the table with the second key as its condition. A filter on top goes in the same predicate.
 - Compare a column with a column of the query by passing a path in place of the value: `.where(Visit_.vet, EQUALS, Visit_.pet.regularVet)`, in `where`, `having` and a join condition, on a semi-join or anti-join as well; a predicate also states the relation of a join in place of the table, `on(it -> it.where(Invoice_.pet, EQUALS, Visit_.pet).and(it.where(Invoice_.vet, EQUALS, Visit_.vet)))`. A key compares with a key to the same table, and the key beyond a foreign key is that key, `Pet_.owner.id` is `p.owner_id`; never write such a comparison as a template.
-- Filtering by related rows: `.semiJoin(Pet.class).on(Owner.class)` keeps the rows with a related row matching the conditions that name it, each once; `.antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))` keeps the rows without one.
+- Filtering by related rows: `.semiJoin(Pet.class).on(Owner.class)` keeps the rows with a related row matching the conditions that name it, each once; `.antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot"))` keeps the rows without one.
 - Result type: `.select(ResultType.class)` returns a different type than the root entity.
 
 **Auto-join types follow FK nullability.** A `@FK` record component is non-null by default, so its auto-join is an INNER JOIN. Mark the component `@Nullable` (JSpecify `org.jspecify.annotations.Nullable` or `jakarta.annotation.Nullable`) when the FK column allows NULL; that produces a LEFT JOIN. If generated SQL shows INNER JOIN where you expect LEFT JOIN, the entity's FK component is missing `@Nullable`.
@@ -152,7 +152,7 @@ Builder quick reference:
 
 **Always prefer entity/metamodel-based QueryBuilder methods over SQL template strings.** SQL templates are an escape hatch for what the QueryBuilder cannot express. Three rules:
 
-1. **Code-first:** If it can be done with QueryBuilder methods (joins, where, orderBy, groupBy, having), do it in code. Never use a template string for a `WHERE` clause that could be a `.where(field, EQUALS, value)`, or an `ORDER BY` that could be `.orderBy(field)`.
+1. **Code-first:** If it can be done with QueryBuilder methods (joins, where, orderBy, groupBy, having), do it in code. Never use a template string for a `WHERE` clause that could be a `.where(field, value)`, or an `ORDER BY` that could be `.orderBy(field)`.
 2. **Metamodel in templates:** When you do need a template fragment (e.g., for `COUNT(*)` in a select clause), still use metamodel references inside it (`${User_.email}`, not `"email"`). This keeps column references type-safe and refactor-proof.
 3. **Full SQL last resort:** Use a full `SELECT ... FROM ...` SQL template only for totally custom queries (CTEs, UNIONs, window functions) that the QueryBuilder cannot build at all. Even then, use bind variables (`${value}`) and metamodel references (`${Entity_.field}`).
 
@@ -164,11 +164,19 @@ Write templates as `sql("...")`. The Storm compiler plugin rewrites each `sql(..
 
 ## Predicate Operators
 
+**Equality takes no operator.** `where(path, value)` matches the value and `where(path, values)` one of the values, for plain values and entities alike. Every other comparison names its operator, and so does a comparison with another column (`where(Visit_.vet, EQUALS, Visit_.pet.regularVet)`). `having(path, ...)` always names its operator.
+
+```java
+.where(User_.email, email)                // ✅
+.where(User_.email, EQUALS, email)        // ❌ same condition, longer
+.where(User_.birthDate, LESS_THAN, date)  // every other comparison
+```
+
 Operators (static constants of `st.orm.Operator`): `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_OR_EQUAL`, `GREATER_THAN`, `GREATER_THAN_OR_EQUAL`, `LIKE`, `NOT_LIKE`, `CONTAINS`, `NOT_CONTAINS`, `STARTS_WITH`, `NOT_STARTS_WITH`, `ENDS_WITH`, `NOT_ENDS_WITH`, `EQUALS_IGNORE_CASE`, `NOT_EQUALS_IGNORE_CASE`, `CONTAINS_IGNORE_CASE`, `NOT_CONTAINS_IGNORE_CASE`, `STARTS_WITH_IGNORE_CASE`, `NOT_STARTS_WITH_IGNORE_CASE`, `ENDS_WITH_IGNORE_CASE`, `NOT_ENDS_WITH_IGNORE_CASE`, `IS_NULL`, `IS_NOT_NULL`, `IS_TRUE`, `IS_FALSE`, `IN`, `NOT_IN`, `BETWEEN`.
 
-**Compare a foreign key with the entity or a `Ref`, never its id.** `.where(User_.city, EQUALS, city)` compares by FK: `EQUALS` accepts both entities and `Ref<T>`, so pass the entity directly, without converting it to a `Ref`. When you only have an ID (e.g., from a URL parameter), create a `Ref` instead of a dummy entity with empty fields:
+**Compare a foreign key with the entity or a `Ref`, never its id.** `.where(User_.city, city)` compares by FK: `where` accepts both entities and `Ref<T>`, so pass the entity directly, without converting it to a `Ref`. When you only have an ID (e.g., from a URL parameter), create a `Ref` instead of a dummy entity with empty fields:
 ```java
-.where(User_.city, EQUALS, Ref.of(City.class, cityId))   // ✅
+.where(User_.city, Ref.of(City.class, cityId))   // ✅
 // ❌ new City(cityId, "", null)
 ```
 
@@ -285,13 +293,13 @@ COUNT(DISTINCT ${User_.city.id})    // ❌ same column, longer
 
 ```java
 .whereRef(User_.city, cityRefs)                                          // ✅ IN over refs
-.where(User_.city.id, IN, cityRefs.stream().map(Ref::entityId).toList())  // ❌ unwraps refs to reach the column they already name
+.where(User_.city.id, cityRefs.stream().map(Ref::entityId).toList())  // ❌ unwraps refs to reach the column they already name
 ```
 
 **Compare the row itself through `Metamodel.root(User.class)`.** The root metamodel compares the primary key, as `User_.city` compares the foreign key. `where(records)` covers `IN`; the root gives `NOT_IN`, `NOT_EQUALS` and comparisons with a path.
 
 ```java
-.where(it -> it.where(User_.city, IN, cities).and(it.where(Metamodel.root(User.class), NOT_IN, shown)))  // ✅ by primary key
+.where(it -> it.where(User_.city, cities).and(it.where(Metamodel.root(User.class), NOT_IN, shown)))  // ✅ by primary key
 .where(User_.id, NOT_IN, shown.stream().map(User::id).toList())                                         // ❌ unwraps the rows
 ```
 
@@ -301,7 +309,7 @@ COUNT(DISTINCT ${User_.city.id})    // ❌ same column, longer
 
 ```java
 // ✅ Code-first expands the compound key
-.where(Order_.line, EQUALS, orderLine)   // WHERE o.order_id = ? AND o.line_no = ?
+.where(Order_.line, orderLine)   // WHERE o.order_id = ? AND o.line_no = ?
 .groupBy(Order_.line)                    // GROUP BY o.order_id, o.line_no: same columns, no join
 
 // ❌ Template placeholders reject it: SqlTemplateException, not broken SQL
@@ -400,7 +408,7 @@ List<CityPostalCodeCount> counts = orm.entity(User.class)
 
 ```java
 User user = orm.entity(User.class).select()
-    .where(User_.id, EQUALS, userId)
+    .where(User_.id, userId)
     .forUpdate()         // SELECT ... FOR UPDATE
     .getSingleResult();
 
@@ -457,7 +465,7 @@ List<User> users = orm.entity(User.class).select()
 
 // Select refs instead of full entities (lightweight)
 List<Ref<User>> refs = orm.entity(User.class).selectRef()
-    .where(User_.city, EQUALS, city)
+    .where(User_.city, city)
     .getResultList();
 ```
 
@@ -469,7 +477,7 @@ List<Ref<User>> refs = orm.entity(User.class).selectRef()
 // User.city is Ref<City>; City has a country FK. The city and country tables are joined
 // only because the query navigates beyond the city foreign key.
 List<User> users = orm.entity(User.class).select()
-    .where(User_.city.country.name, EQUALS, "United States")
+    .where(User_.city.country.name, "United States")
     .orderBy(User_.city.name)
     .getResultList();
 
@@ -477,7 +485,7 @@ List<User> users = orm.entity(User.class).select()
 record CountryName(String name) {}
 List<CountryName> names = orm.entity(User.class)
     .select(CountryName.class, sql("${User_.city.country.name}"))
-    .where(User_.city.country.name, EQUALS, "United States")
+    .where(User_.city.country.name, "United States")
     .getResultList();
 
 // Select the referenced entity itself: the city table is joined on demand and hydrated
@@ -540,34 +548,34 @@ Pick the form by the direction of the relation and by whether the related rows b
 
 | The query needs | Use |
 |-----------------|-----|
-| A column of a row the root references (to-one: a pet's owner) | A path: `where(Pet_.owner.lastName, EQUALS, "Davis")`, no join |
+| A column of a row the root references (to-one: a pet's owner) | A path: `where(Pet_.owner.lastName, "Davis")`, no join |
 | The rows **with** a related row matching a condition (to-many: owners of a cat) | `semiJoin(Pet.class).on(Owner.class)` with the condition in `where` |
 | A search over the row and its related rows (owner name and pet names) | `semiJoin(Pet.class).on(Owner.class)` with `it.search(input, Owner_.lastName, Pet_.name)` |
-| The rows **without** a related row matching a condition (pets that never had a rabies shot) | `antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))` |
-| The rows with a related row that references a row matching a condition (to-many, then to-one: owners who sat a pet named Leo) | `semiJoin(PetSitting.class).on(Owner.class)` with a path through the related row's foreign key in `where`: `where(PetSitting_.pet.name, EQUALS, "Leo")`, never a second semi-join |
+| The rows **without** a related row matching a condition (pets that never had a rabies shot) | `antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot"))` |
+| The rows with a related row that references a row matching a condition (to-many, then to-one: owners who sat a pet named Leo) | `semiJoin(PetSitting.class).on(Owner.class)` with a path through the related row's foreign key in `where`: `where(PetSitting_.pet.name, "Leo")`, never a second semi-join |
 | The rows with any related row (owners with a pet) | `semiJoin(Pet.class).on(Owner.class)` |
 | The rows with a related row of a related row (owners with a pet that had a visit this year) | `semiJoin(Pet.class).on(Owner.class)` then `semiJoin(Visit.class).on(Pet.class)`, the condition in `where` |
 | The rows without any related row (owners without pets) | `antiJoin(Pet.class).on(Owner.class)` |
 | The related rows' columns in the result, or ordering and grouping by them, a row per related row | `innerJoin(Pet.class).on(Owner.class)` or `leftJoin` |
-| Related columns joined while keeping the rows without a match | `leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Leo"))` |
+| Related columns joined while keeping the rows without a match | `leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, "Leo"))` |
 
 **Read the request for the cue.** "with", "that have", "who own", "any of their", "search by ... or their ..." over a to-many relation asks for `semiJoin`. "without", "never", "no", "missing", "not yet" asks for `antiJoin`. A semi-join or anti-join returns each root row once, so it needs no `distinct`, and scrolling, paging and `getResultCount()` count root rows.
 
-- A `semiJoin` condition goes in `where` or on the join, and finds the same rows: `.semiJoin(Pet.class).on(Owner.class).where(Pet_.name, EQUALS, "Leo")` and `.semiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Leo"))`. With one semi-join, `where` reads well. With several semi-joins or anti-joins, state each condition on its join, so it sits with the relation it filters. The join is the only place where `where` cannot name the table: two semi-joins or anti-joins on one table, a table the query reaches itself, a semi-join on an anti-joined table.
+- A `semiJoin` condition goes in `where` or on the join, and finds the same rows: `.semiJoin(Pet.class).on(Owner.class).where(Pet_.name, "Leo")` and `.semiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, "Leo"))`. With one semi-join, `where` reads well. With several semi-joins or anti-joins, state each condition on its join, so it sits with the relation it filters. The join is the only place where `where` cannot name the table: two semi-joins or anti-joins on one table, a table the query reaches itself, a semi-join on an anti-joined table.
 - A condition over the row and its related rows goes in `where`, since no single join states it: an `.or()` of `Owner_.lastName` and `Pet_.name`, `it.search(input, Owner_.lastName, Pet_.name)`. A `search` or `suggest` over the related rows alone goes in `where` or on the join.
 - In `where`, conditions joined by `.and()` hold for the same related row, and `search` matches each word on its own related row. A part naming only the query's own tables holds without a related row, so an `.or()` of `Owner_.lastName` and `Pet_.name` also finds a Davis without pets.
 - `antiJoin` conditions go on the join, never in `where`: a `where` naming the anti-joined table is refused.
 - A semi-joined or anti-joined table adds no columns, so ordering, grouping or selecting by it is refused. When the result, `orderBy` or `groupBy` needs its columns, the query wants a regular join instead.
-- Both filter `delete()` and `update()` as they filter a select. `owners.delete().antiJoin(Pet.class).on(Owner.class)` removes the owners without pets. `owners.update().setNull(Owner_.telephone).semiJoin(Pet.class).on(Owner.class).where(Pet_.name, EQUALS, "Leo")` clears the telephone of the owners of a pet named Leo.
+- Both filter `delete()` and `update()` as they filter a select. `owners.delete().antiJoin(Pet.class).on(Owner.class)` removes the owners without pets. `owners.update().setNull(Owner_.telephone).semiJoin(Pet.class).on(Owner.class).where(Pet_.name, "Leo")` clears the telephone of the owners of a pet named Leo.
 - `semiJoin` and `antiJoin` are complements: on the same table with the same condition on the join, the one keeps the rows the other drops. Without a condition, `semiJoin` keeps the rows with any related row and `antiJoin` the rows without one.
-- Two semi-joins or anti-joins on one table are two subqueries, each with its own condition on the join: `antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot")).semiJoin(Visit.class).on(Pet.class)` finds the pets with a visit but no rabies shot, and two `semiJoin`s with different conditions match a related row each. A `where` naming the table is then refused: each condition goes on its join.
-- A semi-join or anti-join on the query's own table finds the rows referencing the same row as the query's row: `visits.select().semiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot")).where(Visit_.visitDate, GREATER_THAN_OR_EQUAL, date)` finds the visits since the date of the pets that had a rabies shot. The condition on the join names the other row, `where` the query's row. `on` names a table the query's table references; `on(Visit.class)` is refused.
-- A path that names a table resolves without the semi-joins and anti-joins first: the query's own table, a table it joins and a table its own foreign keys join name the query's rows in `where`, `orderBy`, `groupBy`, the select and a later join's `on`. A path names a semi-joined table only where the query reaches the table no other way, and then the one semi-join on it. So a table may be joined and filtered by: `.innerJoin(Pet.class).on(Owner.class).antiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.type.name, EQUALS, "snake"))` gives the owners with their pets, leaving out the owners who keep a snake. A semi-join or anti-join on a table the query reaches itself states its condition on the join; without one, a `semiJoin` keeps the rows with any related row. Inside the condition, `outer(...)` names the joined row: `.antiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.id, NOT_EQUALS, outer(Pet_.id)))` keeps the pets whose owner has no other pet.
+- Two semi-joins or anti-joins on one table are two subqueries, each with its own condition on the join: `antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot")).semiJoin(Visit.class).on(Pet.class)` finds the pets with a visit but no rabies shot, and two `semiJoin`s with different conditions match a related row each. A `where` naming the table is then refused: each condition goes on its join.
+- A semi-join or anti-join on the query's own table finds the rows referencing the same row as the query's row: `visits.select().semiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot")).where(Visit_.visitDate, GREATER_THAN_OR_EQUAL, date)` finds the visits since the date of the pets that had a rabies shot. The condition on the join names the other row, `where` the query's row. `on` names a table the query's table references; `on(Visit.class)` is refused.
+- A path that names a table resolves without the semi-joins and anti-joins first: the query's own table, a table it joins and a table its own foreign keys join name the query's rows in `where`, `orderBy`, `groupBy`, the select and a later join's `on`. A path names a semi-joined table only where the query reaches the table no other way, and then the one semi-join on it. So a table may be joined and filtered by: `.innerJoin(Pet.class).on(Owner.class).antiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.type.name, "snake"))` gives the owners with their pets, leaving out the owners who keep a snake. A semi-join or anti-join on a table the query reaches itself states its condition on the join; without one, a `semiJoin` keeps the rows with any related row. Inside the condition, `outer(...)` names the joined row: `.antiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.id, NOT_EQUALS, outer(Pet_.id)))` keeps the pets whose owner has no other pet.
 - Keep `whereExists` for a subquery a foreign key does not express.
 
 **Through two to-many relations, chain the semi-joins.** `on` names a semi-joined table, so `.semiJoin(Pet.class).on(Owner.class).semiJoin(Visit.class).on(Pet.class).where(Visit_.visitDate, GREATER_THAN_OR_EQUAL, date)` finds the owners with a pet that had a visit since the date, each once.
 - The visit's `EXISTS` nests in the pet's, and conditions joined by `and` on `Pet` and `Visit` hold for the same pet.
-- Through a link table, `on` names the table the link row points at: `.semiJoin(PetSitting.class).on(Owner.class).semiJoin(Visit.class).on(Pet.class)` relates the visit to the link's `pet_id` without reading the pet table. The second semi-join is for a to-many relation beyond the link, the pet's visits. A condition on the row the link points at, the pet itself, is a path through the link's foreign key: `.semiJoin(PetSitting.class).on(Owner.class).where(PetSitting_.pet.name, EQUALS, "Leo")` joins the pet inside the link's subquery. A to-one relation is a path inside a semi-join as it is from the root.
+- Through a link table, `on` names the table the link row points at: `.semiJoin(PetSitting.class).on(Owner.class).semiJoin(Visit.class).on(Pet.class)` relates the visit to the link's `pet_id` without reading the pet table. The second semi-join is for a to-many relation beyond the link, the pet's visits. A condition on the row the link points at, the pet itself, is a path through the link's foreign key: `.semiJoin(PetSitting.class).on(Owner.class).where(PetSitting_.pet.name, "Leo")` joins the pet inside the link's subquery. A to-one relation is a path inside a semi-join as it is from the root.
 - Two tables that both reference one table relate through that key when neither references the other: `.semiJoin(PetNickname.class).on(Pet.class).semiJoin(Vaccination.class).on(PetNickname.class)` matches `vaccination.pet_id = pet_nickname.pet_id` inside the nickname's subquery, so the vaccination counts for the nickname branch only and a pet found by its own name needs none. `on(Pet.class)` would correlate the vaccination to the query's pet and filter every branch.
 - Where a table holds more than one key to the table joined on, or two tables share more than one pair of keys, `on` is refused as ambiguous and takes a predicate stating the relation instead of the table: `.semiJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id))` for the owners who received a pet, written through the key beyond the foreign key, `.semiJoin(Transfer.class).on(it -> it.where(Transfer_.pet, EQUALS, Visit_.pet))` to match two keys referencing one table. The term equating a key with a key of another table is the key the join follows; the other terms are its condition, `on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id).and(it.where(Transfer_.date, GREATER_THAN, since)))`, and two pairs of keys state both. A semi-join or anti-join needs such a key term; `innerJoin` and `leftJoin` take any predicate. A filter join follows one key, so both keys take a join per key: `.antiJoin(Transfer.class).on(it -> it.where(Transfer_.from.id, EQUALS, Owner_.id)).antiJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id))` keeps the owners no transfer names as sender or receiver. On the query's own table the key is equated with itself: `.semiJoin(Transfer.class).on(it -> it.where(Transfer_.to, EQUALS, Transfer_.to))` finds the transfers to the same owner as the query's transfer. The rows either key refers to take `whereExists` with a subquery naming the query's table through `column(Owner_.id, OUTER)`. A relation of two keys is one predicate, never the table with the second key as its condition.
 - An `antiJoin` on a semi-joined table nests as `NOT EXISTS` (owners with a pet that never had a visit).
@@ -580,14 +588,14 @@ Pick the form by the direction of the relation and by whether the related rows b
 
 // ✅ The path carries the query; Storm joins the user and city tables on demand
 orders.select()
-    .where(Order_.user.city.name, EQUALS, "Madison")
+    .where(Order_.user.city.name, "Madison")
     .getResultList();
 
 // ❌ The same joins, spelled out, to reach a column the path already reaches
 orders.select()
     .innerJoin(User.class).on(Order.class)
     .innerJoin(City.class).on(User.class)
-    .where(City_.name, EQUALS, "Madison")
+    .where(City_.name, "Madison")
     .getResultList();
 ```
 
@@ -603,19 +611,19 @@ Reach for an explicit join when a path cannot express the query:
 // ✅ Owners of a cat, each once
 owners.select()
     .semiJoin(Pet.class).on(Owner.class)
-    .where(Pet_.type.name, EQUALS, "cat")
+    .where(Pet_.type.name, "cat")
     .getResultList();
 
 // ❌ A row per cat, folded back with distinct
 owners.select()
     .distinct()
     .innerJoin(Pet.class).on(Owner.class)
-    .where(Pet_.type.name, EQUALS, "cat")
+    .where(Pet_.type.name, "cat")
     .getResultList();
 
 // ✅ Pets without a rabies shot: the anti-join's condition goes on the join, never in where
 pets.select()
-    .antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))
+    .antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot"))
     .getResultList();
 ```
 
@@ -686,7 +694,7 @@ List<User> users = orm.entity(User.class)
     .select()
     .where(it -> it.where(User_.email, LIKE, "%@example.com")
             .and(it.where(User_.email, IS_NOT_NULL))
-            .or(it.where(User_.role, EQUALS, "admin")))
+            .or(it.where(User_.role, "admin")))
     .getResultList();
 ```
 
@@ -698,7 +706,7 @@ A chain reads left to right, each call grouping what came before it: the example
 users.select()
     .innerJoin(UserRole.class).on(User.class)     // the join widens the query
     .where(User_.email, LIKE, "%@example.com")            // root field
-    .where(UserRole_.role, EQUALS, role)          // joined entity: same overload
+    .where(UserRole_.role, role)          // joined entity: same overload
     .getResultList();
 ```
 
@@ -709,7 +717,7 @@ users.select()
 ```java
 users.select()
     .innerJoin(UserRole.class).on(User.class)
-    .where(UserRole_.role, EQUALS, role)   // joined entity: same overloads as root fields
+    .where(UserRole_.role, role)   // joined entity: same overloads as root fields
     .orderBy(User_.name)                   // root path
     .orderBy(UserRole_.assignedAt)         // joined entity
     .getResultList();
@@ -794,35 +802,35 @@ users.removeAll();
 // Transfer pets to a new owner
 pets.update()
     .set(Pet_.owner, newOwner)
-    .where(Pet_.owner, EQUALS, previousOwner)
+    .where(Pet_.owner, previousOwner)
     .executeUpdate();
 
 visits.update()
     .set(Visit_.description, "Rescheduled")
-    .where(Visit_.visitDate, EQUALS, closedDay)
+    .where(Visit_.visitDate, closedDay)
     .executeUpdate();
 
 visits.update()
     .setNull(Visit_.description)                       // nullable field; a bare null is ambiguous
-    .where(Visit_.visitDate, EQUALS, closedDay)
+    .where(Visit_.visitDate, closedDay)
     .executeUpdate();
 
 // Foreign key: the entity or a Ref
 pets.update()
     .set(Pet_.owner, newOwnerRef)
-    .where(Pet_.owner, EQUALS, previousOwner)
+    .where(Pet_.owner, previousOwner)
     .executeUpdate();
 
 // A value computed from the row: a template
 owners.update()
     .set(Owner_.lastName, sql("UPPER(${Owner_.lastName})"))
-    .where(Owner_.address.city, EQUALS, city)
+    .where(Owner_.address.city, city)
     .executeUpdate();
 
 // A condition through a related table works on every database
 visits.update()
     .set(Visit_.description, "Rescheduled")
-    .where(Visit_.pet.owner.address.city, EQUALS, city)
+    .where(Visit_.pet.owner.address.city, city)
     .executeUpdate();
 ```
 
@@ -861,7 +869,7 @@ The last line above is the trap that passes small tests. A batch that executes a
 
 ```java
 transaction(tx -> {
-    users.select().where(User_.city, EQUALS, city).windows(1000).forEach(window ->
+    users.select().where(User_.city, city).windows(1000).forEach(window ->
         users.update(window.content().stream().map(user -> /* copy with changes */ user).toList()));
     return null;
 });
@@ -924,7 +932,7 @@ class UserQueryTest {
         City city = orm.entity(City.class).findById(1).orElseThrow();
         List<User> users = capture.execute(() ->
             orm.entity(User.class).select()
-                .where(User_.city, EQUALS, city)
+                .where(User_.city, city)
                 .where(User_.email, LIKE, "%@example.com")
                 .orderBy(User_.name)
                 .getResultList());

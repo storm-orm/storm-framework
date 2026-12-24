@@ -15,7 +15,6 @@
  */
 package st.orm.template;
 
-import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IN;
 import static st.orm.ResolveScope.CASCADE;
 import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
@@ -64,7 +63,7 @@ import st.orm.core.template.impl.Elements.PathExpression;
  * <pre>{@code
  * List<User> users = userRepository
  *         .select()
- *         .where(User_.address.city.name, EQUALS, "Sunnyvale")
+ *         .where(User_.address.city.name, "Sunnyvale")
  *         .orderBy(User_.email)
  *         .limit(10)
  *         .getResultList();
@@ -83,7 +82,7 @@ import st.orm.core.template.impl.Elements.PathExpression;
  * int updated = visits
  *         .update()
  *         .set(Visit_.description, "Rescheduled")
- *         .where(Visit_.visitDate, EQUALS, closedDay)
+ *         .where(Visit_.visitDate, closedDay)
  *         .executeUpdate();
  * }</pre>
  *
@@ -196,7 +195,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * <pre>{@code
      * pets.update()
      *     .set(Pet_.owner, newOwner)
-     *     .where(Pet_.owner, EQUALS, previousOwner)
+     *     .where(Pet_.owner, previousOwner)
      *     .executeUpdate();
      * }</pre>
      *
@@ -240,7 +239,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * <pre>{@code
      * owners.update()
      *     .set(Owner_.lastName, sql("UPPER(${Owner_.lastName})"))
-     *     .where(Owner_.address.city, EQUALS, city)
+     *     .where(Owner_.address.city, city)
      *     .executeUpdate();
      * }</pre>
      *
@@ -550,15 +549,22 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     }
 
     /**
-     * Adds a WHERE clause that matches the specified record. The record can represent any of the related tables in the
-     * table graph.
+     * Adds a WHERE clause that matches the value at the specified path in the table graph: a plain value, or a record
+     * that represents a related table. It is the short form of {@link Operator#EQUALS}; every other comparison names
+     * its operator.
      *
-     * @param path the path to the object in the table graph.
-     * @param record the records to match.
-     * @return the predicate builder.
+     * <pre>{@code
+     * pets.select().where(Pet_.owner.city.id, cityId).getResultList();
+     * pets.select().where(Pet_.owner, owner).getResultList();
+     * }</pre>
+     *
+     * @param path the path to the value in the table graph.
+     * @param value the value to match.
+     * @param <V> the type of the value.
+     * @return the query builder.
      */
-    public final <V extends Data> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, V record) {
-        return where(path, EQUALS, record);
+    public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, V value) {
+        return where(predicate -> predicate.where(path, value));
     }
 
     /**
@@ -575,15 +581,16 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     }
 
     /**
-     * Adds a WHERE clause that matches the specified records. The records can represent any of the related tables in
-     * the table graph.
+     * Adds a WHERE clause that matches one of the values at the specified path in the table graph: plain values, or
+     * records that represent a related table. It is the short form of {@link Operator#IN}.
      *
-     * @param path the path to the object in the table graph.
-     * @param it the records to match.
-     * @return the predicate builder.
+     * @param path the path to the value in the table graph.
+     * @param values the values to match.
+     * @param <V> the type of the values.
+     * @return the query builder.
      */
-    public final <V extends Data> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, Iterable<V> it) {
-        return where(path, IN, it);
+    public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, Iterable<? extends V> values) {
+        return where(path, IN, values);
     }
 
     /**
@@ -685,7 +692,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * Adds a WHERE clause to the query from a predicate that was built as a value, with {@link Predicates}.
      *
      * <pre>{@code
-     * var active = where(User_.active, EQUALS, true);
+     * var active = where(User_.active, true);
      * users.select().where(active).getResultList();
      * }</pre>
      *
@@ -1286,7 +1293,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * {@link #windows(Scrollable)} for descending order.</p>
      *
      * <pre>{@code
-     * users.select().where(User_.city, EQUALS, city).windows(1000).forEach(window ->
+     * users.select().where(User_.city, city).windows(1000).forEach(window ->
      *     users.update(window.content().stream()
      *         .map(user -> new User(user.id(), user.email().toLowerCase(), user.birthDate(), user.street(), user.postalCode(), user.city()))
      *         .toList()));

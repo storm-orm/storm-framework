@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IN;
+import static st.orm.Operator.IS_NOT_NULL;
+import static st.orm.Operator.IS_NULL;
 import static st.orm.Operator.NOT_EQUALS;
 import static st.orm.template.Predicates.where;
 import static st.orm.template.Predicates.whereRef;
 
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Metamodel;
 import st.orm.NoResultException;
 import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
@@ -72,6 +76,36 @@ public class PredicatesTest {
     }
 
     @Test
+    public void plainValuePredicateNeedsNoOperator() {
+        assertEquals(2, owners().count(where(Owner_.lastName, "Davis")));
+        assertEquals(4, owners().count(where(Owner_.address.city.id, 2)));
+        assertEquals(1, owners().count(where(Owner_.lastName, "Davis").and(where(Owner_.firstName, "Betty"))));
+    }
+
+    @Test
+    public void plainValuesPredicateNeedsNoOperator() {
+        assertEquals(3, owners().count(where(Owner_.lastName, List.of("Davis", "Black"))));
+        assertEquals(5, owners().count(where(Owner_.address.city.id, Set.of(1, 2))));
+        assertEquals(0, owners().count(where(Owner_.lastName, List.of())));
+    }
+
+    @Test
+    public void plainValuePredicateRejectsNull() {
+        var exception = assertThrows(PersistenceException.class, () -> where(Owner_.lastName, (String) null));
+        assertEquals("Null value not allowed.", exception.getCause().getMessage());
+    }
+
+    @Test
+    public void operatorWithoutValueOnPathOfInferredType() {
+        assertEquals(0, owners().count(where(Metamodel.of(Owner.class, "lastName"), IS_NULL)));
+        assertEquals(10, owners().count(where(Metamodel.of(Owner.class, "lastName"), IS_NOT_NULL)));
+        assertEquals(10, owners().select()
+                .where(Metamodel.of(Owner.class, "lastName"), IS_NOT_NULL).getResultCount());
+        assertEquals(10, owners().select()
+                .where(it -> it.where(Metamodel.of(Owner.class, "lastName"), IS_NOT_NULL)).getResultCount());
+    }
+
+    @Test
     public void iterablePredicate() {
         assertEquals(3, owners().count(where(Owner_.lastName, IN, List.of("Davis", "Black"))));
     }
@@ -118,6 +152,25 @@ public class PredicatesTest {
                 .getResultList().stream().map(Owner::firstName).toList());
         // Consecutive where calls are AND-combined, whichever form they take.
         assertEquals(1, owners().select().where(davis).where(Owner_.firstName, EQUALS, "Betty").getResultCount());
+    }
+
+    @Test
+    public void queryBuilderWherePlainValue() {
+        assertEquals(2, owners().select().where(Owner_.lastName, "Davis").getResultCount());
+        assertEquals(4, owners().select().where(Owner_.address.city.id, 2).getResultCount());
+        assertEquals(3, owners().select().where(Owner_.lastName, List.of("Davis", "Black")).getResultCount());
+        assertEquals(0, owners().select().where(Owner_.lastName, List.of()).getResultCount());
+    }
+
+    @Test
+    public void whereBuilderPlainValue() {
+        assertEquals(3, owners().select()
+                .where(it -> it.where(Owner_.lastName, "Davis").or(it.where(Owner_.lastName, "Black")))
+                .getResultCount());
+        assertEquals(1, owners().select()
+                .where(it -> it.where(Owner_.lastName, List.of("Davis", "Black"))
+                        .and(it.where(Owner_.firstName, "Betty")))
+                .getResultCount());
     }
 
     @Test

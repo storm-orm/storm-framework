@@ -89,7 +89,7 @@ The Java and Kotlin APIs offer the same capabilities, and a page with Kotlin and
 
 | | Kotlin | Java |
 |---|---|---|
-| Predicate as a value | `User_.city eq city`, combined with `and` / `or` | `Predicates.where(User_.city, EQUALS, city)`, combined with `.and()` / `.or()` |
+| Predicate as a value | `User_.city eq city`, combined with `and` / `or` | `Predicates.where(User_.city, city)`, combined with `.and()` / `.or()` |
 | Predicate inside a query | `whereBuilder { ... }` | `where(it -> it.where(...))` |
 | Assign `NULL` in an update | `set(field, null)` | `setNull(field)`; `set(field, null)` is ambiguous between the overloads |
 | Lazy results | `Flow`, closed when it completes | `Stream`, closed by the caller with try-with-resources |

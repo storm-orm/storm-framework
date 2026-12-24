@@ -35,7 +35,7 @@ import st.orm.Data;
  *         .where(predicate -> predicate
  *             .where(User_.email, LIKE, "%@example.com")
  *             .and(predicate.where(User_.email, IS_NOT_NULL))
- *             .or(predicate.where(User_.role, EQUALS, "admin")))
+ *             .or(predicate.where(User_.role, "admin")))
  *         .getResultList();
  * }</pre>
  *

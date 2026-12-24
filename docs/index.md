@@ -81,14 +81,14 @@ record User(@PK Integer id,
 // Custom repository—inherits all CRUD operations, add your own queries
 interface UserRepository extends EntityRepository<User, Integer> {
     default List<User> findByCityName(String name) {
-        return select().where(User_.city.name, EQUALS, name).getResultList();
+        return select().where(User_.city.name, name).getResultList();
     }
 }
 
 // Query Builder for more complex operations
 List<User> users = orm.entity(User.class)
     .select()
-    .where(User_.city.name, EQUALS, "Sunnyvale")
+    .where(User_.city.name, "Sunnyvale")
     .orderBy(User_.name)
     .getResultList();
 ```

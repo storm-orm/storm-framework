@@ -1,6 +1,5 @@
 package st.orm.tutorial.advice;
 
-import static st.orm.Operator.EQUALS;
 import static st.orm.template.Transactions.transaction;
 
 import java.util.List;
@@ -41,7 +40,7 @@ class Advice {
             .select()
             .distinct()
             .innerJoin(Pet.class).on(Owner.class)
-            .where(Pet_.type.name, EQUALS, "cat")
+            .where(Pet_.type.name, "cat")
             .getResultList();
         // end
     }
@@ -51,7 +50,7 @@ class Advice {
         var owners = orm.entity(Owner.class)
             .select()
             .semiJoin(Pet.class).on(Owner.class)
-            .where(Pet_.type.name, EQUALS, "cat")
+            .where(Pet_.type.name, "cat")
             .getResultList();
         // end
     }

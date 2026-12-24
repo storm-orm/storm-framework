@@ -561,7 +561,7 @@ dogs.findById(1)                      // null when row 1 is a cat
 ```java
 interface DogRepository extends EntityRepository<Dog, Integer> {
     default List<Dog> findByKennel(Kennel kennel) {
-        return select().where(Dog_.kennel, EQUALS, kennel).getResultList();
+        return select().where(Dog_.kennel, kennel).getResultList();
     }
 }
 

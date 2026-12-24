@@ -203,7 +203,7 @@ Generation rules:
 
 18. **One entity per table, for writes too.** A second entity, or a partial entity over some of a table's columns, is discouraged for a table that already has one, whether to read it or to write it. Generate one only for a good reason, and state it.
    - Writing a few columns is not such a reason; it takes the table's own entity.
-   - Rows the code did not read take the update builder, `pets.update().set(Pet_.owner, newOwner).where(Pet_.owner, EQUALS, previousOwner)`, which sets only the named columns, increments `@Version` and requires a condition.
+   - Rows the code did not read take the update builder, `pets.update().set(Pet_.owner, newOwner).where(Pet_.owner, previousOwner)`, which sets only the named columns, increments `@Version` and requires a condition.
    - An entity the code read in the same transaction takes `update(entity)`, and `@DynamicUpdate(FIELD)` on the entity writes only the columns that changed (see the repository skill).
    - Plain data classes or records for aggregation and computed results are not tables and keep their purpose.
 

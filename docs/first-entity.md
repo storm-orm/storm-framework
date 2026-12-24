@@ -172,7 +172,7 @@ Optional<User> user = orm.entity(User.class).findById(userId);
 // Find by field value using the metamodel (requires storm-metamodel-processor)
 Optional<User> user = orm.entity(User.class)
     .select()
-    .where(User_.email, EQUALS, "alice@example.com")
+    .where(User_.email, "alice@example.com")
     .getOptionalResult();
 ```
 

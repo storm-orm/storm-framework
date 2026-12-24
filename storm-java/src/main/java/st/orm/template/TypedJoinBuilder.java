@@ -59,7 +59,7 @@ public interface TypedJoinBuilder<T extends Data, R, ID> extends JoinBuilder<T, 
      * <pre>{@code
      * List<Pet> petsWithoutRabiesShot = pets
      *         .select()
-     *         .antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))
+     *         .antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, "rabies shot"))
      *         .getResultList();
      * }</pre>
      *

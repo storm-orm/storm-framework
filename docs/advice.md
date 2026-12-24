@@ -473,7 +473,7 @@ val owners = orm.entity(Owner::class)
 List<Owner> owners = orm.entity(Owner.class)
     .select()
     .semiJoin(Pet.class).on(Owner.class)
-    .where(Pet_.type.name, EQUALS, "cat")
+    .where(Pet_.type.name, "cat")
     .getResultList();
 ```
 

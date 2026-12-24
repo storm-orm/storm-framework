@@ -97,7 +97,7 @@ import st.orm.template.Template;
  *
  *     default Optional<User> findByEmail(String email) {
  *         return select()
- *                 .where(User_.email, EQUALS, email)
+ *                 .where(User_.email, email)
  *                 .getOptionalResult();
  *     }
  * }
@@ -141,7 +141,7 @@ import st.orm.template.Template;
  * <pre>{@code
  * List<User> users = userRepository
  *         .select()
- *         .where(User_.address.city.name, EQUALS, "Sunnyvale") // Type-safe metamodel.
+ *         .where(User_.address.city.name, "Sunnyvale") // Type-safe metamodel.
  *         .getResultList();
  * }</pre>
  *
@@ -307,7 +307,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * <pre>{@code
      * pets.update()
      *     .set(Pet_.owner, newOwner)
-     *     .where(Pet_.owner, EQUALS, previousOwner)
+     *     .where(Pet_.owner, previousOwner)
      *     .executeUpdate();
      * }</pre>
      *

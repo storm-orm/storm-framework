@@ -1,6 +1,5 @@
 package st.orm.tutorial.projections;
 
-import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 import static st.orm.template.Predicates.where;
 
@@ -63,7 +62,7 @@ class Projections {
         var ownerSummaries = orm.projection(OwnerSummary.class);
 
         var all = ownerSummaries.findAll();
-        var smiths = ownerSummaries.findAll(where(OwnerSummary_.lastName, EQUALS, "Smith"));
+        var smiths = ownerSummaries.findAll(where(OwnerSummary_.lastName, "Smith"));
         // end
     }
 
@@ -71,7 +70,7 @@ class Projections {
         // snippet: nested-query
         // The predicate follows the path into the nested projection
         var smithsPets = orm.projection(PetView.class)
-            .findAll(where(PetView_.owner.lastName, EQUALS, "Smith"));
+            .findAll(where(PetView_.owner.lastName, "Smith"));
         // end
     }
 

@@ -314,7 +314,7 @@ transaction {
 var users = orm.entity(User.class);
 transaction(tx -> {
     users.select()
-        .where(User_.city, EQUALS, city)
+        .where(User_.city, city)
         .windows(1000)
         .forEach(window ->
             users.update(window.content().stream()

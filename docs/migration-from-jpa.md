@@ -136,13 +136,13 @@ interface PetRepository extends EntityRepository<Pet, Integer> {
 
     default List<Pet> findByName(String name) {
         return select()
-            .where(Pet_.name, EQUALS, name)
+            .where(Pet_.name, name)
             .getResultList();
     }
 
     default List<Pet> findByOwner(Owner owner) {
         return select()
-            .where(Pet_.owner, EQUALS, owner)
+            .where(Pet_.owner, owner)
             .orderBy(Pet_.name)
             .getResultList();
     }
@@ -212,13 +212,13 @@ interface UserRepository extends EntityRepository<User, Long> {
 
     default Optional<User> findByEmail(String email) {
         return select()
-            .where(User_.email, EQUALS, email)
+            .where(User_.email, email)
             .getOptionalResult();
     }
 
     default List<User> findByCity(City city) {
         return select()
-            .where(User_.city, EQUALS, city)
+            .where(User_.city, city)
             .getResultList();
     }
 }
@@ -259,7 +259,7 @@ Optional<User> findByEmail(@Param("email") String email);
 // Storm
 default Optional<User> findByEmail(String email) {
     return select()
-        .where(User_.email, EQUALS, email)
+        .where(User_.email, email)
         .getOptionalResult();
 }
 ```
@@ -300,7 +300,7 @@ return em.createQuery(cq).getResultList();
 // Storm
 orm.entity(User.class)
     .select()
-    .where(User_.city, EQUALS, city)
+    .where(User_.city, city)
     .getResultList();
 ```
 
@@ -569,7 +569,7 @@ public record CustomerProfile(
 public interface CustomerProfileRepository extends EntityRepository<CustomerProfile, Long> {
     default Optional<CustomerProfile> findByCustomerId(long customerId) {
         return select()
-            .where(CustomerProfile_.customerId, EQUALS, customerId)
+            .where(CustomerProfile_.customerId, customerId)
             .getOptionalResult();
     }
 }

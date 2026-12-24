@@ -49,7 +49,7 @@ import st.orm.template.impl.QueryBuilderImpl.PredicateBuilderImpl;
  *         .select()
  *         .where(predicate -> predicate
  *             .where(User_.email, LIKE, "%@example.com")
- *             .and(predicate.where(User_.address.city.name, EQUALS, "Sunnyvale")))
+ *             .and(predicate.where(User_.address.city.name, "Sunnyvale")))
  *         .getResultList();
  * }</pre>
  *
@@ -159,15 +159,21 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     public abstract PredicateBuilder<T, R, ID> where(Iterable<? extends T> it);
 
     /**
-     * Adds a condition to the WHERE clause that matches the specified record. The record can represent any of
-     * the related tables in the table graph.
+     * Adds a condition to the WHERE clause that matches the value at the specified path in the table graph: a plain
+     * value, or a record that represents a related table. It is the short form of {@link Operator#EQUALS}; every
+     * other comparison names its operator.
      *
-     * @param path   the path to the object in the table graph.
-     * @param record the records to match.
+     * @param path  the path to the value in the table graph.
+     * @param value the value to match.
+     * @param <V>   the type of the value.
      * @return the predicate builder.
      */
-    public final <V extends Data> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, V record) {
-        return where(path, EQUALS, record);
+    public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, V value) {
+        // A path whose type is inferred, such as an inline Metamodel.of(...), accepts an operator as its value.
+        if (value instanceof Operator operator) {
+            return where(path, operator, List.<V>of());
+        }
+        return where(path, EQUALS, value);
     }
 
     /**
@@ -193,15 +199,16 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     public abstract <V extends Data> PredicateBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path, Iterable<? extends Ref<V>> it);
 
     /**
-     * Adds a condition to the WHERE clause that matches the specified records. The records can represent any of
-     * the related tables in the table graph.
+     * Adds a condition to the WHERE clause that matches one of the values at the specified path in the table graph:
+     * plain values, or records that represent a related table. It is the short form of {@link Operator#IN}.
      *
-     * @param path the path to the object in the table graph.
-     * @param it   the records to match.
+     * @param path   the path to the value in the table graph.
+     * @param values the values to match.
+     * @param <V>    the type of the values.
      * @return the predicate builder.
      */
-    public final <V extends Data> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, Iterable<V> it) {
-        return where(path, IN, it);
+    public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, Iterable<? extends V> values) {
+        return where(path, IN, values);
     }
 
     /**
