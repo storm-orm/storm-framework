@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.template.ORMTemplate.of;
 import static st.orm.core.template.TemplateString.raw;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -27,6 +28,9 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.PersistenceException;
 import st.orm.core.model.City;
+import st.orm.core.spi.DirectDateSqlDialectProviderImpl;
+import st.orm.core.spi.SqlDialectProvider;
+import st.orm.core.template.PreparedStatementTemplate;
 
 /**
  * Integration tests targeting edge cases in SqlTemplateImpl, QueryImpl, PreparedStatementTemplateImpl,
@@ -144,11 +148,29 @@ public class SqlTemplateAndQueryIntegrationTest {
     }
 
     @Test
-    public void readLocalDateFromDateColumnShouldNotPassThroughLegacyCalendar() {
-        var orm = of(dataSource);
+    public void readLocalDateFromDateColumnDirectlyWhereTheDialectConfirmsIt() {
+        var orm = of(dataSource, template -> ((PreparedStatementTemplate) template)
+                .withProviderFilter(provider -> !(provider instanceof SqlDialectProvider)
+                        || provider instanceof DirectDateSqlDialectProviderImpl));
         // The calendar behind java.sql.Date is Julian before October 1582 and reads this day as February 20.
-        NullableLocalDateResult result = orm.query("SELECT DATE '1500-03-01'").getSingleResult(NullableLocalDateResult.class);
+        NullableLocalDateResult result = orm.query("SELECT DATE '1500-03-01'")
+                .getSingleResult(NullableLocalDateResult.class);
         assertEquals(LocalDate.of(1500, 3, 1), result.value());
+        assertNull(orm.query("SELECT CAST(NULL AS DATE)").getSingleResult(NullableLocalDateResult.class).value());
+    }
+
+    @Test
+    public void readLocalDateFromDateColumnThroughSqlDateWhereTheDialectDoesNot() throws SQLException {
+        LocalDate driverDate;
+        try (var connection = dataSource.getConnection();
+             var statement = connection.createStatement();
+             var resultSet = statement.executeQuery("SELECT DATE '1500-03-01'")) {
+            resultSet.next();
+            driverDate = resultSet.getDate(1).toLocalDate();
+        }
+        NullableLocalDateResult result = of(dataSource).query("SELECT DATE '1500-03-01'")
+                .getSingleResult(NullableLocalDateResult.class);
+        assertEquals(driverDate, result.value());
     }
 
     @Test

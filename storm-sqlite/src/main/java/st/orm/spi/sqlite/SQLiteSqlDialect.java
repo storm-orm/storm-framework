@@ -334,4 +334,15 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     public boolean enforcesColumnSizes() {
         return false;
     }
+
+    /**
+     * The driver returns the value of a {@code DATE} column as a {@code LocalDate}.
+     *
+     * @return {@code true}.
+     * @since 1.17
+     */
+    @Override
+    public boolean readsDateAsLocalDate() {
+        return true;
+    }
 }

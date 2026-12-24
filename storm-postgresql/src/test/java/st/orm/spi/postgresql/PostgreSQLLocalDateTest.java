@@ -52,6 +52,17 @@ public class PostgreSQLLocalDateTest {
     }
 
     @Test
+    public void readsADateBeforeTheCommonEraWithItsYear() {
+        assertEquals(LocalDate.of(-43, 3, 15), read("DATE '0044-03-15 BC'"));
+    }
+
+    @Test
+    public void readsInfinityAsTheBoundsOfLocalDate() {
+        assertEquals(LocalDate.MAX, read("DATE 'infinity'"));
+        assertEquals(LocalDate.MIN, read("DATE '-infinity'"));
+    }
+
+    @Test
     public void readsTheDateOfATimestampColumn() {
         assertEquals(LocalDate.of(2024, 2, 29), read("TIMESTAMP '2024-02-29 23:30:00'"));
     }

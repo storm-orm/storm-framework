@@ -897,8 +897,7 @@ class QueryImpl implements Query, KeyedQuery {
                 }
                 closeStatementHere = false;  // close(resultSet, statement, ...) below owns the statement from here.
                 try {
-                    var cursor = CursorReader.of(environment.cursorColumns(), cursorTypes,
-                            resultSet.getMetaData(), refFactory, environment.config());
+                    var cursor = CursorReader.of(environment, cursorTypes, resultSet.getMetaData(), refFactory);
                     var mapper = getObjectMapper(cursor.columnCount(), type, refFactory, environment.fetchPlanFor(type),
                             environment.config())
                             .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
@@ -1251,7 +1250,7 @@ class QueryImpl implements Query, KeyedQuery {
             types = mapper.getParameterTypes();
             var metaData = resultSet.getMetaData();
             for (int i = 0; i < columnCount; i++) {
-                readers[i] = columnReaderFor(types[i], metaData, i + 1);
+                readers[i] = columnReaderFor(types[i], metaData, i + 1, environment.dialect());
             }
         } catch (SQLException e) {
             throw new PersistenceException(e);
@@ -1321,8 +1320,9 @@ class QueryImpl implements Query, KeyedQuery {
          * column after the leading columns, and the leading columns are what remains once the appended columns are
          * taken from the row's total.
          */
-        static CursorReader of(List<List<Integer>> cursorColumns, Class<?>[] types, ResultSetMetaData metaData,
-                               RefFactory refFactory, StormConfig config) throws SQLException {
+        static CursorReader of(Environment environment, Class<?>[] types, ResultSetMetaData metaData,
+                               RefFactory refFactory) throws SQLException {
+            var cursorColumns = environment.cursorColumns();
             if (cursorColumns.size() != types.length) {
                 throw new SqlTemplateException("The statement reports %d cursor fields, but %d are read."
                         .formatted(cursorColumns.size(), types.length));
@@ -1342,7 +1342,7 @@ class QueryImpl implements Query, KeyedQuery {
             for (int i = 0; i < types.length; i++) {
                 var field = cursorColumns.get(i);
                 var type = types[i];
-                var mapper = getObjectMapper(field.size(), type, refFactory, config)
+                var mapper = getObjectMapper(field.size(), type, refFactory, environment.config())
                         .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
                 Class<?>[] columnTypes = mapper.getParameterTypes();
                 positions[i] = new int[field.size()];
@@ -1350,7 +1350,7 @@ class QueryImpl implements Query, KeyedQuery {
                 for (int j = 0; j < field.size(); j++) {
                     int position = field.get(j);
                     positions[i][j] = position > 0 ? position : columnCount - position;
-                    readers[i][j] = columnReaderFor(columnTypes[j], metaData, positions[i][j]);
+                    readers[i][j] = columnReaderFor(columnTypes[j], metaData, positions[i][j], environment.dialect());
                 }
                 mappers[i] = mapper;
             }
@@ -1403,17 +1403,20 @@ class QueryImpl implements Query, KeyedQuery {
      * Resolves the column reader for the given target type, computing it at most once per type for the lifetime of
      * the VM.
      *
-     * <p>A {@link LocalDate} is read directly from a {@code DATE} column only, the column type JDBC defines that
-     * conversion for. A driver may refuse it for a column of another type, such as a timestamp with time zone, or
-     * take the date in another time zone than that of the JVM.</p>
+     * <p>A {@link LocalDate} is read directly where the dialect confirms the driver returns one, and from a
+     * {@code DATE} column only, the column type JDBC defines that conversion for. A driver may refuse it for a column
+     * of another type, such as a timestamp with time zone, or take the date in another time zone than that of the
+     * JVM.</p>
      *
      * @param targetType the type to read the column as.
      * @param metaData the metadata of the result set.
      * @param columnIndex the one-based position of the column.
+     * @param dialect the dialect of the database.
      */
-    private static ColumnReader columnReaderFor(Class<?> targetType, ResultSetMetaData metaData, int columnIndex)
-            throws SQLException {
-        if (targetType == LocalDate.class && metaData.getColumnType(columnIndex) == Types.DATE) {
+    private static ColumnReader columnReaderFor(Class<?> targetType, ResultSetMetaData metaData, int columnIndex,
+                                                SqlDialect dialect) throws SQLException {
+        if (targetType == LocalDate.class && dialect.readsDateAsLocalDate()
+                && metaData.getColumnType(columnIndex) == Types.DATE) {
             return DATE_READER;
         }
         return COLUMN_READERS.get(targetType);
