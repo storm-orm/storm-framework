@@ -110,12 +110,33 @@ public interface PredicateBuilderFactory {
      * @param <T> the type of the record
      * @param <R> the type of the result
      * @param <ID> the type of the ID
+     * @param <V> the type of the values
      * @return a new instance of {@link PredicateBuilder}
      */
-    static <T extends Data, R, ID> PredicateBuilder<T, R, ID> createWithId(
-            Metamodel<?, ?> path,
+    static <T extends Data, R, ID, V> PredicateBuilder<T, R, ID> createWithId(
+            Metamodel<?, V> path,
             Operator operator,
-            Iterable<?> o) {
+            Iterable<? extends V> o) {
+        return new PredicateBuilderImpl<>(wrap(new ObjectExpression(path, operator, o)));
+    }
+
+    /**
+     * Creates a new instance of {@link PredicateBuilder} for the specified path, operator, and refs with an ID.
+     *
+     * @param path the metamodel path representing the related table to be queried
+     * @param operator the operator to be used in the predicate
+     * @param o the refs to be used in the predicate
+     * @param <T> the type of the record
+     * @param <R> the type of the result
+     * @param <ID> the type of the ID
+     * @param <V> the type of the related table
+     * @return a new instance of {@link PredicateBuilder}
+     * @since 1.17
+     */
+    static <T extends Data, R, ID, V extends Data> PredicateBuilder<T, R, ID> createRefWithId(
+            Metamodel<?, V> path,
+            Operator operator,
+            Iterable<? extends Ref<V>> o) {
         return new PredicateBuilderImpl<>(wrap(new ObjectExpression(path, operator, o)));
     }
 
@@ -128,13 +149,14 @@ public interface PredicateBuilderFactory {
      * @param <T> the type of the record.
      * @param <R> the type of the result.
      * @param <ID> the type of the ID.
+     * @param <V> the type of the value both columns hold.
      * @return the predicate.
      * @since 1.17
      */
-    static <T extends Data, R, ID> PredicateBuilder<T, R, ID> compareWithId(
-            Metamodel<?, ?> path,
+    static <T extends Data, R, ID, V> PredicateBuilder<T, R, ID> compareWithId(
+            Metamodel<?, V> path,
             Operator operator,
-            Metamodel<?, ?> other) {
+            Metamodel<?, V> other) {
         return new PredicateBuilderImpl<>(wrap(new PathExpression(path, operator, other)));
     }
 

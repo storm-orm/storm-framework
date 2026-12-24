@@ -145,7 +145,7 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
      * @since 1.17
      */
     public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, Check operator) {
-        return compare(path, operator, List.of());
+        return values(path, operator, List.of());
     }
 
     /**
@@ -164,7 +164,7 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
                                                       Comparison operator,
                                                       V value) {
-        return compare(path, operator, operands(value));
+        return values(path, operator, operands(value));
     }
 
     /**
@@ -184,7 +184,7 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
                                                       Range operator,
                                                       V lower,
                                                       V upper) {
-        return compare(path, operator, operands(lower, upper));
+        return values(path, operator, operands(lower, upper));
     }
 
     /**
@@ -202,7 +202,7 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
                                                       Membership operator,
                                                       Iterable<? extends V> values) {
-        return compare(path, operator, values);
+        return values(path, operator, values);
     }
 
     /**
@@ -239,7 +239,7 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     public final <V extends Data> PredicateBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path,
                                                                      Comparison operator,
                                                                      Ref<V> ref) {
-        return compare(path, operator, operands(ref));
+        return refs(path, operator, operands(ref));
     }
 
     /**
@@ -256,14 +256,23 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     public final <V extends Data> PredicateBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path,
                                                                      Membership operator,
                                                                      Iterable<? extends Ref<V>> refs) {
-        return compare(path, operator, refs);
+        return refs(path, operator, refs);
     }
 
-    private PredicateBuilder<T, R, ID> compare(Navigable<?, ?> path, Operator operator, Iterable<?> operands) {
-        return PredicateBuilderFactory.createWithId(path.asMetamodel(), operator, operands);
+    private <V> PredicateBuilder<T, R, ID> values(Navigable<? extends T, V> path,
+                                                  Operator operator,
+                                                  Iterable<? extends V> values) {
+        return PredicateBuilderFactory.createWithId(path.asMetamodel(), operator, values);
     }
 
-    static List<Object> operands(Object... operands) {
+    private <V extends Data> PredicateBuilder<T, R, ID> refs(Navigable<? extends T, V> path,
+                                                             Operator operator,
+                                                             Iterable<? extends Ref<V>> refs) {
+        return PredicateBuilderFactory.createRefWithId(path.asMetamodel(), operator, refs);
+    }
+
+    @SafeVarargs
+    static <V> List<V> operands(V... operands) {
         try {
             return List.of(operands);
         } catch (NullPointerException e) {

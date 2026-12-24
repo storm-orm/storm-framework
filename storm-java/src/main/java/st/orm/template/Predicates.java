@@ -68,7 +68,7 @@ public final class Predicates {
      * @return the predicate.
      */
     public static <T extends Data, V> PredicateBuilder<T, ?, ?> where(Navigable<T, V> path, Check operator) {
-        return compare(path, operator, List.of());
+        return values(path, operator, List.of());
     }
 
     /**
@@ -86,7 +86,7 @@ public final class Predicates {
     public static <T extends Data, V> PredicateBuilder<T, ?, ?> where(Navigable<T, V> path,
                                                                      Comparison operator,
                                                                      V value) {
-        return compare(path, operator, WhereBuilder.operands(value));
+        return values(path, operator, WhereBuilder.operands(value));
     }
 
     /**
@@ -105,7 +105,7 @@ public final class Predicates {
                                                                      Range operator,
                                                                      V lower,
                                                                      V upper) {
-        return compare(path, operator, WhereBuilder.operands(lower, upper));
+        return values(path, operator, WhereBuilder.operands(lower, upper));
     }
 
     /**
@@ -122,7 +122,7 @@ public final class Predicates {
     public static <T extends Data, V> PredicateBuilder<T, ?, ?> where(Navigable<T, V> path,
                                                                      Membership operator,
                                                                      Iterable<? extends V> values) {
-        return compare(path, operator, values);
+        return values(path, operator, values);
     }
 
     /**
@@ -155,7 +155,7 @@ public final class Predicates {
     public static <T extends Data, V extends Data> PredicateBuilder<T, ?, ?> whereRef(Navigable<T, V> path,
                                                                                      Comparison operator,
                                                                                      Ref<V> ref) {
-        return compare(path, operator, WhereBuilder.operands(ref));
+        return refs(path, operator, WhereBuilder.operands(ref));
     }
 
     /**
@@ -174,13 +174,21 @@ public final class Predicates {
             Membership operator,
             Iterable<? extends Ref<V>> refs
     ) {
-        return compare(path, operator, refs);
+        return refs(path, operator, refs);
     }
 
-    private static <T extends Data> PredicateBuilder<T, ?, ?> compare(Navigable<T, ?> path,
-                                                                      Operator operator,
-                                                                      Iterable<?> operands) {
-        return of(PredicateBuilderFactory.<T, Object, Object>createWithId(path.asMetamodel(), operator, operands));
+    private static <T extends Data, V> PredicateBuilder<T, ?, ?> values(Navigable<T, V> path,
+                                                                        Operator operator,
+                                                                        Iterable<? extends V> values) {
+        return of(PredicateBuilderFactory.<T, Object, Object, V>createWithId(path.asMetamodel(), operator, values));
+    }
+
+    private static <T extends Data, V extends Data> PredicateBuilder<T, ?, ?> refs(
+            Navigable<T, V> path,
+            Operator operator,
+            Iterable<? extends Ref<V>> refs
+    ) {
+        return of(PredicateBuilderFactory.<T, Object, Object, V>createRefWithId(path.asMetamodel(), operator, refs));
     }
 
     private static <T extends Data, R, ID> PredicateBuilder<T, R, ID> of(
