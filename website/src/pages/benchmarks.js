@@ -1484,7 +1484,8 @@ const BM_CSS = `
   .bm-note{margin:10px 0 0;color:var(--faint);font-size:12px}
   .bm-card:not(.bm-loc) .bm-note{font-size:10.5px}
   .bm-mark{color:var(--faint);font-size:9px;margin-left:2px}
-  .bm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:0 40px;margin:30px 0 6px;border-top:1px solid var(--border)}
+  .bm-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:0 32px;margin:30px 0 6px;border-top:1px solid var(--border)}
+  @media(max-width:1180px){.bm-stats{grid-template-columns:repeat(2,1fr)}}
   @media(max-width:900px){.bm-stats{grid-template-columns:1fr}}
   .bm-stat{padding:16px 0 0}
   .bm-stat b{display:block;font-family:var(--display);font-size:38px;font-weight:900;line-height:1;text-transform:uppercase;margin-bottom:6px}
@@ -1599,12 +1600,13 @@ ${navHtml('benchmarks')}
 
 <div class="pagehero">
   <h1>Concise <span class="ol">by design.</span><br><span class="grad">Fast <span class="ol">by default.</span></span></h1>
-  <p class="dek">Across twelve workloads Storm runs 11% behind hand-written JDBC on average. The next closest framework runs 24% behind. Storm also needs the fewest lines of code for the same work.</p>
+  <p class="dek">Across twelve workloads Storm runs 11% behind hand-written JDBC on average. The next closest framework runs 24% behind. Storm is in the leading group on ten of the twelve workloads, and it needs the fewest lines of code for the same work.</p>
   <p class="dek">Eight implementations run against the same database with identical schema, data, and transaction boundaries. Every result includes a real TCP round trip, and the source behind every number is open for inspection.</p>
   <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.17.0 · measured 2026-12-24</p>
 
   <div class="bm-stats">
     <div class="bm-stat"><b>11%</b><span>average time over hand-written JDBC across the twelve workloads. The next closest framework averages 24%.</span></div>
+    <div class="bm-stat"><b>10 <span class="ol">of 12</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than four.</span></div>
     <div class="bm-stat"><b>35%</b><span>over hand-written JDBC on Storm's most expensive workload. Every other framework has a workload that costs 89% or more.</span></div>
     <div class="bm-stat"><b>111 <span class="ol">lines</span></b><span>of query code for all twelve workloads, the fewest of the eight implementations. The next needs 125.</span></div>
   </div>
@@ -1616,7 +1618,7 @@ ${navHtml('benchmarks')}
   <p>The workloads cover common data-access paths: point reads, joined entity hydration, projections, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates and one-to-many object graphs.</p>
   <p>Eight implementations, one database, one discipline: same schema, same data, same transaction boundaries, every score a real network round trip away from PostgreSQL. The chart plots every workload as a multiple of the hand-written JDBC baseline, so each line traces a framework's overhead across the twelve workloads. The chart opens with the primary key lookup and then orders the workloads by how far the field spreads from JDBC, keeping the three join sizes together, so overhead grows to the right and a flat line means the framework does not follow. Lower is faster; the dashed line is JDBC itself.</p>
   ${lineChartHtml()}
-  <p class="bm-matrix-read">Storm is fastest on the primary-key lookup and on keyset pagination. Two workloads clearly go elsewhere. jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, and Storm needs 33% more time there. Jimmer takes the thousand-row join, where Storm needs 12% more. On most other workloads the front is close: the fastest frameworks are a few percent apart, and their order can change from one run to the next.</p>
+  <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on ten of the twelve workloads. No other framework is there on more than four. On three of them Storm is in front alone: the primary-key lookup, keyset pagination and the ten-row join. Two workloads clearly go elsewhere. jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, and Storm needs 33% more time there. Jimmer takes the thousand-row join, where Storm needs 12% more. Inside a leading group the frameworks are a few percent apart, and their order can change from one run to the next.</p>
 
   <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the thousand-row join, costs 35% over hand-written JDBC. Every other framework has at least one workload that costs 89% or more, and for five of the six it is close to double or above.</p>
 
@@ -1888,7 +1890,7 @@ ${charts}
   <p>Versions: Storm 1.17.0, Hibernate 7.4.18, jOOQ 3.21.10, Exposed 1.6.2, Ktorm 4.2.1, Jimmer 0.12.6, PostgreSQL 17, JDK 21.</p>
 
   <h3>Reproducing these numbers</h3>
-  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 26.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts.</p>
+  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 26.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts. The figures on this page are those of <a class="tlink" href="https://github.com/storm-orm/storm-benchmarks/tree/main/results/2026-12-24" target="_blank" rel="noopener">the run of 2026-12-24</a>.</p>
   <p>To reproduce: fork the repository and dispatch the <code>benchmark</code> workflow, choosing the Storm ref to build, the runner label and the mode; a comparable dedicated runner class gives comparable stability. Or run the suite locally with JDK 21 and Docker: <code>scripts/run.sh</code> starts one tuned container and runs every module. Absolute numbers depend on the hardware; the comparison within a table is the point.</p>
   <div class="getit">
     ${clonebar('git clone https://github.com/storm-orm/storm-benchmarks.git')}
