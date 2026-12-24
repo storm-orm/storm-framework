@@ -255,7 +255,6 @@ public class WriteSetIntegrationTest {
                 .name("Ferry")
                 .birthDate(LocalDate.of(2020, 6, 6))
                 .petType(ferretType)
-                .owner(null)
                 .build();
         List<String> inserts = new ArrayList<>();
         SqlInterceptor.observe(

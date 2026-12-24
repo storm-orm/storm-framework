@@ -17,6 +17,7 @@ package st.orm.template;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -26,10 +27,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Ref;
 import st.orm.template.model.Address_;
 import st.orm.template.model.City;
 import st.orm.template.model.Owner;
 import st.orm.template.model.Owner_;
+import st.orm.template.model.PetOwnerRef;
+import st.orm.template.model.PetOwnerRef_;
 
 /**
  * Writes entities built with the builder the metamodel processor generates on an entity's metamodel.
@@ -65,6 +69,18 @@ public class MetamodelBuilderTest {
         assertEquals("Smith", updated.lastName());
         assertEquals(owner.firstName(), updated.firstName());
         assertEquals(owner.address(), updated.address());
+    }
+
+    @Test
+    public void setsAReferenceByItsEntityOrPrimaryKey() {
+        var pets = orm.entity(PetOwnerRef.class);
+        var pet = pets.getById(1);
+        pets.update(PetOwnerRef_.builder(pet).owner(2).build());
+        assertEquals(Ref.of(Owner.class, 2), pets.getById(1).owner());
+        pets.update(PetOwnerRef_.builder(pet).owner(orm.entity(Owner.class).getById(3)).build());
+        assertEquals(Ref.of(Owner.class, 3), pets.getById(1).owner());
+        pets.update(PetOwnerRef_.builder(pet).owner((Owner) null).build());
+        assertNull(pets.getById(1).owner());
     }
 
     @Test

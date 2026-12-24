@@ -82,6 +82,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private static final String METAMODEL_TYPE = "st.orm.MetamodelType";
     private static final String GENERATE_METAMODEL = "st.orm.GenerateMetamodel";
     private static final String DATA = "st.orm.Data";
+    private static final String ENTITY = "st.orm.Entity";
+    private static final String PROJECTION = "st.orm.Projection";
     private static final String CONVERT = "st.orm.Convert";
     private static final String CONVERTER = "st.orm.Converter";
     private static final String DEFAULT_CONVERTER = "st.orm.DefaultConverter";
@@ -1710,18 +1712,21 @@ public final class MetamodelProcessor extends AbstractProcessor {
             String parameterType = primitive || !isNullableField(recordElement, name) ? typeName : fieldType;
             fields.append("        private ").append(fieldType).append(' ').append(name).append(";\n");
             copies.append("            this.").append(name).append(" = source.").append(name).append("();\n");
-            setters.append("\n        /** Sets {@link ").append(recordName).append("#").append(name).append("}. */\n")
+            String assign = "            this." + name + " = %s;\n"
+                    + (optional ? "" : "            this." + name + "Set = true;\n")
+                    + "            return this;\n        }\n";
+            String link = "{@link " + recordName + "#" + name + "}";
+            setters.append("\n        /** Sets ").append(link).append(". */\n")
                     .append("        public Builder ").append(name).append('(').append(parameterType).append(' ')
                     .append(name).append(") {\n")
-                    .append("            this.").append(name).append(" = ").append(name).append(";\n");
+                    .append(assign.formatted(name));
+            appendReferenceSetters(setters, component, isNullableField(recordElement, name), packageName, link, assign);
             if (!optional) {
                 fields.append("        private boolean ").append(name).append("Set;\n");
                 copies.append("            this.").append(name).append("Set = true;\n");
-                setters.append("            this.").append(name).append("Set = true;\n");
                 checks.append("            if (!this.").append(name).append("Set) missing.add(\"").append(name)
                         .append("\");\n");
             }
-            setters.append("            return this;\n        }\n");
             arguments.add("this." + name);
         }
         String build = checks.isEmpty()
@@ -1766,6 +1771,81 @@ public final class MetamodelProcessor extends AbstractProcessor {
             %6$s        }
                 }
             """.formatted(recordName, recordType, fields, copies, setters, build);
+    }
+
+    /**
+     * Appends the setters that take the target of a {@code Ref} component in place of the {@code Ref}: the entity, and
+     * its primary key. A nullable component takes {@code null} for either, which clears it.
+     */
+    private void appendReferenceSetters(StringBuilder setters, RecordComponentElement component, boolean nullable,
+                                        String packageName, String link, String assign) {
+        if (!isRefType(component.asType())) return;
+        String name = component.getSimpleName().toString();
+        TypeMirror targetType = unwrapRefType(component.asType());
+        String target = targetType.toString().replaceAll("@\\S+\\s+", "");
+        if (implementsInterface(targetType, ENTITY, typeUtils)) {
+            String reference = "st.orm.Ref.of(" + name + ")";
+            setters.append("\n        /** Sets ").append(link).append(" to a reference to this entity. */\n")
+                    .append("        public Builder ").append(name).append('(')
+                    .append(nullable ? nullableReturnType(target) : target).append(' ').append(name).append(") {\n")
+                    .append(assign.formatted(nullable ? name + " == null ? null : " + reference : reference));
+        }
+        TypeMirror key = referenceKeyType(targetType, packageName);
+        if (key != null) {
+            String keyType = key.toString().replaceAll("@\\S+\\s+", "");
+            String reference = "st.orm.Ref.of(" + target + ".class, " + name + "Id)";
+            setters.append("\n        /** Sets ").append(link)
+                    .append(" to a reference to the record with this primary key. */\n")
+                    .append("        public Builder ").append(name).append('(')
+                    .append(nullable ? nullableReturnType(keyType) : unboxedTypeName(key, keyType)).append(' ')
+                    .append(name).append("Id) {\n")
+                    .append(assign.formatted(nullable ? name + "Id == null ? null : " + reference : reference));
+        }
+    }
+
+    /**
+     * Returns the type of the primary key of a {@code Ref} target, or {@code null} when the target declares none that a
+     * caller in the package can name.
+     */
+    private @Nullable TypeMirror referenceKeyType(TypeMirror targetType, String packageName) {
+        TypeMirror key = findKeyType(targetType);
+        // A Ref as key has the erasure of the setter that takes the reference itself.
+        if (!(key instanceof DeclaredType) || isRefType(key) || !isAccessibleFrom(key, packageName)) return null;
+        return key.toString().endsWith("java.lang.Void") ? null : key;
+    }
+
+    /** Returns the primitive of a boxed type, so that an {@code int} is accepted for a {@code long}, or the type itself. */
+    private String unboxedTypeName(TypeMirror type, String typeName) {
+        try {
+            return typeUtils.unboxedType(type).toString();
+        } catch (IllegalArgumentException e) {
+            return typeName; // Not a boxed primitive.
+        }
+    }
+
+    /** Returns the {@code ID} of the {@code Entity<ID>} or {@code Projection<ID>} a type is, or {@code null}. */
+    private @Nullable TypeMirror findKeyType(TypeMirror type) {
+        if (!(type instanceof DeclaredType declaredType)) return null;
+        String name = ((TypeElement) declaredType.asElement()).getQualifiedName().toString();
+        if (name.equals(ENTITY) || name.equals(PROJECTION)) {
+            return declaredType.getTypeArguments().isEmpty() ? null : declaredType.getTypeArguments().get(0);
+        }
+        for (TypeMirror supertype : typeUtils.directSupertypes(type)) {
+            TypeMirror key = findKeyType(supertype);
+            if (key != null) return key;
+        }
+        return null;
+    }
+
+    /** Whether code in the package can name the type: it and the types around it are public, or in the package. */
+    private boolean isAccessibleFrom(TypeMirror type, String packageName) {
+        for (Element element = asTypeElement(type); element instanceof TypeElement; element = element.getEnclosingElement()) {
+            if (!element.getModifiers().contains(Modifier.PUBLIC)
+                    && !elementUtils.getPackageOf(element).getQualifiedName().contentEquals(packageName)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether the component is a primary key the database generates: {@code @PK} without {@code generation = NONE}. */

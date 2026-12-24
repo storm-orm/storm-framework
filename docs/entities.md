@@ -776,6 +776,17 @@ var created = User_.builder().email("alice@example.com").name("Alice").city(city
 
 The builder has a setter per record component. `User_.builder()` starts empty; `User_.builder(user)` starts from an existing record. `build()` refuses a builder that misses a component the record requires, and names each missing one. A component may be left out when it is a generated primary key, a `@Version` field, `@Nullable`, or primitive.
 
+A `Ref` component is set with a `Ref`, with the entity it refers to, or with the primary key of that entity, so neither an entity nor an id from a request needs `Ref.of(...)`:
+
+```java
+record Visit(@PK Integer id, @FK Ref<Pet> pet, LocalDate visitDate) implements Entity<Integer> {}
+
+var visit = Visit_.builder().pet(pet).visitDate(today).build();
+var other = Visit_.builder().pet(petId).visitDate(today).build();
+```
+
+The key has the type the target declares, `Integer` for a `Pet` that is an `Entity<Integer>`, so an id of another type does not compile. A `@Nullable` reference is cleared with a `null` of any of the three types; a literal `null` names the one it means, as in `.pet((Pet) null)`.
+
 The builder is generated on the `_` interface of every record the processor handles: an entity's `User_` holds it next to the metamodel paths, and an inline record such as `Address` gets an `Address_` with only the builder. A record nested in another type has its `_` nested the same way, as `Clinic_.Owner_.builder()` for `Clinic.Owner`.
 
 :::note Your choice
