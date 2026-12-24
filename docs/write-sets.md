@@ -192,7 +192,7 @@ data class UserRole(
 <TabItem value="java" label="Java">
 
 ```java
-record UserRolePk(int userId, int roleId) {}
+record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
                 @FK @Persist(insertable = false, updatable = false) User user,
@@ -237,7 +237,7 @@ orm.writeSet().insert(userRole);          // user is inserted first; its key lan
 </TabItem>
 </Tabs>
 
-The unsaved entity's default id in the key component is a placeholder; the write set overwrites it with the generated key. Only when no insertable primary key component carries the column value does the reference fail fast (see below).
+The unsaved entity's default id in the key component is a placeholder; the write set overwrites it with the generated key. In Java, an unsaved entity from the builder has no id yet, so its id is `null`. Declare the key components as `Integer` or `Long`, because an `int` or `long` cannot hold that value and the constructor fails with a `NullPointerException`. Only when no insertable primary key component carries the column value does the reference fail fast (see below).
 
 ## Update, Upsert and Remove
 
