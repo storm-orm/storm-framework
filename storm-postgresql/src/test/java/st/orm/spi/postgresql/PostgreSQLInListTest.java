@@ -44,7 +44,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import st.orm.Entity;
 import st.orm.Metamodel;
-import st.orm.Operator;
+import st.orm.Operator.Membership;
 import st.orm.PK;
 import st.orm.SqlFunction;
 import st.orm.StormConfig;
@@ -146,7 +146,7 @@ public class PostgreSQLInListTest {
         return captured.get();
     }
 
-    private <V> TreeSet<Integer> select(ORMTemplate orm, Metamodel<Item, V> field, Operator operator, List<V> values,
+    private <V> TreeSet<Integer> select(ORMTemplate orm, Metamodel<Item, V> field, Membership operator, List<V> values,
                                         AtomicReference<Sql> sql) {
         var ids = new TreeSet<Integer>();
         sql.set(observe(() -> {

@@ -166,9 +166,11 @@ Write templates as `sql("...")`. The Storm compiler plugin rewrites each `sql(..
 
 Operators (static constants of `st.orm.Operator`): `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_OR_EQUAL`, `GREATER_THAN`, `GREATER_THAN_OR_EQUAL`, `LIKE`, `NOT_LIKE`, `CONTAINS`, `NOT_CONTAINS`, `STARTS_WITH`, `NOT_STARTS_WITH`, `ENDS_WITH`, `NOT_ENDS_WITH`, `EQUALS_IGNORE_CASE`, `NOT_EQUALS_IGNORE_CASE`, `CONTAINS_IGNORE_CASE`, `NOT_CONTAINS_IGNORE_CASE`, `STARTS_WITH_IGNORE_CASE`, `NOT_STARTS_WITH_IGNORE_CASE`, `ENDS_WITH_IGNORE_CASE`, `NOT_ENDS_WITH_IGNORE_CASE`, `IS_NULL`, `IS_NOT_NULL`, `IS_TRUE`, `IS_FALSE`, `IN`, `NOT_IN`, `BETWEEN`.
 
-**Compare a foreign key with the entity or a `Ref`, never its id.** `.where(User_.city, EQUALS, city)` compares by FK: `EQUALS` accepts both entities and `Ref<T>`, so pass the entity directly, without converting it to a `Ref`. When you only have an ID (e.g., from a URL parameter), create a `Ref` instead of a dummy entity with empty fields:
+**An operator takes a fixed number of values, and the compiler checks it.** `IS_NULL` and `IS_NOT_NULL` take none, `BETWEEN` takes a lower and an upper bound, `IN` and `NOT_IN` take a list (`List.of(a, b)`, not loose arguments), and every other operator takes one value. A path comparison always names its operator: `.where(User_.city, EQUALS, city)`, `.where(User_.role, IN, roles)`, `.where(User_.deletedAt, IS_NULL)`.
+
+**Compare a foreign key with the entity or a `Ref`, never its id.** `.where(User_.city, EQUALS, city)` compares by FK: pass the entity directly, without converting it to a `Ref`. A `Ref<T>` goes to `whereRef`, with the same operators. When you only have an ID (e.g., from a URL parameter), create a `Ref` instead of a dummy entity with empty fields:
 ```java
-.where(User_.city, EQUALS, Ref.of(City.class, cityId))   // ✅
+.whereRef(User_.city, EQUALS, Ref.of(City.class, cityId))   // ✅
 // ❌ new City(cityId, "", null)
 ```
 
@@ -281,10 +283,10 @@ COUNT(DISTINCT ${User_.city})       // ✅ inside a template
 COUNT(DISTINCT ${User_.city.id})    // ❌ same column, longer
 ```
 
-**Filter on a foreign key with the refs themselves.** Use `whereRef(path, refs)` rather than unwrapping refs into ids to compare against the same column.
+**Filter on a foreign key with the refs themselves.** Use `whereRef(path, IN, refs)` rather than unwrapping refs into ids to compare against the same column.
 
 ```java
-.whereRef(User_.city, cityRefs)                                          // ✅ IN over refs
+.whereRef(User_.city, IN, cityRefs)                                      // ✅ IN over refs
 .where(User_.city.id, IN, cityRefs.stream().map(Ref::entityId).toList())  // ❌ unwraps refs to reach the column they already name
 ```
 

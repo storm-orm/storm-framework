@@ -292,7 +292,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> Optional<P> findBy(Metamodel<P, V> field, Ref<V> value) {
-        return select().where(field, value).getOptionalResult();
+        return select().whereRef(field, EQUALS, value).getOptionalResult();
     }
 
     /**
@@ -320,7 +320,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> List<P> findAllBy(Metamodel<P, V> field, Ref<V> value) {
-        return select().where(field, value).getResultList();
+        return select().whereRef(field, EQUALS, value).getResultList();
     }
 
     /**
@@ -348,7 +348,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> List<P> findAllByRef(Metamodel<P, V> field, Iterable<? extends Ref<V>> values) {
-        return select().whereRef(field, values).getResultList();
+        return select().whereRef(field, IN, values).getResultList();
     }
 
     /**
@@ -380,7 +380,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> P getBy(Metamodel<P, V> field, Ref<V> value) {
-        return select().where(field, value).getSingleResult();
+        return select().whereRef(field, EQUALS, value).getSingleResult();
     }
 
     /**
@@ -408,7 +408,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> Optional<Ref<P>> findRefBy(Metamodel<P, V> field, Ref<V> value) {
-        return selectRef().where(field, value).getOptionalResult();
+        return selectRef().whereRef(field, EQUALS, value).getOptionalResult();
     }
 
     /**
@@ -436,7 +436,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> List<Ref<P>> findAllRefBy(Metamodel<P, V> field, Ref<V> value) {
-        return selectRef().where(field, value).getResultList();
+        return selectRef().whereRef(field, EQUALS, value).getResultList();
     }
 
     /**
@@ -464,7 +464,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> List<Ref<P>> findAllRefByRef(Metamodel<P, V> field, Iterable<? extends Ref<V>> values) {
-        return selectRef().whereRef(field, values).getResultList();
+        return selectRef().whereRef(field, IN, values).getResultList();
     }
 
     /**
@@ -496,7 +496,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> Ref<P> getRefBy(Metamodel<P, V> field, Ref<V> value) {
-        return selectRef().where(field, value).getSingleResult();
+        return selectRef().whereRef(field, EQUALS, value).getSingleResult();
     }
 
     /**
@@ -524,7 +524,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> long countBy(Metamodel<P, V> field, Ref<V> value) {
-        return selectCount().where(field, value).getSingleResult();
+        return selectCount().whereRef(field, EQUALS, value).getSingleResult();
     }
 
     /**
@@ -552,7 +552,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      * @since 1.12
      */
     default <V extends Data> boolean existsBy(Metamodel<P, V> field, Ref<V> value) {
-        return select().where(field, value).exists();
+        return select().whereRef(field, EQUALS, value).exists();
     }
 
     // Page methods.

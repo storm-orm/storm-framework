@@ -615,7 +615,7 @@ public class QueryBuilderTest {
     public void testHavingAnyWithMetamodelAndOperator() {
         List<Long> result = orm.entity(Owner.class).selectCount()
                 .groupBy(Owner_.lastName)
-                .having(Owner_.lastName, IN, "Davis", "Franklin")
+                .having(Owner_.lastName, IN, List.of("Davis", "Franklin"))
                 .getResultList();
         assertEquals(2, result.size());
     }
@@ -711,7 +711,7 @@ public class QueryBuilderTest {
         List<Owner> owners = orm.entity(Owner.class).select()
                 .innerJoin(Pet.class).on(Owner.class)
                 .antiJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Rosy"))
-                .where(Pet_.name, IN, "Jewel", "Leo")
+                .where(Pet_.name, IN, List.of("Jewel", "Leo"))
                 .getResultList();
         assertEquals(List.of("Betty"), owners.stream().map(Owner::firstName).toList());
     }
@@ -1284,7 +1284,7 @@ public class QueryBuilderTest {
         // WhereBuilder.where(Metamodel<T,V>, V record) delegates to where(path, EQUALS, record)
         var city = orm.entity(City.class).getById(1);
         List<Owner> owners = orm.entity(Owner.class).select()
-                .where(wb -> wb.where(Owner_.address.city, city))
+                .where(wb -> wb.where(Owner_.address.city, EQUALS, city))
                 .getResultList();
         assertNotNull(owners);
     }
@@ -1297,7 +1297,7 @@ public class QueryBuilderTest {
         var city1 = orm.entity(City.class).getById(1);
         var city2 = orm.entity(City.class).getById(2);
         List<Owner> owners = orm.entity(Owner.class).select()
-                .where(wb -> wb.where(Owner_.address.city, List.of(city1, city2)))
+                .where(wb -> wb.where(Owner_.address.city, IN, List.of(city1, city2)))
                 .getResultList();
         assertNotNull(owners);
     }
@@ -1331,7 +1331,7 @@ public class QueryBuilderTest {
         // QueryBuilder.where(Metamodel<T,V>, V record) default
         var city = orm.entity(City.class).getById(1);
         List<Owner> owners = orm.entity(Owner.class).select()
-                .where(Owner_.address.city, city)
+                .where(Owner_.address.city, EQUALS, city)
                 .getResultList();
         assertNotNull(owners);
     }
@@ -1341,7 +1341,7 @@ public class QueryBuilderTest {
         // QueryBuilder.where(Metamodel<T,V>, Ref<V>) default
         var cityRef = orm.entity(City.class).ref(1);
         List<Owner> owners = orm.entity(Owner.class).select()
-                .where(Owner_.address.city, cityRef)
+                .whereRef(Owner_.address.city, EQUALS, cityRef)
                 .getResultList();
         assertNotNull(owners);
     }
@@ -1352,7 +1352,7 @@ public class QueryBuilderTest {
         var city1 = orm.entity(City.class).getById(1);
         var city2 = orm.entity(City.class).getById(2);
         List<Owner> owners = orm.entity(Owner.class).select()
-                .where(Owner_.address.city, List.of(city1, city2))
+                .where(Owner_.address.city, IN, List.of(city1, city2))
                 .getResultList();
         assertNotNull(owners);
     }
@@ -1363,7 +1363,7 @@ public class QueryBuilderTest {
         var ref1 = orm.entity(City.class).ref(1);
         var ref2 = orm.entity(City.class).ref(2);
         List<Owner> owners = orm.entity(Owner.class).select()
-                .whereRef(Owner_.address.city, List.of(ref1, ref2))
+                .whereRef(Owner_.address.city, IN, List.of(ref1, ref2))
                 .getResultList();
         assertNotNull(owners);
     }

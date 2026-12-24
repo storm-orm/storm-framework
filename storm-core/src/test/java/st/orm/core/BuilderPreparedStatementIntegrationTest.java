@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN;
 import static st.orm.Operator.IN;
-import static st.orm.Operator.NOT_EQUALS;
 import static st.orm.Operator.NOT_IN;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
@@ -211,18 +210,6 @@ public class BuilderPreparedStatementIntegrationTest {
     }
 
     @Test
-    public void testBuilderWithWhereEmptyEquals() {
-        // EQUALS with an empty list is not supported; should throw SqlTemplateException.
-        PersistenceException e = assertThrows(PersistenceException.class, () -> {
-            ORMTemplate.of(dataSource)
-                    .selectFrom(Vet.class)
-                    .where(Vet_.id, EQUALS, List.of())
-                    .getResultList();
-        });
-        assertInstanceOf(SqlTemplateException.class, e.getCause());
-    }
-
-    @Test
     public void testBuilderWithWhereEmptyIn() {
         // IN with an empty list is valid and matches nothing; 0 results expected.
         var list = ORMTemplate.of(dataSource)
@@ -230,18 +217,6 @@ public class BuilderPreparedStatementIntegrationTest {
                 .where(Vet_.id, IN, List.of())
                 .getResultList();
         assertEquals(0, list.size());
-    }
-
-    @Test
-    public void testBuilderWithWhereEmptyNotEquals() {
-        // NOT_EQUALS with an empty list is not supported; should throw SqlTemplateException.
-        PersistenceException e = assertThrows(PersistenceException.class, () -> {
-            ORMTemplate.of(dataSource)
-                    .selectFrom(Vet.class)
-                    .where(Vet_.id, NOT_EQUALS, List.of())
-                    .getResultList();
-        });
-        assertInstanceOf(SqlTemplateException.class, e.getCause());
     }
 
     @Test

@@ -61,7 +61,7 @@ public class PredicatesTest {
     @Test
     public void valuePredicate() {
         assertEquals(2, owners().count(where(Owner_.lastName, EQUALS, "Davis")));
-        assertEquals(3, owners().count(where(Owner_.lastName, IN, "Davis", "Black")));
+        assertEquals(3, owners().count(where(Owner_.lastName, IN, List.of("Davis", "Black"))));
     }
 
     @Test
@@ -84,27 +84,27 @@ public class PredicatesTest {
 
     @Test
     public void recordPredicate() {
-        assertEquals(4, owners().count(where(Owner_.address.city, madison())));
-        assertEquals(5, owners().count(where(Owner_.address.city,
+        assertEquals(4, owners().count(where(Owner_.address.city, EQUALS, madison())));
+        assertEquals(5, owners().count(where(Owner_.address.city, IN,
                 List.of(madison(), orm.entity(City.class).getById(1)))));
     }
 
     @Test
     public void refPredicate() {
-        assertEquals(4, owners().count(where(Owner_.address.city, Ref.of(City.class, 2))));
-        assertEquals(5, owners().count(whereRef(Owner_.address.city,
+        assertEquals(4, owners().count(whereRef(Owner_.address.city, EQUALS, Ref.of(City.class, 2))));
+        assertEquals(5, owners().count(whereRef(Owner_.address.city, IN,
                 List.of(Ref.of(City.class, 1), Ref.of(City.class, 2)))));
     }
 
     @Test
     public void predicatesCombineAndAreReused() {
         var davis = where(Owner_.lastName, EQUALS, "Davis");
-        var inWindsor = where(Owner_.address.city, Ref.of(City.class, 4));
+        var inWindsor = whereRef(Owner_.address.city, EQUALS, Ref.of(City.class, 4));
         assertEquals(List.of("Harold"),
                 owners().findAll(davis.and(inWindsor)).stream().map(Owner::firstName).toList());
         assertEquals(3, owners().count(davis.or(where(Owner_.lastName, EQUALS, "Black"))));
         assertEquals(4, owners().count(
-                where(Owner_.address.city, madison()).and(davis.or(where(Owner_.lastName, NOT_EQUALS, "Davis")))));
+                where(Owner_.address.city, EQUALS, madison()).and(davis.or(where(Owner_.lastName, NOT_EQUALS, "Davis")))));
         // The predicate is a value: using it does not change it.
         assertEquals(2, owners().count(davis));
     }

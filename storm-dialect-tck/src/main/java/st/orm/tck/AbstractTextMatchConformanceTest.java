@@ -47,6 +47,7 @@ import st.orm.Entity;
 import st.orm.Match;
 import st.orm.Metamodel;
 import st.orm.Operator;
+import st.orm.Operator.Comparison;
 import st.orm.PK;
 import st.orm.Scrollable;
 import st.orm.SqlFunction;
@@ -113,11 +114,11 @@ public abstract class AbstractTextMatchConformanceTest {
         }
     }
 
-    private Set<String> match(Operator operator, String text) {
+    private Set<String> match(Comparison operator, String text) {
         return match(CONTENT, operator, text);
     }
 
-    private Set<String> match(Metamodel<Phrase, String> content, Operator operator, String text) {
+    private Set<String> match(Metamodel<Phrase, String> content, Comparison operator, String text) {
         var contents = new TreeSet<String>();
         orm.entity(Phrase.class).select().where(content, operator, text).getResultList()
                 .forEach(phrase -> contents.add(phrase.content()));

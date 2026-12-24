@@ -118,7 +118,7 @@ public class ColumnComparisonIntegrationTest {
     public void pathBeyondAKeyResolvesAtTheOccurrenceItReaches() {
         recordPrimaryPets();
         var visitsOfLeo = orm().entity(Visit.class).select()
-                .where(Visit_.pet, orm().entity(Pet.class).getById(1))
+                .where(Visit_.pet, EQUALS, orm().entity(Pet.class).getById(1))
                 .getResultCount();
         var visits = capture(() -> orm().entity(Visit.class).select()
                 .innerJoin(OwnerPrimaryPet.class).on(it -> it.where(OwnerPrimaryPet_.pet, EQUALS, Visit_.pet))
@@ -152,7 +152,7 @@ public class ColumnComparisonIntegrationTest {
         assertTrue(visitsOfOwnedPets > 0);
         assertTrue(statement().contains("INNER JOIN pet p ON v.pet_id = p.id AND (p.owner_id = o.id)"), statement());
         var petsOfOwner = orm().entity(Pet.class).select()
-                .where(Pet_.owner, orm().entity(Owner.class).getById(1))
+                .where(Pet_.owner, EQUALS, orm().entity(Owner.class).getById(1))
                 .getResultCount();
         var owners = orm().entity(Owner.class).select().getResultCount();
         var pairs = capture(() -> orm().entity(Owner.class).select()

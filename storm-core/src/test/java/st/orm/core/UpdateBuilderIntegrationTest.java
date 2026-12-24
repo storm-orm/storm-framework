@@ -304,7 +304,7 @@ public class UpdateBuilderIntegrationTest {
         int updated = owners.update()
                 .set(Owner_.telephone, "5553333")
                 .innerJoin(Pet.class).on(Owner.class)
-                .where(Pet_.name, IN, "Leo", "Basil")
+                .where(Pet_.name, IN, List.of("Leo", "Basil"))
                 .executeUpdate();
         assertEquals(2, updated);
         assertEquals("5553333", owners.getById(1).telephone());

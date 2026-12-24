@@ -24,8 +24,6 @@ import st.orm.core.template.impl.Elements.Clause.GROUP_BY
 import st.orm.core.template.impl.Elements.Clause.ORDER_BY_ASCENDING
 import st.orm.core.template.impl.Elements.Clause.ORDER_BY_DESCENDING
 import st.orm.core.template.impl.Elements.Columns
-import st.orm.core.template.impl.Elements.ObjectExpression
-import st.orm.core.template.impl.Elements.PathExpression
 import st.orm.template.impl.combineAnd
 import st.orm.template.impl.combineOr
 import st.orm.template.impl.compare
@@ -648,110 +646,12 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
     public fun whereRef(it: Iterable<Ref<T>>): QueryBuilder<T, R, ID> = whereBuilder { whereRef(it) }
 
     /**
-     * Adds a WHERE clause that matches the specified record. The record can represent any of the related tables in the
-     * table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param record the records to match.
-     * @return the predicate builder.
-     */
-    public fun <V : Data> where(path: Navigable<out T, V>, record: V): QueryBuilder<T, R, ID> = where(path eq record)
-
-    /**
-     * Adds a WHERE clause that matches the specified ref. The ref can represent any of the related tables in the
-     * table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param ref the ref to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public fun <V : Data> where(path: Navigable<out T, V>, ref: Ref<V>): QueryBuilder<T, R, ID> = whereBuilder { where(path, ref) }
-
-    /**
-     * Adds a WHERE clause that matches the specified records. The records can represent any of the related tables in
-     * the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param it the records to match.
-     * @return the predicate builder.
-     */
-    public fun <V : Data> where(path: Navigable<out T, V>, it: Iterable<V>): QueryBuilder<T, R, ID> = where(path inList it)
-
-    /**
-     * Adds a WHERE clause that matches the specified records. The records can represent any of the related tables in
-     * the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param it the records to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public fun <V : Data> whereRef(
-        path: Navigable<out T, V>,
-        it: Iterable<Ref<V>>,
-    ): QueryBuilder<T, R, ID> = whereBuilder { whereRef(path, it) }
-
-    /**
      * Adds a WHERE clause that matches the specified records.
      *
      * @param it the records to match.
      * @return the query builder.
      */
     public fun where(it: Iterable<T>): QueryBuilder<T, R, ID> = whereBuilder { where(it) }
-
-    /**
-     * Adds a WHERE clause that matches the specified objects at the specified path in the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param it the objects to match, which can be primary keys, records representing the table, or fields in the table
-     * graph.
-     * @return the query builder.
-     * @param <V> the type of the object that the metamodel represents.
-     * @since 1.2
-     */
-    public fun <V : Any> where(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        it: Iterable<V>,
-    ): QueryBuilder<T, R, ID> = whereBuilder { where(path, operator, it) }
-
-    /**
-     * Adds a WHERE clause that matches the specified objects at the specified path in the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param o the object(s) to match, which can be primary keys, records representing the table, or fields in the
-     * table graph.
-     * @return the query builder.
-     * @param <V> the type of the object that the metamodel represents.
-     * @since 1.2
-     */
-    public fun <V : Any> where(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        vararg o: V,
-    ): QueryBuilder<T, R, ID> = whereBuilder { where(path, operator, *o) }
-
-    /**
-     * Adds a WHERE clause that compares the column at the specified path with the column at another path of the
-     * query, such as a foreign key with a foreign key to the same table. Both paths resolve as they do in a value
-     * comparison: to a table of the query, or to a path joined on demand; a path on a table outside the query is
-     * refused when the query is built. A multi-column path compares component-wise with a path of as many columns.
-     *
-     * @param path the path to the column on the left of the operator.
-     * @param operator the operator to use for the comparison.
-     * @param other the path to the column on the right of the operator.
-     * @return the query builder.
-     * @param <V> the type of the value both columns hold.
-     * @since 1.16
-     */
-    public fun <V : Any> where(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        other: Navigable<*, V>,
-    ): QueryBuilder<T, R, ID> = whereBuilder { where(path, operator, other) }
 
     /**
      * Adds a WHERE clause to the query for the specified expression.
@@ -889,40 +789,6 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @since 1.2
      */
     public abstract fun groupBy(template: Template): QueryBuilder<T, R, ID>
-
-    /**
-     * Adds a HAVING clause to the query using the specified expression.
-     *
-     * @param path the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param o the object(s) to match, which can be primary keys, records representing the table, or fields in the
-     * table graph.
-     * @return the query builder.
-     * @since 1.2
-     */
-    public fun <V : Any> having(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        vararg o: V,
-    ): QueryBuilder<T, R, ID> = having(wrap(ObjectExpression(path.asMetamodel(), operator, o)))
-
-    /**
-     * Adds a HAVING clause that compares the column at the specified path with the column at another path of the
-     * query. Both paths resolve as they do in a value comparison, and a multi-column path compares component-wise
-     * with a path of as many columns.
-     *
-     * @param path the path to the column on the left of the operator.
-     * @param operator the operator to use for the comparison.
-     * @param other the path to the column on the right of the operator.
-     * @return the query builder.
-     * @param <V> the type of the value both columns hold.
-     * @since 1.16
-     */
-    public fun <V : Any> having(
-        path: Navigable<out T, V>,
-        operator: Operator,
-        other: Navigable<*, V>,
-    ): QueryBuilder<T, R, ID> = having(wrap(PathExpression(path.asMetamodel(), operator, other.asMetamodel())))
 
     /**
      * Adds a HAVING clause to the query using the specified expression.
@@ -1653,6 +1519,62 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
 // Kotlin specific DSL
 
 /**
+ * Creates a predicate that tests the path with an operator that takes no value. The built-in operators have their
+ * own functions, such as [isNull]; this one takes a custom operator.
+ *
+ * @since 1.17
+ */
+public fun <T : Data, V : Any> Navigable<T, V>.compare(operator: Check): PredicateBuilder<T, T, *> = create(this.asMetamodel(), operator, emptyList())
+
+/**
+ * Creates a predicate that compares the path with a value. The built-in operators have their own infix functions,
+ * such as [eq]; this one takes a custom operator.
+ *
+ * @since 1.17
+ */
+public fun <T : Data, V : Any> Navigable<T, V>.compare(operator: Comparison, value: V): PredicateBuilder<T, T, *> = create(this.asMetamodel(), operator, listOf(value))
+
+/**
+ * Creates a predicate that compares the path with another path of the query. The built-in operators have their own
+ * infix functions, such as [eq]; this one takes a custom operator.
+ *
+ * @since 1.17
+ */
+public fun <T : Data, V : Any> Navigable<T, V>.compare(operator: Comparison, other: Navigable<*, V>): PredicateBuilder<T, T, *> = compare(this.asMetamodel(), operator, other.asMetamodel())
+
+/**
+ * Creates a predicate that compares the path with a lower and an upper bound. The built-in operator has its own
+ * function, [between]; this one takes a custom operator.
+ *
+ * @since 1.17
+ */
+public fun <T : Data, V : Any> Navigable<T, V>.compare(operator: Range, lower: V, upper: V): PredicateBuilder<T, T, *> = create(this.asMetamodel(), operator, listOf(lower, upper))
+
+/**
+ * Creates a predicate that compares the path with a list of values. The built-in operators have their own infix
+ * functions, such as [inList]; this one takes a custom operator.
+ *
+ * @since 1.17
+ */
+public fun <T : Data, V : Any> Navigable<T, V>.compare(operator: Membership, values: Iterable<V>): PredicateBuilder<T, T, *> = create(this.asMetamodel(), operator, values)
+
+/**
+ * Creates a predicate that compares the related table at the path with a ref. The built-in operators have their own
+ * infix functions, such as [eq]; this one takes a custom operator.
+ *
+ * @since 1.17
+ */
+public fun <T : Data, V : Data> Navigable<T, V>.compareRef(operator: Comparison, ref: Ref<V>): PredicateBuilder<T, T, *> = createRef(this.asMetamodel(), operator, listOf(ref))
+
+/**
+ * Creates a predicate that compares the related table at the path with a list of refs. The built-in operators have
+ * their own infix functions, such as [inRefs]; this one takes a custom operator.
+ *
+ * @since 1.17
+ */
+public fun <T : Data, V : Data> Navigable<T, V>.compareRef(operator: Membership, refs: Iterable<Ref<V>>): PredicateBuilder<T, T, *> = createRef(this.asMetamodel(), operator, refs)
+
+/**
  * Infix function to create a predicate to check if a field is in a list of values.
  */
 public infix fun <T : Data, V : Any> Navigable<T, V>.inList(value: Iterable<V>): PredicateBuilder<T, T, *> = create(this.asMetamodel(), IN, value)
@@ -2231,41 +2153,6 @@ public class SqlScope<T : Data, R : Any, ID : Any> @PublishedApi internal constr
         builder = builder.where(predicate)
     }
 
-    /** Adds a WHERE clause matching a metamodel path to value(s) using an [Operator]. */
-    public fun <V : Any> where(path: Navigable<*, V>, operator: Operator, vararg value: V) {
-        builder = builder.where(path, operator, *value)
-    }
-
-    /** Adds a WHERE clause comparing a metamodel path with another path of the query using an [Operator]. */
-    public fun <V : Any> where(path: Navigable<*, V>, operator: Operator, other: Navigable<*, V>) {
-        builder = builder.where(path, operator, other)
-    }
-
-    /** Adds a WHERE clause matching a metamodel path to a data record. */
-    public fun <V : Data> where(path: Navigable<*, V>, record: V) {
-        builder = builder.where(path, record)
-    }
-
-    /** Adds a WHERE clause matching a metamodel path to a [Ref]. */
-    public fun <V : Data> where(path: Navigable<*, V>, ref: Ref<V>) {
-        builder = builder.where(path, ref)
-    }
-
-    /** Adds a WHERE clause matching a metamodel path to any of the specified records. */
-    public fun <V : Data> where(path: Navigable<*, V>, it: Iterable<V>) {
-        builder = builder.where(path, it)
-    }
-
-    /** Adds a WHERE clause matching a metamodel path to value(s) using an [Operator]. */
-    public fun <V : Any> where(path: Navigable<*, V>, operator: Operator, it: Iterable<V>) {
-        builder = builder.where(path, operator, it)
-    }
-
-    /** Adds a WHERE clause matching a metamodel path to any of the specified [Ref]s. */
-    public fun <V : Data> whereRef(path: Navigable<*, V>, it: Iterable<Ref<V>>) {
-        builder = builder.whereRef(path, it)
-    }
-
     /** Adds a WHERE clause matching a primary key. */
     public fun where(id: ID) {
         builder = builder.where(id)
@@ -2563,16 +2450,6 @@ public class SqlScope<T : Data, R : Any, ID : Any> @PublishedApi internal constr
     /** Adds a HAVING clause for the specified predicate. */
     public fun having(predicate: PredicateBuilder<*, *, *>) {
         builder = builder.having(predicate)
-    }
-
-    /** Adds a HAVING clause matching a metamodel path to value(s) using an [Operator]. */
-    public fun <V : Any> having(path: Navigable<*, V>, operator: Operator, vararg value: V) {
-        builder = builder.having(path, operator, *value)
-    }
-
-    /** Adds a HAVING clause comparing a metamodel path with another path of the query using an [Operator]. */
-    public fun <V : Any> having(path: Navigable<*, V>, operator: Operator, other: Navigable<*, V>) {
-        builder = builder.having(path, operator, other)
     }
 
     /** Adds a HAVING clause using a SQL template expression (e.g., `having { "COUNT(*) > ${t(5)}" }`). */

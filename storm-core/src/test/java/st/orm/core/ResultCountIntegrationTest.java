@@ -18,6 +18,7 @@ package st.orm.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 import static st.orm.core.template.Templates.select;
@@ -75,7 +76,7 @@ public class ResultCountIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var owner = orm.entity(Owner.class).getById(1);
         var filtered = orm.selectFrom(Pet.class)
-                .where(Pet_.owner, owner);
+                .where(Pet_.owner, EQUALS, owner);
         assertEquals(filtered.getResultList().size(), filtered.getResultCount());
     }
 

@@ -77,7 +77,7 @@ public class QueryBuilderPredicateIntegrationTest {
         Pet pet1 = orm.selectFrom(Pet.class).where(Pet_.id, EQUALS, 1).getSingleResult();
         Pet pet2 = orm.selectFrom(Pet.class).where(Pet_.id, EQUALS, 2).getSingleResult();
         List<Visit> visits = orm.selectFrom(Visit.class)
-                .where(Visit_.pet, List.of(pet1, pet2))
+                .where(Visit_.pet, IN, List.of(pet1, pet2))
                 .getResultList();
         assertTrue(visits.size() >= 2, "Expected at least 2 visits for pets 1 and 2");
         for (Visit visit : visits) {
@@ -94,7 +94,7 @@ public class QueryBuilderPredicateIntegrationTest {
         Ref<Owner> ownerRef1 = Ref.of(Owner.class, 1);
         Ref<Owner> ownerRef2 = Ref.of(Owner.class, 2);
         List<Pet> pets = orm.selectFrom(Pet.class)
-                .whereRef(Pet_.owner, List.of(ownerRef1, ownerRef2))
+                .whereRef(Pet_.owner, IN, List.of(ownerRef1, ownerRef2))
                 .getResultList();
         assertTrue(pets.size() >= 2, "Expected at least 2 pets for owners 1 and 2");
         for (Pet pet : pets) {
@@ -110,7 +110,7 @@ public class QueryBuilderPredicateIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         Ref<Owner> ownerRef = Ref.of(Owner.class, 6);
         List<Pet> pets = orm.selectFrom(Pet.class)
-                .where(Pet_.owner, ownerRef)
+                .whereRef(Pet_.owner, EQUALS, ownerRef)
                 .getResultList();
         for (Pet pet : pets) {
             assertEquals(6, pet.owner().id());
@@ -178,7 +178,7 @@ public class QueryBuilderPredicateIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         Ref<Owner> ownerRef = Ref.of(Owner.class, 3);
         List<Pet> pets = orm.selectFrom(Pet.class)
-                .where(predicate -> predicate.where(Pet_.owner, ownerRef))
+                .where(predicate -> predicate.whereRef(Pet_.owner, EQUALS, ownerRef))
                 .getResultList();
         for (Pet pet : pets) {
             assertEquals(3, pet.owner().id());
@@ -193,7 +193,7 @@ public class QueryBuilderPredicateIntegrationTest {
         Ref<Owner> ref1 = Ref.of(Owner.class, 1);
         Ref<Owner> ref2 = Ref.of(Owner.class, 2);
         List<Pet> pets = orm.selectFrom(Pet.class)
-                .where(predicate -> predicate.whereRef(Pet_.owner, List.of(ref1, ref2)))
+                .where(predicate -> predicate.whereRef(Pet_.owner, IN, List.of(ref1, ref2)))
                 .getResultList();
         assertTrue(pets.size() >= 2);
         for (Pet pet : pets) {

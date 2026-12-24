@@ -31,7 +31,6 @@ import st.orm.Data;
 import st.orm.JoinType;
 import st.orm.Metamodel;
 import st.orm.Navigable;
-import st.orm.Operator;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Scrollable;
@@ -654,26 +653,6 @@ public final class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<
         @Override
         public PredicateBuilder<TX, RX, IDX> where(Iterable<? extends TX> it) {
             return new PredicateBuilderImpl<>(core.where(it));
-        }
-
-        @Override
-        public <V extends Data> PredicateBuilder<TX, RX, IDX> where(Navigable<? extends TX, V> path, Ref<V> ref) {
-            return new PredicateBuilderImpl<>(core.where(path, ref));
-        }
-
-        @Override
-        public <V extends Data> PredicateBuilder<TX, RX, IDX> whereRef(Navigable<? extends TX, V> path, Iterable<? extends Ref<V>> it) {
-            return new PredicateBuilderImpl<>(core.whereRef(path, it));
-        }
-
-        @Override
-        public <V> PredicateBuilder<TX, RX, IDX> where(Navigable<? extends TX, V> path, Operator operator, Iterable<? extends V> it) {
-            return new PredicateBuilderImpl<>(core.where(path, operator, it));
-        }
-
-        @Override
-        public <V> PredicateBuilder<TX, RX, IDX> where(Navigable<? extends TX, V> path, Operator operator, Navigable<?, V> other) {
-            return new PredicateBuilderImpl<>(core.where(path, operator, other));
         }
 
         @Override

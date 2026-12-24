@@ -39,7 +39,7 @@ import st.orm.core.repository.impl.WriteSetImpl;
  *
  *     default List<User> findByCity(City city) {
  *         return select().
- *             .where(User_.city, city) // Type-safe metamodel.
+ *             .where(User_.city, EQUALS, city) // Type-safe metamodel.
  *             .getResultList();
  *     }
  * }}</pre>

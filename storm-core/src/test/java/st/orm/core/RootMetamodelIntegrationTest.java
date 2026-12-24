@@ -128,7 +128,7 @@ public class RootMetamodelIntegrationTest {
 
     @Test
     public void aRecordComparesThePrimaryKey() {
-        var pets = orm().entity(Pet.class).select().where(PET, pet(4)).getResultList();
+        var pets = orm().entity(Pet.class).select().where(PET, EQUALS, pet(4)).getResultList();
         assertEquals(List.of(4), ids(pets));
     }
 
@@ -174,9 +174,9 @@ public class RootMetamodelIntegrationTest {
     @Test
     public void refsCompareThePrimaryKey() {
         var pets = orm().entity(Pet.class).select()
-                .whereRef(PET, List.of(Ref.of(Pet.class, 2), Ref.of(Pet.class, 7))).getResultList();
+                .whereRef(PET, IN, List.of(Ref.of(Pet.class, 2), Ref.of(Pet.class, 7))).getResultList();
         assertEquals(List.of(2, 7), ids(pets));
-        assertEquals(List.of(9), ids(orm().entity(Pet.class).select().where(PET, Ref.of(Pet.class, 9)).getResultList()));
+        assertEquals(List.of(9), ids(orm().entity(Pet.class).select().whereRef(PET, EQUALS, Ref.of(Pet.class, 9)).getResultList()));
     }
 
     @Test
@@ -293,7 +293,7 @@ public class RootMetamodelIntegrationTest {
                 .getResultList());
         var byRoot = capture(() -> orm().entity(Visit.class).select()
                 .innerJoin(Pet.class).on(Visit.class)
-                .where(it -> it.where(Visit_.pet, EQUALS, PET).and(it.where(Visit_.pet, leo)))
+                .where(it -> it.where(Visit_.pet, EQUALS, PET).and(it.where(Visit_.pet, EQUALS, leo)))
                 .getResultList());
         assertEquals(visits, byRoot);
     }

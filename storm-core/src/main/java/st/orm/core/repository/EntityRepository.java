@@ -125,7 +125,7 @@ import st.orm.core.template.TemplateString;
  * List<City> cities = cityRepository.findByName("Sunnyvale")
  * List<User> users = userRepository
  *         .select()
- *         .where(User_.address.city, cities) // Type-safe metamodel.
+ *         .where(User_.address.city, IN, cities) // Type-safe metamodel.
  *         .getResultList();
  * }</pre>
  * <p>Alternatively, {@code getResultStream()} can be invoked to load the users lazily.</p>

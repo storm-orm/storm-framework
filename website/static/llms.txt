@@ -375,11 +375,11 @@ Always use the simplest method that meets your needs. Escalate only when the sim
 | Need | Use (simplest) | Don't use (unnecessarily complex) |
 |------|----------------|-----------------------------------|
 | All rows as list | `findAll()` | `select().resultList` |
-| Filter by single field | `findAllBy(field, value)` | `select().where(field, op, value).resultList` |
+| Filter by single field | `findAllBy(field, value)` | `select().where(field eq value).resultList` |
 | Filter by predicate (Kotlin) | `findAll(predicate)` | `select(predicate).resultList` |
 | Single result by predicate (Kotlin) | `find(predicate)` | `select(predicate).optionalResult` |
 | Delete by predicate (Kotlin) | `removeAll(predicate)` | `delete(predicate).executeUpdate()` |
-| Delete by field | `removeAllBy(field, value)` | `delete().where(field, op, value).executeUpdate()` |
+| Delete by field | `removeAllBy(field, value)` | `delete().where(field eq value).executeUpdate()` |
 | Filtered + **ordering/pagination** | `select(predicate).orderBy(...)` | convenience methods (can't add ordering) |
 | Aggregates, CTEs, window functions | SQL Template | QueryBuilder (can't express these) |
 

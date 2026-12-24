@@ -15,8 +15,6 @@
  */
 package st.orm.template;
 
-import static st.orm.Operator.EQUALS;
-import static st.orm.Operator.IN;
 import static st.orm.ResolveScope.CASCADE;
 import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
 import static st.orm.core.template.impl.Elements.Clause.ORDER_BY_ASCENDING;
@@ -36,6 +34,10 @@ import st.orm.Navigable;
 import st.orm.NoResultException;
 import st.orm.NonUniqueResultException;
 import st.orm.Operator;
+import st.orm.Operator.Check;
+import st.orm.Operator.Comparison;
+import st.orm.Operator.Membership;
+import st.orm.Operator.Range;
 import st.orm.Page;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
@@ -550,56 +552,6 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     }
 
     /**
-     * Adds a WHERE clause that matches the specified record. The record can represent any of the related tables in the
-     * table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param record the records to match.
-     * @return the predicate builder.
-     */
-    public final <V extends Data> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, V record) {
-        return where(path, EQUALS, record);
-    }
-
-    /**
-     * Adds a WHERE clause that matches the specified ref. The ref can represent any of the related tables in the
-     * table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param ref the ref to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public final <V extends Data> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, Ref<V> ref) {
-        return where(predicate -> predicate.where(path, ref));
-    }
-
-    /**
-     * Adds a WHERE clause that matches the specified records. The records can represent any of the related tables in
-     * the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param it the records to match.
-     * @return the predicate builder.
-     */
-    public final <V extends Data> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, Iterable<V> it) {
-        return where(path, IN, it);
-    }
-
-    /**
-     * Adds a WHERE clause that matches the specified records. The records can represent any of the related tables in
-     * the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param it the records to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public final <V extends Data> QueryBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path, Iterable<? extends Ref<V>> it) {
-        return where(predicate -> predicate.whereRef(path, it));
-    }
-
-    /**
      * Adds a WHERE clause that matches the specified records.
      *
      * @param it the records to match.
@@ -610,38 +562,74 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     }
 
     /**
-     * Adds a WHERE clause that matches the specified objects at the specified path in the table graph.
+     * Adds a WHERE clause that tests the column at the specified path with an operator that takes no value, such as
+     * {@link Operator#IS_NULL}.
      *
-     * @param path the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param it the objects to match, which can be primary keys, records representing the table, or fields in the table
-     *           graph.
+     * @param path the path to the column in the table graph.
+     * @param operator the operator to test the column with.
      * @return the query builder.
-     * @param <V> the type of the object that the metamodel represents.
-     * @since 1.2
+     * @param <V> the type of the column.
+     * @since 1.17
      */
-    public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path,
-                                                  Operator operator,
-                                                  Iterable<? extends V> it) {
-        return where(predicate -> predicate.where(path, operator, it));
+    public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path, Check operator) {
+        return where(predicate -> predicate.where(path, operator));
     }
 
     /**
-     * Adds a WHERE clause that matches the specified objects at the specified path in the table graph.
+     * Adds a WHERE clause that compares the column at the specified path with a value, such as with
+     * {@link Operator#EQUALS}. The value is of the type of the path: a plain value, or a record for a path to a
+     * related table.
      *
-     * @param path the path to the object in the table graph.
+     * @param path the path to the column in the table graph.
      * @param operator the operator to use for the comparison.
-     * @param o the object(s) to match, which can be primary keys, records representing the table, or fields in the
-     *          table graph.
+     * @param value the value to compare with.
      * @return the query builder.
-     * @param <V> the type of the object that the metamodel represents.
-     * @since 1.2
+     * @param <V> the type of the column.
+     * @throws PersistenceException if the value is null.
+     * @since 1.17
      */
-    @SafeVarargs
     public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path,
-                                                  Operator operator,
-                                                  V... o) {
-        return where(predicate -> predicate.where(path, operator, o));
+                                                  Comparison operator,
+                                                  V value) {
+        return where(predicate -> predicate.where(path, operator, value));
+    }
+
+    /**
+     * Adds a WHERE clause that compares the column at the specified path with a lower and an upper bound, such as
+     * with {@link Operator#BETWEEN}.
+     *
+     * @param path the path to the column in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param lower the lower bound.
+     * @param upper the upper bound.
+     * @return the query builder.
+     * @param <V> the type of the column.
+     * @throws PersistenceException if a bound is null.
+     * @since 1.17
+     */
+    public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path,
+                                                  Range operator,
+                                                  V lower,
+                                                  V upper) {
+        return where(predicate -> predicate.where(path, operator, lower, upper));
+    }
+
+    /**
+     * Adds a WHERE clause that compares the column at the specified path with a list of values, such as with
+     * {@link Operator#IN}. The values are of the type of the path: plain values, or records for a path to a related
+     * table.
+     *
+     * @param path the path to the column in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param values the values to compare with.
+     * @return the query builder.
+     * @param <V> the type of the column.
+     * @since 1.17
+     */
+    public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path,
+                                                  Membership operator,
+                                                  Iterable<? extends V> values) {
+        return where(predicate -> predicate.where(path, operator, values));
     }
 
     /**
@@ -658,9 +646,44 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @since 1.16
      */
     public final <V> QueryBuilder<T, R, ID> where(Navigable<? extends T, V> path,
-                                                  Operator operator,
+                                                  Comparison operator,
                                                   Navigable<?, V> other) {
         return where(predicate -> predicate.where(path, operator, other));
+    }
+
+    /**
+     * Adds a WHERE clause that compares the related table at the specified path with a ref, such as with
+     * {@link Operator#EQUALS}.
+     *
+     * @param path the path to the related table in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param ref the ref to compare with.
+     * @return the query builder.
+     * @param <V> the type of the related table.
+     * @throws PersistenceException if the ref is null.
+     * @since 1.17
+     */
+    public final <V extends Data> QueryBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path,
+                                                                 Comparison operator,
+                                                                 Ref<V> ref) {
+        return where(predicate -> predicate.whereRef(path, operator, ref));
+    }
+
+    /**
+     * Adds a WHERE clause that compares the related table at the specified path with a list of refs, such as with
+     * {@link Operator#IN}.
+     *
+     * @param path the path to the related table in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param refs the refs to compare with.
+     * @return the query builder.
+     * @param <V> the type of the related table.
+     * @since 1.17
+     */
+    public final <V extends Data> QueryBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path,
+                                                                 Membership operator,
+                                                                 Iterable<? extends Ref<V>> refs) {
+        return where(predicate -> predicate.whereRef(path, operator, refs));
     }
 
     /**
@@ -787,20 +810,72 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
     public abstract QueryBuilder<T, R, ID> groupBy(Template template);
 
     /**
-     * Adds a HAVING clause to the query using the specified expression.
+     * Adds a HAVING clause that tests the column at the specified path with an operator that takes no value, such as
+     * {@link Operator#IS_NULL}.
      *
-     * @param path the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param o the object(s) to match, which can be primary keys, records representing the table, or fields in the
-     *          table graph.
+     * @param path the path to the column in the table graph.
+     * @param operator the operator to test the column with.
      * @return the query builder.
-     * @since 1.2
+     * @param <V> the type of the column.
+     * @since 1.17
      */
-    @SafeVarargs
+    public final <V> QueryBuilder<T, R, ID> having(Navigable<? extends T, V> path, Check operator) {
+        return having(Template.wrap(new ObjectExpression(path.asMetamodel(), operator, List.of())));
+    }
+
+    /**
+     * Adds a HAVING clause that compares the column at the specified path with a value, such as with
+     * {@link Operator#EQUALS}.
+     *
+     * @param path the path to the column in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param value the value to compare with.
+     * @return the query builder.
+     * @param <V> the type of the column.
+     * @throws PersistenceException if the value is null.
+     * @since 1.17
+     */
     public final <V> QueryBuilder<T, R, ID> having(Navigable<? extends T, V> path,
-                                                   Operator operator,
-                                                   V... o) {
-        return having(Template.wrap(new ObjectExpression(path.asMetamodel(), operator, o)));
+                                                   Comparison operator,
+                                                   V value) {
+        return having(Template.wrap(new ObjectExpression(path.asMetamodel(), operator, WhereBuilder.operands(value))));
+    }
+
+    /**
+     * Adds a HAVING clause that compares the column at the specified path with a lower and an upper bound, such as
+     * with {@link Operator#BETWEEN}.
+     *
+     * @param path the path to the column in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param lower the lower bound.
+     * @param upper the upper bound.
+     * @return the query builder.
+     * @param <V> the type of the column.
+     * @throws PersistenceException if a bound is null.
+     * @since 1.17
+     */
+    public final <V> QueryBuilder<T, R, ID> having(Navigable<? extends T, V> path,
+                                                   Range operator,
+                                                   V lower,
+                                                   V upper) {
+        return having(Template.wrap(new ObjectExpression(path.asMetamodel(), operator, WhereBuilder.operands(lower, upper))));
+    }
+
+    /**
+     * Adds a HAVING clause that compares the column at the specified path with a list of values, such as with
+     * {@link Operator#IN}.
+     *
+     * @param path the path to the column in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param values the values to compare with.
+     * @return the query builder.
+     * @param <V> the type of the column.
+     * @since 1.17
+     */
+    public final <V> QueryBuilder<T, R, ID> having(Navigable<? extends T, V> path,
+                                                   Membership operator,
+                                                   Iterable<? extends V> values) {
+        return having(Template.wrap(new ObjectExpression(path.asMetamodel(), operator, values)));
     }
 
     /**
@@ -816,7 +891,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @since 1.16
      */
     public final <V> QueryBuilder<T, R, ID> having(Navigable<? extends T, V> path,
-                                                   Operator operator,
+                                                   Comparison operator,
                                                    Navigable<?, V> other) {
         return having(Template.wrap(new PathExpression(path.asMetamodel(), operator, other.asMetamodel())));
     }

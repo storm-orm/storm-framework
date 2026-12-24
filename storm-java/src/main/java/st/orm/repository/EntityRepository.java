@@ -131,7 +131,7 @@ import st.orm.template.Template;
  * List<City> cities = cityRepository.findByName("Sunnyvale")
  * List<User> users = userRepository
  *         .select()
- *         .where(User_.address.city, cities) // Type-safe metamodel.
+ *         .where(User_.address.city, IN, cities) // Type-safe metamodel.
  *         .getResultList();
  * }</pre>
  * <p>Alternatively, {@code getResultStream()} can be invoked to load the users lazily.</p>
@@ -700,7 +700,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> Optional<E> findBy(Metamodel<E, V> field, Ref<V> value) {
-        return select().where(field, value).getOptionalResult();
+        return select().whereRef(field, EQUALS, value).getOptionalResult();
     }
 
     /**
@@ -728,7 +728,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> List<E> findAllBy(Metamodel<E, V> field, Ref<V> value) {
-        return select().where(field, value).getResultList();
+        return select().whereRef(field, EQUALS, value).getResultList();
     }
 
     /**
@@ -756,7 +756,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> List<E> findAllByRef(Metamodel<E, V> field, Iterable<? extends Ref<V>> values) {
-        return select().whereRef(field, values).getResultList();
+        return select().whereRef(field, IN, values).getResultList();
     }
 
     /**
@@ -788,7 +788,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> E getBy(Metamodel<E, V> field, Ref<V> value) {
-        return select().where(field, value).getSingleResult();
+        return select().whereRef(field, EQUALS, value).getSingleResult();
     }
 
     /**
@@ -816,7 +816,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> Optional<Ref<E>> findRefBy(Metamodel<E, V> field, Ref<V> value) {
-        return selectRef().where(field, value).getOptionalResult();
+        return selectRef().whereRef(field, EQUALS, value).getOptionalResult();
     }
 
     /**
@@ -844,7 +844,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> List<Ref<E>> findAllRefBy(Metamodel<E, V> field, Ref<V> value) {
-        return selectRef().where(field, value).getResultList();
+        return selectRef().whereRef(field, EQUALS, value).getResultList();
     }
 
     /**
@@ -872,7 +872,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> List<Ref<E>> findAllRefByRef(Metamodel<E, V> field, Iterable<? extends Ref<V>> values) {
-        return selectRef().whereRef(field, values).getResultList();
+        return selectRef().whereRef(field, IN, values).getResultList();
     }
 
     /**
@@ -904,7 +904,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> Ref<E> getRefBy(Metamodel<E, V> field, Ref<V> value) {
-        return selectRef().where(field, value).getSingleResult();
+        return selectRef().whereRef(field, EQUALS, value).getSingleResult();
     }
 
     /**
@@ -932,7 +932,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> long countBy(Metamodel<E, V> field, Ref<V> value) {
-        return selectCount().where(field, value).getSingleResult();
+        return selectCount().whereRef(field, EQUALS, value).getSingleResult();
     }
 
     /**
@@ -960,7 +960,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> boolean existsBy(Metamodel<E, V> field, Ref<V> value) {
-        return select().where(field, value).exists();
+        return select().whereRef(field, EQUALS, value).exists();
     }
 
     /**
@@ -988,7 +988,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> int removeAllBy(Metamodel<E, V> field, Ref<V> value) {
-        return delete().where(field, value).executeUpdate();
+        return delete().whereRef(field, EQUALS, value).executeUpdate();
     }
 
     /**
@@ -1016,7 +1016,7 @@ public interface EntityRepository<E extends Entity<ID>, ID> extends Repository {
      * @since 1.12
      */
     default <V extends Data> int removeAllByRef(Metamodel<E, V> field, Iterable<? extends Ref<V>> values) {
-        return delete().whereRef(field, values).executeUpdate();
+        return delete().whereRef(field, IN, values).executeUpdate();
     }
 
     // Page methods.

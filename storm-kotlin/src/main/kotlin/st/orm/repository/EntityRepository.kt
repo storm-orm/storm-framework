@@ -1503,7 +1503,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @param value the value to match against.
      * @return an optional entity, or null if none found.
      */
-    public fun <V : Data> findBy(field: Metamodel<E, V>, value: Ref<V>): E? = select().where(field, value).optionalResult
+    public fun <V : Data> findBy(field: Metamodel<E, V>, value: Ref<V>): E? = select().where(field eq value).optionalResult
 
     /**
      * Retrieves entities of type [E] matching a single field and a single value.
@@ -1523,7 +1523,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @param value the value to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllBy(field: Metamodel<E, V>, value: Ref<V>): List<E> = select().where(field, value).resultList
+    public fun <V : Data> findAllBy(field: Metamodel<E, V>, value: Ref<V>): List<E> = select().where(field eq value).resultList
 
     /**
      * Retrieves entities of type [E] matching a single field against multiple values.
@@ -1543,7 +1543,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @param values Iterable of values to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllByRef(field: Metamodel<E, V>, values: Iterable<Ref<V>>): List<E> = select().whereRef(field, values).resultList
+    public fun <V : Data> findAllByRef(field: Metamodel<E, V>, values: Iterable<Ref<V>>): List<E> = select().where(field inRefs values).resultList
 
     /**
      * Retrieves exactly one entity of type [E] based on a single field and its value.
@@ -1567,7 +1567,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @throws st.orm.NoResultException if there is no result.
      * @throws st.orm.NonUniqueResultException if more than one result.
      */
-    public fun <V : Data> getBy(field: Metamodel<E, V>, value: Ref<V>): E = select().where(field, value).singleResult
+    public fun <V : Data> getBy(field: Metamodel<E, V>, value: Ref<V>): E = select().where(field eq value).singleResult
 
     /**
      * Retrieves an optional ref to an entity of type [E] based on a single field and its value.
@@ -1587,7 +1587,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @param value the value to match against.
      * @return a ref to the matching entity, or null if none found.
      */
-    public fun <V : Data> findRefBy(field: Metamodel<E, V>, value: Ref<V>): Ref<E>? = selectRef().where(field, value).optionalResult
+    public fun <V : Data> findRefBy(field: Metamodel<E, V>, value: Ref<V>): Ref<E>? = selectRef().where(field eq value).optionalResult
 
     /**
      * Retrieves entities of type [E] matching a single field and a single value.
@@ -1607,7 +1607,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @param value the value to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllRefBy(field: Metamodel<E, V>, value: Ref<V>): List<Ref<E>> = selectRef().where(field, value).resultList
+    public fun <V : Data> findAllRefBy(field: Metamodel<E, V>, value: Ref<V>): List<Ref<E>> = selectRef().where(field eq value).resultList
 
     /**
      * Retrieves entities of type [E] matching a single field against multiple values.
@@ -1627,7 +1627,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @param values Iterable of values to match against.
      * @return a list of matching entities.
      */
-    public fun <V : Data> findAllRefByRef(field: Metamodel<E, V>, values: Iterable<Ref<V>>): List<Ref<E>> = selectRef().whereRef(field, values).resultList
+    public fun <V : Data> findAllRefByRef(field: Metamodel<E, V>, values: Iterable<Ref<V>>): List<Ref<E>> = selectRef().where(field inRefs values).resultList
 
     /**
      * Retrieves exactly one entity of type [E] based on a single field and its value.
@@ -1651,7 +1651,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      * @throws st.orm.NoResultException if there is no result.
      * @throws st.orm.NonUniqueResultException if more than one result.
      */
-    public fun <V : Data> getRefBy(field: Metamodel<E, V>, value: Ref<V>): Ref<E> = selectRef().where(field, value).singleResult
+    public fun <V : Data> getRefBy(field: Metamodel<E, V>, value: Ref<V>): Ref<E> = selectRef().where(field eq value).singleResult
 
     /**
      * Retrieves entities of type [E] matching the specified predicate.
@@ -1733,7 +1733,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
     public fun <V : Data> countBy(
         field: Metamodel<E, V>,
         value: Ref<V>,
-    ): Long = selectCount().where(field, value).singleResult
+    ): Long = selectCount().where(field eq value).singleResult
 
     /**
      * Counts entities of type [E] matching the specified predicate.
@@ -1767,7 +1767,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
     public fun <V : Data> existsBy(
         field: Metamodel<E, V>,
         value: Ref<V>,
-    ): Boolean = select().where(field, value).exists()
+    ): Boolean = select().where(field eq value).exists()
 
     /**
      * Checks if entities of type [E] matching the specified predicate exists.
@@ -1811,7 +1811,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
     public fun <V : Data> removeAllBy(
         field: Metamodel<E, V>,
         value: Ref<V>,
-    ): Int = delete().where(field, value).executeUpdate()
+    ): Int = delete().where(field eq value).executeUpdate()
 
     /**
      * Removes entities of type [E] matching the specified field against multiple values.
@@ -1835,7 +1835,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
     public fun <V : Data> removeAllByRef(
         field: Metamodel<E, V>,
         values: Iterable<Ref<V>>,
-    ): Int = delete().whereRef(field, values).executeUpdate()
+    ): Int = delete().where(field inRefs values).executeUpdate()
 
     /**
      * Returns a page of entities using offset-based pagination.

@@ -187,6 +187,7 @@ val users = orm.entity(User::class)
 | `endsWithIgnoreCase` / `notEndsWithIgnoreCase` | Ends with the text, matched literally and ignoring case |
 | `isNull` | IS NULL |
 | `isNotNull` | IS NOT NULL |
+| `between` | BETWEEN a lower and an upper bound |
 | `inList` | IN (list) |
 | `notInList` | NOT IN (list) |
 
@@ -202,6 +203,8 @@ val user = orm.find(User_.email eqIgnoreCase email)
 val users = orm.findAll(User_.deletedAt.isNull())
 val users = orm.findAll(User_.role inList listOf(adminRole, userRole))
 ```
+
+A custom operator implements the kind of `Operator` that fits the number of values it takes and is passed to `compare`, as in `User_.name.compare(SOUNDS_LIKE, name)`.
 
 </TabItem>
 <TabItem value="java" label="Java">
@@ -292,8 +295,21 @@ List<User> users = orm.query(sql("""
 | `ENDS_WITH_IGNORE_CASE` / `NOT_ENDS_WITH_IGNORE_CASE` | Ends with the text, matched literally and ignoring case |
 | `IS_NULL` | IS NULL |
 | `IS_NOT_NULL` | IS NOT NULL |
+| `BETWEEN` | BETWEEN a lower and an upper bound |
 | `IN` | IN (list) |
 | `NOT_IN` | NOT IN (list) |
+
+An operator takes a fixed number of values, and the compiler checks it. `IS_NULL` and `IS_NOT_NULL` take none, `BETWEEN` takes a lower and an upper bound, `IN` and `NOT_IN` take a list, and every other operator takes one value. A value is of the type of the path, so a path to an entity takes the entity; a `Ref` goes to `whereRef`, with the same operators.
+
+```java
+.where(User_.deletedAt, IS_NULL)
+.where(User_.email, EQUALS, email)
+.where(User_.birthDate, BETWEEN, from, to)
+.where(User_.role, IN, List.of(adminRole, userRole))
+.whereRef(User_.city, EQUALS, cityRef)
+```
+
+A custom operator implements the kind of `Operator` that fits the number of values it takes: `Operator.Check`, `Operator.Comparison`, `Operator.Range` or `Operator.Membership`.
 
 `CONTAINS`, `STARTS_WITH` and `ENDS_WITH` take text rather than a pattern. Storm escapes the characters the database reads as wildcards and adds the wildcards itself, so text a user typed, such as `50%` or `a_b`, matches exactly that text on every database. Use `LIKE` when you write the pattern yourself.
 
@@ -421,7 +437,7 @@ FROM pet p
 WHERE p.owner_id IN (?, ?) AND p.id NOT IN (?, ?)
 ```
 
-`eq`, `neq`, `inList` and `notInList` take entities, `inRefs` and `notInRefs` take refs; in Java, `EQUALS`, `NOT_EQUALS`, `IN` and `NOT_IN` take entities, and `where(path, ref)` and `whereRef(path, refs)` take refs. The row compares with a path to the same table as a foreign key does: `Pet_ neq outer(Pet_)` in a subquery names a pet other than the enclosing one, and `Visit_.pet eq Pet_` in a join predicate is a key match. `orderBy(Pet_)` and `groupBy(Pet_)` order and group by the primary key. A compound primary key compares column by column. `where(records)` matches the same rows as `Pet_ inList records`. A table without a primary key has nothing to compare the row by, and a comparison on its root is refused with an error naming the table.
+`eq`, `neq`, `inList` and `notInList` take entities, `inRefs` and `notInRefs` take refs; in Java, `EQUALS`, `NOT_EQUALS`, `IN` and `NOT_IN` take entities in `where` and refs in `whereRef`. The row compares with a path to the same table as a foreign key does: `Pet_ neq outer(Pet_)` in a subquery names a pet other than the enclosing one, and `Visit_.pet eq Pet_` in a join predicate is a key match. `orderBy(Pet_)` and `groupBy(Pet_)` order and group by the primary key. A compound primary key compares column by column. `where(records)` matches the same rows as `Pet_ inList records`. A table without a primary key has nothing to compare the row by, and a comparison on its root is refused with an error naming the table.
 
 ### IN Lists {#in-lists}
 

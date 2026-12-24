@@ -15,13 +15,14 @@
  */
 package st.orm.core.template;
 
-import static st.orm.Operator.EQUALS;
-import static st.orm.Operator.IN;
-
 import java.util.List;
 import st.orm.Data;
 import st.orm.Navigable;
 import st.orm.Operator;
+import st.orm.Operator.Check;
+import st.orm.Operator.Comparison;
+import st.orm.Operator.Membership;
+import st.orm.Operator.Range;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
@@ -134,92 +135,74 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     public abstract PredicateBuilder<T, R, ID> where(Iterable<? extends T> it);
 
     /**
-     * Adds a condition to the WHERE clause that matches the specified record. The record can represent any of
-     * the related tables in the table graph.
+     * Adds a condition to the WHERE clause that tests the column at the specified path with an operator that takes
+     * no value, such as {@link Operator#IS_NULL}.
      *
-     * @param path   the path to the object in the table graph.
-     * @param record the records to match.
+     * @param path     the path to the column in the table graph.
+     * @param operator the operator to test the column with.
+     * @param <V>      the type of the column.
      * @return the predicate builder.
+     * @since 1.17
      */
-    public final <V extends Data> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, V record) {
-        return where(path, EQUALS, record);
+    public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, Check operator) {
+        return values(path, operator, List.of());
     }
 
     /**
-     * Adds a condition to the WHERE clause that matches the specified ref. The record can represent any of
-     * the related tables in the table graph.
+     * Adds a condition to the WHERE clause that compares the column at the specified path with a value, such as with
+     * {@link Operator#EQUALS}. The value is of the type of the path: a plain value, or a record for a path to a
+     * related table.
      *
-     * @param path the path to the object in the table graph.
-     * @param ref  the ref to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public abstract <V extends Data> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, Ref<V> ref);
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified refs. The refs can represent any of
-     * the related tables in the table graph.
-     *
-     * @param path the path to the ref in the table graph.
-     * @param it   the refs to match.
-     * @return the predicate builder.
-     * @since 1.3
-     */
-    public abstract <V extends Data> PredicateBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path, Iterable<? extends Ref<V>> it);
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified records. The records can represent any of
-     * the related tables in the table graph.
-     *
-     * @param path the path to the object in the table graph.
-     * @param it   the records to match.
-     * @return the predicate builder.
-     */
-    public final <V extends Data> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path, Iterable<V> it) {
-        return where(path, IN, it);
-    }
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified objects at the specified path in the table
-     * graph.
-     *
-     * @param path     the path to the object in the table graph.
+     * @param path     the path to the column in the table graph.
      * @param operator the operator to use for the comparison.
-     * @param it       the objects to match, which can be primary keys, records representing the table, or fields in the
-     *                 table graph.
-     * @param <V>      the type of the object that the metamodel represents.
-     * @return the query builder.
-     * @since 1.2
+     * @param value    the value to compare with.
+     * @param <V>      the type of the column.
+     * @return the predicate builder.
+     * @throws PersistenceException if the value is null.
+     * @since 1.17
      */
-    public abstract <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
-                                                         Operator operator,
-                                                         Iterable<? extends V> it);
-
-    /**
-     * Adds a condition to the WHERE clause that matches the specified objects at the specified path in the table
-     * graph.
-     *
-     * @param path     the path to the object in the table graph.
-     * @param operator the operator to use for the comparison.
-     * @param o        the object(s) to match, which can be primary keys, records representing the table, or fields in the
-     *                 table graph.
-     * @param <V>      the type of the object that the metamodel represents.
-     * @return the query builder.
-     * @since 1.2
-     */
-    @SafeVarargs
     public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
-                                                      Operator operator,
-                                                      V... o) {
-        try {
-            try {
-                return PredicateBuilderFactory.createWithId(path.asMetamodel(), operator, List.of(o));
-            } catch (NullPointerException e) {
-                throw new SqlTemplateException("Null value not allowed.");
-            }
-        } catch (SqlTemplateException e) {
-            throw new PersistenceException(e);
-        }
+                                                      Comparison operator,
+                                                      V value) {
+        return values(path, operator, operands(value));
+    }
+
+    /**
+     * Adds a condition to the WHERE clause that compares the column at the specified path with a lower and an upper
+     * bound, such as with {@link Operator#BETWEEN}.
+     *
+     * @param path     the path to the column in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param lower    the lower bound.
+     * @param upper    the upper bound.
+     * @param <V>      the type of the column.
+     * @return the predicate builder.
+     * @throws PersistenceException if a bound is null.
+     * @since 1.17
+     */
+    public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
+                                                      Range operator,
+                                                      V lower,
+                                                      V upper) {
+        return values(path, operator, operands(lower, upper));
+    }
+
+    /**
+     * Adds a condition to the WHERE clause that compares the column at the specified path with a list of values,
+     * such as with {@link Operator#IN}. The values are of the type of the path: plain values, or records for a path
+     * to a related table.
+     *
+     * @param path     the path to the column in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param values   the values to compare with.
+     * @param <V>      the type of the column.
+     * @return the predicate builder.
+     * @since 1.17
+     */
+    public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
+                                                      Membership operator,
+                                                      Iterable<? extends V> values) {
+        return values(path, operator, values);
     }
 
     /**
@@ -235,9 +218,67 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
      * @return the predicate builder.
      * @since 1.16
      */
-    public abstract <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
-                                                         Operator operator,
-                                                         Navigable<?, V> other);
+    public final <V> PredicateBuilder<T, R, ID> where(Navigable<? extends T, V> path,
+                                                      Comparison operator,
+                                                      Navigable<?, V> other) {
+        return PredicateBuilderFactory.compareWithId(path.asMetamodel(), operator, other.asMetamodel());
+    }
+
+    /**
+     * Adds a condition to the WHERE clause that compares the related table at the specified path with a ref, such as
+     * with {@link Operator#EQUALS}.
+     *
+     * @param path     the path to the related table in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param ref      the ref to compare with.
+     * @param <V>      the type of the related table.
+     * @return the predicate builder.
+     * @throws PersistenceException if the ref is null.
+     * @since 1.17
+     */
+    public final <V extends Data> PredicateBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path,
+                                                                     Comparison operator,
+                                                                     Ref<V> ref) {
+        return refs(path, operator, operands(ref));
+    }
+
+    /**
+     * Adds a condition to the WHERE clause that compares the related table at the specified path with a list of
+     * refs, such as with {@link Operator#IN}.
+     *
+     * @param path     the path to the related table in the table graph.
+     * @param operator the operator to use for the comparison.
+     * @param refs     the refs to compare with.
+     * @param <V>      the type of the related table.
+     * @return the predicate builder.
+     * @since 1.17
+     */
+    public final <V extends Data> PredicateBuilder<T, R, ID> whereRef(Navigable<? extends T, V> path,
+                                                                     Membership operator,
+                                                                     Iterable<? extends Ref<V>> refs) {
+        return refs(path, operator, refs);
+    }
+
+    private <V> PredicateBuilder<T, R, ID> values(Navigable<? extends T, V> path,
+                                                  Operator operator,
+                                                  Iterable<? extends V> values) {
+        return PredicateBuilderFactory.createWithId(path.asMetamodel(), operator, values);
+    }
+
+    private <V extends Data> PredicateBuilder<T, R, ID> refs(Navigable<? extends T, V> path,
+                                                             Operator operator,
+                                                             Iterable<? extends Ref<V>> refs) {
+        return PredicateBuilderFactory.createRefWithId(path.asMetamodel(), operator, refs);
+    }
+
+    @SafeVarargs
+    static <V> List<V> operands(V... operands) {
+        try {
+            return List.of(operands);
+        } catch (NullPointerException e) {
+            throw new PersistenceException(new SqlTemplateException("Null value not allowed."));
+        }
+    }
 
     /**
      * Appends a custom expression to the WHERE clause.

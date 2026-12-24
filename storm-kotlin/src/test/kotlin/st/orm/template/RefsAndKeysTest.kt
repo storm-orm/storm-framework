@@ -83,7 +83,7 @@ internal open class RefsAndKeysTest(
         // Use the ref to query owners in that city.
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
-        val owners = repo.select().where(cityPath, cityRef).resultList
+        val owners = repo.select().where(cityPath eq cityRef).resultList
         // data.sql: City 2 (Madison) has 4 owners: George (2), Peter (5), Maria (8), David (9).
         owners shouldHaveSize 4
     }
@@ -185,7 +185,7 @@ internal open class RefsAndKeysTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val cityRef: Ref<City> = Ref.of(City::class.java, 1)
-        val owners = repo.select().where(cityPath, cityRef).resultList
+        val owners = repo.select().where(cityPath eq cityRef).resultList
         owners shouldHaveSize 1
         owners[0].firstName shouldBe "Betty"
     }
@@ -205,7 +205,7 @@ internal open class RefsAndKeysTest(
         val cityRef = city.ref()
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
-        val owners = repo.select().where(cityPath, cityRef).resultList
+        val owners = repo.select().where(cityPath eq cityRef).resultList
         // data.sql: City 3 (McFarland) has 1 owner: Eduardo (id=3).
         owners shouldHaveSize 1
         owners[0].firstName shouldBe "Eduardo"
@@ -252,7 +252,7 @@ internal open class RefsAndKeysTest(
         val cityRef: Ref<City> = Ref.of(City::class.java, 1)
         pets.select().where(ownerCity eq cityRef).resultList.map { it.name } shouldBe listOf("Leo")
         pets.select().where(ownerCity neq cityRef).resultList shouldHaveSize 11
-        pets.select().where(ownerCity, cityRef).resultList.map { it.name } shouldBe listOf("Leo")
+        pets.select().where(ownerCity eq cityRef).resultList.map { it.name } shouldBe listOf("Leo")
     }
 
     @Test
@@ -262,7 +262,7 @@ internal open class RefsAndKeysTest(
         val cityRefs = listOf(Ref.of(City::class.java, 1), Ref.of(City::class.java, 2))
         pets.select().where(ownerCity inRefs cityRefs).resultList shouldHaveSize 5
         pets.select().where(ownerCity notInRefs cityRefs).resultList shouldHaveSize 7
-        pets.select().whereRef(ownerCity, cityRefs).resultList shouldHaveSize 5
+        pets.select().where(ownerCity inRefs cityRefs).resultList shouldHaveSize 5
     }
 
     @Test
@@ -271,7 +271,7 @@ internal open class RefsAndKeysTest(
         val repo = orm.entity(Owner::class)
         val cityPath = metamodel<Owner, City>(repo.model, "city_id")
         val owners = repo.select()
-            .where(cityPath, listOf(City(id = 1, name = "unused"), City(id = 2, name = "unused")))
+            .where(cityPath inList listOf(City(id = 1, name = "unused"), City(id = 2, name = "unused")))
             .resultList
         owners shouldHaveSize 5
     }

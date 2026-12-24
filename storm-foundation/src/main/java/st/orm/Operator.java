@@ -20,6 +20,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * Represents a comparison operator in a SQL query.
  *
+ * <p>An operator is of one of four kinds, by the number of values it takes: a {@link Check} takes none, a
+ * {@link Comparison} one, a {@link Range} two and a {@link Membership} a list. The methods that build a predicate
+ * take the kind, so the compiler checks the values against the operator. A custom operator implements the kind that
+ * fits it.</p>
+ *
  * <p><strong>Caching contract:</strong> Operators may participate in template caching where the operator instance
  * becomes part of the cache key for a compiled SQL shape. Custom operator implementations must therefore implement
  * stable {@link Object#equals(Object)} and {@link Object#hashCode()} semantics. Two operators must be considered equal
@@ -30,9 +35,37 @@ import org.jspecify.annotations.Nullable;
 public interface Operator {
 
     /**
+     * An operator that takes no value, such as {@link #IS_NULL}.
+     *
+     * @since 1.17
+     */
+    interface Check extends Operator {}
+
+    /**
+     * An operator that takes one value, or another column in place of the value, such as {@link #EQUALS}.
+     *
+     * @since 1.17
+     */
+    interface Comparison extends Operator {}
+
+    /**
+     * An operator that takes two values, a lower and an upper bound, such as {@link #BETWEEN}.
+     *
+     * @since 1.17
+     */
+    interface Range extends Operator {}
+
+    /**
+     * An operator that takes a list of values, such as {@link #IN}.
+     *
+     * @since 1.17
+     */
+    interface Membership extends Operator {}
+
+    /**
      * The {@code IN} operator.
      */
-    Operator IN = (column, placeholders) -> switch (placeholders.length) {
+    Membership IN = (column, placeholders) -> switch (placeholders.length) {
         case 0 -> "1 <> 1";
         default -> "%s IN (%s)".formatted(requireColumn(column), String.join(", ", placeholders));
     };
@@ -40,7 +73,7 @@ public interface Operator {
     /**
      * The {@code NOT IN} operator.
      */
-    Operator NOT_IN = (column, placeholders) -> switch (placeholders.length) {
+    Membership NOT_IN = (column, placeholders) -> switch (placeholders.length) {
         case 0 -> "1 = 1";
         default -> "%s NOT IN (%s)".formatted(requireColumn(column), String.join(", ", placeholders));
     };
@@ -48,22 +81,22 @@ public interface Operator {
     /**
      * The {@code =} operator.
      */
-    Operator EQUALS = (column, placeholders) -> format("Equals", 1, placeholders.length, "%s = %s".formatted(requireColumn(column), get(placeholders)));
+    Comparison EQUALS = (column, placeholders) -> format("Equals", 1, placeholders.length, "%s = %s".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * The {@code <>} operator.
      */
-    Operator NOT_EQUALS = (column, placeholders) -> format("Not equals", 1, placeholders.length, "%s <> %s".formatted(requireColumn(column), Operator.get(placeholders)));
+    Comparison NOT_EQUALS = (column, placeholders) -> format("Not equals", 1, placeholders.length, "%s <> %s".formatted(requireColumn(column), Operator.get(placeholders)));
 
     /**
      * The {@code LIKE} operator.
      */
-    Operator LIKE = (column, placeholders) -> format("Like", 1, placeholders.length, "%s LIKE %s".formatted(requireColumn(column), get(placeholders)));
+    Comparison LIKE = (column, placeholders) -> format("Like", 1, placeholders.length, "%s LIKE %s".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * The {@code NOT LIKE} operator.
      */
-    Operator NOT_LIKE = (column, placeholders) -> format("Not like", 1, placeholders.length, "%s NOT LIKE %s".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_LIKE = (column, placeholders) -> format("Not like", 1, placeholders.length, "%s NOT LIKE %s".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column that contains the given text anywhere in its value.
@@ -75,42 +108,42 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator CONTAINS = (column, placeholders) -> format("Contains", 1, placeholders.length, "%s LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison CONTAINS = (column, placeholders) -> format("Contains", 1, placeholders.length, "%s LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column that does not contain the given text, the negation of {@link #CONTAINS}.
      *
      * @since 1.15
      */
-    Operator NOT_CONTAINS = (column, placeholders) -> format("Not contains", 1, placeholders.length, "%s NOT LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_CONTAINS = (column, placeholders) -> format("Not contains", 1, placeholders.length, "%s NOT LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value starts with the given text. The value is literal text, as for {@link #CONTAINS}.
      *
      * @since 1.15
      */
-    Operator STARTS_WITH = (column, placeholders) -> format("Starts with", 1, placeholders.length, "%s LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison STARTS_WITH = (column, placeholders) -> format("Starts with", 1, placeholders.length, "%s LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value does not start with the given text, the negation of {@link #STARTS_WITH}.
      *
      * @since 1.15
      */
-    Operator NOT_STARTS_WITH = (column, placeholders) -> format("Not starts with", 1, placeholders.length, "%s NOT LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_STARTS_WITH = (column, placeholders) -> format("Not starts with", 1, placeholders.length, "%s NOT LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value ends with the given text. The value is literal text, as for {@link #CONTAINS}.
      *
      * @since 1.15
      */
-    Operator ENDS_WITH = (column, placeholders) -> format("Ends with", 1, placeholders.length, "%s LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison ENDS_WITH = (column, placeholders) -> format("Ends with", 1, placeholders.length, "%s LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value does not end with the given text, the negation of {@link #ENDS_WITH}.
      *
      * @since 1.15
      */
-    Operator NOT_ENDS_WITH = (column, placeholders) -> format("Not ends with", 1, placeholders.length, "%s NOT LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_ENDS_WITH = (column, placeholders) -> format("Not ends with", 1, placeholders.length, "%s NOT LIKE %s ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value equals the given text, ignoring case.
@@ -124,7 +157,7 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator EQUALS_IGNORE_CASE = (column, placeholders) -> format("Equals ignore case", 1, placeholders.length, "LOWER(%s) = LOWER(%s)".formatted(requireColumn(column), get(placeholders)));
+    Comparison EQUALS_IGNORE_CASE = (column, placeholders) -> format("Equals ignore case", 1, placeholders.length, "LOWER(%s) = LOWER(%s)".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value does not equal the given text, ignoring case, the negation of
@@ -132,7 +165,7 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator NOT_EQUALS_IGNORE_CASE = (column, placeholders) -> format("Not equals ignore case", 1, placeholders.length, "LOWER(%s) <> LOWER(%s)".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_EQUALS_IGNORE_CASE = (column, placeholders) -> format("Not equals ignore case", 1, placeholders.length, "LOWER(%s) <> LOWER(%s)".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column that contains the given text anywhere in its value, ignoring case.
@@ -143,7 +176,7 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator CONTAINS_IGNORE_CASE = (column, placeholders) -> format("Contains ignore case", 1, placeholders.length, "LOWER(%s) LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison CONTAINS_IGNORE_CASE = (column, placeholders) -> format("Contains ignore case", 1, placeholders.length, "LOWER(%s) LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column that does not contain the given text, ignoring case, the negation of
@@ -151,7 +184,7 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator NOT_CONTAINS_IGNORE_CASE = (column, placeholders) -> format("Not contains ignore case", 1, placeholders.length, "LOWER(%s) NOT LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_CONTAINS_IGNORE_CASE = (column, placeholders) -> format("Not contains ignore case", 1, placeholders.length, "LOWER(%s) NOT LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value starts with the given text, ignoring case, as {@link #CONTAINS_IGNORE_CASE}
@@ -159,7 +192,7 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator STARTS_WITH_IGNORE_CASE = (column, placeholders) -> format("Starts with ignore case", 1, placeholders.length, "LOWER(%s) LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison STARTS_WITH_IGNORE_CASE = (column, placeholders) -> format("Starts with ignore case", 1, placeholders.length, "LOWER(%s) LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value does not start with the given text, ignoring case, the negation of
@@ -167,7 +200,7 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator NOT_STARTS_WITH_IGNORE_CASE = (column, placeholders) -> format("Not starts with ignore case", 1, placeholders.length, "LOWER(%s) NOT LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_STARTS_WITH_IGNORE_CASE = (column, placeholders) -> format("Not starts with ignore case", 1, placeholders.length, "LOWER(%s) NOT LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value ends with the given text, ignoring case, as {@link #CONTAINS_IGNORE_CASE} matches
@@ -175,7 +208,7 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator ENDS_WITH_IGNORE_CASE = (column, placeholders) -> format("Ends with ignore case", 1, placeholders.length, "LOWER(%s) LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison ENDS_WITH_IGNORE_CASE = (column, placeholders) -> format("Ends with ignore case", 1, placeholders.length, "LOWER(%s) LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * Matches a column whose value does not end with the given text, ignoring case, the negation of
@@ -183,52 +216,52 @@ public interface Operator {
      *
      * @since 1.15
      */
-    Operator NOT_ENDS_WITH_IGNORE_CASE = (column, placeholders) -> format("Not ends with ignore case", 1, placeholders.length, "LOWER(%s) NOT LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
+    Comparison NOT_ENDS_WITH_IGNORE_CASE = (column, placeholders) -> format("Not ends with ignore case", 1, placeholders.length, "LOWER(%s) NOT LIKE LOWER(%s) ESCAPE '!'".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * The {@code >} operator.
      */
-    Operator GREATER_THAN = (column, placeholders) -> format("Greater than", 1 , placeholders.length, "%s > %s".formatted(requireColumn(column), get(placeholders)));
+    Comparison GREATER_THAN = (column, placeholders) -> format("Greater than", 1 , placeholders.length, "%s > %s".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * The {@code >=} operator.
      */
-    Operator GREATER_THAN_OR_EQUAL = (column, placeholders) -> format("Greater than or equal", 1, placeholders.length, "%s >= %s".formatted(requireColumn(column), get(placeholders)));
+    Comparison GREATER_THAN_OR_EQUAL = (column, placeholders) -> format("Greater than or equal", 1, placeholders.length, "%s >= %s".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * The {@code <} operator.
      */
-    Operator LESS_THAN = (column, placeholders) -> format("Less than", 1, placeholders.length, "%s < %s".formatted(requireColumn(column), get(placeholders)));
+    Comparison LESS_THAN = (column, placeholders) -> format("Less than", 1, placeholders.length, "%s < %s".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * The {@code <=} operator.
      */
-    Operator LESS_THAN_OR_EQUAL= (column, placeholders) -> format("Less than or equal", 1, placeholders.length, "%s <= %s".formatted(requireColumn(column), get(placeholders)));
+    Comparison LESS_THAN_OR_EQUAL= (column, placeholders) -> format("Less than or equal", 1, placeholders.length, "%s <= %s".formatted(requireColumn(column), get(placeholders)));
 
     /**
      * The {@code BETWEEN} operator.
      */
-    Operator BETWEEN = (column, placeholders) -> format("Between", 2, placeholders.length, "%s BETWEEN %s AND %s".formatted(requireColumn(column), get(placeholders), get(1, placeholders)));
+    Range BETWEEN = (column, placeholders) -> format("Between", 2, placeholders.length, "%s BETWEEN %s AND %s".formatted(requireColumn(column), get(placeholders), get(1, placeholders)));
 
     /**
      * The {@code IS TRUE} operator.
      */
-    Operator IS_TRUE = (column, placeholders) -> format("Is true", 0, placeholders.length, "%s IS TRUE".formatted(requireColumn(column)));
+    Check IS_TRUE = (column, placeholders) -> format("Is true", 0, placeholders.length, "%s IS TRUE".formatted(requireColumn(column)));
 
     /**
      * The {@code IS FALSE} operator.
      */
-    Operator IS_FALSE = (column, placeholders) -> format("Is false", 0, placeholders.length, "%s IS FALSE".formatted(requireColumn(column)));
+    Check IS_FALSE = (column, placeholders) -> format("Is false", 0, placeholders.length, "%s IS FALSE".formatted(requireColumn(column)));
 
     /**
      * The {@code IS NULL} operator.
      */
-    Operator IS_NULL = (column, placeholders) -> format("Is null", 0, placeholders.length, "%s IS NULL".formatted(requireColumn(column)));
+    Check IS_NULL = (column, placeholders) -> format("Is null", 0, placeholders.length, "%s IS NULL".formatted(requireColumn(column)));
 
     /**
      * The {@code IS NOT NULL} operator.
      */
-    Operator IS_NOT_NULL = (column, placeholders) -> format("Is not null", 0, placeholders.length, "%s IS NOT NULL".formatted(requireColumn(column)));
+    Check IS_NOT_NULL = (column, placeholders) -> format("Is not null", 0, placeholders.length, "%s IS NOT NULL".formatted(requireColumn(column)));
 
     /**
      * Formats the operator with bind variables matching the specified size.

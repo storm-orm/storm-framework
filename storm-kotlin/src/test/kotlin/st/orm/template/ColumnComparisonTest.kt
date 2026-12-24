@@ -22,8 +22,6 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
 import st.orm.Metamodel
-import st.orm.Operator
-import st.orm.Operator.NOT_EQUALS
 import st.orm.PersistenceException
 import st.orm.template.model.Owner
 import st.orm.template.model.Pet
@@ -59,7 +57,7 @@ internal class ColumnComparisonTest {
     @Test
     fun `an operator takes a path in place of the value`(orm: ORMTemplate, capture: SqlCapture) {
         val owners = capture.execute {
-            orm.entity(Owner::class).select().where(ownerFirstName, NOT_EQUALS, ownerLastName).resultList
+            orm.entity(Owner::class).select().where(ownerFirstName neq ownerLastName).resultList
         }
         owners shouldHaveSize 10
         capture.sql() shouldContain "WHERE o.first_name <> o.last_name"
@@ -86,7 +84,7 @@ internal class ColumnComparisonTest {
         }
         capture.sql() shouldContain "WHERE p.id >= p.owner_id"
         // A pet without an owner matches neither side of a comparison.
-        val owned = all - orm.entity(Pet::class).select().where(petOwnerId, Operator.IS_NULL).resultList.size
+        val owned = all - orm.entity(Pet::class).select().where(petOwnerId.isNull()).resultList.size
         (less + greaterEq) shouldBe owned
         (lessEq + greater) shouldBe owned
     }
@@ -94,14 +92,14 @@ internal class ColumnComparisonTest {
     @Test
     fun `the operator form and the block DSL take a path`(orm: ORMTemplate, capture: SqlCapture) {
         val owners = capture.execute {
-            orm.entity(Owner::class).select { where(ownerFirstName, NOT_EQUALS, ownerLastName) }.resultList
+            orm.entity(Owner::class).select { where(ownerFirstName neq ownerLastName) }.resultList
         }
         owners shouldHaveSize 10
         capture.sql() shouldContain "WHERE o.first_name <> o.last_name"
         orm.entity(Owner::class)
             .select(Long::class) { "COUNT(*)" }
             .groupBy(ownerFirstName, ownerLastName)
-            .having(ownerFirstName, NOT_EQUALS, ownerLastName)
+            .having(ownerFirstName neq ownerLastName)
             .resultList shouldHaveSize 10
         orm.entity(Owner::class).select(Long::class) { "COUNT(*)" }.resultList shouldHaveSize 1
     }

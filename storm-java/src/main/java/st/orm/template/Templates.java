@@ -35,6 +35,10 @@ import st.orm.Data;
 import st.orm.Element;
 import st.orm.Metamodel;
 import st.orm.Operator;
+import st.orm.Operator.Check;
+import st.orm.Operator.Comparison;
+import st.orm.Operator.Membership;
+import st.orm.Operator.Range;
 import st.orm.ResolveScope;
 import st.orm.SelectMode;
 import st.orm.TemporalType;
@@ -894,21 +898,52 @@ public interface Templates {
      * @param it an {@link Iterable} of values or records for the condition.
      * @return an {@link Element} representing the WHERE clause.
      */
-    static <V> Element where(Metamodel<?, V> path, Operator operator, Iterable<? extends V> it) {
+    static <V> Element where(Metamodel<?, V> path, Membership operator, Iterable<? extends V> it) {
         return new Where(new ObjectExpression(path, operator, it), null);
     }
 
     /**
-     * Generates a WHERE clause based on the provided path, operator, and values or records.
+     * Generates a WHERE clause that tests the column at the path with an operator that takes no value.
      *
-     * <p>This method creates a {@code WHERE} clause for the specified column or path using the given
-     * operator and values or records. The {@code path} parameter specifies the column or property to apply the
-     * condition on, which can include nested properties using dot notation.
+     * <pre>{@code
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(MyTable_.name, Operator.IS_NULL)}
+     * }</pre>
      *
-     * <p>The objects in the array must match the type of the record component found at the specified path.
-     * If the path points to a record, the objects may also match the primary key type of that record.</pz>
+     * @param path the path or column name to apply the condition on.
+     * @param operator the operator to test the column with.
+     * @return an {@link Element} representing the WHERE clause.
+     * @since 1.17
+     */
+    static <V> Element where(Metamodel<?, V> path, Check operator) {
+        return new Where(new ObjectExpression(path, operator, new Object[0]), null);
+    }
+
+    /**
+     * Generates a WHERE clause that compares the column at the path with a value.
      *
-     * <p>Example usage with primary keys:
+     * <p>The value must match the type of the record component found at the specified path.</p>
+     *
+     * <pre>{@code
+     * SELECT ${MyTable.class}
+     * FROM ${MyTable.class}
+     * WHERE ${where(MyTable_.otherTable.id, Operator.GREATER_THAN, 10)}
+     * }</pre>
+     *
+     * @param path the path or column name to apply the condition on.
+     * @param operator the operator to use in the condition.
+     * @param value the value or record for the condition.
+     * @return an {@link Element} representing the WHERE clause.
+     * @since 1.17
+     */
+    static <V> Element where(Metamodel<?, V> path, Comparison operator, V value) {
+        return new Where(new ObjectExpression(path, operator, new Object[] {value}), null);
+    }
+
+    /**
+     * Generates a WHERE clause that compares the column at the path with a lower and an upper bound.
+     *
      * <pre>{@code
      * SELECT ${MyTable.class}
      * FROM ${MyTable.class}
@@ -919,13 +954,14 @@ public interface Templates {
      * records have primary keys between {@code 1} and {@code 10}.
      *
      * @param path the path or column name to apply the condition on.
-     * @param operator the {@link Operator} to use in the condition.
-     * @param o the values or records for the condition.
+     * @param operator the operator to use in the condition.
+     * @param lower the lower bound.
+     * @param upper the upper bound.
      * @return an {@link Element} representing the WHERE clause.
+     * @since 1.17
      */
-    @SafeVarargs
-    static <V> Element where(Metamodel<?, V> path, Operator operator, V... o) {
-        return new Where(new ObjectExpression(path, operator, o), null);
+    static <V> Element where(Metamodel<?, V> path, Range operator, V lower, V upper) {
+        return new Where(new ObjectExpression(path, operator, new Object[] {lower, upper}), null);
     }
 
     /**

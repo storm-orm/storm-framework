@@ -398,7 +398,7 @@ public class BuilderIntegrationTest {
         // Count owners in city 2 (Madison). From data: owners 2, 5, 8, 9 have city_id = 2.
         long count = orm.entity(Owner.class)
                 .selectCount()
-                .where(Owner_.address.city, new City(2, "Madison"))
+                .where(Owner_.address.city, EQUALS, new City(2, "Madison"))
                 .getSingleResult();
         assertEquals(4, count);
     }
@@ -419,7 +419,7 @@ public class BuilderIntegrationTest {
         // Owner 10 has city_id = 6 (Waunakee). Remove its pets' visits first, then pets, then owner.
         // Pet 12 (Lucky, owner 10) has no visit in our data. Let's just delete the owner reference.
         orm.entity(Pet.class).select()
-                .where(Pet_.owner, new Owner(10, "Carlos", "Estaban",
+                .where(Pet_.owner, EQUALS, new Owner(10, "Carlos", "Estaban",
                         new Address("2335 Independence La.", new City(6, "Waunakee")),
                         "6085555487", 0))
                 .getResultList()
