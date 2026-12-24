@@ -92,10 +92,18 @@ const JAVA_KEYWORDS = new Set(('abstract assert boolean break byte case catch ch
   'synchronized this throw throws transient try var void volatile while yield permits non-sealed true false null')
   .split(' '));
 
-// Highlights Java source with the token classes the hand-written snippets use:
-// keywords, types (capitalized names), strings, comments, calls, numbers and
-// annotations; everything else is plain.
-export function highlightJava(source) {
+const KOTLIN_KEYWORDS = new Set(('abstract as break by catch class companion const continue data do else enum false ' +
+  'final finally for fun if import in infix init inline interface internal is lateinit null object open operator ' +
+  'out override package private protected public return sealed super suspend this throw true try typealias val ' +
+  'value var when where while').split(' '));
+
+// Highlights Java or Kotlin source with the token classes the hand-written
+// snippets use: keywords, types (capitalized names), strings, comments, calls,
+// numbers and annotations; everything else is plain.
+export const highlightJava = (source) => highlight(source, JAVA_KEYWORDS);
+export const highlightKotlin = (source) => highlight(source, KOTLIN_KEYWORDS);
+
+function highlight(source, keywords) {
   const out = [];
   const pattern = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(@[A-Za-z_][\w.]*)|(\b\d[\d_]*(?:\.\d+)?[LlFfDd]?\b)|([A-Za-z_$][\w$]*)|([\s\S])/g;
   let match;
@@ -111,7 +119,7 @@ export function highlightJava(source) {
     if (annotation) { flush(); out.push(A(annotation)); continue; }
     if (number) { flush(); out.push(N(number)); continue; }
     if (word) {
-      if (JAVA_KEYWORDS.has(word)) { flush(); out.push(K(word)); continue; }
+      if (keywords.has(word)) { flush(); out.push(K(word)); continue; }
       const next = source.slice(pattern.lastIndex).match(/^\s*(\(|<)/);
       if (/^[A-Z]/.test(word) && !/^[A-Z0-9_]+$/.test(word)) { flush(); out.push(T(word)); continue; }
       if (/^[A-Z0-9_]+$/.test(word) && word.length > 1) { flush(); out.push(T(word)); continue; }

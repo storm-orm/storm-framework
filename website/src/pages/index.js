@@ -4,6 +4,7 @@ import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {ROOT_CSS} from '../components/tutorial/tutorialTheme';
 import {stormFieldHtml, useStormField} from '../components/storm/stormField';
 import {WORKLOADS} from '../components/benchmarks/workloads';
+import {LIBRARIES, VS_DEFAULT, VS_ORDER, comparisonCss, libraryTabs, queryHtml, wireComparison} from '../components/benchmarks/comparisonView';
 
 // The Storm landing page. The markup/CSS/JS are kept close to the hand-built
 // design (landing-drafts/2-live.html) and mounted here so it serves at `/`, in
@@ -11,13 +12,10 @@ import {WORKLOADS} from '../components/benchmarks/workloads';
 // inside the component so it only applies while this page is mounted and never
 // leaks into the docs theme.
 //
-// Motion budget: the page carries two automatic animations. The editor types
-// its first snippet once on mount, and the storm field behind the page moves
+// Motion budget: one automatic animation. The storm field behind the page moves
 // slowly and faintly (see src/components/storm/stormField.js for its own
-// budget). The headline is static, the benchmark comparison changes only when
-// the visitor picks a framework, and nothing else loops. Under
-// `prefers-reduced-motion: reduce` every element renders in its finished state
-// instead of a slower animation.
+// budget). Everything else, the examples included, is there at first paint and
+// changes only when the visitor asks for it.
 
 const GH = 'https://github.com/storm-orm/storm-framework';
 
@@ -65,8 +63,8 @@ const CSS = `
   /* Before the choice: no language is filled in, and the switch asks for one. */
   .storm-home .lang.undecided{border-color:var(--accent)}
   .storm-home .lang.undecided .lg[aria-pressed="true"]{color:var(--text);background:transparent}
-  .storm-home .lang.undecided::after{content:"";position:absolute;top:-4px;right:-4px;width:7px;height:7px;background:var(--accent)}
   .storm-home .lang.undecided::before{content:"↑ choose your language";position:absolute;top:calc(100% + 9px);left:-1px;white-space:nowrap;padding:3px 8px;font-weight:500;color:var(--bg);background:var(--accent)}
+  html[data-scrolled] .storm-home .lang.undecided::before{display:none}
   /* Content written for one language. Kotlin is what the page holds until Java is chosen. */
   .storm-home:not(.lang-java) .only-java{display:none}
   .storm-home.lang-java .only-kotlin{display:none}
@@ -82,7 +80,12 @@ const CSS = `
   .storm-home .btn:hover{border-color:var(--accent);color:var(--accent)}
   .storm-home .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
   .storm-home .btn.primary:hover{background:var(--text);border-color:var(--text);color:var(--accent-ink)}
-  .storm-home .btn.go{height:46px;padding:0 24px;font-size:15.5px}
+  .storm-home .btn.go,.storm-home .btn.go + .btn{height:46px}
+  .storm-home .btn.go{padding:0 24px;font-size:15.5px}
+
+  /* A link in or after a text: the colour of the text, underlined in the accent.
+     The accent itself is kept for the slash, the main action and Storm's own
+     side of a comparison. */
 
   .storm-home header{padding:54px 0 34px;position:relative}
   .storm-home header .wrap{position:relative;z-index:1}
@@ -102,42 +105,25 @@ const CSS = `
   /* Small capitals for the few places a label is needed: the name of a
      control, the head of a column. Set in the sans, not the mono, which is
      kept for code, commands and readings. */
-  .storm-home .label{font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
 
-  /* The benchmark readout. A row of plain text tabs picks the library to
-     compare against; the pressed one is underlined in the accent, the same
-     mark the navigation uses for the current page. */
+  /* The benchmark readout. The tabs that pick the library to compare with are
+     styled with the comparison (src/components/benchmarks/comparisonView.js). */
   .storm-home section.bench{padding:64px 0 0}
-  .storm-home .vs-chips{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 22px;margin-bottom:10px}
-  .storm-home .vs-label{margin-right:6px}
-  .storm-home .vs-chips button{font:inherit;font-size:14.5px;font-weight:500;color:var(--muted);background:none;border:0;border-radius:0;
-    padding:6px 0;cursor:pointer;box-shadow:inset 0 -2px 0 transparent;transition:color .12s}
-  .storm-home .vs-chips button:hover{color:var(--text)}
-  .storm-home .vs-chips button[aria-pressed="true"]{color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
-  .storm-home .vs-bench{margin-left:auto;font-size:14.5px;font-weight:600;color:var(--accent);white-space:nowrap}
-  .storm-home .vs-bench:hover{text-decoration:underline;text-underline-offset:4px}
-  /* The three results are rows of one table, not three cards: the figure, what
-     it counts, and the figure drawn to scale. Columns are deliberately
-     unequal; the reading is the first thing the eye should land on.
-     Reserved height: the rows carry captions of different lengths, and the
-     visitor switches between them in place. Without a floor the table would
-     resize under the pointer as the copy changes. */
+  .storm-home .vs-bench{margin-left:auto;font-size:14.5px;white-space:nowrap}
+  /* The first answer to the comparison: the figure, what it counts, and the
+     twelve workloads plotted. */
   .storm-home .readout{border-top:1px solid var(--border)}
-  .storm-home .bback{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr) minmax(0,3fr);gap:12px 48px;align-items:center;
-    min-height:124px;padding:20px 0;border-bottom:1px solid var(--border)}
   .storm-home .bnum{font-family:var(--display);font-size:clamp(52px,6.4vw,76px);font-weight:900;line-height:.86;text-transform:uppercase;color:var(--accent);white-space:nowrap}
   /* A figure is set in two ways at once: the number filled, the words around
      it in outline (see .ol in the shared styles), here in the figure's own
      colour. */
   .storm-home .bnum .ol{-webkit-text-stroke-color:var(--accent)}
-  /* The first result leads: its figure at poster scale with its caption under
-     it, and beside them the twelve workloads plotted. */
-  .storm-home .bback.lead{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:20px 56px;align-items:start;padding:34px 0 30px}
-  .storm-home .bback.lead .bnum{font-size:clamp(76px,13.4vw,158px)}
+  .storm-home .bback{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:20px 56px;align-items:start;padding:34px 0 30px}
+  .storm-home .bback .bnum{font-size:clamp(76px,13.4vw,158px)}
   /* Words ahead of the number ("Within 12%") stand over it as a smaller line,
      so the number keeps its place and its size in every comparison. */
-  .storm-home .bback.lead .bnum .pre{display:block;font-size:.38em;line-height:1;margin-bottom:.1em}
-  .storm-home .bback.lead .bmeter{grid-column:2;grid-row:1 / span 2}
+  .storm-home .bback .bnum .pre{display:block;font-size:.38em;line-height:1;margin-bottom:.1em}
+  .storm-home .bback .bmeter{grid-column:2;grid-row:1 / span 2}
   /* The plot. One row per workload, ordered by Storm's own cost, and across
      it the time an operation takes as a multiple of hand-written JDBC. Two
      traces run down the rows: Storm's in the accent, the other library's in
@@ -171,17 +157,10 @@ const CSS = `
   .storm-home .tfoot{grid-column:1 / -1;margin-top:14px;line-height:1.4}
   .storm-home .bcopy h3{margin:0 0 5px;font-size:17px;font-weight:600;letter-spacing:-.005em}
   .storm-home .bcopy p{margin:0;color:var(--body);font-size:14.5px;line-height:1.55;text-wrap:pretty}
-  /* A saving drawn ("78% fewer lines"): two bars to one scale, the other
-     library's at full length and Storm's at what is left. A figure that is
-     not a saving is not drawn. */
-  .storm-home .meter.bars{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;align-items:center}
-  .storm-home .meter.bars b{font-size:11px;font-weight:500;color:var(--muted)}
-  .storm-home .meter.bars i{display:block;height:7px;background:var(--faint)}
-  .storm-home .meter.bars i.us{background:var(--accent)}
+  ${comparisonCss('.storm-home')}
   @media(max-width:820px){
-    .storm-home .bback,.storm-home .bback.lead{grid-template-columns:1fr;grid-template-rows:auto;min-height:0;gap:12px}
-    .storm-home .bmeter{max-width:320px}
-    .storm-home .bback.lead .bmeter{grid-column:1;grid-row:auto;max-width:none;margin-top:14px}
+    .storm-home .bback{grid-template-columns:1fr;grid-template-rows:auto;gap:12px}
+    .storm-home .bback .bmeter{grid-column:1;grid-row:auto;margin-top:14px}
     .storm-home .trace{--trow:22px;gap:0 12px;font-size:11.5px}
     .storm-home .vs-bench{margin-left:0;flex-basis:100%}
   }
@@ -223,13 +202,10 @@ const CSS = `
   .storm-home .clichip.on .ico-copy{display:none}
   .storm-home .clichip.on .ico-check{display:inline-block}
 
-  /* The demo. On the left an index of the seven examples, set like the
-     contents of a manual: a number and a name each, in the display face. On
-     the right the selected example, its top edge on the line of the index's
-     top rule. The yellow square marks the selected entry in the index and the
-     file in the title bar: the same mark at both ends of the connection. The
-     index has a heading that says what the whole block is, set at the height
-     of the example's title bar so the two read as one header line. */
+  /* The demo. On the left an index of the examples in the display face, on the
+     right the selected one, its top edge on the line of the index's top rule.
+     The heading says what the whole block is, at the height of the example's
+     title bar so the two read as one header line. */
   .storm-home .stage{display:grid;grid-template-columns:212px minmax(0,1fr);gap:0 44px;align-items:start;margin:58px 0 0}
   .storm-home .glance{display:flex;align-items:center;height:45px;margin:0;border-top:1px solid var(--border);
     font-family:var(--sans);font-size:11.5px;font-weight:600;line-height:1;letter-spacing:.09em;text-transform:uppercase;color:var(--text)}
@@ -237,16 +213,11 @@ const CSS = `
   .storm-home .scenes .s{display:flex;align-items:baseline;gap:14px;appearance:none;background:none;border:0;border-bottom:1px solid var(--border);border-radius:0;
     padding:10px 0 9px;text-align:left;cursor:pointer;color:var(--muted);
     font-family:var(--display);font-size:24px;font-weight:800;line-height:1.05;letter-spacing:.012em;text-transform:uppercase;transition:color .12s}
-  .storm-home .scenes .sn{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:0;color:var(--faint);font-variant-numeric:tabular-nums;position:relative;top:-3px}
-  .storm-home .scenes .s::after{content:"";width:8px;height:8px;margin-left:auto;align-self:center;background:transparent}
   .storm-home .scenes .s:hover{color:var(--text)}
-  .storm-home .scenes .s[aria-selected="true"]{color:var(--text)}
-  .storm-home .scenes .s[aria-selected="true"] .sn{color:var(--accent)}
-  .storm-home .scenes .s[aria-selected="true"]::after{background:var(--accent)}
+  .storm-home .scenes .s[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
   .storm-home .editor{border:1px solid var(--border);overflow:hidden;background:var(--panel)}
   .storm-home .ebar{display:flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 18px;border-bottom:1px solid var(--border-soft);background:var(--panel-2)}
   .storm-home .fname{display:inline-flex;align-items:center;font-family:var(--mono);font-size:12.5px;color:var(--muted)}
-  .storm-home .fname::before{content:"";width:8px;height:8px;background:var(--accent);margin-right:10px;flex:none}
   /* Copy control for the terminal scene. */
   .storm-home .sqlbtn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;
     color:var(--muted);background:transparent;border:1px solid var(--border);border-radius:0;padding:4px 10px;cursor:pointer;transition:color .12s,border-color .12s;user-select:none}
@@ -254,9 +225,9 @@ const CSS = `
   .storm-home .sqlbtn .ico{width:13px;height:13px;opacity:.9}
   .storm-home .clicopy.on{color:var(--green);border-color:var(--green)}
   /* The SQL bar: the foot of the code block on every example that runs a
-     query. It opens the statements the code above produces, in place. A full
-     row rather than a button in a corner, because showing what runs is the
-     point of the product. */
+     query. The statements the code above produces stand under it from the start,
+     because showing what runs is the point of the product; the bar folds them
+     away. */
   .storm-home .sqlbar{display:flex;align-items:center;gap:10px;width:100%;height:42px;padding:0 18px;border:0;border-top:1px solid var(--border-soft);border-radius:0;
     background:var(--statusbg);font:inherit;font-size:13.5px;font-weight:500;color:var(--body);text-align:left;cursor:pointer;transition:color .12s}
   .storm-home .sqlbar:hover{color:var(--accent)}
@@ -264,6 +235,8 @@ const CSS = `
   .storm-home .sqlbar:focus-visible{outline-offset:-2px}
   .storm-home .sqlconsole{display:none;border-top:1px solid var(--border-soft);background:var(--statusbg)}
   .storm-home .editor.show-sql .sqlconsole{display:block}
+  .storm-home .editor.show-sql .codearea{min-height:0}
+  .storm-home .editor{min-height:496px}
   /* Solid background required on the horizontal scroller: on iOS Safari an
      overflow-x:auto element gets its own compositing layer, and a transparent
      one paints the scrolled-in region black instead of showing the ancestor
@@ -273,9 +246,8 @@ const CSS = `
   .storm-home .sqlq{color:var(--str)}
   .storm-home .sqlc{color:var(--com)}
 
-  /* The floor matches the tallest snippet (16 lines), so the block is the same
-     height from first paint through every example the visitor opens: nothing
-     below it moves while the first one types or when another is opened. */
+  /* The floor matches the tallest snippet (16 lines), so the block keeps its
+     height from one example to the next unless an example needs more. */
   .storm-home .codearea{display:flex;min-height:450px;background:var(--panel)}
   /* Opaque background (see #sqlpanel note): the horizontal scroller must paint
      its own background or iOS renders the off-screen columns black. */
@@ -293,9 +265,6 @@ const CSS = `
   .storm-home .bcell{padding:12px 0 13px;border-bottom:1px solid var(--border-soft)}
   .storm-home .bcell .bt{display:block;font-size:14.5px;font-weight:600;color:var(--text);margin-bottom:3px}
   .storm-home .bcell .bd{display:block;font-size:13px;line-height:1.5;color:var(--body)}
-  .storm-home .cursor{display:inline-block;width:8px;height:1.05em;background:var(--accent);vertical-align:text-bottom;
-    margin-bottom:1px;animation:storm-blink 1s steps(2,start) infinite}
-  @keyframes storm-blink{50%{opacity:0}}
   /* Without room for two columns the index lies across the top as a wrapping
      row, the selected entry underlined. */
   @media(max-width:920px){
@@ -303,7 +272,6 @@ const CSS = `
     .storm-home .glance{height:auto;border-top:0;margin-bottom:10px}
     .storm-home .scenes{flex-direction:row;flex-wrap:wrap;gap:2px 22px;border-top:0;margin-bottom:22px}
     .storm-home .scenes .s{border-bottom:0;padding:5px 0;gap:8px;font-size:21px;box-shadow:inset 0 -2px 0 transparent}
-    .storm-home .scenes .s::after{content:none}
     .storm-home .scenes .s[aria-selected="true"]{box-shadow:inset 0 -2px 0 var(--accent)}
   }
 
@@ -323,16 +291,13 @@ const CSS = `
      ruled list on the right. No cards, no icons: a few sentences do not need
      a container each. The agent setup below continues on the same two
      columns. */
-  .storm-home section.agents{padding:132px 0 104px}
+  .storm-home section.agents{padding:112px 0 96px}
   .storm-home .split,.storm-home .agentkit{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,9fr);gap:40px 72px;align-items:start}
   .storm-home .points{border-top:1px solid var(--border)}
   .storm-home .point{padding:20px 0 22px;border-bottom:1px solid var(--border)}
   .storm-home .point h3{margin:0 0 6px;font-size:18px;font-weight:600;letter-spacing:-.005em}
   .storm-home .point p{margin:0;color:var(--body);font-size:15px;line-height:1.62;text-wrap:pretty}
   .storm-home .point p code{font-family:var(--mono);font-size:13px;color:var(--text);background:none;border:0;padding:0}
-  .storm-home .point p a{color:var(--accent);font-weight:600;white-space:nowrap}
-  .storm-home .point p a::after{content:" →"}
-  .storm-home .point p a:hover{text-decoration:underline;text-underline-offset:4px}
   .storm-home .lede + .lede{margin-top:14px}
   /* On the split the first rule of the list aligns with the cap height of the
      headline beside it, not with the top of its line box. */
@@ -361,12 +326,8 @@ const CSS = `
   .storm-home .agentkit h3{margin:0 0 10px;font-size:22px;font-weight:600;letter-spacing:-.01em}
   .storm-home .agentkit p{margin:0;color:var(--body);font-size:15px;line-height:1.65;max-width:58ch;text-wrap:pretty}
   .storm-home .agentkit p code{font-family:var(--mono);font-size:13px;color:var(--text)}
-  .storm-home .agentkit .akcopy a{display:inline-block;margin-top:18px;margin-right:22px;color:var(--accent);font-size:14.5px;font-weight:600}
-  .storm-home .agentkit .akcopy a:hover{text-decoration:underline;text-underline-offset:4px}
-  /* The MCP server's guarantees as a plain checked list. */
-  .storm-home .aksafe{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:16px}
-  .storm-home .aksafe span{display:inline-flex;align-items:baseline;gap:8px;font-size:14px;font-weight:500;color:var(--text)}
-  .storm-home .aksafe span::before{content:"✓";color:var(--green)}
+  .storm-home .agentkit p + p{margin-top:12px}
+  .storm-home .agentkit .aklinks{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:20px;font-size:14.5px}
   .storm-home .akcmds{display:flex;flex-direction:column;gap:16px}
   .storm-home .akcmd .clichip{width:100%}
   .storm-home .aknote{display:block;margin-top:7px;color:var(--muted);font-size:13.5px;line-height:1.5}
@@ -416,29 +377,17 @@ const CSS = `
   /* Production evaluation: the closing section answers "can I adopt this?"
      rather than restating the pitch. It is set as the specification table of a
      technical manual: one row per fact, the name of the fact in the first
-     column, its source in the last. The first three rows carry a value in the
-     display face; the three after them are prose. */
-  .storm-home section.adopt{padding:112px 0 96px}
-  .storm-home .facts{margin-top:44px;border-top:1px solid var(--border)}
-  .storm-home .fact,.storm-home .srow{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) minmax(0,210px);gap:6px 40px;align-items:center;
-    padding:19px 0 20px;border-bottom:1px solid var(--border)}
-  .storm-home .fact{grid-template-columns:minmax(0,190px) minmax(0,170px) minmax(0,1fr) minmax(0,210px)}
-  .storm-home .fact .flabel,.storm-home .srow h3{margin:0;font-size:15px;font-weight:600;letter-spacing:0;color:var(--text)}
-  .storm-home .fact .fval{font-family:var(--display);font-size:38px;font-weight:900;line-height:.9;text-transform:uppercase;color:var(--text);white-space:nowrap}
-  .storm-home .fact .fnote,.storm-home .srow p{margin:0;color:var(--body);font-size:14.5px;line-height:1.6;text-wrap:pretty}
-  .storm-home .fact .fnote code{font-family:var(--mono);font-size:12.5px;color:var(--text);background:none;border:0;padding:0}
-  /* A row naming two integrations links to both; the links stack in the last
-     column while the prose beside them spans both lines. A single link spans
-     both as well, so it centres on the row like the rest. */
-  .storm-home .srow h3,.storm-home .srow p,.storm-home .srow a:only-of-type{grid-row:1 / span 2}
-  .storm-home .fact .flink,.storm-home .srow a{grid-column:-2 / -1;color:var(--accent);font-size:14.5px;font-weight:600}
-  .storm-home .fact .flink:hover,.storm-home .srow a:hover{text-decoration:underline;text-underline-offset:4px}
-  @media(max-width:820px){
-    .storm-home .fact,.storm-home .srow{grid-template-columns:1fr;gap:6px}
-    .storm-home .srow h3,.storm-home .srow p,.storm-home .srow a:only-of-type{grid-row:auto}
-    .storm-home .fact .flink,.storm-home .srow a{grid-column:1}
-    .storm-home .fact .fval{margin:4px 0 2px}
-  }
+     column, its source in the last. */
+  .storm-home section.adopt{padding:104px 0 88px}
+  .storm-home .scope{margin-top:40px;border-top:1px solid var(--border)}
+  .storm-home .srow{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) minmax(0,190px);gap:6px 40px;align-items:baseline;
+    padding:15px 0 16px;border-bottom:1px solid var(--border-soft)}
+  .storm-home .srow h3{margin:0;font-size:15px;font-weight:600;letter-spacing:0;color:var(--text)}
+  .storm-home .srow p{margin:0;color:var(--body);font-size:15px;line-height:1.6;max-width:68ch;text-wrap:pretty}
+  .storm-home .srow p b{font-weight:600;color:var(--text)}
+  .storm-home .srow p code{font-family:var(--mono);font-size:12.5px;color:var(--text);background:none;border:0;padding:0}
+  .storm-home .srow .slinks{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:14.5px}
+  @media(max-width:820px){.storm-home .srow{grid-template-columns:1fr}}
   /* Direct contact with the engineers behind Storm: questions from teams
      evaluating it, and word from teams already using it. Unframed: the
      headline and the address are enough to set it apart. */
@@ -495,9 +444,8 @@ const CSS = `
     .storm-home #sqlpanel{white-space:pre-wrap;overflow-wrap:break-word;overflow-x:visible}
   }
   /* Reduced motion: the page must arrive finished, not slowed down. This
-     retires the caret blink and the color fades of the controls. */
+     retires the color fades of the controls. */
   @media(prefers-reduced-motion:reduce){
-    .storm-home .cursor{animation:none}
     .storm-home .btn,.storm-home .lang .lg,.storm-home .scenes .s,.storm-home .vs-chips button,.storm-home .sqlbar,.storm-home .sqlbtn,.storm-home .clichip{transition:none}
   }
 `;
@@ -509,6 +457,9 @@ const escAttr = (s) => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // A "$ <command>" chip that copies the command on click. The whole chip is the
 // button, so the target is large on phones and a keyboard reaches it directly.
+// A snippet of token objects ({x: text, c: class}) as HTML.
+const tokensHtml = (tokens) => tokens.map(({x, c}) => `<span class="${c}">${esc(x)}</span>`).join('');
+
 const cliChip = (command) =>
   `<button type="button" class="clichip" data-copy="${escAttr(command)}" aria-label="Copy command: ${escAttr(command)}">` +
   `<span class="dollar" aria-hidden="true">$</span><code>${esc(command)}</code>` +
@@ -765,59 +716,28 @@ const SQL = [
 // are coming from; the rest are one click away. Nothing here changes on a timer.
 const VS = {
   hibernate: {
-    label: 'Hibernate',
-    speed: ['11 of 12', 'workloads faster than Hibernate', 'Level on the dynamic query; Storm is behind on none of the twelve, and leads by up to 1.5x.'],
-    entities: ['78%', 'fewer entity lines', 'The five-table model: 31 lines in Storm, 141 in Hibernate.'],
-    queries: ['14%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 188 in Hibernate, with no query strings.'],
+    speed: ['8 of 12', 'workloads faster than Hibernate', 'Level on the other four; Storm is behind on none of the twelve, and leads by up to 1.7x.'],
   },
   jooq: {
-    label: 'jOOQ',
-    speed: ['10 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the projection is level; Storm leads the other ten, including all four writes.'],
-    entities: ['31 lines', 'instead of manual mapping', 'jOOQ maps results by hand into DTOs; Storm turns one 31-line model into typed rows everywhere.'],
-    queries: ['17%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 194 in jOOQ, no hand-written row mapping.'],
+    speed: ['9 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the projection and the dynamic query are level; Storm leads the other nine, including all four writes.'],
   },
   exposed: {
-    label: 'Exposed',
     speed: ['10 of 12', 'workloads faster than Exposed', 'Level on the other two; Storm is behind on none of the twelve, and leads by up to 1.9x.'],
-    entities: ['47%', 'fewer entity lines', 'The five-table model: 31 lines in Storm, 58 lines of Exposed table objects and data classes.'],
-    queries: ['16%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 191 in Exposed, no hand-written row mapping.'],
   },
   exposedDao: {
-    label: 'Exposed DAO',
-    speed: ['12 of 12', 'workloads faster than Exposed DAO', 'Faster on all twelve workloads, from 5% to more than 2x ahead.'],
-    entities: ['58%', 'fewer entity lines', 'One data class per table in Storm; Exposed DAO needs the table object, the DAO class and a DTO.'],
-    queries: ['15%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 190 in Exposed DAO.'],
+    speed: ['12 of 12', 'workloads faster than Exposed DAO', 'Faster on all twelve workloads, from 4% to more than 2x ahead.'],
   },
   ktorm: {
-    label: 'Ktorm',
-    speed: ['10 of 12', 'workloads faster than Ktorm', 'Level on the other two, the graph insert among them; Storm is behind on none of the twelve, and leads by up to 2.2x.'],
-    entities: ['48%', 'fewer entity lines', 'The five-table model: 31 lines in Storm, 60 lines of Ktorm tables and entity interfaces.'],
-    queries: ['9%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 177 in Ktorm.'],
+    speed: ['8 of 12', 'workloads faster than Ktorm', 'Level on the other four, the batch and graph inserts among them; Storm is behind on none of the twelve, and leads by up to 2.2x.'],
   },
   jimmer: {
-    label: 'Jimmer',
-    speed: ['9 of 12', 'workloads faster than Jimmer', 'Level on two; Jimmer takes the ten-row join by 3%, and Storm leads by up to 1.8x elsewhere.'],
-    entities: ['46%', 'fewer entity lines', 'The five-table model: 31 lines of data classes in Storm, 57 lines of interfaces in Jimmer.'],
-    queries: ['40%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 270 in Jimmer.'],
+    speed: ['8 of 12', 'workloads faster than Jimmer', 'Level on three; Jimmer takes the thousand-row join, where Storm needs 12% more time, and Storm leads by up to 1.9x elsewhere.'],
   },
   jdbc: {
-    label: 'JDBC',
-    speed: ['Within 12%', 'of hand-written JDBC speed', 'averaged across the twelve workloads, and 32% on its most expensive one; the next-closest framework averages 25%, and its most expensive workload costs 92%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
-    entities: ['31 lines', 'instead of manual mapping', 'JDBC has no entities: every row stays untyped until you map it by hand.'],
-    queries: ['59%', 'fewer query lines', 'All twelve workloads: 161 lines in Storm, 395 of hand-written JDBC and mapping.'],
+    speed: ['Within 12%', 'of hand-written JDBC speed', 'averaged across the twelve workloads, and 35% on its most expensive one; the next-closest framework averages 24%, and its most expensive workload costs 89%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
   },
 };
-// A saving drawn as a meter (see .meter in the CSS): Storm's bar at the
-// remaining share of the other library's, which is exact.
-function meter(figure, label) {
-  const saving = /^(\d+)%$/.exec(figure);
-  if (saving) {
-    return `<div class="meter bars" aria-hidden="true">` +
-      `<b>${esc(label)}</b><i style="width:100%"></i>` +
-      `<b>Storm</b><i class="us" style="width:${100 - Number(saving[1])}%"></i></div>`;
-  }
-  return `<div class="meter" aria-hidden="true"></div>`;
-}
+const BENCH = 'https://github.com/storm-orm/storm-benchmarks';
 
 // What a brush does to a slash painted on rough wood (.dbs in the CSS): the
 // edge is pushed about by a pixel or so, and specks of the wood are left bare.
@@ -869,9 +789,8 @@ function plateHtml() {
   const foot = head + PLATE_REACH[PLATE_REACH.length - 1].down;
   return `<div class="plate"><svg viewBox="0 0 ${width} ${height}" role="img" ` +
     `aria-label="Finding the owners in Sunnyvale runs one SELECT statement. Its FROM clause reaches the owner table, its first INNER JOIN the city table and its second INNER JOIN the country table.">` +
-    `<rect class="pmark" x="0" y="8" width="8" height="8"/>` +
-    `<text class="pcall only-kotlin" x="18" y="17">owners.findAll(Owner_.city.name eq <tspan class="pq">"Sunnyvale"</tspan>)</text>` +
-    `<text class="pcall only-java" x="18" y="17">owners.findAll(where(Owner_.city.name, EQUALS, <tspan class="pq">"Sunnyvale"</tspan>))</text>` +
+    `<text class="pcall only-kotlin" x="0" y="17">owners.findAll(Owner_.city.name eq <tspan class="pq">"Sunnyvale"</tspan>)</text>` +
+    `<text class="pcall only-java" x="0" y="17">owners.findAll(where(Owner_.city.name, EQUALS, <tspan class="pq">"Sunnyvale"</tspan>))</text>` +
     `<text x="0" y="45"><tspan class="pk">SELECT</tspan> o.id, o.first_name, o.last_name, o.city_id, c.name, c.population, c.country_id, co.name</text>` +
     `<line class="prule" x1="0" y1="${head}" x2="${width}" y2="${head}"/>` +
     reaches +
@@ -881,8 +800,6 @@ function plateHtml() {
     `</svg></div>`;
 }
 
-const VS_ORDER = ['hibernate', 'jooq', 'exposed', 'exposedDao', 'ktorm', 'jimmer', 'jdbc'];
-const VS_DEFAULT = 'hibernate';
 
 // A benchmark figure as markup: its number filled, the words around it in
 // outline ("11" filled and "of 12" in outline, "Within" in outline and "12%"
@@ -936,7 +853,7 @@ function traceLead(storm, other) {
 }
 const traceLabel = (key) =>
   'Median time per operation on each of the twelve workloads, as a multiple of hand-written JDBC: Storm' +
-  (key === 'jdbc' ? '.' : ` against ${VS[key].label}.`);
+  (key === 'jdbc' ? '.' : ` against ${LIBRARIES[key].label}.`);
 function traceHtml(selected) {
   const storm = tracePoints('storm');
   const layers = VS_ORDER.filter((key) => key !== 'jdbc').map((key) => {
@@ -952,7 +869,7 @@ function traceHtml(selected) {
     `<i class="tgrid${tick === 1 ? ' base' : ''}" style="left:${traceX(tick).toFixed(2)}%"></i>`).join('');
   return `<div class="trace" role="img" aria-label="${escAttr(traceLabel(selected))}">` +
     `<div class="tkeys" aria-hidden="true"><span class="tkey"><i class="tdot us"></i>Storm</span>` +
-    `<span class="tkey tother"${selected === 'jdbc' ? ' hidden' : ''}><i class="tdot other"></i><span class="tname">${esc(VS[selected === 'jdbc' ? VS_DEFAULT : selected].label)}</span></span></div>` +
+    `<span class="tkey tother"${selected === 'jdbc' ? ' hidden' : ''}><i class="tdot other"></i><span class="tname">${esc(LIBRARIES[selected === 'jdbc' ? VS_DEFAULT : selected].label)}</span></span></div>` +
     `<div class="taxis" aria-hidden="true">${ticks}</div>` +
     `<div class="tnames" aria-hidden="true">${TRACE_ROWS.map((workload) => `<span>${esc(workload.title)}</span>`).join('')}</div>` +
     `<div class="tplot" aria-hidden="true">${grid}${layers}` +
@@ -962,30 +879,21 @@ function traceHtml(selected) {
 }
 
 function buildBody(version) {
-  const chips = VS_ORDER.map(
-    (key) =>
-      `<button type="button" data-vs="${key}" aria-pressed="${key === VS_DEFAULT}">${esc(VS[key].label)}</button>`
-  ).join('');
-
   // The index is rendered here rather than built by the effect, so the control
-  // exists on first paint. Each entry carries its number: the scenes build on
-  // one another in this order (define entities, query them, take control).
-  // A scene's caption, the one line on what it shows, is the entry's tooltip.
+  // exists on first paint. A scene's caption, the one line on what it shows, is
+  // the entry's tooltip.
   const tabs = SCENES.map(
     (s, i) =>
       `<button type="button" class="s" role="tab" id="stab-${i}" aria-controls="scene-panel"` +
       ` aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" title="${escAttr(s.caption)}">` +
-      `<span class="sn" aria-hidden="true">0${i + 1}</span>${esc(s.name)}</button>`
+      `${esc(s.name)}</button>`
   ).join('');
 
   const d = VS[VS_DEFAULT];
-  const card = (slot) =>
-    `<div class="bcard"><div class="bback${slot === 'speed' ? ' lead' : ''}" data-slot="${slot}">` +
-    `<div class="bnum">${figureHtml(d[slot][0])}</div>` +
-    `<div class="bcopy"><h3>${esc(d[slot][1])}</h3>` +
-    `<p><span class="btext">${esc(d[slot][2])}</span></p></div>` +
-    `<div class="bmeter">${slot === 'speed' ? traceHtml(VS_DEFAULT) : meter(d[slot][0], d.label)}</div>` +
-    `</div></div>`;
+  const speed = `<div class="bback">` +
+    `<div class="bnum">${figureHtml(d.speed[0])}</div>` +
+    `<div class="bcopy"><h3>${esc(d.speed[1])}</h3><p class="btext">${esc(d.speed[2])}</p></div>` +
+    `<div class="bmeter">${traceHtml(VS_DEFAULT)}</div></div>`;
 
   return `
 <nav><div class="wrap nav">
@@ -1015,7 +923,7 @@ ${stormFieldHtml('home')}
   <p class="sub sub-lead">A modern alternative to Hibernate.</p>
   <p class="sub">Immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span>, type-safe queries and explicit database access. Built for developers and their coding agents.</p>
   <div class="cta hero-cta">
-    <a href="/quickstart" class="btn primary go">Try it in 5 minutes →</a>
+    <a href="/quickstart" class="btn primary go">Try it in 5 minutes</a>
     <a href="/comparison" class="btn">Compare with your ORM</a>
   </div>
 
@@ -1031,7 +939,7 @@ ${stormFieldHtml('home')}
           <button type="button" class="sqlbtn clicopy" id="copybtn" data-copy="${escAttr(CLI_INIT)}" aria-label="Copy command: ${escAttr(CLI_INIT)}" style="display:none"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="cptext">Copy command</span></button>
         </div>
         <div class="codearea" id="scene-panel" role="tabpanel" aria-labelledby="stab-0" tabindex="0">
-          <pre id="code"></pre>
+          <pre id="code">${tokensHtml(SCENES[0].code)}</pre>
           <div id="benefits" class="bgrid"></div>
         </div>
         <button type="button" class="sqlbar" id="sqlbtn" aria-expanded="false" aria-controls="sqlpanel" style="display:none"><span class="ar" aria-hidden="true">↳</span><span id="sqlbtntext">Show the SQL this runs</span></button>
@@ -1044,12 +952,9 @@ ${stormFieldHtml('home')}
 </div></header>
 
 <section class="bench"><div class="wrap">
-  <div class="vs-chips" role="group" aria-labelledby="vs-label"><span class="vs-label label" id="vs-label">Benchmark against</span>${chips}<a class="vs-bench" href="/benchmarks">See the benchmarks →</a></div>
-  <div class="readout" aria-live="polite">
-    ${card('speed')}
-    ${card('entities')}
-    ${card('queries')}
-  </div>
+  <div class="vs-chips" role="group" aria-labelledby="vs-label"><span class="vs-label label" id="vs-label">Storm next to</span>${libraryTabs(VS_DEFAULT)}<a class="vs-bench tl" href="/benchmarks">All benchmarks</a></div>
+  <div class="readout" aria-live="polite">${speed}</div>
+  ${queryHtml(VS_DEFAULT)}
 </div></section>
 
 <section class="agents" id="agents"><div class="wrap">
@@ -1070,7 +975,7 @@ ${stormFieldHtml('home')}
     </div>
     <div class="point">
       <h3>Left out on purpose</h3>
-      <p>No lazy-loading proxies, no second-level cache, no schema generation. Deferred loading is an explicit <code>Ref</code>, caching belongs to a cache, and migrations belong to Flyway or Liquibase. <a href="/docs/#what-storm-does-not-do">What Storm does not do</a></p>
+      <p>No lazy-loading proxies, no second-level cache, no schema generation. Deferred loading is an explicit <code>Ref</code>, caching belongs to a cache, and migrations belong to Flyway or Liquibase. <a class="tl" href="/docs/#what-storm-does-not-do">What Storm does not do</a></p>
     </div>
   </div>
   </div>
@@ -1079,9 +984,8 @@ ${stormFieldHtml('home')}
     <div class="akcopy">
       <h3>Set up your agent in one minute</h3>
       <p>The Storm CLI installs rules and skills for Claude Code, Cursor, GitHub Copilot, Windsurf and Codex, and optionally an MCP server through which the agent reads your schema. The agent can then check its own work: <code>validateSchema()</code> confirms the entities match the database, and <code>SqlCapture</code> shows the SQL a query runs.</p>
-      <div class="aksafe"><span>Runs locally</span><span>Read-only</span><span>Schema only by default</span><span>Credentials never reach the AI</span></div>
-      <a href="/docs/ai">Agentic coding guide →</a>
-      <a href="/docs/database-and-mcp#security">How access is secured →</a>
+      <p>The MCP server runs on your machine and is read-only. It shows the agent your schema, and data only if you allow it. Your credentials never reach the AI.</p>
+      <div class="aklinks"><a class="tl" href="/docs/ai">Agentic coding guide</a><a class="tl" href="/docs/database-and-mcp#security">How access is secured</a></div>
     </div>
     <div class="akcmds">
       <div class="akcmd">${cliChip(CLI_INSTALL)}<span class="aknote">Install the Storm CLI once.</span></div>
@@ -1117,49 +1021,36 @@ ${stormFieldHtml('home')}
   <h2>Evaluating Storm for production</h2>
   <p class="lede">Storm is developed and maintained as an independent open-source project. Applications built with Storm have been running in commercial production since May 2024, supporting services delivered to some of the world’s largest technology companies.</p>
 
-  <div class="facts">
-    <div class="fact">
-      <div class="flabel">Current release</div>
-      <div class="fval">${esc(version)}</div>
-      <div class="fnote">Published to Maven Central as <code>st.orm:storm-bom</code>.</div>
-      <a class="flink" href="https://central.sonatype.com/artifact/st.orm/storm-bom" target="_blank" rel="noopener">View on Maven Central →</a>
-    </div>
-    <div class="fact">
-      <div class="flabel">License</div>
-      <div class="fval">Apache 2.0</div>
-      <div class="fnote">One license for the whole framework, database dialects included. No commercial tier and no separate terms per database.</div>
-      <a class="flink" href="${GH}/blob/main/LICENSE.txt" target="_blank" rel="noopener">Read the license →</a>
-    </div>
-    <div class="fact">
-      <div class="flabel">Java</div>
-      <div class="fval">21+</div>
-      <div class="fnote">Entities are records. Runs on JDK 21 or later.</div>
-    </div>
-    <div class="fact">
-      <div class="flabel">Kotlin</div>
-      <div class="fval">2.0+</div>
-      <div class="fnote">Entities are data classes. Runs on any JVM 21 or later.</div>
-    </div>
-  </div>
-
   <div class="scope">
+    <div class="srow">
+      <h3>Current release</h3>
+      <p><b>${esc(version)}</b>, on Maven Central as <code>st.orm:storm-bom</code>.</p>
+      <div class="slinks"><a class="tl" href="https://central.sonatype.com/artifact/st.orm/storm-bom" target="_blank" rel="noopener">Maven Central</a></div>
+    </div>
+    <div class="srow">
+      <h3>License</h3>
+      <p><b>Apache 2.0</b> for the whole framework, database dialects included. No commercial tier and no separate terms per database.</p>
+      <div class="slinks"><a class="tl" href="${GH}/blob/main/LICENSE.txt" target="_blank" rel="noopener">License text</a></div>
+    </div>
+    <div class="srow">
+      <h3>Runs on</h3>
+      <p><b>JDK 21</b> or later. Entities are records in Java, and data classes in <b>Kotlin 2.0</b> or later.</p>
+    </div>
     <div class="srow">
       <h3>Databases</h3>
       <p>Dialect modules for PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, SQLite and H2, each with its own upsert, paging and identity handling. Any other JDBC database runs on the generic dialect.</p>
-      <a href="/docs/dialects">Dialect support →</a>
+      <div class="slinks"><a class="tl" href="/docs/dialects">Dialect support</a></div>
     </div>
     <div class="srow">
       <h3>Integrations</h3>
       <p class="only-kotlin">Ktor (plugin, coroutine-native transactions), Spring Boot 3 and 4 (starter, auto-configuration, repository scanning, test slices), GraalVM native images, Micrometer metrics, Jackson and kotlinx.serialization.</p>
       <p class="only-java">Spring Boot 3 and 4 (starter, auto-configuration, repository scanning, test slices), GraalVM native images, Micrometer metrics and Jackson.</p>
-      <a class="only-kotlin" href="/docs/ktor-integration">Ktor integration →</a>
-      <a href="/docs/spring-integration">Spring integration →</a>
+      <div class="slinks"><a class="tl only-kotlin" href="/docs/ktor-integration">Ktor integration</a><a class="tl" href="/docs/spring-integration">Spring integration</a></div>
     </div>
     <div class="srow">
       <h3>Questions and feedback</h3>
       <p>Ask in Discord for a quick answer, or open a discussion when it is worth keeping searchable. Feedback on the docs and the quickstart is especially welcome.</p>
-      <a href="${DISCORD}" target="_blank" rel="noopener">Join the Discord →</a>
-      <a href="${GH}/discussions" target="_blank" rel="noopener">Discussions →</a>
+      <div class="slinks"><a class="tl" href="${DISCORD}" target="_blank" rel="noopener">Discord</a><a class="tl" href="${GH}/discussions" target="_blank" rel="noopener">Discussions</a></div>
     </div>
   </div>
 
@@ -1203,34 +1094,17 @@ export default function Home() {
 
   useEffect(() => {
     // ---- benchmark comparison: manual selection only, Hibernate by default ----
-    const vsCards = [...document.querySelectorAll('.storm-home .bcard')];
-    const vsChips = [...document.querySelectorAll('.storm-home .vs-chips button')];
-    function applyVs(key) {
-      vsChips.forEach((chip) =>
-        chip.setAttribute('aria-pressed', chip.dataset.vs === key ? 'true' : 'false')
-      );
-      const data = VS[key];
-      vsCards.forEach((card) => {
-        const back = card.querySelector('.bback');
-        const [num, cap, text] = data[back.dataset.slot];
-        back.querySelector('.bnum').innerHTML = figureHtml(num);
-        if (back.dataset.slot === 'speed') {
-          // The plot is drawn once with every comparison in it; show this one.
-          back.querySelectorAll('.tlayer').forEach((layer) => { layer.hidden = layer.dataset.trace !== key; });
-          back.querySelector('.trace').setAttribute('aria-label', traceLabel(key));
-          back.querySelector('.tother').hidden = key === 'jdbc';
-          if (key !== 'jdbc') back.querySelector('.tname').textContent = data.label;
-        } else {
-          back.querySelector('.bmeter').innerHTML = meter(num, data.label);
-        }
-        back.querySelector('h3').textContent = cap;
-        back.querySelector('.btext').textContent = text;
-      });
-    }
-    const vsChipHandlers = vsChips.map((chip) => {
-      const onChipClick = () => applyVs(chip.dataset.vs);
-      chip.addEventListener('click', onChipClick);
-      return [chip, onChipClick];
+    const unwireComparison = wireComparison((key) => {
+      const [num, cap, text] = VS[key].speed;
+      const back = document.querySelector('.storm-home .bback');
+      back.querySelector('.bnum').innerHTML = figureHtml(num);
+      back.querySelector('h3').textContent = cap;
+      back.querySelector('.btext').textContent = text;
+      // The plot is drawn once with every comparison in it; show this one.
+      back.querySelectorAll('.tlayer').forEach((layer) => { layer.hidden = layer.dataset.trace !== key; });
+      back.querySelector('.trace').setAttribute('aria-label', traceLabel(key));
+      back.querySelector('.tother').hidden = key === 'jdbc';
+      if (key !== 'jdbc') back.querySelector('.tname').textContent = LIBRARIES[key].label;
     });
 
     // ---- CLI command chips: copy on click, check mark for a moment ----
@@ -1278,7 +1152,7 @@ export default function Home() {
     const editorEl=document.querySelector('.storm-home .editor'), sqlBtn=document.getElementById('sqlbtn'),
           sqlBtnText=document.getElementById('sqlbtntext'), sqlPanel=document.getElementById('sqlpanel');
     const SQL_SHOW='Show the SQL this runs', SQL_HIDE='Hide the SQL';
-    let showSql=false, curIdx=0;
+    let showSql=true, curIdx=0;
 
     // ---- the language of the snippets ----
     // Kotlin unless the visitor chose Java. The choice is kept under the key the
@@ -1335,57 +1209,8 @@ export default function Home() {
     // ---- scene tabs ----
     const tabs=[...scenesEl.querySelectorAll('[role="tab"]')];
 
-    const fullText=(t)=>t.map(x=>x.x).join('');
-    function render(tokens,n,cursor){
-      let out='',count=0,done=false;
-      for(const tk of tokens){
-        if(done)break;
-        const len=tk.x.length;
-        if(count+len<=n){out+='<span class="'+tk.c+'">'+esc(tk.x)+'</span>';count+=len;}
-        else{const rem=n-count;if(rem>0)out+='<span class="'+tk.c+'">'+esc(tk.x.slice(0,rem))+'</span>';done=true;}
-      }
-      if(cursor)out+='<span class="cursor"></span>';
-      return out;
-    }
-
-    const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // `gen` invalidates the typing in flight when the visitor opens another
-    // scene (or the page unmounts) before it has finished.
-    let gen=0;
-
-    // Types a snippet at a keystroke rhythm: a beat at the end of a line, a
-    // shorter one after punctuation, next to none on a space. The rhythm is
-    // laid out ahead as the moment each character is due and then paced to a
-    // fixed budget, so a long snippet is finished and readable as soon as a
-    // short one. It plays once per visit, and the visitor should not be
-    // waiting on it to find out what the page is showing them.
-    const TYPING_BUDGET=4000;
-    function type(tokens,text){
-      return new Promise(resolve=>{
-        const g=gen, due=[0];
-        for(const ch of text){
-          due.push(due[due.length-1]+(ch==='\n'?55:ch===' '?4:'(){}.,'.includes(ch)?22:6+Math.random()*10));
-        }
-        const pace=Math.min(1,TYPING_BUDGET/due[text.length]);
-        const start=performance.now();
-        let shown=-1;
-        (function frame(now){
-          if(g!==gen){resolve();return;}
-          const at=(now-start)/pace;
-          let n=Math.max(shown,0);
-          while(n<text.length&&due[n+1]<=at) n++;
-          if(n!==shown){ shown=n; codeEl.innerHTML=render(tokens,n,true); }
-          if(n<text.length) requestAnimationFrame(frame); else resolve();
-        })(start);
-      });
-    }
-
-    // Renders one scene and stops there. Only the first scene of a visit is
-    // typed (`animate`). A scene the visitor opens is there at once and in
-    // full: they asked to read it, and code that is still appearing cannot be
-    // read.
-    async function play(idx,{animate=false}={}){
-      const myGen=++gen;
+    // Renders one scene, at once and in full.
+    function play(idx){
       const sc=sceneOf(idx);
       curIdx=idx;
       const hasSql=!!SQL[idx];
@@ -1413,7 +1238,6 @@ export default function Home() {
       }
       codeareaEl.classList.remove('show-benefits');
 
-      const text=fullText(sc.code);
       // Rewind the horizontal scroller before writing. Desktop resets it for
       // free (the near-empty first render collapses scrollWidth, clamping
       // scrollLeft to 0), but iOS Safari keeps the stale offset when content
@@ -1422,13 +1246,8 @@ export default function Home() {
       // each line cut off.
       codeEl.scrollLeft=0;
 
-      // Under reduced motion the first scene is not typed either.
-      if(animate&&!reduce){
-        await type(sc.code,text);
-        if(myGen!==gen) return;
-      }
-      codeEl.innerHTML=render(sc.code,text.length,false);
-      codeEl.scrollLeft=0; // settle the finished snippet at its line starts
+      codeEl.innerHTML=tokensHtml(sc.code);
+      codeEl.scrollLeft=0; // settle the snippet at its line starts
     }
 
     // Roving tabindex: the arrow keys (and Home/End) move between tabs and open
@@ -1470,14 +1289,12 @@ export default function Home() {
       return [tab, onClick, onKey];
     });
 
-    // The one automatic animation on the page: the first snippet types itself
-    // once, then the editor rests. Under reduced motion it is simply there.
-    play(0,{animate:true});
+    // The first scene is in the markup already; this puts it in the visitor's language.
+    play(0);
 
-    // Stop any in-flight animation and undo DOM mutations when the page unmounts.
+    // Undo listeners and DOM mutations when the page unmounts.
     return () => {
-      gen++;
-      vsChipHandlers.forEach(([chip, handler]) => chip.removeEventListener('click', handler));
+      unwireComparison();
       cliHandlers.forEach(([chip, handler]) => chip.removeEventListener('click', handler));
       cliTimers.forEach((t) => clearTimeout(t));
       tabHandlers.forEach(([tab, onClick, onKey]) => {

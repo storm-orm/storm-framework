@@ -8,15 +8,15 @@ import {
 } from '../components/tutorial/tutorialTheme';
 
 const TITLE = 'Benchmarks · ST/ORM vs Hibernate, jOOQ, Exposed, Ktorm and Jimmer';
-const DESC = 'Across this reproducible latency suite Storm takes five of twelve workloads outright, is in the leading group on ten, and is top three on all twelve. No other framework matches that consistency.';
+const DESC = 'Twelve workloads, eight implementations, one database: Storm runs 11% behind hand-written JDBC on average, the closest of the seven framework setups measured, and needs the fewest lines of code.';
 
 function fmt(v) {
   return v >= 1000 ? (v / 1000).toFixed(2) + ' ms' : Math.round(v) + ' µs';
 }
 
-// Frameworks inside this band of the fastest are reported as level rather than ranked. Every
-// workload in this run is either inside 1.3% or clear by more than 3.2%, so the band sits in an
-// empty stretch of the distribution and 2, 3 or 4 percent partition the field identically.
+// Frameworks inside this band of the fastest are reported as level rather than ranked. Scores move
+// by about 1% between two runs of the suite (METHODOLOGY.md, "Measured precision"), so a smaller
+// difference between two frameworks does not say which one is faster.
 const BAND_PCT = 3;
 const BAND = 1 + BAND_PCT / 100;
 
@@ -70,27 +70,28 @@ function chartHtml(w) {
   </div>`;
 }
 
-// Queries LOC: the benchmark workload file per library, all twelve workloads, including its row mapping.
+// Queries LOC: the benchmark workload file per library, all twelve workloads, including its row mapping and without
+// the benchmark methods that hand the parameters of a run to the queries.
 // Entities LOC (below): the entity or table definition file. Both are non-blank, non-comment, non-import,
 // non-package source lines counted the same way; purpose-built workload shapes (fairness rule 3) count
 // toward queries rather than the model. Generated code (Storm's metamodel, jOOQ's table classes) and the
 // result types shared by every implementation in the common module are excluded on all sides. The numbers
 // are the output of scripts/count_loc.py in the benchmark repository.
 const LOC = [
-  ['storm', 161, []],
-  ['ktorm', 177, []],
-  ['hibernate', 188, ['string queries']],
-  ['exposedDao', 190, []],
-  ['exposed', 191, ['hand-mapped rows']],
-  ['jooq', 194, ['hand-mapped rows']],
-  ['jimmer', 270, []],
-  ['jdbc', 395, ['hand-mapped rows', 'string queries']],
+  ['storm', 111, []],
+  ['ktorm', 125, []],
+  ['exposedDao', 136, []],
+  ['exposed', 138, ['hand-mapped rows']],
+  ['hibernate', 150, ['string queries']],
+  ['jimmer', 151, []],
+  ['jooq', 162, ['hand-mapped rows']],
+  ['jdbc', 351, ['hand-mapped rows', 'string queries']],
 ];
 
 // The entity or table definition file per library, same counting rule. Result types shared by every
 // implementation live in the common module and are excluded on all sides.
 const MODEL_LOC = [
-  ['storm', 31], ['jimmer', 57], ['exposed', 58], ['ktorm', 60], ['exposedDao', 74], ['hibernate', 141],
+  ['storm', 31], ['jimmer', 48], ['exposed', 58], ['ktorm', 60], ['exposedDao', 74], ['hibernate', 115],
 ];
 
 function modelLocHtml() {
@@ -104,7 +105,7 @@ function modelLocHtml() {
     <h3>Entities LOC</h3>
     <p class="bm-desc">The entity or table definition file by the same counting rule. This is the model code developers write and maintain.</p>
     ${rows}
-    <p class="bm-note">JDBC and jOOQ have no hand-written model: JDBC maps rows by hand and jOOQ generates its table classes, so their cost appears in the suite total above instead.</p>
+    <p class="bm-note">JDBC and jOOQ have no hand-written model: JDBC maps rows by hand and jOOQ generates its table classes, so their cost appears in the suite total above instead. The Hibernate model is plain Java; with Lombok for the getters and setters it is 86 lines.</p>
   </div>`;
 }
 
@@ -119,7 +120,7 @@ function locHtml() {
     <h3>Queries LOC</h3>
     <p class="bm-desc">The workload file for all twelve workloads, including its row mapping, counted as non-blank, non-comment, non-import, non-package lines. Generated code is excluded for the two libraries that use it, Storm's metamodel and jOOQ's table classes, and result types shared across every implementation are excluded on all sides. Purpose-built shapes defined on top of a library's regular entity to speed a workload count toward its query lines.</p>
     ${rows}
-    <p class="bm-note">Storm implements all twelve workloads in the fewest lines; every other implementation needs 10% to 145% more. The counts come from <code>scripts/count_loc.py</code> in the benchmark repository, so they can be reverified against any checkout. Beyond the line count, the labels show what a low number can leave unsaid: hand-mapped rows are written and maintained by hand, and string queries are not compile-checked.</p>
+    <p class="bm-note">Storm implements all twelve workloads in the fewest lines; every other implementation needs 13% to 216% more. The counts come from <code>scripts/count_loc.py</code> in the benchmark repository, so they can be reverified against any checkout. Beyond the line count, the labels show what a low number can leave unsaid: hand-mapped rows are written and maintained by hand, and string queries are not compile-checked.</p>
   </div>`;
 }
 
@@ -159,31 +160,61 @@ const CODE_MODEL_JDBC = [
   `             ${K('long')} typeId, ${T('Owner')} owner) {}`,
 ].join('\n');
 const CODE_MODEL_HIBERNATE = [
-  `${C('// Private fields, field access. Getters/setters added only where the app calls them.')}`,
-  `${A('@Entity')} ${A('@Table')}(name = ${S('"city"')})`,
+  `${C('// Private fields, field access. Constructors and accessors are left out here.')}`,
+  `${A('@Entity')}`,
   `${K('class')} ${T('City')} {`,
   `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = IDENTITY) ${T('Long')} id;`,
-  `    ${A('@Column')}(name = ${S('"name"')}) ${T('String')} name;`,
+  `    ${T('String')} name;`,
   `}`,
   ``,
-  `${A('@Entity')} ${A('@Table')}(name = ${S('"owner"')}) ${A('@DynamicUpdate')}`,
+  `${A('@Entity')} ${A('@DynamicUpdate')}`,
   `${K('class')} ${T('Owner')} {`,
-  `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = IDENTITY) ${T('Long')} id;`,
-  `    ${A('@Column')}(name = ${S('"first_name"')}) ${T('String')} firstName;`,
-  `    ${A('@Column')}(name = ${S('"last_name"')}) ${T('String')} lastName;`,
-  `    ${A('@Column')}(name = ${S('"address"')}) ${T('String')} address;`,
-  `    ${A('@Column')}(name = ${S('"telephone"')}) ${T('String')} telephone;`,
-  `    ${A('@ManyToOne')}(fetch = LAZY) ${A('@JoinColumn')}(name = ${S('"city_id"')}) ${T('City')} city;`,
-  `    ${A('@OneToMany')}(mappedBy = ${S('"owner"')}) ${T('List')}&lt;${T('Pet')}&gt; pets;`,
+  `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = SEQUENCE) ${T('Long')} id;`,
+  `    ${T('String')} firstName;`,
+  `    ${T('String')} lastName;`,
+  `    ${T('String')} address;`,
+  `    ${T('String')} telephone;`,
+  `    ${A('@ManyToOne')}(fetch = LAZY) ${T('City')} city;`,
+  `    ${A('@OneToMany')}(mappedBy = ${S('"owner"')}, cascade = ${T('PERSIST')}) ${T('List')}&lt;${T('Pet')}&gt; pets = ${K('new')} ${T('ArrayList')}&lt;&gt;();`,
   `}`,
   ``,
-  `${A('@Entity')} ${A('@Table')}(name = ${S('"pet"')})`,
+  `${A('@Entity')}`,
   `${K('class')} ${T('Pet')} {`,
+  `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = SEQUENCE) ${T('Long')} id;`,
+  `    ${T('String')} name;`,
+  `    ${T('LocalDate')} birthDate;`,
+  `    ${A('@ManyToOne')}(fetch = LAZY) ${T('PetType')} type;`,
+  `    ${A('@ManyToOne')}(fetch = LAZY) ${T('Owner')} owner;`,
+  `    ${A('@OneToMany')}(mappedBy = ${S('"pet"')}, cascade = ${T('PERSIST')}) ${T('List')}&lt;${T('Visit')}&gt; visits = ${K('new')} ${T('ArrayList')}&lt;&gt;();`,
+  `}`,
+].join('\n');
+const CODE_MODEL_HIBERNATE_LOMBOK = [
+  `${C('// Constructors are left out here.')}`,
+  `${A('@Entity')} ${A('@Getter')}`,
+  `${K('class')} ${T('City')} {`,
   `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = IDENTITY) ${T('Long')} id;`,
-  `    ${A('@Column')}(name = ${S('"name"')}) ${T('String')} name;`,
-  `    ${A('@Column')}(name = ${S('"birth_date"')}) ${T('LocalDate')} birthDate;`,
-  `    ${A('@ManyToOne')}(fetch = LAZY) ${A('@JoinColumn')}(name = ${S('"type_id"')}) ${T('PetType')} type;`,
-  `    ${A('@ManyToOne')}(fetch = LAZY) ${A('@JoinColumn')}(name = ${S('"owner_id"')}) ${T('Owner')} owner;`,
+  `    ${T('String')} name;`,
+  `}`,
+  ``,
+  `${A('@Entity')} ${A('@Getter')} ${A('@DynamicUpdate')}`,
+  `${K('class')} ${T('Owner')} {`,
+  `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = SEQUENCE) ${T('Long')} id;`,
+  `    ${T('String')} firstName;`,
+  `    ${T('String')} lastName;`,
+  `    ${T('String')} address;`,
+  `    ${A('@Setter')} ${T('String')} telephone;`,
+  `    ${A('@ManyToOne')}(fetch = LAZY) ${T('City')} city;`,
+  `    ${A('@OneToMany')}(mappedBy = ${S('"owner"')}, cascade = ${T('PERSIST')}) ${T('List')}&lt;${T('Pet')}&gt; pets = ${K('new')} ${T('ArrayList')}&lt;&gt;();`,
+  `}`,
+  ``,
+  `${A('@Entity')} ${A('@Getter')}`,
+  `${K('class')} ${T('Pet')} {`,
+  `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = SEQUENCE) ${T('Long')} id;`,
+  `    ${T('String')} name;`,
+  `    ${T('LocalDate')} birthDate;`,
+  `    ${A('@ManyToOne')}(fetch = LAZY) ${T('PetType')} type;`,
+  `    ${A('@ManyToOne')}(fetch = LAZY) ${T('Owner')} owner;`,
+  `    ${A('@OneToMany')}(mappedBy = ${S('"pet"')}, cascade = ${T('PERSIST')}) ${T('List')}&lt;${T('Visit')}&gt; visits = ${K('new')} ${T('ArrayList')}&lt;&gt;();`,
   `}`,
 ].join('\n');
 const CODE_MODEL_JOOQ = [
@@ -265,30 +296,30 @@ const CODE_MODEL_EXPOSED_DAO = [
   `}`,
 ].join('\n');
 const CODE_MODEL_JIMMER = [
-  `${A('@Entity')} ${A('@Table')}(name = ${S('"city"')})`,
+  `${A('@Entity')}`,
   `${K('interface')} ${T('City')} {`,
   `    ${A('@Id')} ${K('long')} ${F('id')}();`,
   `    ${T('String')} ${F('name')}();`,
   `}`,
   ``,
-  `${A('@Entity')} ${A('@Table')}(name = ${S('"owner"')})`,
+  `${A('@Entity')}`,
   `${K('interface')} ${T('Owner')} {`,
   `    ${A('@Id')} ${K('long')} ${F('id')}();`,
   `    ${T('String')} ${F('firstName')}();`,
   `    ${T('String')} ${F('lastName')}();`,
   `    ${T('String')} ${F('address')}();`,
   `    ${T('String')} ${F('telephone')}();`,
-  `    ${A('@ManyToOne')} ${A('@JoinColumn')}(name = ${S('"city_id"')}) ${T('City')} ${F('city')}();`,
+  `    ${A('@ManyToOne')} ${T('City')} ${F('city')}();`,
   `    ${A('@OneToMany')}(mappedBy = ${S('"owner"')}) ${T('List')}&lt;${T('Pet')}&gt; ${F('pets')}();`,
   `}`,
   ``,
-  `${A('@Entity')} ${A('@Table')}(name = ${S('"pet"')})`,
+  `${A('@Entity')}`,
   `${K('interface')} ${T('Pet')} {`,
   `    ${A('@Id')} ${K('long')} ${F('id')}();`,
   `    ${T('String')} ${F('name')}();`,
   `    ${T('LocalDate')} ${F('birthDate')}();`,
-  `    ${A('@ManyToOne')} ${A('@JoinColumn')}(name = ${S('"type_id"')}) ${T('PetType')} ${F('type')}();`,
-  `    ${A('@ManyToOne')} ${A('@JoinColumn')}(name = ${S('"owner_id"')}) ${T('Owner')} ${F('owner')}();`,
+  `    ${A('@ManyToOne')} ${T('PetType')} ${F('type')}();`,
+  `    ${A('@ManyToOne')} ${T('Owner')} ${F('owner')}();`,
   `}`,
 ].join('\n');
 
@@ -323,7 +354,7 @@ const SQL_SINGLE_KTORM = [
 
 const CODE_JOIN_KTORM = [
   `database.${F('sequenceOf')}(${T('Pets')})`,
-  `    .${F('filter')} { (${T('Pets')}.id ${F('greater')} base) ${K('and')} (${T('Pets')}.id ${F('lessEq')} base + rows) }`,
+  `    .${F('filter')} { (it.id ${F('greater')} base) ${K('and')} (it.id ${F('lessEq')} base + rows) }`,
   `    .${F('toList')}()  ${C('// reference bindings join owner and city')}`,
 ].join('\n');
 const SQL_JOIN_KTORM = [
@@ -351,7 +382,8 @@ const CODE_GRAPH_KTORM = [
   `    .${F('where')} { ${T('Owners')}.cityId ${F('eq')} cityId }`,
   `    .${F('orderBy')}(${T('Owners')}.id.${F('asc')}())`,
   `    .${F('map')} { ${T('Pets')}.${F('createEntity')}(it) }`,
-  `    .${F('groupIntoOwners')}()  ${C('// in-memory LinkedHashMap grouping')}`,
+  `    .${F('groupBy')} { it.owner.id }`,
+  `    .${F('map')} { (_, pets) -> ${T('OwnerWithPets')}(pets.${F('first')}().owner, pets) }`,
 ].join('\n');
 const SQL_GRAPH_KTORM = [
   `${QK('SELECT')} *  ${QC('-- the DSL join selects every column of the three tables')}`,
@@ -410,13 +442,12 @@ const CODE_SINGLE_EXPOSED_DAO = [
   `}`,
 ].join('\n');
 const CODE_SINGLE_JIMMER = [
-  `${K('return')} sqlClient.${F('getEntities')}().${F('findById')}(${T('Visit')}.${K('class')}, id);`,
+  `${K('return')} sqlClient.${F('findById')}(${T('Visit')}.${K('class')}, id);`,
 ].join('\n');
 
 const CODE_JOIN = [
-  `${K('val')} result = pets.${F('select')}()`,
-  `    .${F('where')}((${T('Pet_')}.id ${F('greater')} base) ${K('and')} (${T('Pet_')}.id ${F('lessEq')} base + rows))`,
-  `    .resultList  ${C('// Pet, Owner and City hydrated from one query')}`,
+  `${K('val')} result = pets.${F('findAll')}((${T('Pet_')}.id ${F('greater')} base) ${K('and')} (${T('Pet_')}.id ${F('lessEq')} base + rows))`,
+  `${C('// Pet, Owner and City hydrated from one query')}`,
 ].join('\n');
 const SQL_JOIN = [
   `${QK('SELECT')} p.id, p.name, p.birth_date, p.type_id, p.owner_id,`,
@@ -469,21 +500,20 @@ const CODE_JOIN_EXPOSED = [
 ].join('\n');
 const CODE_JOIN_EXPOSED_DAO = [
   `${F('transaction')}(database) {`,
-  `    ${T('PetDao')}.${F('wrapRows')}(`,
-  `        ${T('Pets')}.${F('selectAll')}()`,
-  `            .${F('where')} { (${T('Pets')}.id ${F('greater')} base) ${K('and')} (${T('Pets')}.id ${F('lessEq')} base + rows) })`,
+  `    ${T('PetDao')}.${F('find')} { (${T('Pets')}.id ${F('greater')} base) ${K('and')} (${T('Pets')}.id ${F('lessEq')} base + rows) }`,
   `        .${F('with')}(${T('PetDao')}::owner, ${T('OwnerDao')}::city)  ${C('// 2 extra batched SELECT ... IN queries')}`,
   `        .${F('map')} { it.${F('toPet')}() }`,
   `}`,
 ].join('\n');
 const CODE_JOIN_JIMMER = [
+  `${K('static')} ${K('final')} ${T('Fetcher')}&lt;${T('Pet')}&gt; PET_WITH_OWNER = ${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}()`,
+  `    .${F('owner')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.OWNER_FETCHER.${F('allScalarFields')}()`,
+  `        .${F('city')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.CITY_FETCHER.${F('allScalarFields')}()));`,
+  ``,
   `${T('PetTable')} table = ${T('PetTable')}.$;`,
   `${K('return')} sqlClient.${F('createQuery')}(table)`,
   `    .${F('where')}(table.${F('id')}().${F('gt')}(base)).${F('where')}(table.${F('id')}().${F('le')}(base + rows))`,
-  `    .${F('select')}(table.${F('fetch')}(`,
-  `        ${T('PetFetcher')}.$.${F('allScalarFields')}()`,
-  `            .${F('owner')}(${T('OwnerFetcher')}.$.${F('allScalarFields')}()`,
-  `                .${F('city')}(${T('CityFetcher')}.$.${F('allScalarFields')}()))))  ${C('// fetchers -> 2 batched loads')}`,
+  `    .${F('select')}(table.${F('fetch')}(PET_WITH_OWNER))  ${C('// JOIN_ALWAYS: one query, not a batched load per association')}`,
   `    .${F('execute')}();`,
 ].join('\n');
 const SQL_JOIN_EXPOSED_DAO = [
@@ -499,22 +529,18 @@ const SQL_JOIN_EXPOSED_DAO = [
   `${QK('SELECT')} c.id, c.name ${QK('FROM')} city c ${QK('WHERE')} c.id ${QK('IN')} (${QQ('?')}, ${QQ('?')}, ...)`,
 ].join('\n');
 const SQL_JOIN_JIMMER = [
-  `${QC('-- 1) main pet query (owner_id kept as FK for the batch load)')}`,
-  `${QK('SELECT')} p.id, p.name, p.birth_date, p.owner_id`,
-  `${QK('FROM')} pet p ${QK('WHERE')} p.id > ${QQ('?')} ${QK('AND')} p.id &lt;= ${QQ('?')}`,
-  ``,
-  `${QC('-- 2) batched owners')}`,
-  `${QK('SELECT')} o.id, o.first_name, o.last_name, o.address, o.telephone, o.city_id`,
-  `${QK('FROM')} owner o ${QK('WHERE')} o.id = ${QK('ANY')}(${QQ('?')})  ${QC('-- array bind, chunked for large id sets')}`,
-  ``,
-  `${QC('-- 3) batched cities')}`,
-  `${QK('SELECT')} c.id, c.name ${QK('FROM')} city c ${QK('WHERE')} c.id = ${QK('ANY')}(${QQ('?')})`,
+  `${QK('SELECT')} p.id, p.name, p.birth_date,`,
+  `       o.id, o.first_name, o.last_name, o.address, o.telephone, c.id, c.name`,
+  `${QK('FROM')} pet p`,
+  `${QK('INNER JOIN')} owner o ${QK('ON')} p.owner_id = o.id  ${QC('-- JOIN_ALWAYS joins the references')}`,
+  `${QK('INNER JOIN')} city c ${QK('ON')} o.city_id = c.id`,
+  `${QK('WHERE')} p.id > ${QQ('?')} ${QK('AND')} p.id &lt;= ${QQ('?')}`,
 ].join('\n');
 
 const CODE_PROJECTION = [
   `${K('data class')} ${T('PetRow')}(${K('val')} petName: ${T('String')}, ${K('val')} ownerLastName: ${T('String')}, ${K('val')} cityName: ${T('String')})`,
   ``,
-  `${K('val')} rows = orm.${F('selectFrom')}&lt;${T('Pet')}, ${T('PetRow')}&gt; { ${S('"${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"')} }`,
+  `${K('val')} rows = pets.${F('select')}(${T('PetRow')}::${K('class')}) { ${S('"${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"')} }`,
   `    .${F('where')}(${T('Pet_')}.owner.city.id ${F('eq')} cityId)`,
   `    .resultList`,
 ].join('\n');
@@ -567,7 +593,7 @@ const CODE_PROJECTION_EXPOSED_DAO = [
   `${F('transaction')}(database) {`,
   `    (${T('Pets')} ${F('innerJoin')} ${T('Owners')} ${F('innerJoin')} ${T('Cities')})`,
   `        .${F('select')}(${T('Pets')}.name, ${T('Owners')}.lastName, ${T('Cities')}.name)`,
-  `        .${F('where')} { ${T('Owners')}.cityId ${F('eq')} ${T('EntityID')}(cityId, ${T('Cities')}) }`,
+  `        .${F('where')} { ${T('Owners')}.cityId ${F('eq')} cityId }`,
   `        .${F('map')} { ${T('PetRow')}(it[${T('Pets')}.name], it[${T('Owners')}.lastName], it[${T('Cities')}.name]) }`,
   `}`,
 ].join('\n');
@@ -580,7 +606,7 @@ const CODE_PROJECTION_JIMMER = [
 ].join('\n');
 
 const CODE_BATCH = [
-  `${K('val')} ids = ${F('transaction')} {`,
+  `${K('val')} ids = ${F('transactionBlocking')} {`,
   `    visits.${F('insertAndFetchIds')}(newVisits)  ${C('// 100 visits, one multi-row INSERT returning the keys')}`,
   `}`,
 ].join('\n');
@@ -594,27 +620,30 @@ const CODE_BATCH_JDBC = [
 ].join('\n');
 const CODE_BATCH_HIBERNATE = [
   `sessionFactory.${F('fromTransaction')}(session -> {`,
+  `    ${T('List')}&lt;${T('Visit')}&gt; visits = ${K('new')} ${T('ArrayList')}&lt;&gt;(${T('BATCH_SIZE')});`,
   `    ${K('for')} (${K('int')} i = ${N('0')}; i &lt; ${T('BATCH_SIZE')}; i++) {`,
   `        ${T('Pet')} pet = session.${F('getReference')}(${T('Pet')}.${K('class')}, ...);  ${C('// proxy, no SELECT')}`,
-  `        session.${F('persist')}(${K('new')} ${T('Visit')}(pet, ..., ...));`,
+  `        ${T('Visit')} visit = ${K('new')} ${T('Visit')}(pet, ..., ...);`,
+  `        session.${F('persist')}(visit);`,
+  `        visits.${F('add')}(visit);`,
   `    }`,
   `    session.${F('flush')}();  ${C('// ids pre-fetched from visit_seq')}`,
   `    ${K('return')} visits.${F('stream')}().${F('map')}(${T('Visit')}::getId).${F('toList')}();`,
   `});`,
 ].join('\n');
 const CODE_BATCH_JOOQ = [
-  `${K('var')} insert = ctx.${F('insertInto')}(${T('VISIT')}, ${T('VISIT')}.PET_ID, ${T('VISIT')}.VISIT_DATE, ${T('VISIT')}.DESCRIPTION);`,
-  `${K('for')} (${K('int')} i = ${N('0')}; i &lt; ${T('BATCH_SIZE')}; i++) {`,
-  `    insert = insert.${F('values')}(..., ..., ...);  ${C('// one VALUES tuple appended per row')}`,
-  `}`,
-  `${K('return')} insert.${F('returning')}(${T('VISIT')}.ID).${F('fetch')}().${F('map')}(r -> r.${F('get')}(${T('VISIT')}.ID));`,
+  `${K('var')} rows = ${T('IntStream')}.${F('range')}(${N('0')}, ${T('BATCH_SIZE')}).${F('mapToObj')}(i -> ${F('row')}(..., ..., ...)).${F('toList')}();`,
+  `${K('return')} ctx.${F('insertInto')}(${T('VISIT')}, ${T('VISIT')}.PET_ID, ${T('VISIT')}.VISIT_DATE, ${T('VISIT')}.DESCRIPTION)`,
+  `        .${F('valuesOfRows')}(rows)  ${C('// one VALUES tuple per row')}`,
+  `        .${F('returning')}(${T('VISIT')}.ID)`,
+  `        .${F('fetch')}(${T('VISIT')}.ID);`,
 ].join('\n');
 const CODE_BATCH_EXPOSED = [
-  `${T('Visits')}.${F('batchInsert')}(${N('0')} ${K('until')} ${T('BATCH_SIZE')}, shouldReturnGeneratedValues = ${K('true')}) { i ->`,
+  `${T('Visits')}.${F('batchInsert')}(${N('0')} ${K('until')} ${T('BATCH_SIZE')}, useMultiRowValues = ${K('true')}) { i ->`,
   `    ${K('this')}[${T('Visits')}.petId] = ...`,
   `    ${K('this')}[${T('Visits')}.visitDate] = ...`,
   `    ${K('this')}[${T('Visits')}.description] = ...`,
-  `}.${F('map')} { it[${T('Visits')}.id] }  ${C('// Exposed batchInsert = JDBC addBatch, not multi-row VALUES')}`,
+  `}.${F('map')} { it[${T('Visits')}.id] }  ${C('// one multi-row INSERT … RETURNING')}`,
 ].join('\n');
 const CODE_BATCH_EXPOSED_DAO = [
   `${K('val')} daos = (${N('0')} ${K('until')} ${T('BATCH_SIZE')}).${F('map')} {`,
@@ -623,11 +652,12 @@ const CODE_BATCH_EXPOSED_DAO = [
   `daos.${F('map')} { it.id.value }  ${C('// reading ids flushes the pending inserts as a batch')}`,
 ].join('\n');
 const CODE_BATCH_JIMMER = [
-  `${T('List')}&lt;${T('Visit')}&gt; drafts = ...;  ${C('// 100x VisitDraft.$.produce(d -> { d.setPet(makeIdOnly(..)); .. })')}`,
-  `sqlClient.${F('getEntities')}()`,
-  `    .${F('saveEntitiesCommand')}(drafts)`,
+  `${T('List')}&lt;${T('Visit')}&gt; visits = ...;  ${C('// 100x Immutables.createVisit(d -> { d.setPet(makeIdOnly(..)); .. })')}`,
+  `${K('return')} sqlClient.${F('transaction')}(() -> sqlClient.${F('saveEntitiesCommand')}(visits)`,
   `    .${F('setMode')}(${T('SaveMode')}.INSERT_ONLY)`,
-  `    .${F('execute')}(connection);  ${C('// JDBC batch, keys from RETURNING')}`,
+  `    .${F('setAssociatedModeAll')}(${T('AssociatedSaveMode')}.APPEND)`,
+  `    .${F('execute')}()  ${C('// JDBC batch, keys from RETURNING')}`,
+  `    .${F('getItems')}().${F('stream')}().${F('map')}(item -> item.${F('getModifiedEntity')}().${F('id')}()).${F('toList')}());`,
 ].join('\n');
 const SQL_BATCH = [
   `${QK('INSERT INTO')} visit (pet_id, visit_date, description)`,
@@ -644,7 +674,7 @@ const CODE_BATCH_KTORM = [
   `    }`,
   `}`,
 ].join('\n');
-const SQL_BATCH_EXPOSED = [
+const SQL_BATCH_EXPOSED_DAO = [
   `${QK('INSERT INTO')} visit (pet_id, visit_date, description)`,
   `${QK('VALUES')} (${QQ('?')}, ${QQ('?')}, ${QQ('?')})  ${QC('-- one row per statement, sent as a single JDBC batch of 100')}`,
   `${QK('RETURNING')} *  ${QC('-- appended by the driver to serve getGeneratedKeys')}`,
@@ -673,9 +703,10 @@ const CODE_UPDATE = [
   `    ${A('@FK')} ${K('val')} city: ${T('Ref')}&lt;${T('City')}&gt;,`,
   `) : ${T('Entity')}&lt;${T('Long')}&gt;`,
   ``,
-  `${F('transaction')} {`,
+  `${F('transactionBlocking')} {`,
   `    ${K('val')} owner = owners.${F('getById')}(id)`,
-  `    owners.${F('update')}(owner.${F('copy')}(telephone = newTelephone))  ${C('// only the changed column is written')}`,
+  `    owner.${F('copy')}(telephone = ${T('Params')}.${F('toggleTelephone')}(owner.telephone))`,
+  `        .${F('also')} { owners.${F('update')}(it) }  ${C('// only the changed column is written')}`,
   `}`,
 ].join('\n');
 const SQL_UPDATE = [
@@ -703,19 +734,20 @@ const CODE_UPDATE_JDBC = [
   `connection.${F('commit')}();`,
 ].join('\n');
 const CODE_UPDATE_HIBERNATE = [
-  `${A('@Entity')} ${A('@Table')}(name = ${S('"owner"')}) ${A('@DynamicUpdate')}  ${C('// write only the changed columns')}`,
+  `${A('@Entity')}`,
+  `${A('@DynamicUpdate')}  ${C('// write only the changed columns')}`,
   `${K('class')} ${T('Owner')} {`,
-  `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = IDENTITY) ${K('private')} ${T('Long')} id;`,
-  `    ${A('@Column')}(name = ${S('"first_name"')}) ${K('private')} ${T('String')} firstName;`,
-  `    ${A('@Column')}(name = ${S('"last_name"')}) ${K('private')} ${T('String')} lastName;`,
-  `    ${A('@Column')}(name = ${S('"address"')}) ${K('private')} ${T('String')} address;`,
-  `    ${A('@Column')}(name = ${S('"telephone"')}) ${K('private')} ${T('String')} telephone;`,
-  `    ${A('@ManyToOne')}(fetch = LAZY) ${A('@JoinColumn')}(name = ${S('"city_id"')}) ${K('private')} ${T('City')} city;  ${C('// lazy: city not read')}`,
-  `    ${A('@OneToMany')}(mappedBy = ${S('"owner"')}) ${K('private')} ${T('List')}&lt;${T('Pet')}&gt; pets;`,
+  `    ${A('@Id')} ${A('@GeneratedValue')}(strategy = SEQUENCE) ${T('Long')} id;`,
+  `    ${T('String')} firstName;`,
+  `    ${T('String')} lastName;`,
+  `    ${T('String')} address;`,
+  `    ${T('String')} telephone;`,
+  `    ${A('@ManyToOne')}(fetch = LAZY) ${T('City')} city;  ${C('// lazy: city not read')}`,
+  `    ${A('@OneToMany')}(mappedBy = ${S('"owner"')}, cascade = ${T('PERSIST')}) ${T('List')}&lt;${T('Pet')}&gt; pets = ${K('new')} ${T('ArrayList')}&lt;&gt;();`,
   ``,
   `    ${K('public')} ${T('String')} ${F('getTelephone')}() { ${K('return')} telephone; }`,
-  `    ${K('public')} ${K('void')} ${F('setTelephone')}(${T('String')} telephone) { ${K('this')}.telephone = telephone; }`,
-  `    ${C('// Hibernate maps via field access; getId()/getPets() added where the app needs them')}`,
+  `    ${K('public')} void ${F('setTelephone')}(${T('String')} telephone) { ${K('this')}.telephone = telephone; }`,
+  `    ${C('// constructors and the other accessors are left out here')}`,
   `}`,
   ``,
   `sessionFactory.${F('fromTransaction')}(session -> {`,
@@ -726,7 +758,7 @@ const CODE_UPDATE_HIBERNATE = [
 ].join('\n');
 const CODE_UPDATE_JOOQ = [
   `${K('return')} ctx.${F('transactionResult')}(tx -> {`,
-  `    ${K('var')} record = ${T('DSL')}.${F('using')}(tx).${F('fetchOne')}(${T('OWNER')}, ${T('OWNER')}.ID.${F('eq')}(id));`,
+  `    ${K('var')} record = tx.${F('dsl')}().${F('fetchOne')}(${T('OWNER')}, ${T('OWNER')}.ID.${F('eq')}(id));`,
   `    record.${F('setTelephone')}(${T('Params')}.${F('toggleTelephone')}(record.${F('getTelephone')}()));`,
   `    record.${F('store')}();  ${C('// UpdatableRecord.store() updates only the changed field')}`,
   `    ${K('return')} record.${F('getId')}();`,
@@ -746,26 +778,18 @@ const CODE_UPDATE_EXPOSED_DAO = [
   `}`,
 ].join('\n');
 const CODE_UPDATE_JIMMER = [
-  `${T('Owner')} owner = sqlClient.${F('createQuery')}(${T('OwnerTable')}.$)`,
-  `    .${F('where')}(${T('OwnerTable')}.$.${F('id')}().${F('eq')}(id)).${F('select')}(${T('OwnerTable')}.$).${F('execute')}(connection).${F('getFirst')}();`,
-  `${T('Owner')} updated = ${T('OwnerDraft')}.$.${F('produce')}(owner, d -> d.${F('setTelephone')}(${T('Params')}.${F('toggleTelephone')}(owner.${F('telephone')}())));`,
-  `sqlClient.${F('getEntities')}().${F('saveCommand')}(updated)`,
-  `    .${F('setMode')}(${T('SaveMode')}.UPDATE_ONLY)  ${C('// writes every loaded column of the draft')}`,
-  `    .${F('execute')}(connection);`,
+  `${K('return')} sqlClient.${F('transaction')}(() -> {`,
+  `    ${T('Owner')} owner = sqlClient.${F('findById')}(${T('Owner')}.${K('class')}, id);`,
+  `    ${K('return')} sqlClient.${F('saveCommand')}(${T('Immutables')}.${F('createOwner')}(draft -> {`,
+  `        draft.${F('setId')}(id);`,
+  `        draft.${F('setTelephone')}(${T('Params')}.${F('toggleTelephone')}(owner.${F('telephone')}()));  ${C('// the save writes what is set')}`,
+  `    })).${F('setMode')}(${T('SaveMode')}.UPDATE_ONLY).${F('execute')}().${F('getModifiedEntity')}();`,
+  `});`,
 ].join('\n');
 
-const SQL_UPDATE_JIMMER = [
-  `${QK('SELECT')} o.id, o.first_name, o.last_name, o.address, o.telephone, o.city_id`,
-  `${QK('FROM')} owner o ${QK('WHERE')} o.id = ${QQ('?')}`,
-  ``,
-  `${QK('UPDATE')} owner`,
-  `${QK('SET')} first_name = ${QQ('?')}, last_name = ${QQ('?')}, address = ${QQ('?')}, telephone = ${QQ('?')}, city_id = ${QQ('?')}`,
-  `${QK('WHERE')} id = ${QQ('?')}  ${QC('-- the save writes every loaded column of the draft; only the telephone value changed')}`,
-].join('\n');
 
 const CODE_GRAPH_STORM = [
-  `${K('val')} result = pets.${F('select')}()`,
-  `    .${F('where')}(${T('Pet_')}.owner.city.id ${F('eq')} cityId)`,
+  `${K('val')} result = pets.${F('select')}(${T('Pet_')}.owner.city.id ${F('eq')} cityId)`,
   `    .${F('orderBy')}(${T('Pet_')}.owner)`,
   `    .${F('resultGroupedBy')}(${T('Pet_')}.owner)`,
   `    .${F('map')} { (owner, pets) -> ${T('OwnerWithPets')}(owner, pets) }`,
@@ -783,7 +807,7 @@ const SQL_GRAPH = [
 const CODE_GRAPH_HIBERNATE = [
   `${T('List')}&lt;${T('Owner')}&gt; owners = sessionFactory.${F('fromSession')}(session -> session`,
   `    .${F('createSelectionQuery')}(`,
-  `        ${S('"select distinct o from Owner o join fetch o.pets join fetch o.city where o.city.id = :cityId"')},`,
+  `        ${S('"from Owner o join fetch o.pets join fetch o.city where o.city.id = :cityId"')},`,
   `        ${T('Owner')}.${K('class')})`,
   `    .${F('setParameter')}(${S('"cityId"')}, cityId)`,
   `    .${F('getResultList')}());`,
@@ -830,15 +854,22 @@ const CODE_GRAPH_EXPOSED = [
   `        .${F('selectAll')}()`,
   `        .${F('where')} { ${T('Owners')}.cityId ${F('eq')} cityId }`,
   `        .${F('orderBy')}(${T('Owners')}.id)`,
-  `        .${F('groupIntoOwners')}()  ${C('// in-memory LinkedHashMap grouping')}`,
+  `        .${F('groupBy')} { it[${T('Owners')}.id] }`,
+  `        .${F('map')} { (_, rows) ->`,
+  `            ${K('val')} owner = rows.${F('first')}().${F('toOwner')}()`,
+  `            ${T('OwnerWithPets')}(owner, rows.${F('map')} { it.${F('toPet')}(owner) })`,
+  `        }`,
   `}`,
 ].join('\n');
 const CODE_GRAPH_EXPOSED_DAO = [
   `${F('transaction')}(database) {`,
-  `    ${T('OwnerDao')}.${F('find')} { ${T('Owners')}.cityId ${F('eq')} ${T('EntityID')}(cityId, ${T('Cities')}) }`,
+  `    ${T('OwnerDao')}.${F('find')} { ${T('Owners')}.cityId ${F('eq')} cityId }`,
   `        .${F('orderBy')}(${T('Owners')}.id ${K('to')} ${T('SortOrder')}.ASC)`,
   `        .${F('with')}(${T('OwnerDao')}::city, ${T('OwnerDao')}::pets)  ${C('// pets = batched SELECT ... WHERE owner_id IN (...)')}`,
-  `        .${F('map')} { ${T('OwnerWithPets')}(it.${F('toOwner')}(), it.pets.${F('map')} { p -> p.${F('toPet')}() }) }`,
+  `        .${F('map')} { dao ->`,
+  `            ${K('val')} owner = dao.${F('toOwner')}()`,
+  `            ${T('OwnerWithPets')}(owner, dao.pets.${F('map')} { it.${F('toPet')}(owner) })`,
+  `        }`,
   `}`,
 ].join('\n');
 const CODE_GRAPH_JIMMER = [
@@ -846,20 +877,19 @@ const CODE_GRAPH_JIMMER = [
   `${K('return')} sqlClient.${F('createQuery')}(table)`,
   `    .${F('where')}(table.${F('city')}().${F('id')}().${F('eq')}(cityId))`,
   `    .${F('orderBy')}(table.${F('id')}().${F('asc')}())`,
-  `    .${F('select')}(table.${F('fetch')}(`,
-  `        ${T('OwnerFetcher')}.$.${F('allScalarFields')}()`,
-  `            .${F('city')}(${T('CityFetcher')}.$.${F('allScalarFields')}())`,
-  `            .${F('pets')}(${T('PetFetcher')}.$.${F('allScalarFields')}())))  ${C('// pets = batched WHERE owner_id IN (...)')}`,
+  `    .${F('select')}(table.${F('fetch')}(${T('Fetchers')}.OWNER_FETCHER.${F('allScalarFields')}()`,
+  `        .${F('city')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.CITY_FETCHER.${F('allScalarFields')}())`,
+  `        .${F('pets')}(${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}())))  ${C('// pets = batched WHERE owner_id IN (...)')}`,
   `    .${F('execute')}();`,
 ].join('\n');
 const SQL_GRAPH_HIBERNATE = [
-  `${QK('SELECT DISTINCT')}`,
+  `${QK('SELECT')}`,
   `       o.id, o.first_name, o.last_name, o.address, o.telephone,`,
   `       p.owner_id, p.id, p.birth_date, p.name, p.type_id, c.id, c.name`,
   `${QK('FROM')} owner o`,
   `${QK('JOIN')} pet  p ${QK('ON')} o.id = p.owner_id`,
   `${QK('JOIN')} city c ${QK('ON')} c.id = o.city_id`,
-  `${QK('WHERE')} c.id = ${QQ('?')}  ${QC('-- DISTINCT collapses the owner x pet cartesian, no ORDER BY')}`,
+  `${QK('WHERE')} c.id = ${QQ('?')}  ${QC('-- one row per pet; Hibernate returns each owner once')}`,
 ].join('\n');
 const SQL_GRAPH_JOOQ = [
   `${QK('SELECT')} owner.id, owner.first_name, owner.last_name, owner.address, owner.telephone,`,
@@ -883,15 +913,13 @@ const SQL_GRAPH_EXPOSED_DAO = [
   `${QK('FROM')} pet ${QK('WHERE')} pet.owner_id ${QK('IN')} (${QQ('?')}, ${QQ('?')}, ...)`,
 ].join('\n');
 const SQL_GRAPH_JIMMER = [
-  `${QC('-- 1) main owners query (city().id() folds to owner.city_id)')}`,
-  `${QK('SELECT')} o.id, o.first_name, o.last_name, o.address, o.telephone, o.city_id`,
-  `${QK('FROM')} owner o ${QK('WHERE')} o.city_id = ${QQ('?')} ${QK('ORDER BY')} o.id`,
+  `${QC('-- 1) owners with their city')}`,
+  `${QK('SELECT')} o.id, o.first_name, o.last_name, o.address, o.telephone, c.id, c.name`,
+  `${QK('FROM')} owner o ${QK('INNER JOIN')} city c ${QK('ON')} o.city_id = c.id`,
+  `${QK('WHERE')} o.city_id = ${QQ('?')} ${QK('ORDER BY')} o.id`,
   ``,
-  `${QC('-- 2) the city (one per workload call)')}`,
-  `${QK('SELECT')} c.id, c.name ${QK('FROM')} city c ${QK('WHERE')} c.id = ${QQ('?')}`,
-  ``,
-  `${QC('-- 3) batched pets collection (the OneToMany), chunked into several ANY batches')}`,
-  `${QK('SELECT')} p.owner_id, p.id, p.name, p.birth_date, p.type_id`,
+  `${QC('-- 2) batched pets collection (the OneToMany), chunked into several ANY batches')}`,
+  `${QK('SELECT')} p.owner_id, p.id, p.name, p.birth_date`,
   `${QK('FROM')} pet p ${QK('WHERE')} p.owner_id = ${QK('ANY')}(${QQ('?')})`,
 ].join('\n');
 
@@ -900,12 +928,12 @@ const SQL_GRAPH_JIMMER = [
 
 const CODE_KEYSET = [
   `${C('// The request states the key and the size; the position seeks past the cursor.')}`,
-  `${C('// Pet, Owner and City hydrate from one query; the key column repeats, carrying the position.')}`,
+  `${C('// Pet, Owner and City hydrate from one query.')}`,
   `${K('val')} page = pets.${F('scroll')}(${T('Scrollable')}.${F('of')}(${T('Pet_')}.id, PAGE_SIZE).${F('after')}(cursor)).content`,
 ].join('\n');
 const SQL_KEYSET = [
   `${QK('SELECT')} p.id, p.name, p.birth_date, p.type_id, p.owner_id,`,
-  `       o.first_name, o.last_name, o.address, o.telephone, o.city_id, c.name, p.id  ${QC('-- the key again: the window reads its position from the row')}`,
+  `       o.first_name, o.last_name, o.address, o.telephone, o.city_id, c.name`,
   `${QK('FROM')} pet p`,
   `${QK('INNER JOIN')} owner o ${QK('ON')} p.owner_id = o.id`,
   `${QK('INNER JOIN')} city c ${QK('ON')} o.city_id = c.id`,
@@ -989,46 +1017,51 @@ const CODE_KEYSET_EXPOSED = [
 ].join('\n');
 const CODE_KEYSET_EXPOSED_DAO = [
   `${F('transaction')}(database) {`,
-  `    ${T('PetDao')}.${F('wrapRows')}(${T('Pets')}.${F('selectAll')}()`,
-  `            .${F('where')} { ${T('Pets')}.id ${F('greater')} cursor }`,
-  `            .${F('orderBy')}(${T('Pets')}.id ${K('to')} ${T('SortOrder')}.ASC).${F('limit')}(PAGE_SIZE))`,
+  `    ${T('PetDao')}.${F('find')} { ${T('Pets')}.id ${F('greater')} cursor }`,
+  `        .${F('orderBy')}(${T('Pets')}.id to ${T('SortOrder')}.ASC)`,
+  `        .${F('limit')}(PAGE_SIZE)`,
   `        .${F('with')}(${T('PetDao')}::owner, ${T('OwnerDao')}::city)  ${C('// eager-loads in batched queries')}`,
   `        .${F('map')} { it.${F('toPet')}() }`,
   `}`,
 ].join('\n');
 const CODE_KEYSET_KTORM = [
   `database.${F('sequenceOf')}(${T('Pets')})`,
-  `    .${F('filter')} { ${T('Pets')}.id ${F('greater')} cursor }`,
-  `    .${F('sortedBy')} { ${T('Pets')}.id }`,
+  `    .${F('filter')} { it.id ${F('greater')} cursor }`,
+  `    .${F('sortedBy')} { it.id }`,
   `    .${F('take')}(PAGE_SIZE)`,
   `    .${F('toList')}()  ${C('// reference bindings join owner and city')}`,
 ].join('\n');
 const CODE_KEYSET_JIMMER = [
+  `${K('static')} ${K('final')} ${T('Fetcher')}&lt;${T('Pet')}&gt; PET_WITH_OWNER = ${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}()`,
+  `    .${F('owner')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.OWNER_FETCHER.${F('allScalarFields')}()`,
+  `        .${F('city')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.CITY_FETCHER.${F('allScalarFields')}()));`,
+  ``,
   `${K('return')} sqlClient.${F('createQuery')}(table)`,
-  `        .${F('where')}(table.${F('id')}().${F('gt')}(cursor))`,
-  `        .${F('orderBy')}(table.${F('id')}().${F('asc')}())`,
-  `        .${F('select')}(table.${F('fetch')}(${T('PetFetcher')}.$.${F('allScalarFields')}()`,
-  `                .${F('owner')}(${T('OwnerFetcher')}.$.${F('allScalarFields')}()`,
-  `                        .${F('city')}(${T('CityFetcher')}.$.${F('allScalarFields')}()))))`,
-  `        .${F('limit')}(PAGE_SIZE)`,
-  `        .${F('execute')}();`,
+  `    .${F('where')}(table.${F('id')}().${F('gt')}(cursor))`,
+  `    .${F('orderBy')}(table.${F('id')}().${F('asc')}())`,
+  `    .${F('select')}(table.${F('fetch')}(PET_WITH_OWNER))`,
+  `    .${F('limit')}(PAGE_SIZE)`,
+  `    .${F('execute')}();`,
 ].join('\n');
 const SQL_KEYSET_JIMMER = [
-  `${QK('SELECT')} … ${QK('FROM')} pet ${QK('WHERE')} id > ${QQ('?')} ${QK('ORDER BY')} id ${QK('LIMIT')} ${QQ('?')}`,
-  `${QC('-- then the fetcher loads the associations in batched queries:')}`,
-  `${QK('SELECT')} … ${QK('FROM')} owner ${QK('WHERE')} id = ${QK('ANY')}(${QQ('?')})`,
-  `${QK('SELECT')} … ${QK('FROM')} city ${QK('WHERE')} id = ${QK('ANY')}(${QQ('?')})`,
+  `${QK('SELECT')} p.id, p.name, p.birth_date,`,
+  `       o.id, o.first_name, o.last_name, o.address, o.telephone, c.id, c.name`,
+  `${QK('FROM')} pet p`,
+  `${QK('INNER JOIN')} owner o ${QK('ON')} p.owner_id = o.id  ${QC('-- JOIN_ALWAYS joins the references')}`,
+  `${QK('INNER JOIN')} city c ${QK('ON')} o.city_id = c.id`,
+  `${QK('WHERE')} p.id > ${QQ('?')}`,
+  `${QK('ORDER BY')} p.id`,
+  `${QK('LIMIT')} ${QQ('?')}  ${QC('-- bound page size')}`,
 ].join('\n');
 
 // ---- Dynamic query ----
 
 const CODE_DYNAMIC = [
-  `${K('var')} predicate: ${T('PredicateBuilder')}&lt;${T('Pet')}, *, *&gt; = ${T('Pet_')}.owner.city.id ${F('eq')} filter.cityId`,
-  `${K('if')} (filter.byDate) predicate = predicate ${K('and')} (${T('Pet_')}.birthDate ${F('greaterEq')} filter.minBirthDate)`,
-  `${K('if')} (filter.byType) predicate = predicate ${K('and')} (${T('Pet_')}.type ${F('eq')} ${F('refById')}&lt;${T('PetType')}&gt;(filter.typeId))`,
-  `${K('return')} pets.${F('select')}&lt;${T('PetRow')}, _, _&gt; { ${S('"${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"')} }`,
-  `    .${F('where')}(predicate)`,
-  `    .resultList`,
+  `${K('var')} query = pets.${F('select')}(${T('PetRow')}::${K('class')}) { ${S('"${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"')} }`,
+  `    .${F('where')}(${T('Pet_')}.owner.city.id ${F('eq')} filter.cityId)`,
+  `${K('if')} (filter.byDate) query = query.${F('where')}(${T('Pet_')}.birthDate ${F('greaterEq')} filter.minBirthDate)`,
+  `${K('if')} (filter.byType) query = query.${F('where')}(${T('Pet_')}.type.id ${F('eq')} filter.typeId)`,
+  `${K('return')} query.resultList`,
 ].join('\n');
 const SQL_DYNAMIC = [
   `${QK('SELECT')} p.name, o.last_name, c.name`,
@@ -1060,28 +1093,25 @@ const CODE_DYNAMIC_JOOQ = [
   `        .${F('fetch')}(${T('Records')}.${F('mapping')}(${T('PetRow')}::new));`,
 ].join('\n');
 const CODE_DYNAMIC_EXPOSED = [
-  `(${T('Pets')} ${F('innerJoin')} ${T('Owners')} ${F('innerJoin')} ${T('Cities')})`,
+  `${K('val')} query = (${T('Pets')} ${F('innerJoin')} ${T('Owners')} ${F('innerJoin')} ${T('Cities')})`,
   `    .${F('select')}(${T('Pets')}.name, ${T('Owners')}.lastName, ${T('Cities')}.name)`,
-  `    .${F('where')} {`,
-  `        ${K('var')} condition: ${T('Op')}&lt;${T('Boolean')}&gt; = ${T('Owners')}.cityId ${F('eq')} filter.cityId`,
-  `        ${K('if')} (filter.byDate) condition = condition ${K('and')} (${T('Pets')}.birthDate ${F('greaterEq')} filter.minBirthDate)`,
-  `        ${K('if')} (filter.byType) condition = condition ${K('and')} (${T('Pets')}.typeId ${F('eq')} filter.typeId)`,
-  `        condition`,
-  `    }`,
-  `    .${F('map')} { ${T('PetRow')}(it[${T('Pets')}.name], it[${T('Owners')}.lastName], it[${T('Cities')}.name]) }`,
+  `    .where { ${T('Owners')}.cityId ${F('eq')} filter.cityId }`,
+  `${K('if')} (filter.byDate) query.${F('andWhere')} { ${T('Pets')}.birthDate ${F('greaterEq')} filter.minBirthDate }`,
+  `${K('if')} (filter.byType) query.${F('andWhere')} { ${T('Pets')}.typeId ${F('eq')} filter.typeId }`,
+  `query.${F('map')} { ${T('PetRow')}(it[${T('Pets')}.name], it[${T('Owners')}.lastName], it[${T('Cities')}.name]) }`,
 ].join('\n');
 const CODE_DYNAMIC_EXPOSED_DAO = [
   `${C('// The DAO layer drops to the DSL for flat projections, as DAO applications do;')}`,
-  `${C('// the implementation matches Exposed with EntityID-wrapped key comparisons.')}`,
+  `${C('// the implementation is the one of Exposed.')}`,
 ].join('\n');
 const CODE_DYNAMIC_KTORM = [
-  `${K('val')} conditions = ${T('ArrayList')}&lt;${T('ColumnDeclaring')}&lt;${T('Boolean')}&gt;&gt;()`,
-  `conditions += ${T('Owners')}.cityId ${F('eq')} filter.cityId`,
-  `${K('if')} (filter.byDate) conditions += ${T('Pets')}.birthDate ${F('greaterEq')} filter.minBirthDate`,
-  `${K('if')} (filter.byType) conditions += ${T('Pets')}.typeId ${F('eq')} filter.typeId`,
   `database.${F('from')}(${T('Pets')}).${F('innerJoin')}(${T('Owners')}, on = …).${F('innerJoin')}(${T('Cities')}, on = …)`,
   `    .${F('select')}(${T('Pets')}.name, ${T('Owners')}.lastName, ${T('Cities')}.name)`,
-  `    .${F('where')} { conditions.${F('reduce')} { a, b -> a ${K('and')} b } }`,
+  `    .${F('whereWithConditions')} {`,
+  `        it += ${T('Owners')}.cityId ${F('eq')} filter.cityId`,
+  `        ${K('if')} (filter.byDate) it += ${T('Pets')}.birthDate ${F('greaterEq')} filter.minBirthDate`,
+  `        ${K('if')} (filter.byType) it += ${T('Pets')}.typeId ${F('eq')} filter.typeId`,
+  `    }`,
   `    .${F('map')} { ${T('PetRow')}(it[${T('Pets')}.name]!!, it[${T('Owners')}.lastName]!!, it[${T('Cities')}.name]!!) }`,
 ].join('\n');
 const CODE_DYNAMIC_JIMMER = [
@@ -1097,7 +1127,7 @@ const CODE_DYNAMIC_JIMMER = [
 // ---- Create then amend ----
 
 const CODE_MULTI = [
-  `${K('return')} ${F('transaction')} {`,
+  `${K('return')} ${F('transactionBlocking')} {`,
   `    ${K('val')} visit = ${T('Visit')}(pet = ${F('refById')}&lt;${T('Pet')}&gt;(petId), visitDate = date, description = text)`,
   `    ${K('val')} id = visits.${F('insertAndFetchId')}(visit)`,
   `    visits.${F('update')}(visit.${F('copy')}(id = id, description = ${S('"${visit.description} (rechecked)"')}))`,
@@ -1179,11 +1209,15 @@ const CODE_MULTI_KTORM = [
   `visit.${F('flushChanges')}()`,
 ].join('\n');
 const CODE_MULTI_JIMMER = [
-  `${T('Visit')} saved = sqlClient.${F('getEntities')}().${F('saveCommand')}(visit)`,
-  `        .${F('setMode')}(${T('SaveMode')}.INSERT_ONLY).${F('execute')}(connection).${F('getModifiedEntity')}();`,
-  `${T('Visit')} updated = ${T('VisitDraft')}.$.${F('produce')}(saved,`,
-  `        draft -> draft.${F('setDescription')}(saved.${F('description')}() + ${S('" (rechecked)"')}));`,
-  `sqlClient.${F('getEntities')}().${F('saveCommand')}(updated).${F('setMode')}(${T('SaveMode')}.UPDATE_ONLY).${F('execute')}(connection);`,
+  `${K('return')} sqlClient.${F('transaction')}(() -> {`,
+  `    ${T('Visit')} saved = sqlClient.${F('saveCommand')}(visit)`,
+  `        .${F('setMode')}(${T('SaveMode')}.INSERT_ONLY).${F('execute')}().${F('getModifiedEntity')}();`,
+  `    sqlClient.${F('saveCommand')}(${T('Immutables')}.${F('createVisit')}(draft -> {`,
+  `        draft.${F('setId')}(saved.${F('id')}());`,
+  `        draft.${F('setDescription')}(saved.${F('description')}() + ${S('" (rechecked)"')});`,
+  `    })).${F('setMode')}(${T('SaveMode')}.UPDATE_ONLY).${F('execute')}();`,
+  `    ${K('return')} saved.${F('id')}();`,
+  `});`,
 ].join('\n');
 
 // ---- Graph insert ----
@@ -1197,7 +1231,7 @@ const CODE_GINSERT = [
   `}`,
   `${C('// Only the visits are passed: the write set discovers the unsaved pets and owners through the')}`,
   `${C('// refs, writes one multi-row statement per type per dependency level and propagates the keys.')}`,
-  `${K('return')} ${F('transaction')} { orm.${F('writeSet')}().${F('insertAndFetchIds')}(visits) }`,
+  `${K('return')} ${F('transactionBlocking')} { orm.${F('writeSet')}().${F('insertAndFetchIds')}(visits) }`,
 ].join('\n');
 const SQL_GINSERT = [
   `${QK('INSERT INTO')} owner (first_name, last_name, address, telephone, city_id)`,
@@ -1231,21 +1265,21 @@ const SQL_GINSERT_HIBERNATE = [
   `${QC('-- ORDER_INSERTS: owners, then pets, then visits')}`,
 ].join('\n');
 const CODE_GINSERT_JOOQ = [
-  `${K('var')} ownerInsert = c.${F('insertInto')}(${T('OWNER')}, ${T('OWNER')}.FIRST_NAME, …);`,
-  `${K('for')} (${K('var')} g : graphs) ownerInsert = ownerInsert.${F('values')}(…);`,
-  `${T('List')}&lt;${T('Long')}&gt; ownerIds = ownerInsert.${F('returning')}(${T('OWNER')}.ID).${F('fetch')}().${F('map')}(r -> r.${F('get')}(${T('OWNER')}.ID));`,
+  `${T('List')}&lt;${T('Long')}&gt; ownerIds = c.${F('insertInto')}(${T('OWNER')}, ${T('OWNER')}.FIRST_NAME, …)`,
+  `        .${F('valuesOfRows')}(graphs.${F('stream')}().${F('map')}(g -> ${F('row')}(…)).${F('toList')}())`,
+  `        .${F('returning')}(${T('OWNER')}.ID).${F('fetch')}(${T('OWNER')}.ID);`,
   `${C('// same shape for pets (threading ownerIds) and visits (threading petIds):')}`,
   `${C('// three multi-row INSERT … RETURNING statements, ordered by the caller')}`,
 ].join('\n');
 const CODE_GINSERT_EXPOSED = [
-  `${K('val')} ownerIds = ${T('Owners')}.${F('batchInsert')}(graphs, shouldReturnGeneratedValues = ${K('true')}) { g ->`,
+  `${K('val')} ownerIds = ${T('Owners')}.${F('batchInsert')}(graphs, useMultiRowValues = ${K('true')}) { g ->`,
   `    ${K('this')}[${T('Owners')}.firstName] = …; ${K('this')}[${T('Owners')}.cityId] = g.cityId`,
   `}.${F('map')} { it[${T('Owners')}.id] }`,
   `${C('// same shape for pets (threading ownerIds) and visits (threading petIds)')}`,
 ].join('\n');
 const CODE_GINSERT_EXPOSED_DAO = [
-  `${C('// Identical to Exposed: three batchInsert calls with generated values returned,')}`,
-  `${C('// with EntityID-wrapped keys threaded between the levels.')}`,
+  `${C('// Identical to Exposed: three batchInsert calls,')}`,
+  `${C('// with the generated keys threaded between the levels.')}`,
 ].join('\n');
 const CODE_GINSERT_KTORM = [
   `${C('// bulkInsertReturning (ktorm-support-postgresql): one multi-row INSERT … RETURNING per level.')}`,
@@ -1254,21 +1288,22 @@ const CODE_GINSERT_KTORM = [
   `}`,
   `${C('// same shape for pets (threading ownerIds) and visits (threading petIds)')}`,
 ].join('\n');
-const SQL_GINSERT_EXPOSED = [
-  `${QK('INSERT INTO')} owner (…) ${QK('VALUES')} (${QQ('?')}, …) ${QK('RETURNING')} *  ${QC('-- one row per statement,')}`,
-  `${QK('INSERT INTO')} pet (…) ${QK('VALUES')} (${QQ('?')}, …) ${QK('RETURNING')} *  ${QC('-- one JDBC batch of 20 per level')}`,
-  `${QK('INSERT INTO')} visit (…) ${QK('VALUES')} (${QQ('?')}, …) ${QK('RETURNING')} *`,
-].join('\n');
 const SQL_GINSERT_JIMMER = [
   `${QK('INSERT INTO')} owner (…) ${QK('VALUES')} (${QQ('?')}, …) ${QK('RETURNING')} id  ${QC('-- one row per statement,')}`,
   `${QK('INSERT INTO')} pet (…) ${QK('VALUES')} (${QQ('?')}, …) ${QK('RETURNING')} id  ${QC('-- one JDBC batch of 20 per level')}`,
   `${QK('INSERT INTO')} visit (…) ${QK('VALUES')} (${QQ('?')}, …) ${QK('RETURNING')} id`,
 ].join('\n');
 const CODE_GINSERT_JIMMER = [
-  `${T('List')}&lt;${T('Long')}&gt; ownerIds = ${F('saveEntitiesReturningIds')}(connection, ownerDrafts, ${T('Owner')}::id);`,
-  `${T('List')}&lt;${T('Long')}&gt; petIds   = ${F('saveEntitiesReturningIds')}(connection, petDrafts, ${T('Pet')}::id);  ${C('// threads ownerIds')}`,
-  `${T('List')}&lt;${T('Long')}&gt; visitIds = ${F('saveEntitiesReturningIds')}(connection, visitDrafts, ${T('Visit')}::id);`,
-  `${C('// three saveEntities commands, each level threading the previous ids')}`,
+  `${K('for')} (${K('var')} g : graphs) {`,
+  `    ${T('Owner')} owner = ${T('Immutables')}.${F('createOwner')}(draft -> { …; draft.${F('setCity')}(${F('makeIdOnly')}(${T('City')}.${K('class')}, g.${F('cityId')}())); });`,
+  `    ${T('Pet')} pet = ${T('Immutables')}.${F('createPet')}(draft -> { …; draft.${F('setOwner')}(owner); });`,
+  `    visits.${F('add')}(${T('Immutables')}.${F('createVisit')}(draft -> { draft.${F('setPet')}(pet); … }));`,
+  `}`,
+  `${C('// one save command: the unsaved owners and pets are written first, one batch per type')}`,
+  `sqlClient.${F('saveEntitiesCommand')}(visits)`,
+  `    .${F('setMode')}(${T('SaveMode')}.INSERT_ONLY)`,
+  `    .${F('setAssociatedModeAll')}(${T('AssociatedSaveMode')}.APPEND)`,
+  `    .${F('execute')}();`,
 ].join('\n');
 
 // ---- Relative line chart: every workload as a multiple of the JDBC baseline. Storm carries the
@@ -1564,14 +1599,14 @@ ${navHtml('benchmarks')}
 
 <div class="pagehero">
   <h1>Concise <span class="ol">by design.</span><br><span class="grad">Fast <span class="ol">by default.</span></span></h1>
-  <p class="dek">Across this reproducible latency suite Storm takes five of twelve workloads outright, with no framework inside 3%. It is in the leading group on ten and top three on all twelve, a consistency no other framework matches. Its clearest margins are on the mapping-heavy joins.</p>
+  <p class="dek">Across twelve workloads Storm runs 11% behind hand-written JDBC on average. The next closest framework runs 24% behind. Storm also needs the fewest lines of code for the same work.</p>
   <p class="dek">Eight implementations run against the same database with identical schema, data, and transaction boundaries. Every result includes a real TCP round trip, and the source behind every number is open for inspection.</p>
-  <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.14.1 · measured 2026-09-13</p>
+  <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.17.0 · measured 2026-12-24</p>
 
   <div class="bm-stats">
-    <div class="bm-stat"><b>5 <span class="ol">of 12</span></b><span>workloads where Storm is fastest, with no framework within 3%.</span></div>
-    <div class="bm-stat"><b>10 <span class="ol">of 12</span></b><span>workloads where Storm is within 3% of the fastest.</span></div>
-    <div class="bm-stat"><b><span class="ol">Only</span> one</b><span>framework in the top three on every workload. The next most consistent manages four, and Storm's worst placing across the suite is third.</span></div>
+    <div class="bm-stat"><b>11%</b><span>average time over hand-written JDBC across the twelve workloads. The next closest framework averages 24%.</span></div>
+    <div class="bm-stat"><b>35%</b><span>over hand-written JDBC on Storm's most expensive workload. Every other framework has a workload that costs 89% or more.</span></div>
+    <div class="bm-stat"><b>111 <span class="ol">lines</span></b><span>of query code for all twelve workloads, the fewest of the eight implementations. The next needs 125.</span></div>
   </div>
   ${stormFieldHtml('benchmarks')}
 </div>
@@ -1581,13 +1616,13 @@ ${navHtml('benchmarks')}
   <p>The workloads cover common data-access paths: point reads, joined entity hydration, projections, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates and one-to-many object graphs.</p>
   <p>Eight implementations, one database, one discipline: same schema, same data, same transaction boundaries, every score a real network round trip away from PostgreSQL. The chart plots every workload as a multiple of the hand-written JDBC baseline, so each line traces a framework's overhead across the twelve workloads. The chart opens with the primary key lookup and then orders the workloads by how far the field spreads from JDBC, keeping the three join sizes together, so overhead grows to the right and a flat line means the framework does not follow. Lower is faster; the dashed line is JDBC itself.</p>
   ${lineChartHtml()}
-  <p class="bm-matrix-read">The field falls into three groups. Storm is alone at the front on five workloads, with no framework within 3%: the primary-key lookup, keyset pagination, the batch insert, and the hundred- and thousand-row joins. On five more it is level with the leaders, inside a band narrower than the run-to-run noise: the projection, the dynamic query, the single-row update, the create-then-amend transaction and the graph insert. Two go elsewhere. jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, 36% ahead, and Jimmer edges the ten-row join by 3.2%, just outside the band.</p>
+  <p class="bm-matrix-read">Storm is fastest on the primary-key lookup and on keyset pagination. Two workloads clearly go elsewhere. jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, and Storm needs 33% more time there. Jimmer takes the thousand-row join, where Storm needs 12% more. On most other workloads the front is close: the fastest frameworks are a few percent apart, and their order can change from one run to the next.</p>
 
-  <p class="bm-matrix-read">The consistency is the part no other framework matches: Storm is in the top three on all twelve workloads and its worst placing anywhere in the suite is third. The next most consistent framework reaches the top three on four, and every other one drops to fifth or lower somewhere, four of them to eighth. Four frameworks come first somewhere (jOOQ on the object graph, Jimmer on the ten-row join, Hibernate on the dynamic query, Ktorm on the graph insert), and only the first two by more than the 3% band. A framework that is quick on the workloads it likes and mid-field on the rest is a different proposition from one with no weak workload at all.</p>
+  <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the thousand-row join, costs 35% over hand-written JDBC. Every other framework has at least one workload that costs 89% or more, and for five of the six it is close to double or above.</p>
 
-  <p class="bm-matrix-read">Hydration is where the field spreads furthest: on the thousand-row join Storm's overhead over hand-written JDBC is 47% smaller than the closest framework's, and the rest of the field pays between 1.9x and 6.1x it.</p>
+  <p class="bm-matrix-read">Hydration is where the field spreads furthest. On the thousand-row join Jimmer runs 21% behind hand-written JDBC and Storm 35%. The other frameworks are between 57% and 185% behind.</p>
 
-  <p class="bm-matrix-read">Storm's write advantage is a volume story: the batch and graph inserts run 1.3 to 1.5x faster than Hibernate, while all four writes sit in the leading group, none of them more than 1.3% off the front.</p>
+  <p class="bm-matrix-read">On the writes the largest differences are in volume: Hibernate needs 1.7x as long as Storm for the batch insert and 1.5x as long for the graph insert.</p>
 
   <details class="bm-details">
     <summary>Per-workload charts: each framework's distance to the fastest, fork range on hover</summary>
@@ -1608,7 +1643,9 @@ ${charts}
       <tr><td>Hibernate</td><td><code>@DynamicUpdate</code> on the owner entity</td><td>Writes only the changed column.</td></tr>
       <tr><td>Hibernate</td><td>HQL <code>limit 20</code>, a literal</td><td>PostgreSQL caches the generic plan for the keyset join instead of replanning it on every call.</td></tr>
       <tr><td>jOOQ</td><td><code>limit(inline(20))</code></td><td>The same plan-cache effect on the keyset query.</td></tr>
+      <tr><td>Exposed</td><td><code>batchInsert(…, useMultiRowValues&nbsp;=&nbsp;true)</code></td><td>One multi-row <code>INSERT … RETURNING</code> per batch; the default sends one statement per row in a JDBC batch.</td></tr>
       <tr><td>Ktorm</td><td><code>bulkInsertReturning</code> from <code>ktorm-support-postgresql</code></td><td>One multi-row <code>INSERT … RETURNING</code> per batch; core Ktorm would retrieve keys row by row.</td></tr>
+      <tr><td>Jimmer</td><td><code>ReferenceFetchType.JOIN_ALWAYS</code> on the owner and city of a fetcher</td><td>The references come with the main query; the default loads each with a separate batched query.</td></tr>
       <tr><td>Jimmer</td><td><code>setConstraintViolationTranslatable(false)</code></td><td>Removes the SAVEPOINT / RELEASE pair around each save command; constraint violations surface as raw exceptions, which these workloads never read.</td></tr>
     </tbody>
   </table></div>
@@ -1620,10 +1657,9 @@ ${charts}
     <div class="bm-scroll"><table class="bm-facts">
     <thead><tr><th>Where</th><th>Difference</th><th>In the numbers</th></tr></thead>
     <tbody>
-      <tr><td>Create then amend</td><td>Storm, Hibernate and Jimmer write the full row, since Visit declares no field-level change tracking; the change-tracking libraries write only the amended column.</td><td>Same statement count, wider UPDATE.</td></tr>
-      <tr><td>Update, Jimmer</td><td>The save writes every loaded column of the draft, not a change delta; the value change is still only the telephone.</td><td>Wider UPDATE than the others' single column.</td></tr>
+      <tr><td>Create then amend</td><td>Storm and Hibernate write the full row, since Visit declares no field-level change tracking; the others write only the amended column.</td><td>Same statement count, wider UPDATE.</td></tr>
       <tr><td>Keyset, Ktorm</td><td><code>take(n)</code> has no literal form, so the page size stays a bind parameter.</td><td>PostgreSQL replans the three-table join on every call, a planning pass the literal-limit implementations skip.</td></tr>
-      <tr><td>Joins and keyset, Jimmer and Exposed&nbsp;DAO</td><td>Fetcher and eager-loading models load associations in follow-up batched queries.</td><td>Extra round trips by design; query counts are listed with each workload.</td></tr>
+      <tr><td>Joins and keyset, Exposed&nbsp;DAO</td><td>Its eager loading fetches associations in follow-up batched queries.</td><td>Extra round trips by design; query counts are listed with each workload.</td></tr>
       <tr><td>Batch insert, Hibernate</td><td>Ids are allocated client-side from the pooled sequence; no keys are requested from the driver.</td><td>About two <code>nextval</code> calls per hundred rows; the rows go out as one JDBC batch of single-row statements.</td></tr>
     </tbody>
   </table></div>
@@ -1646,6 +1682,7 @@ ${charts}
     others: [
       {label: 'JDBC', file: 'Models.java', tag: 'Java', code: CODE_MODEL_JDBC, selected: true},
       {label: 'Hibernate', file: 'Entities.java', tag: 'Java', code: CODE_MODEL_HIBERNATE},
+      {label: 'Hibernate with Lombok', file: 'Entities.java', tag: 'Java', code: CODE_MODEL_HIBERNATE_LOMBOK},
       {label: 'jOOQ', file: 'Models.java', tag: 'Java', code: CODE_MODEL_JOOQ},
       {label: 'Exposed', file: 'Tables.kt', tag: 'Kotlin', code: CODE_MODEL_EXPOSED},
       {label: 'Exposed DAO', file: 'Entities.kt', tag: 'Kotlin', code: CODE_MODEL_EXPOSED_DAO},
@@ -1695,7 +1732,7 @@ ${charts}
     desc: `One transaction, two dependent statements: insert a visit, then amend it using the generated key. Storm returns the key from the insert and updates a <code>copy</code> of the immutable record; the entity libraries amend a managed instance and let change tracking write it.`,
     storm: CODE_MULTI,
     sql: SQL_MULTI,
-    sqlExtras: [['JDBC', SQL_MULTI_AMEND], ['Hibernate', SQL_MULTI_HIBERNATE], ['jOOQ', SQL_MULTI_AMEND], ['Exposed', SQL_MULTI_AMEND], ['Exposed DAO', SQL_MULTI_AMEND], ['Ktorm', SQL_MULTI_AMEND]],
+    sqlExtras: [['JDBC', SQL_MULTI_AMEND], ['Hibernate', SQL_MULTI_HIBERNATE], ['jOOQ', SQL_MULTI_AMEND], ['Exposed', SQL_MULTI_AMEND], ['Exposed DAO', SQL_MULTI_AMEND], ['Ktorm', SQL_MULTI_AMEND], ['Jimmer', SQL_MULTI_AMEND]],
     others: [
       {label: 'JDBC', tag: 'Java', code: CODE_MULTI_JDBC, selected: true},
       {label: 'Hibernate', tag: 'Java', code: CODE_MULTI_HIBERNATE},
@@ -1713,7 +1750,6 @@ ${charts}
     desc: `Storm's regular <code>Owner</code> is an aggregate: reading one loads its city through a join. Every other library declares that association lazy and reads the owner row alone, so to keep the read side of this workload identical for everyone, the benchmark uses a dedicated shape of the same table where city stays a lazy <code>Ref</code>. That shape is one record; declaring it is Storm's equivalent of the <code>FetchType.LAZY</code> the others put on their entities, and its ten lines are counted against Storm in the Queries LOC table above. On the write side, <code>@DynamicUpdate(FIELD)</code> writes only the column that changed. Entities are immutable; an update is a <code>copy</code>.`,
     storm: CODE_UPDATE,
     sql: SQL_UPDATE,
-    sqlExtras: [['Jimmer', SQL_UPDATE_JIMMER]],
     others: [
       {label: 'JDBC', tag: 'Java', code: CODE_UPDATE_JDBC, selected: true},
       {label: 'Hibernate', tag: 'Java', code: CODE_UPDATE_HIBERNATE},
@@ -1728,7 +1764,7 @@ ${charts}
   ${codeBlock({
     title: 'Dynamic query',
     file: 'dynamic',
-    desc: `A filtered search assembled at runtime from optional predicates. Storm composes type-safe predicates with <code>and</code> and keeps the projection a flat row type. JDBC and Hibernate grow the query string; jOOQ, Exposed, Ktorm and Jimmer compose typed conditions of their own. The SQL carries only the predicates that are active.`,
+    desc: `A filtered search assembled at runtime from optional predicates. Storm adds a type-safe <code>where</code> per filter and keeps the projection a flat row type. JDBC and Hibernate grow the query string; jOOQ, Exposed, Ktorm and Jimmer compose typed conditions of their own. The SQL carries only the predicates that are active.`,
     storm: CODE_DYNAMIC,
     sql: SQL_DYNAMIC,
     others: [
@@ -1745,7 +1781,7 @@ ${charts}
   ${codeBlock({
     title: 'Graph insert',
     file: 'graphInsert',
-    desc: `Twenty owner-to-pet-to-visit graphs written in one transaction, generated keys propagated from parent to child. Storm receives only the visits: the write set discovers the unsaved pets and owners through the refs, orders the dependency levels and writes one multi-row statement per type. The workload returns the generated visit ids, the contract of a create endpoint. Every other implementation except Hibernate orders the levels itself.`,
+    desc: `Twenty owner-to-pet-to-visit graphs written in one transaction, generated keys propagated from parent to child. Storm receives only the visits: the write set discovers the unsaved pets and owners through the refs, orders the dependency levels and writes one multi-row statement per type. The workload returns the generated visit ids, the contract of a create endpoint. Hibernate and Jimmer order the levels too; in the other implementations the caller does.`,
     storm: CODE_GINSERT,
     sql: SQL_GINSERT,
     others: [
@@ -1757,13 +1793,13 @@ ${charts}
       {label: 'Ktorm', tag: 'Kotlin', code: CODE_GINSERT_KTORM},
       {label: 'Jimmer', tag: 'Java', code: CODE_GINSERT_JIMMER},
     ],
-    sqlExtras: [['Hibernate', SQL_GINSERT_HIBERNATE], ['Exposed', SQL_GINSERT_EXPOSED], ['Exposed DAO', SQL_GINSERT_EXPOSED], ['Jimmer', SQL_GINSERT_JIMMER]],
+    sqlExtras: [['Hibernate', SQL_GINSERT_HIBERNATE], ['Jimmer', SQL_GINSERT_JIMMER]],
   })}
 
   ${codeBlock({
     title: 'Object graph',
     file: 'objectGraph',
-    desc: `Load the owners of a city, each with their list of pets. Storm, JDBC, Exposed and Ktorm run one three-table join and group the rows during hydration; in Storm, repeated owners deduplicate to the same instance, so grouping is an identity operation rather than a hash of every field. jOOQ nests the pets server-side with <code>MULTISET</code>, Hibernate collapses its <code>join fetch</code> cartesian with <code>distinct</code>, and Exposed DAO and Jimmer load the pets in a follow-up batched query.`,
+    desc: `Load the owners of a city, each with their list of pets. Storm, JDBC, Exposed and Ktorm run one three-table join and group the rows during hydration; in Storm, repeated owners deduplicate to the same instance, so grouping is an identity operation rather than a hash of every field. jOOQ nests the pets server-side with <code>MULTISET</code>, Hibernate returns each owner of its <code>join fetch</code> once, and Exposed DAO and Jimmer load the pets in a follow-up batched query.`,
     storm: CODE_GRAPH_STORM,
     sql: SQL_GRAPH,
     sqlExtras: [['Hibernate', SQL_GRAPH_HIBERNATE], ['jOOQ', SQL_GRAPH_JOOQ], ['Exposed DAO', SQL_GRAPH_EXPOSED_DAO], ['Ktorm', SQL_GRAPH_KTORM], ['Jimmer', SQL_GRAPH_JIMMER]],
@@ -1781,10 +1817,10 @@ ${charts}
   ${codeBlock({
     title: 'Batch insert',
     file: 'batchInsert',
-    desc: `Insert one hundred visits in a transaction and return their generated keys. Storm emits a single multi-row <code>INSERT</code> carrying all hundred rows and reads the keys from its <code>RETURNING</code> clause; jOOQ builds the same statement from a hundred <code>values()</code> tuples, and Ktorm matches it through <code>bulkInsertReturning</code> from its PostgreSQL support module. Exposed, Exposed DAO and Jimmer read the keys back from a JDBC batch of single-row statements, and Hibernate assigns its ids client-side from the pooled sequence and batches the same way, asking for no keys back.`,
+    desc: `Insert one hundred visits in a transaction and return their generated keys. Storm emits a single multi-row <code>INSERT</code> carrying all hundred rows and reads the keys from its <code>RETURNING</code> clause; jOOQ builds the same statement with <code>valuesOfRows</code>, Exposed with the <code>useMultiRowValues</code> option of <code>batchInsert</code>, and Ktorm with <code>bulkInsertReturning</code> from its PostgreSQL support module. Exposed DAO and Jimmer read the keys back from a JDBC batch of single-row statements, and Hibernate assigns its ids client-side from the pooled sequence and batches the same way, asking for no keys back.`,
     storm: CODE_BATCH,
     sql: SQL_BATCH,
-    sqlExtras: [['Hibernate', SQL_BATCH_HIBERNATE], ['Exposed', SQL_BATCH_EXPOSED], ['Exposed DAO', SQL_BATCH_EXPOSED], ['Jimmer', SQL_BATCH_JIMMER]],
+    sqlExtras: [['Hibernate', SQL_BATCH_HIBERNATE], ['Exposed DAO', SQL_BATCH_EXPOSED_DAO], ['Jimmer', SQL_BATCH_JIMMER]],
     others: [
       {label: 'JDBC', tag: 'Java', code: CODE_BATCH_JDBC, selected: true},
       {label: 'Hibernate', tag: 'Java', code: CODE_BATCH_HIBERNATE},
@@ -1799,7 +1835,7 @@ ${charts}
   ${codeBlock({
     title: 'Keyset pagination',
     file: 'keyset',
-    desc: `One page of twenty rows through seek pagination: filter past the cursor, order by the key, stop after a page. Storm's <code>scroll</code> terminal fetches one extra row to detect whether a next page exists, and inlines the page size as a literal. That literal matters more than it looks: the execution plan is the same either way, but when the page size arrives as a bind parameter PostgreSQL never adopts a cached generic plan and replans the three-table join on every call, which costs about as much as executing it. Every implementation that can express a literal page size does: Storm and JDBC by construction, Exposed's <code>limit</code>, Hibernate's HQL <code>limit</code> clause, jOOQ's <code>DSL.inline</code>. Ktorm's <code>take</code> has no literal form and pays that planning pass, and the fetcher libraries load owner and city in follow-up batched queries, paying round trips instead.`,
+    desc: `One page of twenty rows through seek pagination: filter past the cursor, order by the key, stop after a page. Storm's <code>scroll</code> terminal fetches one extra row to detect whether a next page exists, and inlines the page size as a literal. That literal matters more than it looks: the execution plan is the same either way, but when the page size arrives as a bind parameter PostgreSQL never adopts a cached generic plan and replans the three-table join on every call, which costs about as much as executing it. Every implementation that can express a literal page size does: Storm and JDBC by construction, Exposed's <code>limit</code>, Hibernate's HQL <code>limit</code> clause, jOOQ's <code>DSL.inline</code>. Ktorm's <code>take</code> has no literal form and pays that planning pass, Jimmer's <code>limit</code> binds the page size too, and Exposed DAO loads owner and city in follow-up batched queries, paying round trips instead.`,
     storm: CODE_KEYSET,
     sql: SQL_KEYSET,
     others: [
@@ -1841,7 +1877,7 @@ ${charts}
 
   <p>Every rule below is enforced by the harness code, not just described here.</p>
   <ul>
-    <li><b>Real round trips.</b> One tuned PostgreSQL 17 container, reached over TCP. On the published runner the bare <code>SELECT 1</code> baseline measured about 102 µs, and every score includes it. That compresses relative differences; the mapping-heavy workloads are where library differences show.</li>
+    <li><b>Real round trips.</b> One tuned PostgreSQL 17 container, reached over TCP. On the published runner the bare <code>SELECT 1</code> baseline measured about 120 µs, and every score includes it. That compresses relative differences; the mapping-heavy workloads are where library differences show.</li>
     <li><b>JMH, properly.</b> Five forks, five 3-second measurement iterations after warmup, single thread: latency, not throughput. Each figure is the median of the five forks, with the fork range, fastest to slowest, in brackets alongside. The median is robust to a fork drawing an unlucky GC, scheduling or JIT profile, and does not reward implementations whose forks vary more; the raw per-fork data is committed with each run, so any other estimator can be recomputed from the same artifacts. Sanity checks run every workload once per trial and verify row counts before anything is timed.</li>
     <li><b>Same work for everyone.</b> Identical schema and data, identical transaction boundaries on writes, and update values derived from the value just read, so change-detecting libraries can never silently skip a write. On the update workload every implementation reads a lazy association shape and issues a single UPDATE.</li>
     <li><b>The fastest documented setup for everyone.</b> Each library runs the most performant solution its ecosystem documents: its own modules and configuration are allowed, the benchmark code stays within its API, and the JDBC driver and database run stock for everyone, so the suite measures the ORM rather than driver tuning. Every optimization must be documented, recommended by production guidance, and free of semantic penalty for its workload; best practice takes precedence over raw speed. Each application is tracked in <a href="#optimizations">the optimizations table</a>.</li>
@@ -1849,10 +1885,10 @@ ${charts}
     <li><b>Rows are the unit of comparison.</b> Libraries within one chart ran in the same session under the same conditions. Comparing across charts, or treating values as absolute costs, carries environment drift that comparing within a chart does not.</li>
   </ul>
 
-  <p>Versions: Storm 1.14.1, Hibernate 7.4.7, jOOQ 3.21.7, Exposed 1.5.0, Ktorm 4.2.1, Jimmer 0.11.7, PostgreSQL 17, JDK 21.</p>
+  <p>Versions: Storm 1.17.0, Hibernate 7.4.18, jOOQ 3.21.10, Exposed 1.6.2, Ktorm 4.2.1, Jimmer 0.12.6, PostgreSQL 17, JDK 21.</p>
 
   <h3>Reproducing these numbers</h3>
-  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 24.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts.</p>
+  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 26.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts.</p>
   <p>To reproduce: fork the repository and dispatch the <code>benchmark</code> workflow, choosing the Storm ref to build, the runner label and the mode; a comparable dedicated runner class gives comparable stability. Or run the suite locally with JDK 21 and Docker: <code>scripts/run.sh</code> starts one tuned container and runs every module. Absolute numbers depend on the hardware; the comparison within a table is the point.</p>
   <div class="getit">
     ${clonebar('git clone https://github.com/storm-orm/storm-benchmarks.git')}

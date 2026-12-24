@@ -72,6 +72,13 @@ if (ExecutionEnvironment.canUseDOM) {
     store(button.dataset.lang);
     show();
   });
+  // The request to choose hangs below the header. It shows at the top of a page only, so that it does not
+  // cover the text once the visitor reads on.
+  const onScroll = () => {
+    document.documentElement.toggleAttribute('data-scrolled', window.scrollY > 24);
+  };
+  window.addEventListener('scroll', onScroll, {passive: true});
+  onScroll();
   // A tab chosen in the documentation changes the choice as well.
   window.addEventListener('storage', (event) => {
     if (event.key === KEY) {
