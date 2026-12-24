@@ -252,7 +252,7 @@ val roles: List<Role> = orm.entity(Role::class)
 <TabItem value="java" label="Java">
 
 ```java
-record UserRolePk(int userId, int roleId) {}
+record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
                 @FK @Persist(insertable = false, updatable = false) User user,
@@ -349,7 +349,7 @@ data class AuditLog(
 
 ```java
 // Entity with composite PK
-record UserRolePk(int userId, int roleId) {}
+record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk pk,
                 @FK User user,

@@ -226,7 +226,7 @@ data class UserRole(
 <TabItem value="java" label="Java">
 
 ```java
-record UserRolePk(int userId, int roleId) {}
+record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
                 @FK User user,

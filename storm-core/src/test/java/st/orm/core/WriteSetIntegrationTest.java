@@ -3,8 +3,10 @@ package st.orm.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.GenerationStrategy.NONE;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -38,6 +40,7 @@ import st.orm.core.model.PetOwnerRef_;
 import st.orm.core.model.PetType;
 import st.orm.core.model.PetType_;
 import st.orm.core.model.Pet_;
+import st.orm.core.model.Specialty;
 import st.orm.core.model.Specialty_;
 import st.orm.core.model.Vet;
 import st.orm.core.model.VetSpecialty;
@@ -306,6 +309,35 @@ public class WriteSetIntegrationTest {
         var junction = orm.entity(VetSpecialty.class).findById(new VetSpecialtyPK(insertedVets.getFirst().id(), 1));
         assertTrue(junction.isPresent());
         assertEquals("radiology", junction.get().specialty().name());
+    }
+
+    public record VetSpecialtyLinkPk(Integer vetId, Integer specialtyId) {}
+
+    @DbTable("vet_specialty")
+    public record VetSpecialtyLink(
+            @PK(generation = NONE) VetSpecialtyLinkPk id,
+            @FK @Persist(insertable = false, updatable = false) Vet vet,
+            @FK @Persist(insertable = false, updatable = false) Specialty specialty) implements Entity<VetSpecialtyLinkPk> {
+
+        public VetSpecialtyLink(Vet vet, Specialty specialty) {
+            this(new VetSpecialtyLinkPk(vet.id(), specialty.id()), vet, specialty);
+        }
+    }
+
+    @Test
+    public void testInsertJunctionWithKeyDerivedFromUnsavedParent() {
+        var orm = orm();
+        // The builder leaves the id of the unsaved vet null, and the constructor of the junction copies it into the key.
+        var vet = Vet_.builder().firstName("Unsaved").lastName("LinkedVet").build();
+        var link = new VetSpecialtyLink(vet, Specialty_.builder().id(1).name("radiology").build());
+        assertNull(link.id().vetId());
+        orm.writeSet().insert(List.of(link));
+        var insertedVets = orm.entity(Vet.class).select().getResultList().stream()
+                .filter(candidate -> "LinkedVet".equals(candidate.lastName()))
+                .toList();
+        assertEquals(1, insertedVets.size());
+        assertTrue(orm.entity(VetSpecialty.class)
+                .findById(new VetSpecialtyPK(insertedVets.getFirst().id(), 1)).isPresent());
     }
 
     @Test
