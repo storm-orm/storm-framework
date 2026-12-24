@@ -16,17 +16,19 @@
 package st.orm.core.spi;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.concurrent.atomic.AtomicReferenceFieldUpdater.newUpdater;
 
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Entity;
 import st.orm.Ref;
 import st.orm.core.repository.EntityRepository;
-import st.orm.core.template.impl.LazySupplier;
 
 /**
- * Base implementation for the attached {@link Ref} implementations: holds the record type, the primary key and
- * the lazy supplier the record is fetched through. Identity semantics are left to the subclasses, which differ
+ * Base implementation for the attached {@link Ref} implementations: holds the record type, the primary key, the
+ * record once it is fetched and the factory it is fetched through. Refs are created per row, so a ref holds these
+ * itself rather than through a supplier object. Identity semantics are left to the subclasses, which differ
  * in whether they cache a normalized row identity.
  *
  * @param <T> record type.
@@ -34,14 +36,22 @@ import st.orm.core.template.impl.LazySupplier;
  * @since 1.14
  */
 abstract class BaseRef<T extends Data, ID> implements Ref<T> {
-    private final LazySupplier<T> supplier;
+    @SuppressWarnings("rawtypes")
+    private static final AtomicReferenceFieldUpdater<BaseRef, Data> RECORD =
+            newUpdater(BaseRef.class, Data.class, "record");
+
+    private final RefFactoryImpl factory;
     private final Class<T> type;
     private final ID pk;
+    private volatile @Nullable T record;
 
-    BaseRef(LazySupplier<T> supplier, Class<T> type, ID pk) {
-        this.supplier = requireNonNull(supplier, "supplier");
+    BaseRef(RefFactoryImpl factory, Class<T> type, ID pk, @Nullable T record) {
+        this.factory = requireNonNull(factory, "factory");
         this.type = requireNonNull(type, "type");
         this.pk = requireNonNull(pk, "pk");
+        if (record != null) {    // A ref without its record, as a row creates, takes no volatile write.
+            this.record = record;
+        }
     }
 
     /**
@@ -63,7 +73,7 @@ abstract class BaseRef<T extends Data, ID> implements Ref<T> {
     @Nullable
     @Override
     public T getOrNull() {
-        return supplier.value().orElse(null);
+        return record;
     }
 
     /**
@@ -81,14 +91,19 @@ abstract class BaseRef<T extends Data, ID> implements Ref<T> {
 
     /**
      * Fetches the record from the database if the record has not been fetched yet. The record will be fetched at most
-     * once.
+     * once. Threads that fetch it at the same time may each query for it, and all return the same record.
      *
      * @return the fetched record.
      * @since 1.7
      */
     @Override
     public T fetchOrNull() {
-        return supplier.get();
+        T record = this.record;
+        if (record != null) {
+            return record;
+        }
+        T fetched = factory.fetch(type, pk);
+        return RECORD.compareAndSet(this, null, fetched) ? fetched : this.record;
     }
 
     /**

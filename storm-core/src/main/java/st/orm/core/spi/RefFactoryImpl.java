@@ -24,7 +24,6 @@ import st.orm.Entity;
 import st.orm.Ref;
 import st.orm.core.template.QueryBuilder;
 import st.orm.core.template.QueryTemplate;
-import st.orm.core.template.impl.LazySupplier;
 import st.orm.core.template.impl.ModelBuilder;
 import st.orm.core.template.impl.ORMTemplateImpl;
 import st.orm.core.template.impl.SqlInterceptorManager;
@@ -94,32 +93,9 @@ public final class RefFactoryImpl implements RefFactory {
      * @param <T> record type.
      * @param <ID> primary key type.
      */
-    @SuppressWarnings("unchecked")
     @Override
     public <T extends Data, ID> Ref<T> create(Class<T> type, ID pk) {
-        var supplier = new LazySupplier<>(() -> {
-            // Cache-first lookup for entities.
-            if (Entity.class.isAssignableFrom(type)) {
-                var context = transactionContext();
-                if (context != null) {
-                    var cache = (EntityCache<?, ID>) context
-                        .findEntityCache(RowIdentity.entityType((Class<? extends Entity<?>>) type));
-                    if (cache != null) {
-                        var cached = cache.get(pk);
-                        // The cache of a sealed entity holds every subtype; a row of another subtype is not a hit.
-                        if (cached.isPresent() && type.isInstance(cached.get())) {
-                            SqlInterceptorManager.notifyCacheHits(type, 1);
-                            return (T) cached.get();
-                        }
-                    }
-                }
-            }
-            return StatementOriginScope.resolvingReference(() -> ((QueryBuilder<T, T, ID>) template
-                    .selectFrom(type))
-                    .where(pk)
-                    .getSingleResult());
-        });
-        return create(supplier, type, pk);
+        return create(type, pk, null);
     }
 
     /**
@@ -135,25 +111,47 @@ public final class RefFactoryImpl implements RefFactory {
     @SuppressWarnings("unchecked")
     @Override
     public <T extends Data, ID> Ref<T> create(T record, ID pk) {
-        var type = (Class<T>) record.getClass();
-        var supplier = new LazySupplier<>(record);
-        return create(supplier, type, pk);
+        return create((Class<T>) record.getClass(), pk, record);
+    }
+
+    private <T extends Data, ID> Ref<T> create(Class<T> type, ID pk, @Nullable T record) {
+        return isOwnRowIdentity(pk)
+                ? new ScalarRefImpl<>(this, type, pk, record)
+                : new RefImpl<>(this, type, pk, record);
     }
 
     /**
-     * Creates a ref instance for the specified record {@code type} and {@code pk}. This method can be used to generate
-     * ref instances for entities, projections and regular records.
+     * Fetches the record of a ref this factory created: from the entity cache of the active transaction if it holds
+     * the record, from the database otherwise.
      *
      * @param type record type.
      * @param pk primary key.
-     * @return ref instance.
+     * @return the record.
      * @param <T> record type.
      * @param <ID> primary key type.
      */
-    private <T extends Data, ID> Ref<T> create(LazySupplier<T> supplier, Class<T> type, ID pk) {
-        return isOwnRowIdentity(pk)
-                ? new ScalarRefImpl<>(supplier, type, pk)
-                : new RefImpl<>(supplier, type, pk);
+    @SuppressWarnings("unchecked")
+    <T extends Data, ID> T fetch(Class<T> type, ID pk) {
+        // Cache-first lookup for entities.
+        if (Entity.class.isAssignableFrom(type)) {
+            var context = transactionContext();
+            if (context != null) {
+                var cache = (EntityCache<?, ID>) context
+                        .findEntityCache(RowIdentity.entityType((Class<? extends Entity<?>>) type));
+                if (cache != null) {
+                    var cached = cache.get(pk);
+                    // The cache of a sealed entity holds every subtype; a row of another subtype is not a hit.
+                    if (cached.isPresent() && type.isInstance(cached.get())) {
+                        SqlInterceptorManager.notifyCacheHits(type, 1);
+                        return (T) cached.get();
+                    }
+                }
+            }
+        }
+        return StatementOriginScope.resolvingReference(() -> ((QueryBuilder<T, T, ID>) template
+                .selectFrom(type))
+                .where(pk)
+                .getSingleResult());
     }
 
     /**
