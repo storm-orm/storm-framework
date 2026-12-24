@@ -662,7 +662,7 @@ public class RepositoryPreparedStatementIntegrationTest {
         var e = assertThrows(PersistenceException.class, () -> {
             var repository = ORMTemplate.of(dataSource).entity(VisitWithNullablePetRef.class);
             var visit = repository.getById(1);
-            repository.update(RepositoryPreparedStatementIntegrationTest_.VisitWithNullablePetRef_.builder(visit).pet(null).build());
+            repository.update(RepositoryPreparedStatementIntegrationTest_.VisitWithNullablePetRef_.builder(visit).pet((Pet) null).build());
         });
         assertInstanceOf(SQLIntegrityConstraintViolationException.class, e.getCause());
     }

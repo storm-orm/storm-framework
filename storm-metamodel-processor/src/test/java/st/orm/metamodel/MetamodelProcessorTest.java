@@ -774,6 +774,66 @@ class MetamodelProcessorTest {
             }
             """;
 
+    private static final String REFERENCE_BUILDER_MODEL = """
+            import jakarta.annotation.Nullable;
+            import st.orm.Entity;
+            import st.orm.GenerateMetamodel;
+            import st.orm.PK;
+            import st.orm.Projection;
+            import st.orm.Ref;
+
+            record Owner(@PK Long id, String name) implements Entity<Long> {}
+            record OwnerView(@PK Integer id, String name) implements Projection<Integer> {}
+            record Country(@PK(generation = st.orm.GenerationStrategy.NONE) String code) implements Entity<String> {}
+            record SlotKey(int day, int hour) {}
+            record Slot(@PK(generation = st.orm.GenerationStrategy.NONE) SlotKey id) implements Entity<SlotKey> {}
+
+            @GenerateMetamodel
+            record VisitRow(Ref<Owner> owner, @Nullable Ref<Owner> payer, Ref<Country> country, Ref<Slot> slot,
+                            Ref<OwnerView> view) {}
+
+            public class Usage {
+                private static VisitRow visit() {
+                    Long payer = 7L;
+                    return VisitRow_.builder().owner(7).payer(payer).country("NL").slot(new SlotKey(1, 9)).view(3).build();
+                }
+
+                public static String keys() {
+                    VisitRow visit = visit();
+                    return show(visit.owner()) + " " + show(visit.payer()) + " " + show(visit.country()) + " "
+                            + show(visit.slot()) + " " + show(visit.view());
+                }
+
+                public static String copy() {
+                    VisitRow copy = VisitRow_.builder(visit())
+                            .owner(Ref.of(Owner.class, 8L)).payer(new Owner(9L, "Betty")).build();
+                    return show(copy.owner()) + " " + show(copy.payer());
+                }
+
+                public static String clear() {
+                    Ref<Owner> noReference = null;
+                    Owner noEntity = null;
+                    Long noKey = null;
+                    return VisitRow_.builder(visit()).payer(noReference).build().payer() + " "
+                            + VisitRow_.builder(visit()).payer(noEntity).build().payer() + " "
+                            + VisitRow_.builder(visit()).payer(noKey).build().payer();
+                }
+
+                public static String missing() {
+                    try {
+                        VisitRow_.builder().payer(7L).build();
+                        return "built";
+                    } catch (IllegalStateException e) {
+                        return e.getMessage();
+                    }
+                }
+
+                private static String show(Ref<?> ref) {
+                    return "Ref<" + ref.type().getSimpleName() + ">[" + ref.id() + "]";
+                }
+            }
+            """;
+
     @Test
     void dataRecordInterfaceCarriesTheBuilderNextToItsPaths() throws Exception {
         Compilation compilation = compile("Usage.java", BUILDER_MODEL);
@@ -812,6 +872,79 @@ class MetamodelProcessorTest {
         Compilation compilation = compile("Usage.java", BUILDER_MODEL);
         assertTrue(compilation.success(), compilation.errors());
         assertTrue(invoke(compilation, "explicitNull").startsWith("OwnerRow[id=null, firstName=null, lastName=Davis"));
+    }
+
+    @Test
+    void builderTakesTheEntityOrItsKeyInPlaceOfAReference() throws Exception {
+        Compilation compilation = compile("Usage.java", REFERENCE_BUILDER_MODEL);
+        assertTrue(compilation.success(), compilation.errors());
+        assertEquals("Ref<Owner>[7] Ref<Owner>[7] Ref<Country>[NL] Ref<Slot>[SlotKey[day=1, hour=9]] Ref<OwnerView>[3]",
+                invoke(compilation, "keys"));
+        assertEquals("Ref<Owner>[8] Ref<Owner>[9]", invoke(compilation, "copy"));
+        assertEquals("null null null", invoke(compilation, "clear"));
+        assertEquals("Cannot build VisitRow: no value for owner, country, slot, view.", invoke(compilation, "missing"));
+    }
+
+    @Test
+    void builderTakesNoKeyWhenTheTargetDeclaresNone() throws Exception {
+        Compilation compilation = compile("Usage.java", """
+                import st.orm.Data;
+                import st.orm.Entity;
+                import st.orm.FK;
+                import st.orm.GenerateMetamodel;
+                import st.orm.PK;
+                import st.orm.Projection;
+                import st.orm.Ref;
+
+                record Account(@PK Integer id) implements Entity<Integer> {}
+                record Profile(@PK @FK Ref<Account> account) implements Entity<Ref<Account>> {}
+                record Summary(String name) implements Projection<Void> {}
+                record Plain(@PK Integer id) implements Data {}
+
+                @GenerateMetamodel
+                record Links(Ref<Profile> profile, Ref<Summary> summary, Ref<Plain> plain) {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String links = compilation.generatedSource("Links_.java");
+        assertFalse(links.contains("Id)"), links);
+        assertTrue(links.contains("public Builder profile(Profile profile)"), links);
+        assertFalse(links.contains("public Builder summary(Summary summary)"), "a projection is not an entity:\n" + links);
+    }
+
+    @Test
+    void builderTakesNoKeyWhenItsTypeIsPrivateToAnotherPackage() throws Exception {
+        Compilation library = compile("Safe.java", """
+                package vault;
+
+                import st.orm.Entity;
+                import st.orm.PK;
+
+                public record Safe(@PK SafeKey id) implements Entity<SafeKey> {}
+
+                record SafeKey(int value) {}
+                """);
+        assertTrue(library.success(), library.errors());
+        Path libraryClasses = tempDir.resolve("library-classes");
+        Files.move(library.classes(), libraryClasses);
+        try (Stream<Path> generated = Files.walk(library.generatedSources())) {
+            for (Path path : generated.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
+        Compilation application = compile("Shelf.java", """
+                import st.orm.GenerateMetamodel;
+                import st.orm.Ref;
+
+                @GenerateMetamodel
+                public record Shelf(Ref<vault.Safe> safe) {}
+                """,
+                jarOf(Nonnull.class) + File.pathSeparator
+                        + jarOf(Nullable.class) + File.pathSeparator + libraryClasses,
+                tempDir.resolve("sourcepath"));
+        String shelf = application.generatedSource("Shelf_.java");
+        assertFalse(shelf.contains("safeId"), shelf);
+        assertTrue(shelf.contains("public Builder safe(vault.Safe safe)"), shelf);
+        assertTrue(application.success(), application.errors());
     }
 
     @Test
