@@ -37,6 +37,8 @@ The Java API is now fully supported. It is feature complete, uses no preview fea
 - An `update` or `upsert` of an entity that did not change is refused in every read-only transaction, with `ReadOnlyTransactionException` (#1018, #1025). The dirty check issues no statement for such an entity, so the call returned without an error.
 - A query shares the repeated values of a text column among its rows (#1019). From row 256 of a result, a value of up to 64 characters that an earlier row holds is replaced by that row's instance, so a status or a country code is one string per distinct value instead of one per row.
 - A Joined Table entity is dirty-checked per table (#952): an unchanged entity writes nothing, a change in one table writes that table only, and `@DynamicUpdate(FIELD)` writes the changed columns of each. An update of a versioned Joined Table entity that matches no base row throws `OptimisticLockException`; it threw `UnexpectedRowCountException`.
+- Reading rows with a nested entity allocates about 14% less, measured on 1,000 rows over a three-table join. The mapper checks a nested record once and shares a nested entity by the key it has already read.
+- A `LocalDate` is read directly from a `DATE` column instead of through `java.sql.Date`, which computed it in the JVM's time zone for every row. A column of another type, such as a timestamp, is read as before. SQLite dates stored as text are now read, and H2 dates before October 1582 are read as stored.
 - Every package of Java sources is null-marked (#977), the SPI contracts of `st.orm.spi` in `storm-foundation` included.
 - `storm-ktor-test` depends on `httpclient5` 5.7, up from the 5.5.2 that Ktor's test host brings, which has a critical advisory (CVE-2026-71290).
 

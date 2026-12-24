@@ -88,6 +88,15 @@ public class WeakInternerTest {
     }
 
     @Test
+    public void testInternEntityByGivenPk() {
+        WeakInterner interner = new WeakInterner();
+        TestEntity first = new TestEntity(1, "Alice");
+        assertSame(first, interner.intern(first, 1));
+        assertSame(first, interner.intern(new TestEntity(1, "Bob"), 1));
+        assertSame(first, interner.intern(new TestEntity(1, "Carol")));
+    }
+
+    @Test
     public void testGetEntityReturnsNullWhenNotCached() {
         WeakInterner interner = new WeakInterner();
         TestEntity cached = interner.get(TestEntity.class, 999);

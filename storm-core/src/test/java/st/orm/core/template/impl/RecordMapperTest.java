@@ -3,17 +3,23 @@ package st.orm.core.template.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Entity;
+import st.orm.FK;
+import st.orm.PK;
 import st.orm.Ref;
 import st.orm.core.IntegrationConfig;
 import st.orm.core.model.City;
@@ -131,6 +137,42 @@ public class RecordMapperTest {
         assertNotNull(samantha.owner());
         assertNotNull(max.owner());
         assertEquals(samantha.owner().id(), max.owner().id());
+    }
+
+    // Entity interning by a key that is not the column value itself
+
+    record OwnerKey(int id) {}
+
+    record KeyedOwner(@PK OwnerKey key, String firstName) implements Entity<OwnerKey> {}
+
+    record KeyedPet(@PK Integer id, String name, @FK KeyedOwner owner) implements Entity<Integer> {}
+
+    @Test
+    public void testEntitiesWithRecordKeyShareInstance() {
+        var orm = ORMTemplate.of(dataSource);
+        List<KeyedPet> pets = orm.query("""
+                SELECT p.id, p.name, o.id, o.first_name
+                FROM pet p
+                INNER JOIN owner o ON o.id = p.owner_id
+                WHERE o.id IN (3, 6)
+                ORDER BY o.id, p.id""").getResultList(KeyedPet.class);
+        assertEquals(4, pets.size());
+        assertEquals(new OwnerKey(3), pets.get(0).owner().id());
+        assertSame(pets.get(0).owner(), pets.get(1).owner());
+        assertNotSame(pets.get(1).owner(), pets.get(2).owner());
+        assertSame(pets.get(2).owner(), pets.get(3).owner());
+    }
+
+    // Nullable nested record that lacks a component it needs
+
+    record PetWithOptionalOwner(@PK Integer id, @Nullable @FK KeyedOwner owner) implements Entity<Integer> {}
+
+    @Test
+    public void testNullableNestedRecordLackingComponentIsAbsent() {
+        var orm = ORMTemplate.of(dataSource);
+        List<PetWithOptionalOwner> pets = orm.query("SELECT 1, 7, CAST(NULL AS VARCHAR(30))")
+                .getResultList(PetWithOptionalOwner.class);
+        assertNull(pets.getFirst().owner());
     }
 
     // Ref creation for entity references (RefStep)

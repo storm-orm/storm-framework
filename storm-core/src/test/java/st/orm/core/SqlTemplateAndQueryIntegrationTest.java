@@ -143,6 +143,30 @@ public class SqlTemplateAndQueryIntegrationTest {
         assertNull(result.value());
     }
 
+    @Test
+    public void readLocalDateFromDateColumnShouldNotPassThroughLegacyCalendar() {
+        var orm = of(dataSource);
+        // The calendar behind java.sql.Date is Julian before October 1582 and reads this day as February 20.
+        NullableLocalDateResult result = orm.query("SELECT DATE '1500-03-01'").getSingleResult(NullableLocalDateResult.class);
+        assertEquals(LocalDate.of(1500, 3, 1), result.value());
+    }
+
+    @Test
+    public void readLocalDateFromTimestampColumnShouldReturnItsDate() {
+        var orm = of(dataSource);
+        NullableLocalDateResult result = orm.query("SELECT TIMESTAMP '2024-02-29 23:30:00'")
+                .getSingleResult(NullableLocalDateResult.class);
+        assertEquals(LocalDate.of(2024, 2, 29), result.value());
+    }
+
+    @Test
+    public void readLocalDateFromNullTimestampShouldReturnNull() {
+        var orm = of(dataSource);
+        NullableLocalDateResult result = orm.query("SELECT CAST(NULL AS TIMESTAMP)")
+                .getSingleResult(NullableLocalDateResult.class);
+        assertNull(result.value());
+    }
+
     record NullableLocalTimeResult(@Nullable LocalTime value) {}
 
     @Test

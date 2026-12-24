@@ -537,8 +537,7 @@ final class RecordMapper {
                     }
                 }
                 Object[] adaptedArgs = compiled.plan()
-                        .adapt(args, 0, false, refFactory, interner, caches)
-                        .constructorArgs();
+                        .adapt(args, new Step.Offset(0), false, refFactory, interner, caches);
                 // Don't intern top level records.
                 T record;
                 try {
@@ -694,47 +693,6 @@ final class RecordMapper {
     /** Pattern for validating ordinal enum values. */
     private static final Pattern INT_PATTERN = Pattern.compile("\\d+");
 
-    private static boolean isArgNull(@Nullable Object arg) {
-        return arg == null;
-    }
-
-    /**
-     * A compiled, reusable plan for adapting flat JDBC column values into constructor arguments.
-     *
-     * <p>An argument plan is compiled once per record type and cached. It transforms a flat array of JDBC
-     * column values (in declaration order) into properly nested constructor arguments, handling type
-     * conversion, nullable fields, and recursive record construction.</p>
-     */
-    private interface ArgumentPlan {
-
-        /**
-         * Adapts flat JDBC column values into constructor arguments for a record type.
-         *
-         * @param flatArgs the flat array of JDBC column values.
-         * @param offset the starting offset into flatArgs.
-         * @param parentNullable whether the parent context allows null values.
-         * @param refFactory factory for creating {@link Ref} instances.
-         * @param interner interner for deduplicating records and entities.
-         * @param caches the entity caches of the transaction, or null if not in a transaction.
-         * @return the result containing constructor args and updated offset.
-         * @throws SqlTemplateException if adaptation fails due to null constraint violations.
-         */
-        Result adapt(Object[] flatArgs,
-                     int offset,
-                     boolean parentNullable,
-                     RefFactory refFactory,
-                     WeakInterner interner,
-                     @Nullable QueryEntityCaches caches) throws SqlTemplateException;
-
-        /**
-         * The result of adapting flat args.
-         *
-         * @param constructorArgs the constructor arguments ready for record instantiation.
-         * @param offset the updated offset into flatArgs after consuming this record's columns.
-         */
-        record Result(Object[] constructorArgs, int offset) {}
-    }
-
     /**
      * A single step in the argument adaptation process, responsible for processing one constructor parameter.
      *
@@ -781,11 +739,14 @@ final class RecordMapper {
     }
 
     /**
-     * Default implementation of {@link ArgumentPlan} that applies a sequence of steps.
+     * A compiled, reusable plan for adapting flat JDBC column values into constructor arguments.
      *
-     * <p>Each step corresponds to one constructor parameter of the target record type.</p>
+     * <p>An argument plan is compiled once per record type and cached. It transforms a flat array of JDBC
+     * column values (in declaration order) into properly nested constructor arguments, handling type
+     * conversion, nullable fields, and recursive record construction. Each step corresponds to one constructor
+     * parameter of the target record type.</p>
      */
-    private static final class CompiledArgumentPlan implements ArgumentPlan {
+    private static final class ArgumentPlan {
         private final RecordType type;
         private final Step[] steps;
         /** True when every step is a one-column pass-through, so the flat args line up with the constructor params. */
@@ -793,7 +754,7 @@ final class RecordMapper {
         /** Whether each component is nullable on its own, read once rather than for every row. */
         private final boolean[] nullable;
 
-        private CompiledArgumentPlan(RecordType type, Step[] steps) {
+        private ArgumentPlan(RecordType type, Step[] steps) {
             this.type = type;
             this.steps = steps;
             this.nullable = new boolean[steps.length];
@@ -810,43 +771,73 @@ final class RecordMapper {
             this.trivial = allPlain;
         }
 
-        @Override
-        public Result adapt(Object[] flatArgs,
-                            int offset,
-                            boolean parentNullable,
-                            RefFactory refFactory,
-                            WeakInterner interner,
-                            @Nullable QueryEntityCaches caches) throws SqlTemplateException {
-            if (trivial && offset == 0 && flatArgs.length == steps.length) {
+        /**
+         * Adapts flat JDBC column values into constructor arguments for a record type.
+         *
+         * @param flatArgs the flat array of JDBC column values.
+         * @param offset mutable offset tracker into flatArgs, moved past the record's columns.
+         * @param parentNullable whether the parent context allows null values.
+         * @param refFactory factory for creating {@link Ref} instances.
+         * @param interner interner for deduplicating records and entities.
+         * @param caches the entity caches of the transaction, or null if not in a transaction.
+         * @return the constructor arguments ready for record instantiation.
+         * @throws SqlTemplateException if adaptation fails due to null constraint violations.
+         */
+        Object[] adapt(Object[] flatArgs,
+                       Step.Offset offset,
+                       boolean parentNullable,
+                       RefFactory refFactory,
+                       WeakInterner interner,
+                       @Nullable QueryEntityCaches caches) throws SqlTemplateException {
+            if (trivial && offset.i == 0 && flatArgs.length == steps.length) {
                 // Every step is a one-column pass-through and the flat args already line up one-to-one with the
                 // constructor parameters, so validate non-null components in place and reuse the array directly
                 // instead of allocating and copying into a second one.
                 for (int p = 0; p < steps.length; p++) {
-                    if (!(parentNullable || nullable[p]) && isArgNull(flatArgs[p])) {
-                        RecordField field = type.fields().get(p);
-                        throw new SqlTemplateException(
-                                "Database returned NULL for non-nullable component '%s.%s'. Either %s, or ensure the corresponding column is NOT NULL in the database."
-                                        .formatted(type.type().getSimpleName(), field.name(), nullableHint(type.type()))
-                        );
-                    }
+                    checkNull(flatArgs[p], p, parentNullable);
                 }
-                return new Result(flatArgs, offset + steps.length);
+                offset.i += steps.length;
+                return flatArgs;
             }
             Object[] constructorArgs = new Object[steps.length];
-            Step.Offset stepOffset = new Step.Offset(offset);
             for (int p = 0; p < steps.length; p++) {
-                Object v = steps[p].apply(flatArgs, stepOffset, parentNullable, refFactory, interner, caches);
-                RecordField field = type.fields().get(p);
-                boolean nullable = parentNullable || field.nullable();
-                if (!nullable && isArgNull(v)) {
-                    throw new SqlTemplateException(
-                            "Database returned NULL for non-nullable component '%s.%s'. Either %s, or ensure the corresponding column is NOT NULL in the database."
-                                    .formatted(type.type().getSimpleName(), field.name(), nullableHint(type.type()))
-                    );
-                }
+                Object v = steps[p].apply(flatArgs, offset, parentNullable, refFactory, interner, caches);
+                checkNull(v, p, parentNullable);
                 constructorArgs[p] = v;
             }
-            return new Result(constructorArgs, stepOffset.i);
+            return constructorArgs;
+        }
+
+        /**
+         * Refuses {@code null} for a component that is not nullable, unless the record itself may be absent.
+         */
+        private void checkNull(@Nullable Object value, int component, boolean parentNullable)
+                throws SqlTemplateException {
+            if (value == null && !parentNullable && !nullable[component]) {
+                throw new SqlTemplateException(
+                        "Database returned NULL for non-nullable component '%s.%s'. Either %s, or ensure the corresponding column is NOT NULL in the database."
+                                .formatted(type.type().getSimpleName(), type.fields().get(component).name(),
+                                        nullableHint(type.type())));
+            }
+        }
+
+        /**
+         * Returns whether any component that is not nullable is {@code null} among the given constructor arguments.
+         */
+        boolean lacksValue(Object[] constructorArgs) {
+            for (int p = 0; p < constructorArgs.length; p++) {
+                if (constructorArgs[p] == null && !nullable[p]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Returns whether the given component is a single column value, passed through unchanged.
+         */
+        boolean isPlain(RecordField component) {
+            return steps[type.fields().indexOf(component)] instanceof PlainStep;
         }
     }
 
@@ -1059,6 +1050,8 @@ final class RecordMapper {
         private final int pkFlatOffset;
         /** Number of columns the PK spans. */
         private final int pkColumnCount;
+        /** Whether the PK column's value is the entity's id, rather than a value the id is built from. */
+        private final boolean pkIsId;
         /** Total columns this record consumes (for skipping on cache hit). */
         private final int totalColumnCount;
         /** Constructor for composite PKs (null for simple single-column PKs). */
@@ -1071,6 +1064,7 @@ final class RecordMapper {
                            ArgumentPlan subPlan,
                            int pkFlatOffset,
                            int pkColumnCount,
+                           boolean pkIsId,
                            int totalColumnCount,
                            @Nullable Constructor<?> pkConstructor,
                            @Nullable SubtypeCheck subtypeCheck) {
@@ -1081,6 +1075,7 @@ final class RecordMapper {
             this.subIsSealedSubtype = RowIdentity.isSealedSubtype(subType.type());
             this.pkFlatOffset = pkFlatOffset;
             this.pkColumnCount = pkColumnCount;
+            this.pkIsId = pkIsId;
             this.totalColumnCount = totalColumnCount;
             this.pkConstructor = pkConstructor;
             this.subtypeCheck = subtypeCheck;
@@ -1105,8 +1100,9 @@ final class RecordMapper {
                 // cached instance of the subtype, and reads NULL here. The subtype is an entity, so its key is located.
                 subtypeCheck.check(flatArgs[start + totalColumnCount - 1], extractPk(flatArgs, start + pkFlatOffset));
             }
+            Object pk = null;
             if (subIsEntity && pkFlatOffset >= 0) {
-                Object pk = extractPk(flatArgs, start + pkFlatOffset);
+                pk = extractPk(flatArgs, start + pkFlatOffset);
                 if (pk != null) {
                     if (entityCache != null && cacheReadEnabled) {
                         // Cache read enabled: use EntityCache for transaction-scoped identity.
@@ -1131,9 +1127,11 @@ final class RecordMapper {
                     }
                 }
             }
-            ArgumentPlan.Result r = subPlan.adapt(flatArgs, offset.i, nullableHere, refFactory, interner, caches);
-            // The discriminator after the record's columns was checked above.
-            offset.i = r.offset() + (subtypeCheck == null ? 0 : 1);
+            Object[] childArgs = subPlan.adapt(flatArgs, offset, nullableHere, refFactory, interner, caches);
+            if (subtypeCheck != null) {
+                // The discriminator after the record's columns was checked above.
+                offset.i++;
+            }
             if (field.nullable()) {
                 boolean allNull = true;
                 for (int i = start; i < offset.i; i++) {
@@ -1146,23 +1144,8 @@ final class RecordMapper {
                     return null;
                 }
             }
-            // Validate nested non-nullable components.
-            Object[] childArgs = r.constructorArgs();
-            var subFields = subType.fields();
-            RecordField nullViolation = null;
-            for (int j = 0; j < childArgs.length; j++) {
-                if (isArgNull(childArgs[j]) && !subFields.get(j).nullable()) {
-                    nullViolation = subFields.get(j);
-                    break;
-                }
-            }
-            if (nullViolation != null) {
-                if (!nullableHere) {
-                    throw new SqlTemplateException(
-                            "Database returned NULL for non-nullable component '%s.%s'. Either %s, or ensure the corresponding column is NOT NULL in the database."
-                                    .formatted(subType.type().getSimpleName(), nullViolation.name(), nullableHint(subType.type()))
-                    );
-                }
+            // Where the record may be absent, the plan lets a missing component through, and the record is absent.
+            if (nullableHere && subPlan.lacksValue(childArgs)) {
                 return null;
             }
             // Construct nested record.
@@ -1174,11 +1157,9 @@ final class RecordMapper {
                     // Return cached instance for transaction-scoped identity.
                     return interned;
                 }
-                // Cache read disabled: use WeakInterner for query-scoped identity only.
-                // The entity was already stored in entityCache for dirty tracking.
-                return interner.intern(record);
             }
-            return interner.intern(record);
+            // Query-scoped identity only; with cache reads disabled, the entity cache holds it for dirty tracking.
+            return pkIsId && pk != null ? interner.intern((Entity<?>) record, pk) : interner.intern(record);
         }
 
         /**
@@ -1269,7 +1250,7 @@ final class RecordMapper {
                 steps[i] = new PlainStep();
             }
         }
-        return new CompiledArgumentPlan(type, steps);
+        return new ArgumentPlan(type, steps);
     }
 
     /**
@@ -1285,7 +1266,8 @@ final class RecordMapper {
                 ? null
                 : SubtypeCheck.of(field, sub.type());
         int totalColumnCount = getParameterCount(sub, fetchPlan) + (subtypeCheck == null ? 0 : 1);
-        return new RecordStep(field, sub, subPlan, pkInfo.offset, pkInfo.columnCount, totalColumnCount,
+        boolean pkIsId = pkInfo.offset >= 0 && findPkField(sub.type()).filter(subPlan::isPlain).isPresent();
+        return new RecordStep(field, sub, subPlan, pkInfo.offset, pkInfo.columnCount, pkIsId, totalColumnCount,
                 pkInfo.constructor, subtypeCheck);
     }
 
