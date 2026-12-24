@@ -8,8 +8,9 @@ description: Restores the local Maven repository from the cache and, in the job 
 # first job to finish would otherwise save a repository without the plugins and test dependencies of the rest.
 #
 # A change to a pom gives a new key and restores the newest repository of the month, so a dependency bump
-# downloads what it bumped. The month in the key starts a fresh repository once a month, which keeps the
-# versions that bumps leave behind from piling up.
+# downloads what it bumped. A change to the CI workflow does the same, since its steps run plugins that no pom
+# names, and a repository saved without them would stay under the key until a pom changes. The month in the key
+# starts a fresh repository once a month, which keeps the versions that bumps leave behind from piling up.
 
 inputs:
   save:
@@ -35,7 +36,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ steps.month.outputs.value }}-${{ hashFiles('**/pom.xml') }}
+        key: maven-${{ runner.os }}-${{ steps.month.outputs.value }}-${{ hashFiles('**/pom.xml', '.github/workflows/ci.yml') }}
         restore-keys: |
           maven-${{ runner.os }}-${{ steps.month.outputs.value }}-
 
@@ -44,6 +45,6 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ steps.month.outputs.value }}-${{ hashFiles('**/pom.xml') }}
+        key: maven-${{ runner.os }}-${{ steps.month.outputs.value }}-${{ hashFiles('**/pom.xml', '.github/workflows/ci.yml') }}
         restore-keys: |
           maven-${{ runner.os }}-${{ steps.month.outputs.value }}-
