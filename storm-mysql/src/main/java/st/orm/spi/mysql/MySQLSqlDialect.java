@@ -483,4 +483,15 @@ public class MySQLSqlDialect extends DefaultSqlDialect {
     public SqlFailureClassifier sqlFailureClassifier() {
         return SQL_FAILURE_CLASSIFIER;
     }
+
+    /**
+     * The driver returns the value of a {@code DATE} column as a {@code LocalDate}.
+     *
+     * @return {@code true}.
+     * @since 1.17
+     */
+    @Override
+    public boolean readsDateAsLocalDate() {
+        return true;
+    }
 }

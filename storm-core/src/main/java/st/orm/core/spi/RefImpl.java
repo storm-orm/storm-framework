@@ -15,9 +15,9 @@
  */
 package st.orm.core.spi;
 
+import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Ref;
-import st.orm.core.template.impl.LazySupplier;
 
 /**
  * Default {@link Ref} implementation.
@@ -27,7 +27,7 @@ import st.orm.core.template.impl.LazySupplier;
  */
 final class RefImpl<T extends Data, ID> extends AbstractRef<T, ID> {
 
-    RefImpl(LazySupplier<T> supplier, Class<T> type, ID pk) {
-        super(supplier, type, pk);
+    RefImpl(RefFactoryImpl factory, Class<T> type, ID pk, @Nullable T record) {
+        super(factory, type, pk, record);
     }
 }

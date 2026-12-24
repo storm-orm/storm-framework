@@ -26,6 +26,7 @@ import static st.orm.Operator.LESS_THAN;
 import static st.orm.Operator.LESS_THAN_OR_EQUAL;
 
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -684,6 +685,21 @@ public interface SqlDialect {
     default void setParameter(PreparedStatement preparedStatement, int index,
                               JsonString json) throws SQLException {
         preparedStatement.setString(index, json.value());
+    }
+
+    /**
+     * Returns whether the JDBC driver returns the value of a {@code DATE} column as a {@code LocalDate} through
+     * {@link ResultSet#getObject(int, Class)}.
+     *
+     * <p>Where it does, a {@code LocalDate} is read from a {@code DATE} column as the calendar date it is. Elsewhere
+     * it is read as a {@code java.sql.Date}, which every driver returns and which computes the date in the time zone
+     * of the JVM for every row. A driver may refuse the direct read, so a dialect confirms it.</p>
+     *
+     * @return {@code true} if a {@code LocalDate} is read directly from a {@code DATE} column.
+     * @since 1.17
+     */
+    default boolean readsDateAsLocalDate() {
+        return false;
     }
 
     /**

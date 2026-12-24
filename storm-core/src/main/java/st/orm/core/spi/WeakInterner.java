@@ -95,7 +95,7 @@ public final class WeakInterner {
         requireNonNull(object, "Cannot intern null object.");
         if (object instanceof Entity<?> entity) {
             //noinspection unchecked
-            return (T) internEntity(entity);
+            return (T) intern(entity, entity.id());
         }
         return internObject(object);
     }
@@ -132,16 +132,18 @@ public final class WeakInterner {
     }
 
     /**
-     * Interns an entity using its type and primary key for efficient lookup.
+     * Interns an entity using its type and primary key for efficient lookup, for a caller that has the primary key at
+     * hand.
      *
      * <p>This avoids expensive deep equality checks on complex entity objects. The entity is stored with a weak
      * reference, and cleanup is handled via {@link #drainQueue()} when entities are garbage collected.</p>
      *
      * @param entity the entity to intern.
+     * @param pk the primary key of the entity, equal to its {@link Entity#id() id}.
      * @param <E> the entity type.
      * @return the canonical instance for the entity's primary key.
      */
-    private <E extends Entity<?>> E internEntity(E entity) {
+    public <E extends Entity<?>> E intern(E entity, Object pk) {
         if (entityMap == null) {
             entityMap = new HashMap<>();
             queue = new ReferenceQueue<>();
@@ -149,7 +151,6 @@ public final class WeakInterner {
             drainQueue();
         }
         Class<?> type = entity.getClass();
-        Object pk = entity.id();
         Map<Object, PkWeakReference> byPk = entityMap.computeIfAbsent(type, k -> new HashMap<>());
         PkWeakReference existing = byPk.get(pk);
         if (existing != null) {

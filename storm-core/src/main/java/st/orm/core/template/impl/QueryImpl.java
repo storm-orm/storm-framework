@@ -26,9 +26,11 @@ import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -693,9 +695,9 @@ class QueryImpl implements Query, KeyedQuery {
                 var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type),
                         environment.config())
                         .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
+                var spliterator = rowSpliterator(resultSet, columnCount, mapper);
                 close = false;
                 handedOff = true;
-                var spliterator = rowSpliterator(resultSet, columnCount, mapper);
                 if (observation instanceof ListenedObservation listened) {
                     spliterator = counting(spliterator, listened);
                 }
@@ -895,8 +897,7 @@ class QueryImpl implements Query, KeyedQuery {
                 }
                 closeStatementHere = false;  // close(resultSet, statement, ...) below owns the statement from here.
                 try {
-                    var cursor = CursorReader.of(environment.cursorColumns(), cursorTypes,
-                            resultSet.getMetaData().getColumnCount(), refFactory, environment.config());
+                    var cursor = CursorReader.of(environment, cursorTypes, resultSet.getMetaData(), refFactory);
                     var mapper = getObjectMapper(cursor.columnCount(), type, refFactory, environment.fetchPlanFor(type),
                             environment.config())
                             .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
@@ -1238,21 +1239,24 @@ class QueryImpl implements Query, KeyedQuery {
      * pass-through for a column whose value is SQL NULL) without prematurely terminating the stream.
      */
     protected <T> Spliterator<T> rowSpliterator(ResultSet resultSet, int columnCount, ObjectMapper<T> mapper) {
-        Class<?>[] types;
-        try {
-            types = mapper.getParameterTypes();
-        } catch (SqlTemplateException e) {
-            throw new PersistenceException(e);
-        }
         var columnSkipper = mapper.columnSkipper();
         var calendarSupplier = lazy(() -> Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC)));
         // Resolve the per-column reader once per query rather than re-evaluating the target-type dispatch for every
         // column of every row. The column types are fixed for the lifetime of the result set; the reader of a text
         // column is replaced once, at the row from which the result shares its text.
+        Class<?>[] types;
         ColumnReader[] readers = new ColumnReader[columnCount];
-        for (int i = 0; i < columnCount; i++) {
-            readers[i] = columnReaderFor(types[i]);
+        try {
+            types = mapper.getParameterTypes();
+            var metaData = resultSet.getMetaData();
+            for (int i = 0; i < columnCount; i++) {
+                readers[i] = columnReaderFor(types[i], metaData, i + 1, environment.dialect());
+            }
+        } catch (SQLException e) {
+            throw new PersistenceException(e);
         }
+        ColumnSkipper.ColumnReader rowReader =
+                index -> readers[index].read(resultSet, index + 1, calendarSupplier);
         return new Spliterators.AbstractSpliterator<>(Long.MAX_VALUE, Spliterator.ORDERED) {
             private int rows;
 
@@ -1269,11 +1273,10 @@ class QueryImpl implements Query, KeyedQuery {
                     Object[] args = new Object[columnCount];
                     if (columnSkipper != null) {
                         // Skip decoding non-key columns of entities that are already cached.
-                        columnSkipper.readRow(args, index ->
-                                readers[index].read(resultSet, index + 1, calendarSupplier));
+                        columnSkipper.readRow(args, rowReader);
                     } else {
                         for (int i = 0; i < columnCount; i++) {
-                            args[i] = readers[i].read(resultSet, i + 1, calendarSupplier);
+                            args[i] = rowReader.read(i);
                         }
                     }
                     action.accept(mapper.newInstance(args));
@@ -1317,8 +1320,9 @@ class QueryImpl implements Query, KeyedQuery {
          * column after the leading columns, and the leading columns are what remains once the appended columns are
          * taken from the row's total.
          */
-        static CursorReader of(List<List<Integer>> cursorColumns, Class<?>[] types, int totalColumns, RefFactory refFactory,
-                               StormConfig config) throws SqlTemplateException {
+        static CursorReader of(Environment environment, Class<?>[] types, ResultSetMetaData metaData,
+                               RefFactory refFactory) throws SQLException {
+            var cursorColumns = environment.cursorColumns();
             if (cursorColumns.size() != types.length) {
                 throw new SqlTemplateException("The statement reports %d cursor fields, but %d are read."
                         .formatted(cursorColumns.size(), types.length));
@@ -1331,14 +1335,14 @@ class QueryImpl implements Query, KeyedQuery {
                     }
                 }
             }
-            int columnCount = totalColumns - appended;
+            int columnCount = metaData.getColumnCount() - appended;
             int[][] positions = new int[types.length][];
             ColumnReader[][] readers = new ColumnReader[types.length][];
             ObjectMapper<?>[] mappers = new ObjectMapper<?>[types.length];
             for (int i = 0; i < types.length; i++) {
                 var field = cursorColumns.get(i);
                 var type = types[i];
-                var mapper = getObjectMapper(field.size(), type, refFactory, config)
+                var mapper = getObjectMapper(field.size(), type, refFactory, environment.config())
                         .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
                 Class<?>[] columnTypes = mapper.getParameterTypes();
                 positions[i] = new int[field.size()];
@@ -1346,7 +1350,7 @@ class QueryImpl implements Query, KeyedQuery {
                 for (int j = 0; j < field.size(); j++) {
                     int position = field.get(j);
                     positions[i][j] = position > 0 ? position : columnCount - position;
-                    readers[i][j] = columnReaderFor(columnTypes[j]);
+                    readers[i][j] = columnReaderFor(columnTypes[j], metaData, positions[i][j], environment.dialect());
                 }
                 mappers[i] = mapper;
             }
@@ -1390,10 +1394,31 @@ class QueryImpl implements Query, KeyedQuery {
     };
 
     /**
+     * Reads a {@code DATE} column as the calendar date it is. Reading it as a {@link java.sql.Date} instead computes
+     * the instant the date starts in the time zone of the JVM, and the date from that instant again, for every row.
+     */
+    private static final ColumnReader DATE_READER = (rs, i, cal) -> rs.getObject(i, LocalDate.class);
+
+    /**
      * Resolves the column reader for the given target type, computing it at most once per type for the lifetime of
      * the VM.
+     *
+     * <p>A {@link LocalDate} is read directly where the dialect confirms the driver returns one, and from a
+     * {@code DATE} column only, the column type JDBC defines that conversion for. A driver may refuse it for a column
+     * of another type, such as a timestamp with time zone, or take the date in another time zone than that of the
+     * JVM.</p>
+     *
+     * @param targetType the type to read the column as.
+     * @param metaData the metadata of the result set.
+     * @param columnIndex the one-based position of the column.
+     * @param dialect the dialect of the database.
      */
-    private static ColumnReader columnReaderFor(Class<?> targetType) {
+    private static ColumnReader columnReaderFor(Class<?> targetType, ResultSetMetaData metaData, int columnIndex,
+                                                SqlDialect dialect) throws SQLException {
+        if (targetType == LocalDate.class && dialect.readsDateAsLocalDate()
+                && metaData.getColumnType(columnIndex) == Types.DATE) {
+            return DATE_READER;
+        }
         return COLUMN_READERS.get(targetType);
     }
 

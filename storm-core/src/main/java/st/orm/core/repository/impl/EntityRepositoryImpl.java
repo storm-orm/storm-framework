@@ -1466,15 +1466,13 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         String returning = primaryKeyColumns.stream()
                 .map(column -> ormTemplate.dialect().escape(column.name()))
                 .collect(joining(", ", "RETURNING ", ""));
-        var query = ormTemplate.query(raw("""
+        return ormTemplate.query(raw("""
                 INSERT INTO \0
                 VALUES \0
                 """ + returning,
                 new Elements.Insert(model.type(), false, true),
-                Templates.values(transformed)));
-        try (var stream = query.getResultStream(model.primaryKeyType())) {
-            return stream.toList();
-        }
+                Templates.values(transformed)))
+                .getResultList(model.primaryKeyType());
     }
 
     /**

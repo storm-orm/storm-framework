@@ -40,6 +40,7 @@ import st.orm.core.template.Model;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.Query;
 import st.orm.core.template.TemplateString;
+import st.orm.core.template.impl.ConsumedQueries;
 import st.orm.core.template.impl.JoinedEntityHelper;
 
 /**
@@ -254,10 +255,10 @@ public class MSSQLServerEntityRepositoryImpl<E extends Entity<ID>, ID>
         assert primaryKeyColumns.size() == 1;
         var primaryKeyColumn = primaryKeyColumns.getFirst();
         String pkName = primaryKeyColumn.qualifiedName(ormTemplate.dialect());
-        try (var query = ormTemplate.query(raw("""
+        try (var query = ConsumedQueries.prepare(ormTemplate.query(raw("""
                 INSERT INTO \0
                 OUTPUT INSERTED.%s
-                VALUES \0""".formatted(pkName), model.type(), entity)).managed().prepare()) {
+                VALUES \0""".formatted(pkName), model.type(), entity)).managed())) {
             ID id = query.getSingleResult(model.primaryKeyType());
             fireAfterInsert(entity, id);
             return id;

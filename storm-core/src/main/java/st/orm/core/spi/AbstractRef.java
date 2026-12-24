@@ -16,9 +16,9 @@
 package st.orm.core.spi;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Ref;
-import st.orm.core.template.impl.LazySupplier;
 
 /**
  * Abstract implementation of {@link Ref} to have consistent implementations of {@link #hashCode()}
@@ -36,8 +36,8 @@ import st.orm.core.template.impl.LazySupplier;
  */
 abstract class AbstractRef<T extends Data, ID> extends BaseRef<T, ID> {
 
-    AbstractRef(LazySupplier<T> supplier, Class<T> type, ID pk) {
-        super(supplier, type, pk);
+    AbstractRef(RefFactoryImpl factory, Class<T> type, ID pk, @Nullable T record) {
+        super(factory, type, pk, record);
     }
 
     /**
