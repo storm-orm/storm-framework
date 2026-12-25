@@ -451,6 +451,32 @@ orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE " + unsafe("name = 
 
 ---
 
+## What the Compiler Checks
+
+Both compiler plugins read the SQL text of a template and report a mistake where it is written, with the same message in Kotlin and in Java.
+
+In every template, a value inside a SQL string literal is an error. A value becomes a `?`, and between quotes that is ordinary text, so the value would never reach the statement. The value goes in without quotes, and a pattern is built in the expression:
+
+```kotlin
+orm.query { "SELECT ${User::class} FROM ${User::class} WHERE ${User_.name} LIKE '%$name%'" }    // Error.
+orm.query { "SELECT ${User::class} FROM ${User::class} WHERE ${User_.name} LIKE ${"%$name%"}" }
+```
+
+A template passed directly to `query` is a complete statement, so the plugins also report what it leaves open: a parenthesis without its match, a quote that is not closed and a block comment that is not closed.
+
+```
+UserRepository.java:43: error: This parenthesis is not closed in the SQL statement.
+        WHERE (${User_.email} = ${email}
+              ^
+```
+
+The compiler does not know which database a template is written for, so it reports only what is wrong on all of them. It leaves out what it cannot be sure of:
+
+- A part of a statement, such as the template of `where`, may open a parenthesis that another part closes. Only a value inside quotes is reported there.
+- A template used as a value, `unsafe(...)` and a value typed as `Any` or `Object` may hold SQL text of their own. A statement with one of those is not checked for what it leaves open.
+
+Whether the tables, columns and types exist is checked against the database: `validateSchema()` compares the entities with the schema, and a test that runs the query checks the statement itself. See [Validation](validation.md) and [Testing](testing.md).
+
 ## Comparison
 
 Both approaches achieve the same goal: structurally safe SQL templates with compile-time separation of fragments and values. The difference is in how they get there.

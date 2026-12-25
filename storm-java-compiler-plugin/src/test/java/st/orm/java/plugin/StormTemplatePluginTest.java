@@ -1000,6 +1000,167 @@ class StormTemplatePluginTest {
         }
     }
 
+    // Checks of the SQL text.
+
+    private static final String VALUE_IN_LITERAL = "This value is interpolated inside a SQL string literal";
+
+    @Test
+    void valueInsideSqlLiteralIsAnError() {
+        Source source = sample("""
+                sql(\"""
+                        SELECT 'a' -- the user's row
+                        WHERE name = '${name}' AND age = ${age}\""")""");
+        Diagnostic<? extends JavaFileObject> error = onlyError(compile(source));
+        assertTrue(error.getMessage(null).contains(VALUE_IN_LITERAL), error.getMessage(null));
+        assertPosition(source, "${name}", error);
+    }
+
+    @Test
+    void operandInsideSqlLiteralIsAnError() {
+        Source source = sample("sql(\"WHERE name LIKE '%\" + name + \"%' AND age = \" + age)");
+        Diagnostic<? extends JavaFileObject> error = onlyError(compile(source));
+        assertTrue(error.getMessage(null).contains(VALUE_IN_LITERAL), error.getMessage(null));
+        assertPosition(source, "name + \"%'", error);
+    }
+
+    /** Stands in for the interface that declares {@code query}. */
+    private static final Source QUERY_TEMPLATE = new Source("st/orm/template/QueryTemplate.java", """
+            package st.orm.template;
+
+            public class QueryTemplate {
+                public Object query(Object template) { return template; }
+                public Object query(Object template, int limit) { return template; }
+                public Object where(Object template) { return template; }
+            }
+            """);
+
+    /** A class that passes a template to a method of {@code QueryTemplate} or of its own. */
+    private static Source statement(String call) {
+        return new Source("app/Statement.java", """
+                package app;
+
+                import static st.orm.template.Templates.sql;
+
+                import java.time.LocalDate;
+                import java.util.List;
+                import st.orm.template.QueryTemplate;
+
+                public class Statement {
+                    record User(int id) {}
+                    enum Status { ACTIVE }
+
+                    static Object query(Object template) { return template; }
+
+                    static <E extends Number> Object run(QueryTemplate orm, String name, int age, Object any, E generic,
+                            LocalDate date, List<Integer> ids, StringBuilder other, byte[] bytes) {
+                        return @call@;
+                    }
+                }
+                """.replace("@call@", call.stripTrailing()));
+    }
+
+    private Diagnostic<? extends JavaFileObject> statementError(Source source) {
+        return onlyError(compile(QUERY_TEMPLATE, source));
+    }
+
+    private void assertAccepted(String call) {
+        assertEquals(List.of(), compile(QUERY_TEMPLATE, statement(call)).errors(), call);
+    }
+
+    @Test
+    void openParenthesisInStatementIsAnError() {
+        Source source = statement("""
+                orm.query(sql(\"""
+                        SELECT ${User.class}
+                        FROM ${User.class}
+                        WHERE f(id) = ${age} AND (name = ${name}
+                        \"""))""");
+        Diagnostic<? extends JavaFileObject> error = statementError(source);
+        assertEquals("This parenthesis is not closed in the SQL statement.", error.getMessage(null));
+        assertPosition(source, "(name = ", error);
+    }
+
+    @Test
+    void surplusParenthesisInStatementIsAnError() {
+        Source source = statement("orm.query(sql(\"SELECT 1 WHERE a = ${age}) AND \\\"b\\\" = 1\"))");
+        Diagnostic<? extends JavaFileObject> error = statementError(source);
+        assertTrue(error.getMessage(null).startsWith("This parenthesis closes nothing"), error.getMessage(null));
+        assertPosition(source, ") AND", error);
+    }
+
+    @Test
+    void openQuoteAndCommentInStatementAreErrors() {
+        Source quote = statement("orm.query(sql(\"SELECT ${age}, 'a\"))");
+        assertPosition(quote, "'a", statementError(quote));
+        Source comment = statement("orm.query(sql(\"SELECT ${age} /* a\"))");
+        assertPosition(comment, "/* a", statementError(comment));
+    }
+
+    @Test
+    void errorInConcatenatedStatementIsReportedAtItsLiteral() {
+        Source source = statement("orm.query(sql(\"SELECT \" + age + \", (\" + name))");
+        assertPosition(source, "(\" + name", statementError(source));
+        Source joined = statement("orm.query(sql(\"SELECT \" + age + \", 1\" + \", (2\"))");
+        assertPosition(joined, ", 1\"", statementError(joined));
+    }
+
+    @Test
+    void valuesThatHoldNoSqlOfTheirOwnAreChecked() {
+        for (String value : List.of("name", "age", "generic.intValue()", "date", "ids", "Status.ACTIVE", "User.class")) {
+            Source source = statement("orm.query(sql(\"SELECT (${" + value + "}\"))");
+            assertPosition(source, "(${", statementError(source));
+        }
+    }
+
+    @Test
+    void valuesThatMayHoldSqlLeaveTheStatementUnchecked() {
+        for (String value : List.of("any", "other", "bytes", "null", "generic", "sql(\"1)\")")) {
+            assertAccepted("orm.query(sql(\"SELECT (${" + value.replace("\"", "\\\"") + "}\"))");
+        }
+    }
+
+    @Test
+    void templateThatIsNoStatementIsNotCheckedForParentheses() {
+        assertAccepted("sql(\"(a = ${age}\")");
+        assertAccepted("orm.where(sql(\"(a = ${age}\"))");
+        assertAccepted("query(sql(\"(a = ${age}\"))");
+        assertAccepted("orm.query(sql(\"(a = ${age}\"), 1)");
+        assertAccepted("orm.query(\"(a = \" + age)");
+        assertAccepted("orm.query(String.valueOf(age))");
+    }
+
+    @Test
+    void completeStatementCompiles() {
+        assertAccepted("""
+                orm.query(sql(\"""
+                        SELECT COUNT(*), ':(' -- the first (
+                        FROM ${User.class}
+                        WHERE (id IN (${ids}) OR created > ${date})
+                        \"""))""");
+    }
+
+    @Test
+    void statementThatDoesNotCompileGetsNoFurtherError() {
+        for (String call : List.of(
+                "orm.query(sql(\"SELECT (${missing}\"))",
+                "orm.query(sql(\"SELECT (${age.missing()}\"))",
+                "missing.query(sql(\"SELECT (${age}\"))",
+                "orm.missing().query(sql(\"SELECT (${age}\"))",
+                "orm.query(sql(\"SELECT (${new Missing()}\"))")) {
+            String error = statementError(statement(call)).getCode();
+            assertTrue(error.startsWith("compiler.err.cant"), () -> call + ": " + error);
+        }
+    }
+
+    @Test
+    void statementInLambdaAndNestedClassIsChecked() {
+        Source source = statement("""
+                new Object() {
+                    java.util.function.Supplier<Object> supplier = () -> orm.query(sql("SELECT (${age}"));
+                }""");
+        assertPosition(source, "(${age}", statementError(source));
+    }
+
     /** The fragments and values that the stand-in {@code Templates} received. */
     private record Template(List<String> fragments, List<Object> values) {
 

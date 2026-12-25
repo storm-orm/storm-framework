@@ -13,6 +13,7 @@ import org.jetbrains.kotlin.ir.builders.irConcat
 import org.jetbrains.kotlin.ir.builders.irGet
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrFile
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
@@ -35,6 +36,8 @@ import org.jetbrains.kotlin.ir.util.functions
 import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
 import org.jetbrains.kotlin.ir.visitors.transformChildrenVoid
 import org.jetbrains.kotlin.name.FqName
+import st.orm.plugin.SqlTextScanner
+import st.orm.plugin.TemplateStatement
 
 /**
  * IR transformer that auto-wraps string interpolations in `t()` calls inside `TemplateBuilder` lambdas.
@@ -75,7 +78,9 @@ class StormTemplateIrTransformer(
 
     companion object {
         private val TEMPLATE_CONTEXT_FQN = FqName("st.orm.template.TemplateContext")
+        private val TEMPLATE_PACKAGE = TEMPLATE_CONTEXT_FQN.parent()
         private val STRING_FQN = FqName("kotlin.String")
+        private val TRIM_FUNCTIONS = setOf("kotlin.text.trimIndent", "kotlin.text.trimMargin")
     }
 
     /**
@@ -96,6 +101,9 @@ class StormTemplateIrTransformer(
 
     /** Cached symbol for `TemplateContext.autoInterpolation()`. */
     private var autoInterpolationSymbol: IrSimpleFunction? = null
+
+    /** The lambda that is the template of the `query` call being visited, which holds a complete statement. */
+    private var statementLambda: IrExpression? = null
 
     /** The file being visited, for diagnostic locations. */
     private var currentFile: IrFile? = null
@@ -132,6 +140,7 @@ class StormTemplateIrTransformer(
         }
         // The receiver's class declares the functions the rewrite calls.
         val templateContextClass = extensionReceiver.type.classOrNull?.owner ?: return super.visitFunctionExpression(expression)
+        val isStatement = expression === statementLambda
         // We're inside a TemplateBuilder lambda. Set the receiver so nested visits can use it.
         val previousReceiver = templateContextReceiver
         val previousTextPosition = textPosition
@@ -148,6 +157,9 @@ class StormTemplateIrTransformer(
         // Recover templates that folded into a single constant; they have no concatenation for the visitor above.
         tFunctionSymbol?.let { tFunction ->
             function.body?.transformChildrenVoid(ResultConstantRewriter(function, extensionReceiver, tFunction))
+        }
+        if (isStatement) {
+            checkStatement(function)
         }
         // Inject autoInterpolation() call at the start of the lambda body to signal that the plugin is active.
         val autoInterpolation = autoInterpolationSymbol
@@ -172,6 +184,9 @@ class StormTemplateIrTransformer(
     }
 
     override fun visitCall(expression: IrCall): IrExpression {
+        if (isQuery(expression)) {
+            statementLambda = valueArgument(expression)
+        }
         val tFunction = tFunctionSymbol
         if (templateContextReceiver == null || tFunction == null || !textPosition || !isStringPlus(expression)) {
             return super.visitCall(expression)
@@ -304,23 +319,63 @@ class StormTemplateIrTransformer(
      * ordinary. Quoting is never what the author wants here, since the value is bound rather than pasted in.
      */
     private fun checkQuotedInterpolations(arguments: List<IrExpression>) {
-        val scanner = SqlLiteralScanner()
+        val scanner = SqlTextScanner()
         for (argument in arguments) {
             if (argument is IrConst && argument.value is String) {
                 scanner.append(argument.value as String)
-            } else if (scanner.isInsideLiteral()) {
-                report(
-                    CompilerMessageSeverity.ERROR,
-                    "This value is interpolated inside a SQL string literal, where it renders as '?': the database " +
-                        "reads a string holding a question mark rather than a placeholder, so the value never " +
-                        "reaches the statement while it stays bound, and the parameters after it bind one position " +
-                        "early. Interpolate it without the quotes around it.",
-                    argument,
-                )
+            } else if (scanner.isInsideLiteral) {
+                report(CompilerMessageSeverity.ERROR, TemplateStatement.VALUE_IN_LITERAL, argument)
                 // One report per template: the positions after this one are shifted by it, not faults of their own.
                 return
             }
         }
+    }
+
+    /** Checks whether a call is the `query` of a type in Storm's template package. */
+    private fun isQuery(call: IrCall): Boolean {
+        val callee = call.symbol.owner
+        val type = callee.parent as? IrClass ?: return false
+        return callee.name.asString() == "query" && type.fqNameWhenAvailable?.parent() == TEMPLATE_PACKAGE
+    }
+
+    /**
+     * Reports what the statement returned by a lambda leaves open, such as a parenthesis. A lambda that returns
+     * anything but a template written in place is left to the database.
+     */
+    private fun checkStatement(function: IrFunction) {
+        val result = (function.body as? IrBlockBody)?.statements?.lastOrNull() as? IrReturn ?: return
+        val template = withoutTrim(result.value)
+        val parts = if (template is IrStringConcatenation) template.arguments else listOf(template)
+        if (template !is IrStringConcatenation && !isText(template)) return
+        val statement = TemplateStatement()
+        parts.forEach { part ->
+            when {
+                isText(part) -> statement.addText((part as IrConst).value as String, part.startOffset, part.endOffset)
+                part is IrCall && isAlreadyWrappedInT(part) -> statement.addValue(typeNames(valueArgument(part)?.type))
+                else -> statement.addValue(emptySet())
+            }
+        }
+        statement.findProblem(currentParser?.fileText.orEmpty()).ifPresent { problem ->
+            report(CompilerMessageSeverity.ERROR, problem.message, problem.offset)
+        }
+    }
+
+    private fun isText(expression: IrExpression): Boolean = expression is IrConst && expression.value is String
+
+    /** Returns the string that `trimIndent()` and `trimMargin()` are called on, which keep its quotes and parentheses. */
+    private fun withoutTrim(expression: IrExpression): IrExpression {
+        val call = expression as? IrCall ?: return expression
+        if (call.symbol.owner.fqNameWhenAvailable?.asString() !in TRIM_FUNCTIONS) return expression
+        val receiver = call.symbol.owner.parameters
+            .indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
+            .let { call.arguments.getOrNull(it) }
+        return receiver ?: expression
+    }
+
+    /** Returns the qualified names of a type and its supertypes, or nothing when the type names no class. */
+    private fun typeNames(type: IrType?): Set<String> {
+        val irClass = type?.classOrNull?.owner ?: return emptySet()
+        return setOfNotNull(irClass.fqNameWhenAvailable?.asString()) + irClass.superTypes.flatMap { typeNames(it) }
     }
 
     /** Transforms [expression] with [textPosition] set for the duration of the visit. */
@@ -514,13 +569,16 @@ class StormTemplateIrTransformer(
         )
     }
 
-    private fun report(severity: CompilerMessageSeverity, message: String, element: IrElement) {
+    private fun report(severity: CompilerMessageSeverity, message: String, element: IrElement) =
+        report(severity, message, element.startOffset)
+
+    private fun report(severity: CompilerMessageSeverity, message: String, offset: Int) {
         val fileEntry = currentFile?.fileEntry
-        val location = if (fileEntry != null && element.startOffset >= 0) {
+        val location = if (fileEntry != null && offset >= 0) {
             CompilerMessageLocation.create(
                 fileEntry.name,
-                fileEntry.getLineNumber(element.startOffset) + 1,
-                fileEntry.getColumnNumber(element.startOffset) + 1,
+                fileEntry.getLineNumber(offset) + 1,
+                fileEntry.getColumnNumber(offset) + 1,
                 null,
             )
         } else {
@@ -599,7 +657,7 @@ internal data class LiteralKind(val dollars: Int, val raw: Boolean)
  * sequences are decoded in regular literals and taken verbatim in raw literals, and multi-dollar literals only
  * treat runs of at least the marker's dollar count as interpolations.
  */
-internal class TemplateSourceParser(private val fileText: String) {
+internal class TemplateSourceParser(val fileText: String) {
 
     /**
      * Set when the most recent [parse] encountered interpolation syntax, even if parsing subsequently failed.

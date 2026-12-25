@@ -47,7 +47,7 @@ Full SQL templates still get bind variables (`${value}`) and metamodel reference
 
 **FK path references: prefer `${User_.city.country}`.** It resolves to the FK column (e.g., `country_id`) and needs no join. `${User_.city.country.id}` resolves to the PK column on the joined table.
 
-**Write templates inside `sql(...)`** (`import static st.orm.template.Templates.sql`). A string literal is SQL text; a `${}` hole in it, and any other operand of `+`, is a value. A parenthesized operand is one value. The Storm compiler plugin rewrites the call at compile time; without it the call throws. Only in a build that cannot run the plugin, write `template("... WHERE id = \0", id)` with a `\0` for each value. The plugin form:
+**Write templates inside `sql(...)`** (`import static st.orm.template.Templates.sql`). A string literal is SQL text; a `${}` hole in it, and any other operand of `+`, is a value. A parenthesized operand is one value. A value inside quotes, such as `'${email}'`, is a compile error: write `= ${email}`, and build a pattern in the value. An unmatched parenthesis, quote or comment in a statement passed to `query` is one too. The Storm compiler plugin rewrites the call at compile time; without it the call throws. Only in a build that cannot run the plugin, write `template("... WHERE id = \0", id)` with a `\0` for each value. The plugin form:
 
 ```java
 List<User> users = orm.query(sql("""

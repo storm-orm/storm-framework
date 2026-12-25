@@ -94,7 +94,7 @@ val cityCounts = orm.entity(City::class)
 
 **`Ref<T>` in result types:** when a SELECT clause references a FK field (`${User_.city}`) rather than a full entity (`${City::class}`), use `Ref<T>` in the result type, not the raw ID type and not the full entity. `Ref<City>` maps correctly to the FK column value. Use the full entity type only when selecting all its columns via `${City::class}`.
 
-All interpolated values become bind parameters, so templates are SQL injection safe by design.
+All interpolated values become bind parameters, so templates are SQL injection safe by design. A value inside quotes, such as `'$email'`, is a compile error: write `= $email`, and build a pattern in the value. An unmatched parenthesis, quote or comment in a statement passed to `query` is one too.
 
 **Note:** `Query.resultList` (Kotlin property, no type parameter) returns `List<Array<Any>>`, raw rows. For typed results, use the reified extension `query.resultList<T>()` (`import st.orm.template.resultList`) or `query.getResultList(T::class)`. Reified counterparts also exist for `singleResult<T>()`, `optionalResult<T>()`, `resultStream<T>()`, and `resultFlow<T>()`. This differs from QueryBuilder's `.resultList`, which returns `List<R>` already typed to the query's result type.
 
