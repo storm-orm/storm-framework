@@ -124,6 +124,7 @@ ${navHtml('tutorials')}
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_TEMPLATE, sql: SQL_STORM_TEMPLATE,
     java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'template')}})}
   <p>The parts you write stay SQL, and the column lists and joins come from the model in the same statement. A renamed field changes the metamodel, so a path to it no longer compiles.</p>
+  <p>The compiler plugin checks the SQL you write as well. A value inside quotes is a compile error, and so is a parenthesis, quote or comment that a complete query leaves open. <a class="tlink" href="/docs/string-templates#what-the-compiler-checks">What the compiler checks</a> has the details.</p>
 
   <h2><span class="hno">05</span>One-off result shapes</h2>
   <p>A report rarely needs an entity. A type that implements <code>Data</code> gets template expansion and the joins of its <code>@FK</code> fields, without a repository:</p>

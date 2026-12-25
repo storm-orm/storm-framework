@@ -49,6 +49,8 @@ orm.query(sql("""
 </TabItem>
 </Tabs>
 
+In both languages, the compiler plugin also checks the SQL text. A value inside quotes, such as `'${email}'`, is a compile error, and so is a parenthesis, quote or comment that a complete statement leaves open. See [What the Compiler Checks](string-templates.md#what-the-compiler-checks).
+
 ---
 
 ## Data Interface

@@ -132,6 +132,7 @@ const BODY = `
   <p>A string literal inside <code>sql(...)</code> is SQL text, and a <code>\${...}</code> in that text is a value. <code>User.class</code> expands to the columns in the <code>SELECT</code> and to the table in the <code>FROM</code>. <code>User_.email</code> becomes a column name, and <code>email</code> becomes a bind variable. A value is never written into the SQL text, so a template is safe from SQL injection.</p>
   <p>Java does not know <code>\${</code>, so a compiler plugin does this work. It rewrites every <code>sql(...)</code> call when the file is compiled, before the compiler resolves any names. The expression inside <code>\${...}</code> is then compiled like any other Java expression. If you make a typo, you get a normal compile error that points into the string.</p>
   ${editor({file: 'console', tag: 'javac', code: CODE_ERROR})}
+  <p>The plugin also reads the SQL around the values. A value inside quotes, like <code>'\${email}'</code>, does not compile, because the database would read it as text. In a complete query, a parenthesis, a quote or a comment that you forget to close is a compile error too. Kotlin has the same checks.</p>
   <p>Nothing is left that needs a flag at runtime. The Java API is published as <code>storm-java</code>, and it builds and runs on JDK 21 and on every later version.</p>
 
   <h2>Where a template is useful</h2>

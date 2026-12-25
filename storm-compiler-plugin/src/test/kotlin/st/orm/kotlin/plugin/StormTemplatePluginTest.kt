@@ -103,6 +103,121 @@ class StormTemplatePluginTest {
         assertTrue(result.messages.contains("interpolated inside a SQL string literal"), result.messages)
     }
 
+    /** Stands in for the interface that declares `query`. */
+    private val queryTemplateStub = SourceFile.kotlin(
+        "QueryTemplate.kt",
+        """
+        package st.orm.template
+
+        interface QueryTemplate {
+            fun query(): Any = "none"
+            fun query(query: String): Any = query
+            fun query(template: TemplateBuilder): Any = template.build()
+            fun where(template: TemplateBuilder): Any = template.build()
+        }
+
+        interface ORMTemplate : QueryTemplate
+        """,
+    )
+
+    /** Compiles a function that returns the given call; `#` stands for the dollar sign. */
+    private fun compileStatement(call: String): JvmCompilationResult = compile(
+        queryTemplateStub,
+        SourceFile.kotlin(
+            "Statement.kt",
+            "import st.orm.template.*\n" +
+                "class User\n" +
+                "enum class Status { ACTIVE }\n" +
+                "fun query(template: TemplateBuilder): Any = template.build()\n" +
+                "fun run(orm: ORMTemplate, name: String?, id: Int, any: Any, ids: List<Int>, date: java.time.LocalDate): Any =\n" +
+                call.replace('#', '$'),
+        ),
+    )
+
+    /** Asserts that the call fails with [message] at [marker], with the call starting at line 6. */
+    private fun assertStatementError(call: String, message: String, marker: String) {
+        val result = compileStatement(call)
+        assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+        val before = call.substringBefore(marker)
+        val position = "Statement.kt:${6 + before.count { it == '\n' }}:${before.length - before.lastIndexOf('\n')}"
+        assertTrue(result.messages.lines().any { position in it && message in it }, "$position in ${result.messages}")
+    }
+
+    private fun assertStatementAccepted(call: String) {
+        val result = compileStatement(call)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, "$call: ${result.messages}")
+    }
+
+    @Test
+    fun `an open parenthesis in a statement is rejected`() {
+        val call = "orm.query { \"\"\"\n    SELECT #{User::class}\n    WHERE f(id) = #id AND (name = #name\n\"\"\" }"
+        assertStatementError(call, "This parenthesis is not closed in the SQL statement.", "(name = ")
+        val trimmed = call.replace("\"\"\" }", "\"\"\".trimIndent() }")
+        assertStatementError(trimmed, "This parenthesis is not closed in the SQL statement.", "(name = ")
+    }
+
+    @Test
+    fun `a surplus parenthesis in a statement is rejected`() {
+        assertStatementError("orm.query { \"SELECT 1 WHERE a = #id) AND b = 1\" }", "This parenthesis closes nothing", ") AND")
+    }
+
+    @Test
+    fun `an open quote and an open comment in a statement are rejected`() {
+        assertStatementError("orm.query { \"SELECT #id, 'a\" }", "SQL string literal that is not closed", "'a")
+        assertStatementError("orm.query { \"SELECT #id /* a\" }", "This SQL comment is not closed.", "/* a")
+    }
+
+    @Test
+    fun `a statement without values is checked`() {
+        assertStatementError("orm.query { \"SELECT (1\" }", "This parenthesis is not closed", "(1")
+    }
+
+    @Test
+    fun `an explicitly interpolated value is checked`() {
+        assertStatementError("orm.query { \"SELECT (#{t(id)}\" }", "This parenthesis is not closed", "(#{")
+    }
+
+    @Test
+    fun `values that hold no SQL of their own are checked`() {
+        val values = listOf(
+            "name", "id", "ids", "date", "Status.ACTIVE", "User::class", "User::class.java", "User()", "byteArrayOf(1)",
+            "arrayOf(1)", "java.sql.Date.valueOf(date)", "java.sql.Time(0)", "java.sql.Timestamp(0)", "java.util.Date()",
+            "java.util.Calendar.getInstance()", "java.time.Instant.now()", "java.time.Duration.ZERO",
+            "java.nio.ByteBuffer.allocate(1)", "java.util.UUID.randomUUID()", "java.math.BigDecimal.ONE",
+        )
+        // One compilation for all of them: each call is on a line of its own.
+        val result = compileStatement("listOf(\n" + values.joinToString(",\n") { "orm.query { \"SELECT (#{$it}\" }" } + "\n)")
+        assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+        val lines = Regex("Statement\\.kt:(\\d+):\\d+ This parenthesis is not closed").findAll(result.messages)
+        assertEquals(values.indices.map { it + 7 }, lines.map { it.groupValues[1].toInt() }.toList(), result.messages)
+    }
+
+    @Test
+    fun `values that may hold SQL leave the statement unchecked`() {
+        assertStatementAccepted("orm.query { \"SELECT (#any\" }")
+        assertStatementAccepted("orm.query { \"SELECT (#{any as Record}\" }")
+        assertStatementAccepted("orm.query { \"SELECT (#{orm}\" }")
+        assertStatementAccepted("orm.query { \"SELECT (#{orm.where { \"1)\" }}\" }")
+    }
+
+    @Test
+    fun `a template that is no statement is not checked for parentheses`() {
+        assertStatementAccepted("orm.where { \"(a = #id\" }")
+        assertStatementAccepted("query { \"(a = #id\" }")
+        assertStatementAccepted("orm.query(\"(a = #id\")")
+        assertStatementAccepted("orm.query()")
+        assertStatementAccepted("orm.query { if (id > 1) \"(a = #id\" else \"(b = #id\" }")
+        assertStatementAccepted("orm.query { \"(a = #id\".lowercase() }")
+    }
+
+    @Test
+    fun `a complete statement compiles`() {
+        assertStatementAccepted(
+            "orm.query { \"\"\"\n    SELECT COUNT(*), ':(' -- the first (\n    FROM #{User::class}\n" +
+                "    WHERE (id IN (#ids) OR created > #date)\n\"\"\" }",
+        )
+    }
+
     @Test
     fun `a like pattern built inside quotes is rejected too`() {
         val source = SourceFile.kotlin(
@@ -119,6 +234,24 @@ class StormTemplatePluginTest {
         )
         val result = compile(source)
         assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+    }
+
+    @Test
+    fun `a value inside quotes that may write text of its own is accepted`() {
+        assertStatementAccepted("orm.where { \"note = '#any'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{any as Record}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{orm}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{orm.where { \"a\" }}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{User::class}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{User::class.java}'\" }")
+        assertStatementAccepted("orm.query { \"SELECT '#any'\" }")
+    }
+
+    @Test
+    fun `a bound value inside quotes is rejected after one that may write text of its own`() {
+        val message = "interpolated inside a SQL string literal"
+        assertStatementError("orm.where { \"note = '#any #name'\" }", message, "name'")
+        assertStatementError("orm.query { \"SELECT ('#any', '#id'\" }", message, "id'")
     }
 
     @Test
