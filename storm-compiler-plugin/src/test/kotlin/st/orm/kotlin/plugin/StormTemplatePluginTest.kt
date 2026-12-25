@@ -237,6 +237,24 @@ class StormTemplatePluginTest {
     }
 
     @Test
+    fun `a value inside quotes that may write text of its own is accepted`() {
+        assertStatementAccepted("orm.where { \"note = '#any'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{any as Record}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{orm}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{orm.where { \"a\" }}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{User::class}'\" }")
+        assertStatementAccepted("orm.where { \"note = '#{User::class.java}'\" }")
+        assertStatementAccepted("orm.query { \"SELECT '#any'\" }")
+    }
+
+    @Test
+    fun `a bound value inside quotes is rejected after one that may write text of its own`() {
+        val message = "interpolated inside a SQL string literal"
+        assertStatementError("orm.where { \"note = '#any #name'\" }", message, "name'")
+        assertStatementError("orm.query { \"SELECT ('#any', '#id'\" }", message, "id'")
+    }
+
+    @Test
     fun `a quoted constant with no interpolation is left alone`() {
         val source = SourceFile.kotlin(
             "Test.kt",

@@ -19,6 +19,7 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
@@ -34,20 +35,23 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.tools.Diagnostic;
 import org.jspecify.annotations.Nullable;
 import st.orm.java.plugin.TemplateRewriter.Template;
 import st.orm.java.plugin.TemplateRewriter.Text;
-import st.orm.plugin.TemplateStatement;
+import st.orm.plugin.TemplateSql;
 
 /**
- * Checks the templates that are passed directly to {@code query(...)}, which hold a complete SQL statement.
+ * Checks the SQL text of the templates of a class.
  *
- * <p>The type of a value tells whether it can add a parenthesis or a quote of its own. The check therefore runs once
- * the compiler has resolved the types of a class, on the calls that {@link TemplateRewriter} rewrote before that.</p>
+ * <p>The type of a value tells whether it is bound, and whether it can add a parenthesis or a quote of its own. The
+ * check therefore runs once the compiler has resolved the types of a class, on the calls that
+ * {@link TemplateRewriter} rewrote before that. A template that is passed directly to {@code query(...)} holds a
+ * complete SQL statement and is also checked for what it leaves open.</p>
  *
  * @since 1.17
  */
-final class StatementCheck {
+final class TemplateCheck {
 
     private static final String PACKAGE = "st.orm.template";
     private static final String METHOD = "query";
@@ -58,7 +62,7 @@ final class StatementCheck {
     /** The rewritten calls, for as long as the compiler holds their trees. */
     private final Map<MethodInvocationTree, Template> templates = new WeakHashMap<>();
 
-    StatementCheck(JavacTask task, Trees trees) {
+    TemplateCheck(JavacTask task, Trees trees) {
         this.task = task;
         this.trees = trees;
     }
@@ -73,7 +77,7 @@ final class StatementCheck {
     }
 
     /**
-     * Checks the statements of a class whose types are resolved.
+     * Checks the templates of a class whose types are resolved.
      *
      * @param unit the compilation unit of the class.
      * @param type the class.
@@ -94,33 +98,43 @@ final class StatementCheck {
 
         @Override
         public @Nullable Void visitMethodInvocation(MethodInvocationTree node, @Nullable Void unused) {
-            if (node.getArguments().size() == 1
-                    && node.getArguments().get(0) instanceof MethodInvocationTree argument
-                    && templates.get(argument) instanceof Template template
-                    && isQuery(trees.getElement(getCurrentPath()))) {
-                check(template, new TreePath(getCurrentPath(), argument), argument);
+            if (templates.get(node) instanceof Template template) {
+                check(template, node);
             }
             return super.visitMethodInvocation(node, unused);
         }
 
-        private void check(Template template, TreePath path, MethodInvocationTree call) {
+        private void check(Template template, MethodInvocationTree call) {
             NewArrayTree array = (NewArrayTree) call.getArguments().get(1);
-            TreePath arrayPath = new TreePath(path, array);
+            TreePath arrayPath = new TreePath(getCurrentPath(), array);
             List<? extends ExpressionTree> values = array.getInitializers();
-            TemplateStatement statement = new TemplateStatement();
+            TemplateSql sql = new TemplateSql();
             for (int index = 0; index < template.fragments().size(); index++) {
                 for (Text text : template.fragments().get(index)) {
-                    statement.addText(text.sql(), text.start(), text.end());
+                    sql.addText(text.sql(), text.start(), text.end());
                 }
                 if (index < values.size()) {
                     List<String> names = new ArrayList<>();
                     addTypeNames(trees.getTypeMirror(new TreePath(arrayPath, values.get(index))), names);
-                    statement.addValue(names);
+                    Tree site = template.sites().get(index);
+                    sql.addValue(names).ifPresent(message ->
+                            trees.printMessage(Diagnostic.Kind.ERROR, message, site, unit));
                 }
             }
-            statement.findProblem(template.source()).ifPresent(problem ->
-                    TemplateRewriter.error(task, trees, unit, problem.offset(), problem.message()));
+            if (isStatement(getCurrentPath())) {
+                sql.findProblem(template.source()).ifPresent(problem ->
+                        TemplateRewriter.error(task, trees, unit, problem.offset(), problem.message()));
+            }
         }
+    }
+
+    /** Checks whether a template is the only argument of a {@code query} call, which makes it a complete statement. */
+    private boolean isStatement(TreePath template) {
+        TreePath parent = template.getParentPath();
+        // A call that is the parent of another call holds it as an argument.
+        return parent.getLeaf() instanceof MethodInvocationTree call
+                && call.getArguments().size() == 1
+                && isQuery(trees.getElement(parent));
     }
 
     /** Checks whether a called method is the {@code query} of a type in Storm's template package. */

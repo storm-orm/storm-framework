@@ -36,8 +36,7 @@ import org.jetbrains.kotlin.ir.util.functions
 import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
 import org.jetbrains.kotlin.ir.visitors.transformChildrenVoid
 import org.jetbrains.kotlin.name.FqName
-import st.orm.plugin.SqlTextScanner
-import st.orm.plugin.TemplateStatement
+import st.orm.plugin.TemplateSql
 
 /**
  * IR transformer that auto-wraps string interpolations in `t()` calls inside `TemplateBuilder` lambdas.
@@ -310,25 +309,34 @@ class StormTemplateIrTransformer(
     }
 
     /**
-     * Reports a value interpolated inside a SQL string literal.
+     * Reports a value that is bound inside a SQL string literal.
      *
      * Such a value renders as the literal text `'?'`, which the database reads as a string holding a question mark
      * rather than a placeholder. The value is still bound but has nowhere to bind to, so every parameter after it
      * takes the position before its own: where the leftover count does not balance the driver rejects the bind,
      * and where it does balance the statement runs against the wrong arguments and returns results that look
      * ordinary. Quoting is never what the author wants here, since the value is bound rather than pasted in.
+     *
+     * A value that writes text of its own into the literal, such as `unsafe(...)` or a nested template, is no error.
      */
     private fun checkQuotedInterpolations(arguments: List<IrExpression>) {
-        val scanner = SqlTextScanner()
+        val sql = TemplateSql()
         for (argument in arguments) {
-            if (argument is IrConst && argument.value is String) {
-                scanner.append(argument.value as String)
-            } else if (scanner.isInsideLiteral) {
-                report(CompilerMessageSeverity.ERROR, TemplateStatement.VALUE_IN_LITERAL, argument)
-                // One report per template: the positions after this one are shifted by it, not faults of their own.
-                return
-            }
+            val error = addPart(sql, argument) ?: continue
+            report(CompilerMessageSeverity.ERROR, error, argument)
+            // One report per template: the positions after this one are shifted by it, not faults of their own.
+            return
         }
+    }
+
+    /** Adds a part of a template to its SQL text, and returns the error to report at the part when it has one. */
+    private fun addPart(sql: TemplateSql, part: IrExpression): String? = when {
+        isText(part) -> {
+            sql.addText((part as IrConst).value as String, part.startOffset, part.endOffset)
+            null
+        }
+        part is IrCall && isAlreadyWrappedInT(part) -> sql.addValue(typeNames(valueArgument(part)?.type)).orElse(null)
+        else -> sql.addValue(emptyList()).orElse(null)
     }
 
     /** Checks whether a call is the `query` of a type in Storm's template package. */
@@ -347,14 +355,8 @@ class StormTemplateIrTransformer(
         val template = withoutTrim(result.value)
         val parts = if (template is IrStringConcatenation) template.arguments else listOf(template)
         if (template !is IrStringConcatenation && !isText(template)) return
-        val statement = TemplateStatement()
-        parts.forEach { part ->
-            when {
-                isText(part) -> statement.addText((part as IrConst).value as String, part.startOffset, part.endOffset)
-                part is IrCall && isAlreadyWrappedInT(part) -> statement.addValue(typeNames(valueArgument(part)?.type))
-                else -> statement.addValue(emptyList())
-            }
-        }
+        val statement = TemplateSql()
+        parts.forEach { addPart(statement, it) }
         statement.findProblem(currentParser?.fileText.orEmpty()).ifPresent { problem ->
             report(CompilerMessageSeverity.ERROR, problem.message, problem.offset)
         }

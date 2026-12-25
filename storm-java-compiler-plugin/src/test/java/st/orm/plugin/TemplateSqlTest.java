@@ -16,22 +16,23 @@
 package st.orm.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
-import st.orm.plugin.TemplateStatement.Problem;
+import st.orm.plugin.TemplateSql.Problem;
 
-class TemplateStatementTest {
+class TemplateSqlTest {
 
     private static final List<String> INTEGER = List.of("java.lang.Integer", "java.lang.Number", "java.lang.Object");
 
-    private static Optional<Integer> offset(TemplateStatement statement, String source) {
+    private static Optional<Integer> offset(TemplateSql statement, String source) {
         return statement.findProblem(source).map(Problem::offset);
     }
 
     private static Optional<String> message(String sql) {
-        TemplateStatement statement = new TemplateStatement();
+        TemplateSql statement = new TemplateSql();
         statement.addText(sql, 0, sql.length());
         return statement.findProblem(sql).map(Problem::message);
     }
@@ -39,7 +40,7 @@ class TemplateStatementTest {
     @Test
     void problemIsLocatedInItsText() {
         String source = "\"a = ${id} AND (b = ${id}\"";
-        TemplateStatement statement = new TemplateStatement();
+        TemplateSql statement = new TemplateSql();
         statement.addText("a = ", 1, 5);
         statement.addValue(INTEGER);
         statement.addText(" AND (b = ", 10, 20);
@@ -50,20 +51,20 @@ class TemplateStatementTest {
     @Test
     void problemIsLocatedByRankWhereTheTextIsWrittenDifferently() {
         String source = "\\tf(a)\\n  AND (b";
-        TemplateStatement statement = new TemplateStatement();
+        TemplateSql statement = new TemplateSql();
         statement.addText("\tf(a)\nAND (b", 0, source.length());
         assertEquals(Optional.of(source.lastIndexOf('(')), offset(statement, source));
     }
 
     @Test
     void problemIsLocatedAtTheTextWhereItsCharacterIsNotFound() {
-        TemplateStatement escaped = new TemplateStatement();
+        TemplateSql escaped = new TemplateSql();
         escaped.addText("f(a) (b", 3, 12);
         assertEquals(Optional.of(3), offset(escaped, "   f(a) \\50b "));
-        TemplateStatement unlocated = new TemplateStatement();
+        TemplateSql unlocated = new TemplateSql();
         unlocated.addText("(b", -1, -1);
         assertEquals(Optional.of(-1), offset(unlocated, "(b"));
-        TemplateStatement unreadable = new TemplateStatement();
+        TemplateSql unreadable = new TemplateSql();
         unreadable.addText("(b", 4, 6);
         assertEquals(Optional.of(4), offset(unreadable, ""));
     }
@@ -78,7 +79,7 @@ class TemplateStatementTest {
                 List.of("st.orm.Element", "java.lang.Object"),
                 List.of("st.orm.template.Template", "java.lang.Object"),
                 List.of("app.Custom", "java.lang.Object", "st.orm.Element"))) {
-            TemplateStatement statement = new TemplateStatement();
+            TemplateSql statement = new TemplateSql();
             statement.addText("WHERE (id = ", 0, 12);
             statement.addValue(types);
             statement.addValue(INTEGER);
@@ -95,7 +96,7 @@ class TemplateStatementTest {
                 List.of("app.Money", "java.lang.Record", "java.lang.Object"),
                 List.of("app.User", "java.lang.Record", "st.orm.Entity", "st.orm.Data"),
                 List.of("st.orm.Metamodel", "java.lang.Object", "st.orm.Navigable"))) {
-            TemplateStatement statement = new TemplateStatement();
+            TemplateSql statement = new TemplateSql();
             statement.addText("WHERE (id = ", 0, 12);
             statement.addValue(types);
             assertEquals(Optional.of(6), offset(statement, "WHERE (id = "), types::toString);
@@ -103,11 +104,60 @@ class TemplateStatementTest {
     }
 
     @Test
-    void valueInsideLiteralLeavesTheStatementUnchecked() {
-        TemplateStatement statement = new TemplateStatement();
-        statement.addText("WHERE name = '", 0, 14);
-        statement.addValue(INTEGER);
-        assertEquals(Optional.empty(), offset(statement, "WHERE name = '"));
+    void boundValueInsideLiteralIsAnError() {
+        for (List<String> types : List.of(
+                INTEGER,
+                List.of("java.lang.String", "java.lang.Object"),
+                List.of("byte[]"),
+                List.of("app.Money", "java.lang.Record", "java.lang.Object"),
+                List.of("app.User", "java.lang.Record", "st.orm.Entity", "st.orm.Data"),
+                List.of("st.orm.Ref", "java.lang.Object"),
+                List.of("st.orm.BindVars", "java.lang.Object"))) {
+            TemplateSql statement = new TemplateSql();
+            statement.addText("WHERE (name = '", 0, 15);
+            Optional<String> error = statement.addValue(types);
+            assertTrue(error.orElseThrow().startsWith("This value is interpolated inside a SQL string literal"));
+            assertEquals(Optional.empty(), offset(statement, "WHERE (name = '"), types::toString);
+        }
+    }
+
+    @Test
+    void valueThatMayWriteTextInsideLiteralIsNoError() {
+        for (List<String> types : List.of(
+                List.<String>of(),
+                List.of("java.lang.Object"),
+                List.of("java.lang.Record", "java.lang.Object"),
+                List.of("kotlin.Any"),
+                List.of("st.orm.Element", "java.lang.Object"),
+                List.of("st.orm.template.Template", "java.lang.Object"),
+                List.of("app.Custom", "java.lang.Object", "st.orm.Element"))) {
+            TemplateSql statement = new TemplateSql();
+            statement.addText("WHERE (name = '", 0, 15);
+            assertEquals(Optional.empty(), statement.addValue(types), types::toString);
+            statement.addText("'", 20, 21);
+            assertEquals(Optional.empty(), offset(statement, "WHERE (name = '"), types::toString);
+        }
+    }
+
+    @Test
+    void nameInsideLiteralIsNoErrorAndLeavesTheStatementChecked() {
+        for (List<String> types : List.of(
+                List.of("java.lang.Class", "java.lang.Object"),
+                List.of("kotlin.reflect.KClass", "kotlin.Any"),
+                List.of("st.orm.Metamodel", "java.lang.Object", "st.orm.Navigable"))) {
+            TemplateSql statement = new TemplateSql();
+            statement.addText("WHERE (name = '", 0, 15);
+            assertEquals(Optional.empty(), statement.addValue(types), types::toString);
+            statement.addText("'", 20, 21);
+            assertEquals(Optional.of(6), offset(statement, "WHERE (name = '"), types::toString);
+        }
+    }
+
+    @Test
+    void valueOutsideLiteralIsNoError() {
+        TemplateSql statement = new TemplateSql();
+        statement.addText("WHERE name = 'a' AND id = ", 0, 26);
+        assertEquals(Optional.empty(), statement.addValue(INTEGER));
     }
 
     @Test

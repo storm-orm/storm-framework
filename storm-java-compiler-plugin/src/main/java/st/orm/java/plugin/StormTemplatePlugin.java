@@ -46,8 +46,9 @@ import st.orm.java.plugin.TemplateCalls.Call;
  * values become separate arguments, so the compiler resolves and type-checks the expression of a hole like any other
  * expression, and no value is ever concatenated into the SQL.</p>
  *
- * <p>A value inside a SQL string literal is an error. So is a parenthesis, quote or comment that a template passed
- * directly to {@code query(...)} leaves open, which is checked once the types of its values are known.</p>
+ * <p>A value that is bound inside a SQL string literal is an error. So is a parenthesis, quote or comment that a
+ * template passed directly to {@code query(...)} leaves open. Both are checked once the types of the values are
+ * known.</p>
  *
  * <p>The plugin starts on its own when it is on the annotation processor path. Rewriting goes through the compiler's
  * syntax tree, so the JVM that runs the compiler exports the packages listed in {@link #REQUIRED_PACKAGES} with
@@ -95,14 +96,14 @@ public final class StormTemplatePlugin implements Plugin {
     @Override
     public void init(JavacTask task, String... args) {
         Trees trees = Trees.instance(task);
-        StatementCheck statementCheck = new StatementCheck(task, trees);
+        TemplateCheck templateCheck = new TemplateCheck(task, trees);
         task.addTaskListener(new TaskListener() {
             private boolean reported;
 
             @Override
             public void finished(TaskEvent event) {
                 if (event.getKind() == TaskEvent.Kind.ANALYZE) {
-                    statementCheck.check(event.getCompilationUnit(), event.getTypeElement());
+                    templateCheck.check(event.getCompilationUnit(), event.getTypeElement());
                 }
                 if (event.getKind() != TaskEvent.Kind.PARSE) {
                     return;
@@ -115,7 +116,7 @@ public final class StormTemplatePlugin implements Plugin {
                 }
                 List<String> missing = REQUIRED_PACKAGES.stream().filter(exported.negate()).toList();
                 if (missing.isEmpty()) {
-                    statementCheck.add(TemplateRewriter.rewrite(task, trees, unit, templateCalls, calls));
+                    templateCheck.add(TemplateRewriter.rewrite(task, trees, unit, templateCalls, calls));
                 } else if (!reported) {
                     // One error names the remedy for the whole build; repeating it per call would bury it.
                     reported = true;

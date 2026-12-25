@@ -1023,6 +1023,36 @@ class StormTemplatePluginTest {
         assertPosition(source, "name + \"%'", error);
     }
 
+    @Test
+    void valueInsideSqlLiteralIsReportedInATemplateInsideAHole() {
+        Source source = sample("sql(\"WHERE ${sql(\\\"name = '${name}'\\\")}\")");
+        Diagnostic<? extends JavaFileObject> error = onlyError(compile(source));
+        assertTrue(error.getMessage(null).contains(VALUE_IN_LITERAL), error.getMessage(null));
+    }
+
+    @Test
+    void valueInsideSqlLiteralIsTheOnlyErrorOfItsStatement() {
+        Source source = statement("orm.query(sql(\"SELECT ('${name}'\"))");
+        Diagnostic<? extends JavaFileObject> error = statementError(source);
+        assertTrue(error.getMessage(null).contains(VALUE_IN_LITERAL), error.getMessage(null));
+        assertPosition(source, "${name}", error);
+    }
+
+    @Test
+    void valueThatMayWriteTextInsideSqlLiteralIsAccepted() {
+        for (String value : List.of("any", "row", "null", "generic", "sql(\"a\")", "User.class")) {
+            assertAccepted("orm.where(sql(\"note = '${" + value.replace("\"", "\\\"") + "}'\"))");
+            assertAccepted("orm.where(sql(\"note = '\" + " + value + " + \"'\"))");
+            assertAccepted("orm.query(sql(\"SELECT '${" + value.replace("\"", "\\\"") + "}'\"))");
+        }
+    }
+
+    @Test
+    void valueInsideSqlLiteralGetsNoErrorWhereItDoesNotCompile() {
+        String error = statementError(statement("orm.where(sql(\"name = '${missing}'\"))")).getCode();
+        assertTrue(error.startsWith("compiler.err.cant"), error);
+    }
+
     /** Stands in for the interface that declares {@code query}. */
     private static final Source QUERY_TEMPLATE = new Source("st/orm/template/QueryTemplate.java", """
             package st.orm.template;

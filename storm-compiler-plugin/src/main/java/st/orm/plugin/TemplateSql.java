@@ -22,18 +22,18 @@ import java.util.Set;
 import st.orm.plugin.SqlTextScanner.Finding;
 
 /**
- * A template that is a complete SQL statement, checked for what it leaves open.
+ * The SQL text of a template, checked as a compiler plugin adds its parts in order.
  *
- * <p>A compiler plugin adds the parts of the template in order, with the place in the source file each text is written
- * at. A value that can add SQL text, such as a nested template, may hold a parenthesis or a quote of its own, so a
- * statement with one has no finding.</p>
+ * <p>A value that is bound is an error inside a string literal, in every template. A template that is a complete SQL
+ * statement is also checked for what it leaves open, for which the plugin adds each text with the place in the source
+ * file it is written at. A value that can add SQL text, such as a nested template, may hold a parenthesis or a quote of
+ * its own, so a statement with one has no finding.</p>
  *
  * @since 1.17
  */
-public final class TemplateStatement {
+public final class TemplateSql {
 
-    /** The error for a value inside a string literal. */
-    public static final String VALUE_IN_LITERAL =
+    private static final String VALUE_IN_LITERAL =
             "This value is interpolated inside a SQL string literal, where it renders as '?': the database reads a "
                     + "string holding a question mark rather than a placeholder, so the value never reaches the "
                     + "statement while it stays bound, and the parameters after it bind one position early. "
@@ -50,6 +50,9 @@ public final class TemplateStatement {
 
     /** The types that a value of such a Storm type can be declared as. */
     private static final Set<String> GENERAL_TYPES = Set.of("java.lang.Object", "java.lang.Record", "kotlin.Any");
+
+    /** The types whose values render as the name of a table or of a column, which a string literal can hold. */
+    private static final Set<String> NAME_TYPES = Set.of("java.lang.Class", "kotlin.reflect.KClass", "st.orm.Navigable");
 
     /**
      * A problem in the statement.
@@ -92,10 +95,15 @@ public final class TemplateStatement {
      *
      * @param types the qualified name of the type of the value, followed by those of its supertypes; empty when the
      *              type is not known.
+     * @return the error to report at the value, or empty when it has none for certain.
      */
-    public void addValue(List<String> types) {
-        // A value inside a literal is an error of its own. What follows it is shifted by it.
-        closed &= isClosed(types) && !scanner.isInsideLiteral();
+    public Optional<String> addValue(List<String> types) {
+        boolean addsNoText = isClosed(types);
+        boolean bound = addsNoText && types.stream().noneMatch(NAME_TYPES::contains);
+        boolean misplaced = bound && scanner.isInsideLiteral();
+        // A bound value inside a literal is an error of its own. What follows it is shifted by it.
+        closed &= addsNoText && !misplaced;
+        return misplaced ? Optional.of(VALUE_IN_LITERAL) : Optional.empty();
     }
 
     /** Checks whether a value can add no SQL text of its own: Storm binds every object that is not one of its types. */
@@ -107,10 +115,10 @@ public final class TemplateStatement {
     }
 
     /**
-     * Returns what the statement leaves open.
+     * Returns what the template leaves open, which is a problem in a complete statement.
      *
      * @param source the text of the source file.
-     * @return the problem, or empty when the statement has none for certain.
+     * @return the problem, or empty when the template leaves nothing open for certain.
      */
     public Optional<Problem> findProblem(CharSequence source) {
         return closed

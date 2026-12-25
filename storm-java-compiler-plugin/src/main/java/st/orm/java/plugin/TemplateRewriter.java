@@ -17,6 +17,7 @@ package st.orm.java.plugin;
 
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.Trees;
 import com.sun.tools.javac.api.BasicJavacTask;
@@ -52,8 +53,6 @@ import org.jspecify.annotations.Nullable;
 import st.orm.java.plugin.TemplateCalls.Call;
 import st.orm.java.plugin.TemplateText.Hole;
 import st.orm.java.plugin.TemplateText.Holes;
-import st.orm.plugin.SqlTextScanner;
-import st.orm.plugin.TemplateStatement;
 
 /**
  * Rewrites {@code sql(template)} into {@code sql(fragments, values)}.
@@ -84,8 +83,13 @@ final class TemplateRewriter {
      *
      * @param source the text of the source file.
      * @param fragments the texts that make up each fragment.
+     * @param sites where an error about each value is reported: the value itself, or the start of its hole.
      */
-    record Template(CharSequence source, java.util.List<java.util.List<Text>> fragments) {}
+    record Template(
+            CharSequence source,
+            java.util.List<java.util.List<Text>> fragments,
+            java.util.List<Tree> sites
+    ) {}
 
     /**
      * A text of a template and where it is written.
@@ -166,8 +170,7 @@ final class TemplateRewriter {
             } else {
                 valid &= appendText(found, literals, parts);
                 literals.clear();
-                valid &= checkOutsideLiteral(parts, operand);
-                parts.addValue(operand);
+                parts.addValue(operand, operand);
             }
         }
         valid &= appendText(found, literals, parts);
@@ -179,40 +182,31 @@ final class TemplateRewriter {
         make.at(call.pos);
         List<JCExpression> fragments = List.from(parts.fragments.stream().map(this::fragment).toList());
         call.args = List.of(array("String", fragments), array("Object", parts.values.toList()));
-        templates.put(call, new Template(source, parts.fragments));
+        templates.put(call, new Template(source, parts.fragments, parts.sites));
     }
 
     /** The parts of a template, in the order they are read. */
     private static final class Parts {
         private final java.util.List<java.util.List<Text>> fragments = new ArrayList<>();
         private final ListBuffer<JCExpression> values = new ListBuffer<>();
-        private final SqlTextScanner scanner = new SqlTextScanner();
+        private final java.util.List<Tree> sites = new ArrayList<>();
         private java.util.List<Text> fragment = new ArrayList<>();
 
         void addText(Text text) {
             fragment.add(text);
-            scanner.append(text.sql());
         }
 
-        /** Adds a value, which closes the fragment before it. */
-        void addValue(JCExpression value) {
+        /** Adds a value, which closes the fragment before it, and where an error about it is reported. */
+        void addValue(JCExpression value, JCTree site) {
             closeFragment();
             values.add(value);
+            sites.add(site);
         }
 
         void closeFragment() {
             fragments.add(fragment);
             fragment = new ArrayList<>();
         }
-    }
-
-    /** Reports a value that follows an open quote, and returns whether it does not. */
-    private boolean checkOutsideLiteral(Parts parts, JCTree value) {
-        if (!parts.scanner.isInsideLiteral()) {
-            return true;
-        }
-        error(value, TemplateStatement.VALUE_IN_LITERAL);
-        return false;
     }
 
     /** Collects the operands of an unparenthesized {@code +} chain, left to right. */
@@ -235,7 +229,7 @@ final class TemplateRewriter {
      * <p>Adjacent literals are one stretch of text, so a hole reads the same whether or not the parser has already
      * joined the literals it is written across.</p>
      *
-     * @return whether every hole of the text is a valid expression outside a string literal.
+     * @return whether every hole of the text is a valid expression.
      */
     private boolean appendText(Call call, ArrayList<JCLiteral> literals, Parts parts) {
         if (literals.isEmpty()) {
@@ -255,12 +249,11 @@ final class TemplateRewriter {
             parts.addText(locate(first, sourceHoles, index, sql));
             position = hole.end();
             Location location = locate(first, sourceHoles, index, hole);
-            valid &= checkOutsideLiteral(parts, make.at(location.start()).Erroneous());
             JCExpression value = parse(call, hole, location.start(), location.exact());
             if (value == null) {
                 valid = false;
             } else {
-                parts.addValue(value);
+                parts.addValue(value, make.at(location.start()).Erroneous());
             }
         }
         if (holes.unterminated() >= 0) {

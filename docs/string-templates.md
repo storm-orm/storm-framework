@@ -455,7 +455,7 @@ orm.query(sql("SELECT ${User.class} FROM ${User.class} WHERE " + unsafe("name = 
 
 Both compiler plugins read the SQL text of a template and report a mistake where it is written, with the same message in Kotlin and in Java.
 
-In every template, a value inside a SQL string literal is an error. A value becomes a `?`, and between quotes that is ordinary text, so the value would never reach the statement. The value goes in without quotes, and a pattern is built in the expression:
+In every template, a bound value inside a SQL string literal is an error. A bound value becomes a `?`, and between quotes that is ordinary text, so the value would never reach the statement. The value goes in without quotes, and a pattern is built in the expression:
 
 ```kotlin
 orm.query { "SELECT ${User::class} FROM ${User::class} WHERE ${User_.name} LIKE '%$name%'" }    // Error.
@@ -473,7 +473,8 @@ UserRepository.java:43: error: This parenthesis is not closed in the SQL stateme
 The compiler does not know which database a template is written for, so it reports only what is wrong on all of them. It leaves out what it cannot be sure of:
 
 - A part of a statement, such as the template of `where`, may open a parenthesis that another part closes. Only a value inside quotes is reported there.
-- A template used as a value, a template element such as `unsafe(...)` and a query builder can add SQL text of their own, and a value typed as `Any` or `Object` can be any of them. A statement with one of those is not checked for what it leaves open. Any other value, such as a date or a byte array, adds no text and does not stand in the way of the check.
+- A template used as a value, a template element such as `unsafe(...)` and a query builder can add SQL text of their own, and a value typed as `Any` or `Object` can be any of them. Such a value is not reported inside quotes, and a statement with one is not checked for what it leaves open. Any other value, such as a date or a byte array, adds no text and does not stand in the way of the check.
+- A table or a column, such as `${User::class}` or `${User_.name}`, is not bound: it writes its name. It is not reported inside quotes.
 
 Whether the tables, columns and types exist is checked against the database: `validateSchema()` compares the entities with the schema, and a test that runs the query checks the statement itself. See [Validation](validation.md) and [Testing](testing.md).
 
