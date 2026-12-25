@@ -40,18 +40,19 @@ public class SqlLiteralsTest {
 
     @Test
     public void nullRendersAsSqlNull() {
-        assertEquals("NULL", SqlLiterals.toLiteral(null));
+        assertEquals("NULL", SqlLiterals.toLiteral(null, getSqlDialect()));
     }
 
     @Test
     public void numbersRenderUnquoted() {
-        assertEquals("42", SqlLiterals.toLiteral(42));
-        assertEquals("42", SqlLiterals.toLiteral(42L));
+        assertEquals("42", SqlLiterals.toLiteral(42, getSqlDialect()));
+        assertEquals("42", SqlLiterals.toLiteral(42L, getSqlDialect()));
     }
 
     @Test
     public void stringsAreQuotedAndEscaped() {
-        assertEquals("'O''Hara'", SqlLiterals.toLiteral("O'Hara"));
+        assertEquals("'O''Hara'", SqlLiterals.toLiteral("O'Hara", getSqlDialect()));
+        assertEquals("'a\\b'", SqlLiterals.toLiteral("a\\b", getSqlDialect()));
     }
 
     @Test

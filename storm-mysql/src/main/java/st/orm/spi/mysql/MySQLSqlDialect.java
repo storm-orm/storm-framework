@@ -197,6 +197,12 @@ public class MySQLSqlDialect extends DefaultSqlDialect {
         return QUOTE_LITERAL_PATTERN;
     }
 
+    /** {@inheritDoc} MySQL reads a backslash as an escape character, so it is doubled as well. */
+    @Override
+    public String toStringLiteral(String text) {
+        return super.toStringLiteral(text.replace("\\", "\\\\"));
+    }
+
     /**
      * Returns whether a multi-column comparison renders as a row value tuple, which for MySQL is the case for a
      * multi-row list only.

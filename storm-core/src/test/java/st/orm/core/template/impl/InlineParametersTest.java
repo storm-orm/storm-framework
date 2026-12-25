@@ -141,10 +141,10 @@ class InlineParametersTest {
     // toLiteral: String with backslash (escape)
 
     @Test
-    void testInlineStringWithBackslashEscape() throws SqlTemplateException {
-        Sql sql = INLINE_TEMPLATE.process(raw("SELECT * FROM test_entity WHERE name = \0", "path\\to"));
+    void testInlineStringKeepsItsBackslash() throws SqlTemplateException {
+        Sql sql = INLINE_TEMPLATE.process(raw("SELECT * FROM test_entity WHERE name = \0", "path\\to\\file"));
         assertNotNull(sql);
-        assertTrue(sql.statement().contains("'path\\\\to'"));
+        assertTrue(sql.statement().contains("'path\\to\\file'"));
     }
 
     // toLiteral: Enum value

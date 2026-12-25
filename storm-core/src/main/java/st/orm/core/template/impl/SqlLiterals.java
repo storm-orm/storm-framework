@@ -46,9 +46,10 @@ final class SqlLiterals {
      * Returns the SQL literal for the given database value.
      *
      * @param dbValue the database value.
+     * @param dialect the SQL dialect of the statement.
      * @return the literal to place in a statement.
      */
-    static String toLiteral(@Nullable Object dbValue) {
+    static String toLiteral(@Nullable Object dbValue, SqlDialect dialect) {
         return switch (dbValue) {
             case null -> "NULL";
             case Short s -> s.toString();
@@ -58,17 +59,14 @@ final class SqlLiterals {
             case Double d -> d.toString();
             case Byte b -> b.toString();
             case Boolean b -> b ? "TRUE" : "FALSE";
-            case String s -> "'%s'".formatted(s.replace("\\", "\\\\").replace("'", "''"));
+            case String s -> dialect.toStringLiteral(s);
             case java.sql.Date d -> "'%s'".formatted(d);
             case java.sql.Time t -> "'%s'".formatted(t);
             case java.sql.Timestamp t -> "'%s'".formatted(t);
-            case Enum<?> e -> "'%s'".formatted(e.name().replace("\\", "\\\\").replace("'", "''"));
+            case Enum<?> e -> dialect.toStringLiteral(e.name());
             // An array literal, {1,2,3}, which the database reads as the array the parameter bound.
-            case SqlArray a -> "'%s'".formatted(a.toString().replace("'", "''"));
-            default -> {
-                String str = dbValue.toString().replace("\\", "\\\\").replace("'", "''");
-                yield "'%s'".formatted(str);
-            }
+            case SqlArray a -> dialect.toStringLiteral(a.toString());
+            default -> dialect.toStringLiteral(dbValue.toString());
         };
     }
 
@@ -91,9 +89,9 @@ final class SqlLiterals {
         for (var parameter : parameters) {
             switch (parameter) {
                 case NamedParameter namedParameter ->
-                        named.put(namedParameter.name(), toLiteral(namedParameter.dbValue()));
+                        named.put(namedParameter.name(), toLiteral(namedParameter.dbValue(), dialect));
                 case PositionalParameter positionalParameter ->
-                        positional.add(toLiteral(positionalParameter.dbValue()));
+                        positional.add(toLiteral(positionalParameter.dbValue(), dialect));
             }
         }
         Iterator<String> remaining = positional.iterator();

@@ -420,4 +420,9 @@ class MySQLSqlDialectTest {
         assertTrue(dialect.getSingleLineCommentPattern().matcher("SELECT 1 # note").find());
         assertTrue(dialect.getSingleLineCommentPattern().matcher("SELECT 1 -- note").find());
     }
+
+    @Test
+    void toStringLiteralShouldDoubleQuotesAndBackslashes() {
+        assertEquals("'it''s a\\\\b'", dialect.toStringLiteral("it's a\\b"));
+    }
 }
