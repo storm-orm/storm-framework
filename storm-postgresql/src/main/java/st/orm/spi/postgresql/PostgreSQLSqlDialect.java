@@ -146,6 +146,27 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     }
 
     /**
+     * Regex for string literals: an escape string such as {@code E'it\\'s'}, in which a backslash escapes, a
+     * dollar-quoted string such as {@code $$it's$$} or {@code $tag$it's$tag$}, and a single-quoted string.
+     */
+    private static final Pattern QUOTE_LITERAL_PATTERN = Pattern.compile(
+            "(?<!\\w)[eE]'(?:[^'\\\\]++|''|\\\\.)*+'"
+            + "|"
+            + "\\$(?<tag>(?:[\\p{L}_][\\p{L}\\p{N}_]*)?)\\$.*?\\$\\k<tag>\\$"
+            + "|"
+            + "'(?:[^']++|'')*+'", Pattern.DOTALL);
+
+    /**
+     * Returns the pattern for string literals.
+     *
+     * @return the pattern for string literals.
+     */
+    @Override
+    public Pattern getQuoteLiteralPattern() {
+        return QUOTE_LITERAL_PATTERN;
+    }
+
+    /**
      * Returns whether a multi-column comparison renders as a row value tuple, which for PostgreSQL is the case for
      * an ordering comparison and for a multi-row list.
      *

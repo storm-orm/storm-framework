@@ -51,4 +51,21 @@ public class QuotedPlaceholderIntegrationTest {
         assertTrue(values.size() > 1, "the predicate parameter bound in its own position");
         assertEquals("%Y-%m", values.getFirst());
     }
+
+    @Test
+    public void markersInsideALiteralHideNoParameter() {
+        var orm = ORMTemplate.of(dataSource);
+        for (String literal : List.of("--", "/*", "#", "\"", "\\")) {
+            List<Integer> ids = orm.query(raw("SELECT c.id FROM city c WHERE c.name <> '" + literal
+                            + "' AND c.id = \0 AND c.name <> '\"'", 1))
+                    .getResultList(Integer.class);
+            assertEquals(List.of(1), ids, literal);
+        }
+    }
+
+    @Test
+    public void updateWithACommentMarkerInALiteralHasAWhereClause() {
+        var orm = ORMTemplate.of(dataSource);
+        assertEquals(1, orm.query(raw("UPDATE city SET name = '--' WHERE id = \0", 1)).executeUpdate());
+    }
 }

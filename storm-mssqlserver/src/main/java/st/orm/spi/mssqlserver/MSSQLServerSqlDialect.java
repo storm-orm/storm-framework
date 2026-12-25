@@ -165,7 +165,7 @@ public class MSSQLServerSqlDialect extends DefaultSqlDialect {
      * Regex for identifiers. Supports SQL Server's square bracket quoting as well as double quotes.
      */
     private static final Pattern IDENTIFIER_PATTERN = Pattern.compile(
-            "\\[(?:]]|[^]])+]|\"(?:\"\"|[^\"])+\""
+            "\\[(?:[^]]++|]])++]|\"(?:[^\"]++|\"\")++\""
     );
 
     /**

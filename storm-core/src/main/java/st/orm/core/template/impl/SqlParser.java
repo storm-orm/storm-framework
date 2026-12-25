@@ -22,7 +22,9 @@ import static st.orm.spi.SqlOperation.UNDEFINED;
 import static st.orm.spi.SqlOperation.UPDATE;
 
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import org.jspecify.annotations.Nullable;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.Unsafe;
@@ -136,7 +138,7 @@ final class SqlParser {
      * WHERE sits in a subquery still touches every row, which is exactly what the safety check exists to flag.
      */
     static boolean hasWhereClause(String sql, SqlDialect dialect) {
-        String cleared = clearStringLiterals(clearQuotedIdentifiers(removeComments(sql, dialect), dialect), dialect);
+        String cleared = clearQuotedText(sql, dialect);
         int depth = 0;
         for (int i = 0; i < cleared.length(); i++) {
             char ch = cleared.charAt(i);
@@ -156,7 +158,7 @@ final class SqlParser {
     }
 
     private static String removeWithClause(String sql, SqlDialect dialect) {
-        sql = clearStringLiterals(clearQuotedIdentifiers(sql, dialect), dialect);
+        sql = clearQuotedText(sql, dialect);
         assert sql.trim().toUpperCase().startsWith("WITH");
         int depth = 0; // Depth of nested parentheses.
         int startIndex = sql.indexOf('('); // Find the first opening parenthesis.
@@ -186,73 +188,119 @@ final class SqlParser {
         return sql;
     }
 
-    private static String replaceAll(String sql, Pattern pattern, String replacement) {
-        return pattern.matcher(sql).replaceAll(replacement);
+    /**
+     * Replaces each comment with a space, which is what a comment stands for between two words.
+     *
+     * @param sql the original SQL string.
+     * @param dialect the SQL dialect.
+     * @return the SQL string without comments.
+     */
+    static String removeComments(String sql, SqlDialect dialect) {
+        // Every supported comment syntax starts with one of these characters.
+        if (!containsAny(sql, "-/#")) {
+            return sql;
+        }
+        return rewrite(sql, dialect, UnaryOperator.identity(), " ", null, null);
     }
 
     /**
-     * Returns whether {@code sql} contains any of the given marker characters. Used to skip regex passes on
-     * fragments that cannot contain the construct being removed.
+     * Returns the text of the statement itself: each comment is replaced with a space, each quoted identifier with an
+     * empty one and each string literal with {@code ''}.
+     *
+     * @param sql the original SQL string.
+     * @param dialect the SQL dialect.
+     * @return the SQL string without the content of comments, quoted identifiers and string literals.
      */
-    private static boolean containsAny(String sql, char first, char second, char third) {
+    static String clearQuotedText(String sql, SqlDialect dialect) {
+        // Every supported comment, identifier and literal syntax has one of these characters.
+        if (!containsAny(sql, "-/#\"`['$")) {
+            return sql;
+        }
+        return rewrite(sql, dialect, UnaryOperator.identity(), " ", dialect.escape(""), "''");
+    }
+
+    /**
+     * Rewrites the text of the statement itself and keeps its comments, quoted identifiers and string literals.
+     *
+     * @param sql the original SQL string.
+     * @param dialect the SQL dialect.
+     * @param rewriter rewrites a stretch of statement text; called for each stretch, from left to right.
+     * @return the rewritten SQL string.
+     */
+    static String rewriteStatementText(String sql, SqlDialect dialect, UnaryOperator<String> rewriter) {
+        return rewrite(sql, dialect, rewriter, null, null, null);
+    }
+
+    /**
+     * Tells the text of a statement apart from its comments, quoted identifiers and string literals. It does so in
+     * one pass, so that a marker of one kind inside another is text: the dashes in {@code '--'} start no comment, and
+     * the apostrophe in {@code -- the user's row} starts no literal.
+     *
+     * @param rewriter rewrites a stretch of statement text.
+     * @param comment the replacement for a comment, or {@code null} to keep it.
+     * @param identifier the replacement for a quoted identifier, or {@code null} to keep it.
+     * @param literal the replacement for a string literal, or {@code null} to keep it.
+     */
+    private static String rewrite(
+            String sql,
+            SqlDialect dialect,
+            UnaryOperator<String> rewriter,
+            @Nullable String comment,
+            @Nullable String identifier,
+            @Nullable String literal
+    ) {
+        List<QuotedText> kinds = List.of(
+                new QuotedText(dialect.getMultiLineCommentPattern().matcher(sql), comment),
+                new QuotedText(dialect.getSingleLineCommentPattern().matcher(sql), comment),
+                new QuotedText(dialect.getIdentifierPattern().matcher(sql), identifier),
+                new QuotedText(dialect.getQuoteLiteralPattern().matcher(sql), literal));
+        StringBuilder result = new StringBuilder(sql.length());
+        int position = 0;
+        while (true) {
+            QuotedText first = null;
+            for (QuotedText kind : kinds) {
+                if (kind.findFrom(position) && (first == null || kind.start < first.start)) {
+                    first = kind;
+                }
+            }
+            if (first == null) {
+                return result.append(rewriter.apply(sql.substring(position))).toString();
+            }
+            result.append(rewriter.apply(sql.substring(position, first.start)));
+            result.append(first.replacement == null ? first.matcher.group() : first.replacement);
+            position = first.matcher.end();
+        }
+    }
+
+    /** The occurrences of one kind of comment, quoted identifier or string literal in a statement. */
+    private static final class QuotedText {
+        private final Matcher matcher;
+        private final @Nullable String replacement;
+        private int start = -1;
+        private boolean exhausted;
+
+        private QuotedText(Matcher matcher, @Nullable String replacement) {
+            this.matcher = matcher;
+            this.replacement = replacement;
+        }
+
+        /** Moves to the first occurrence at or after the position, and returns whether there is one. */
+        private boolean findFrom(int position) {
+            if (!exhausted && start < position) {
+                exhausted = !matcher.find(position);
+                start = exhausted ? start : matcher.start();
+            }
+            return !exhausted;
+        }
+    }
+
+    /** Returns whether {@code sql} contains any of the given characters. */
+    private static boolean containsAny(String sql, String characters) {
         for (int i = 0, length = sql.length(); i < length; i++) {
-            char c = sql.charAt(i);
-            if (c == first || c == second || c == third) {
+            if (characters.indexOf(sql.charAt(i)) >= 0) {
                 return true;
             }
         }
         return false;
-    }
-
-    /**
-     * Removes both single-line and multi-line comments from a SQL string.
-     *
-     * @param sql the original SQL string.
-     * @param dialect the SQL dialect.
-     * @return the SQL string with comments removed.
-     */
-    static String removeComments(String sql, SqlDialect dialect) {
-        // Every supported comment syntax starts with '-' (--), '/' (/*) or '#' (a hash comment); skip the regex passes when
-        // none of these characters appear at all.
-        if (!containsAny(sql, '-', '/', '#')) {
-            return sql;
-        }
-        // Remove multi-line comments, then single-line comments.
-        return replaceAll(
-                replaceAll(sql, dialect.getMultiLineCommentPattern(), ""),
-                    dialect.getSingleLineCommentPattern(), "");
-    }
-
-    /**
-     * Replaces all double-quoted identifiers with an empty double-quoted placeholder ("").
-     *
-     * <p>This is roughly analogous to removing the content of double-quoted identifiers
-     * in an ANSI SQL statement while leaving "" as a placeholder.</p>
-     *
-     * @param sql the original SQL string.
-     * @param dialect the SQL dialect.
-     * @return the modified SQL string.
-     */
-    static String clearQuotedIdentifiers(String sql, SqlDialect dialect) {
-        // Every supported quoted-identifier syntax starts with '"', '`' or '['; skip the regex
-        // pass when none of these characters appear at all.
-        if (!containsAny(sql, '"', '`', '[')) {
-            return sql;
-        }
-        return replaceAll(sql, dialect.getIdentifierPattern(), dialect.escape(""));
-    }
-
-    /**
-     * Replaces all single-quoted string literals with an empty string literal ('').
-     *
-     * @param sql the original SQL string.
-     * @param dialect the SQL dialect.
-     * @return the modified SQL string.
-     */
-    static String clearStringLiterals(String sql, SqlDialect dialect) {
-        if (sql.indexOf('\'') < 0) {
-            return sql;
-        }
-        return replaceAll(sql, dialect.getQuoteLiteralPattern(), "''");
     }
 }

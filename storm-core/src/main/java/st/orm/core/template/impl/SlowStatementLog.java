@@ -34,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import st.orm.StormConfig;
 import st.orm.core.spi.TransactionTemplateProvider;
+import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.impl.StatementListener.Handle;
 import st.orm.core.template.impl.TransactionIdleTime.Gaps;
@@ -420,6 +421,7 @@ public final class SlowStatementLog {
      * @param context describes the execution.
      * @param parameters the values bound to the statement, read only if the execution is slow and values are
      *                   to render.
+     * @param dialect the SQL dialect of the statement.
      * @param sqlCommenter the commenter whose content the statement carried, or {@code null}; asked again on the
      *                     executing thread, in the span the statement was prepared in, only for a slow execution.
      * @param advisories advice about the statement, reported on a slow execution.
@@ -433,12 +435,13 @@ public final class SlowStatementLog {
      */
     static Handle onExecute(QueryContext context,
                             List<Parameter> parameters,
+                            SqlDialect dialect,
                             @Nullable SqlCommenter sqlCommenter,
                             List<String> advisories,
                             @Nullable IndexUsage indexUsage,
                             @Nullable DataSource dataSource,
                             TransactionTemplateProvider transactionTemplateProvider) {
-        return new SlowHandle(context, parameters, sqlCommenter, advisories, indexUsage, dataSource,
+        return new SlowHandle(context, parameters, dialect, sqlCommenter, advisories, indexUsage, dataSource,
                 transactionTemplateProvider);
     }
 
@@ -446,6 +449,7 @@ public final class SlowStatementLog {
     private static final class SlowHandle implements Handle {
         private final QueryContext context;
         private final List<Parameter> parameters;
+        private final SqlDialect dialect;
         private final @Nullable SqlCommenter sqlCommenter;
         private final List<String> advisories;
         private final @Nullable IndexUsage indexUsage;
@@ -464,6 +468,7 @@ public final class SlowStatementLog {
 
         SlowHandle(QueryContext context,
                    List<Parameter> parameters,
+                   SqlDialect dialect,
                    @Nullable SqlCommenter sqlCommenter,
                    List<String> advisories,
                    @Nullable IndexUsage indexUsage,
@@ -471,6 +476,7 @@ public final class SlowStatementLog {
                    TransactionTemplateProvider transactionTemplateProvider) {
             this.context = context;
             this.parameters = parameters;
+            this.dialect = dialect;
             this.sqlCommenter = sqlCommenter;
             this.advisories = advisories;
             this.indexUsage = indexUsage;
@@ -543,7 +549,7 @@ public final class SlowStatementLog {
             // The logger's TRACE is the switch for values, as it is for the statement log; the line itself stays a
             // warning, since a slow execution is one whatever detail it is reported with.
             if (LOGGER.isTraceEnabled()) {
-                statement = SqlLiterals.inline(statement, parameters);
+                statement = SqlLiterals.inline(statement, parameters, dialect);
             }
             LOGGER.warn(render(context, databaseNanos, consumeNanos, rows, exact, failure, callSite, statement,
                     baseline, parameters.size(), comment, suppressed, advisories()));

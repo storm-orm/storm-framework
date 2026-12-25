@@ -143,6 +143,46 @@ class StormTemplatePluginTest {
     }
 
     @Test
+    fun `an apostrophe in a comment does not open a string literal`() {
+        val source = SourceFile.kotlin(
+            "Test.kt",
+            """
+            import st.orm.template.*
+
+            fun main() {
+                val id = 1
+                val builder: TemplateBuilder = { "SELECT id FROM users -- the user's own row\nWHERE id = ${'$'}id" }
+                val result = builder.build()
+                println(result.fragments.joinToString("|"))
+                println(result.values)
+            }
+            """,
+        )
+        val result = compile(source)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        assertEquals("SELECT id FROM users -- the user's own row\nWHERE id = |\n[1]", result.runMain())
+    }
+
+    @Test
+    fun `interpolation inside a string literal after a comment with an apostrophe is rejected`() {
+        val source = SourceFile.kotlin(
+            "Test.kt",
+            """
+            import st.orm.template.*
+
+            fun main() {
+                val name = "ann"
+                val builder: TemplateBuilder = { "SELECT id FROM users -- the user's own row\nWHERE name = '${'$'}name'" }
+                println(builder.build().fragments.size)
+            }
+            """,
+        )
+        val result = compile(source)
+        assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+        assertTrue(result.messages.contains("interpolated inside a SQL string literal"), result.messages)
+    }
+
+    @Test
     fun `plain string literal is unchanged`() {
         val source = SourceFile.kotlin(
             "Test.kt",

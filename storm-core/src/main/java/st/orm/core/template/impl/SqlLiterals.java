@@ -15,12 +15,16 @@
  */
 package st.orm.core.template.impl;
 
+import static st.orm.core.template.impl.SqlParser.rewriteStatementText;
+
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import st.orm.core.template.SqlArray;
+import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate.NamedParameter;
 import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.SqlTemplate.PositionalParameter;
@@ -42,9 +46,10 @@ final class SqlLiterals {
      * Returns the SQL literal for the given database value.
      *
      * @param dbValue the database value.
+     * @param dialect the SQL dialect of the statement.
      * @return the literal to place in a statement.
      */
-    static String toLiteral(@Nullable Object dbValue) {
+    static String toLiteral(@Nullable Object dbValue, SqlDialect dialect) {
         return switch (dbValue) {
             case null -> "NULL";
             case Short s -> s.toString();
@@ -54,17 +59,14 @@ final class SqlLiterals {
             case Double d -> d.toString();
             case Byte b -> b.toString();
             case Boolean b -> b ? "TRUE" : "FALSE";
-            case String s -> "'%s'".formatted(s.replace("\\", "\\\\").replace("'", "''"));
+            case String s -> dialect.toStringLiteral(s);
             case java.sql.Date d -> "'%s'".formatted(d);
             case java.sql.Time t -> "'%s'".formatted(t);
             case java.sql.Timestamp t -> "'%s'".formatted(t);
-            case Enum<?> e -> "'%s'".formatted(e.name().replace("\\", "\\\\").replace("'", "''"));
+            case Enum<?> e -> dialect.toStringLiteral(e.name());
             // An array literal, {1,2,3}, which the database reads as the array the parameter bound.
-            case SqlArray a -> "'%s'".formatted(a.toString().replace("'", "''"));
-            default -> {
-                String str = dbValue.toString().replace("\\", "\\\\").replace("'", "''");
-                yield "'%s'".formatted(str);
-            }
+            case SqlArray a -> dialect.toStringLiteral(a.toString());
+            default -> dialect.toStringLiteral(dbValue.toString());
         };
     }
 
@@ -72,52 +74,45 @@ final class SqlLiterals {
      * Returns the statement with its placeholders replaced by the literals of the given parameters, producing a
      * statement that can be pasted into a database console.
      *
-     * <p>Placeholders are recognized outside string literals only, so a {@code ?} or {@code :name} that is part of
-     * a quoted value stays untouched. A placeholder without a matching parameter is left as it is: a statement that
+     * <p>Placeholders are recognized in the text of the statement only, so a {@code ?} or {@code :name} that is part
+     * of a string literal, a quoted identifier or a comment stays untouched. A placeholder without a matching parameter is left as it is: a statement that
      * reads oddly beats one that silently reports the wrong value.</p>
      *
      * @param statement the statement carrying {@code ?} and {@code :name} placeholders.
      * @param parameters the parameters bound to the statement.
+     * @param dialect the SQL dialect of the statement.
      * @return the statement with literals in place of placeholders.
      */
-    static String inline(String statement, List<Parameter> parameters) {
+    static String inline(String statement, List<Parameter> parameters, SqlDialect dialect) {
         Map<String, String> named = new HashMap<>();
         List<String> positional = new ArrayList<>();
         for (var parameter : parameters) {
             switch (parameter) {
                 case NamedParameter namedParameter ->
-                        named.put(namedParameter.name(), toLiteral(namedParameter.dbValue()));
+                        named.put(namedParameter.name(), toLiteral(namedParameter.dbValue(), dialect));
                 case PositionalParameter positionalParameter ->
-                        positional.add(toLiteral(positionalParameter.dbValue()));
+                        positional.add(toLiteral(positionalParameter.dbValue(), dialect));
             }
         }
-        var rendered = new StringBuilder(statement.length() + 16 * parameters.size());
-        boolean inQuote = false;
-        int next = 0;
-        for (int i = 0; i < statement.length(); i++) {
-            char c = statement.charAt(i);
-            if (c == '\'') {
-                // A doubled quote escapes itself, so toggling on each one tracks the string correctly.
-                inQuote = !inQuote;
-                rendered.append(c);
-                continue;
-            }
-            if (inQuote) {
-                rendered.append(c);
-                continue;
-            }
+        Iterator<String> remaining = positional.iterator();
+        return rewriteStatementText(statement, dialect, text -> inline(text, remaining, named));
+    }
+
+    /** Replaces the placeholders in a stretch of statement text, taking the positional literals in order. */
+    private static String inline(String text, Iterator<String> positional, Map<String, String> named) {
+        var rendered = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
             if (c == '?') {
-                rendered.append(next < positional.size() ? positional.get(next) : "?");
-                next++;
+                rendered.append(positional.hasNext() ? positional.next() : "?");
                 continue;
             }
-            if (c == ':' && !named.isEmpty() && isNameStart(charAt(statement, i + 1))
-                    && charAt(statement, i - 1) != ':') {
+            if (c == ':' && !named.isEmpty() && isNameStart(charAt(text, i + 1)) && charAt(text, i - 1) != ':') {
                 int end = i + 1;
-                while (end < statement.length() && isNamePart(statement.charAt(end))) {
+                while (end < text.length() && isNamePart(text.charAt(end))) {
                     end++;
                 }
-                String name = statement.substring(i + 1, end);
+                String name = text.substring(i + 1, end);
                 String literal = named.get(name);
                 if (literal != null) {
                     rendered.append(literal);

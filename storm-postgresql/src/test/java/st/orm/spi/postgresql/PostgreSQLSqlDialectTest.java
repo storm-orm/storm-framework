@@ -354,4 +354,23 @@ class PostgreSQLSqlDialectTest {
         assertThrows(SqlTemplateException.class,
                 () -> dialect.multiColumnExpression(Operator.LIKE, values, v -> "?"));
     }
+
+    @Test
+    void quoteLiteralPatternShouldMatchEveryStringForm() {
+        for (String literal : new String[] {"'\\'", "E'it\\'s'", "e'a''b'", "$$it's$$", "$body$it's $$ here$body$"}) {
+            var matcher = dialect.getQuoteLiteralPattern().matcher("SELECT " + literal + " WHERE id = ? AND x = 'a'");
+            assertTrue(matcher.find(), literal);
+            assertEquals(literal, matcher.group());
+        }
+    }
+
+    @Test
+    void quoteLiteralPatternShouldNotMatchNumberedParameters() {
+        assertFalse(dialect.getQuoteLiteralPattern().matcher("WHERE a = $1 AND b = $2").find());
+    }
+
+    @Test
+    void singleLineCommentPatternShouldNotMatchJsonOperator() {
+        assertFalse(dialect.getSingleLineCommentPattern().matcher("data #>> path").find());
+    }
 }

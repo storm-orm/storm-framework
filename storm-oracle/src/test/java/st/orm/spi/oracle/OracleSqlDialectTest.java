@@ -388,4 +388,13 @@ class OracleSqlDialectTest {
     public void testAPaddedInListStaysWithinTheThousandElementsOracleAllows() {
         assertEquals(1_000, dialect.maxInListElements());
     }
+
+    @Test
+    void quoteLiteralPatternShouldMatchAlternativeQuoting() {
+        for (String literal : new String[] {"q'[it's]'", "Q'{it's}'", "q'(it's)'", "q'<it's>'", "q'!it's!'", "'\\'"}) {
+            var matcher = dialect.getQuoteLiteralPattern().matcher("SELECT " + literal + " WHERE id = ? AND x = 'a'");
+            assertTrue(matcher.find(), literal);
+            assertEquals(literal, matcher.group());
+        }
+    }
 }

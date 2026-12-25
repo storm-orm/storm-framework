@@ -31,6 +31,7 @@ import static st.orm.Operator.NOT_STARTS_WITH;
 import static st.orm.Operator.NOT_STARTS_WITH_IGNORE_CASE;
 import static st.orm.Operator.STARTS_WITH;
 import static st.orm.Operator.STARTS_WITH_IGNORE_CASE;
+import static st.orm.core.template.TemplateString.raw;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -54,6 +55,7 @@ import st.orm.SqlFunction;
 import st.orm.Window;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.PreparedStatementTemplate;
+import st.orm.core.template.SqlInterceptor;
 import st.orm.core.template.impl.PredicateBuilderFactory;
 
 /**
@@ -368,5 +370,22 @@ public abstract class AbstractTextMatchConformanceTest {
         return orm.entity(Phrase.class).select()
                 .orderFirst(it -> it.where(CONTENT, STARTS_WITH_IGNORE_CASE, "A"))
                 .scroll(scrollable);
+    }
+
+    /** A text is the same whether it is bound or written into the statement as a literal. */
+    @Test
+    public void testInlinedTextIsReadAsItIsWritten() {
+        var texts = List.of("a\\b", "a\\%b", "it's", "it\\'s", "ends with \\", "-- a ? /* b */");
+        SqlInterceptor.observe(template -> template.withInlineParameters(true), sql -> {}, () -> {
+            for (int i = 0; i < texts.size(); i++) {
+                assertEquals(1, orm.query(raw("INSERT INTO phrase (id, content) VALUES (\0, \0)", 100 + i, texts.get(i)))
+                        .executeUpdate());
+            }
+            assertEquals(List.of(8, 100), orm.query(raw("SELECT id FROM phrase WHERE content = \0 ORDER BY id", "a\\b"))
+                    .getResultList(Integer.class));
+        });
+        for (int i = 0; i < texts.size(); i++) {
+            assertEquals(texts.get(i), orm.entity(Phrase.class).getById(100 + i).content());
+        }
     }
 }

@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import st.orm.Operator;
 import st.orm.StormConfig;
 import st.orm.core.spi.DefaultSqlDialect;
@@ -113,6 +114,24 @@ public class OracleSqlDialect extends DefaultSqlDialect {
     @Override
     public String escape(String name) {
         return "\"%s\"".formatted(name.replace("\"", "\"\""));
+    }
+
+    /**
+     * Regex for string literals: one with alternative quoting such as {@code q'[it's]'}, and a single-quoted string.
+     */
+    private static final Pattern QUOTE_LITERAL_PATTERN = Pattern.compile(
+            "[qQ]'(?:\\[.*?]|\\{.*?}|\\(.*?\\)|<.*?>|(?<delimiter>[^\\[{(<\\s]).*?\\k<delimiter>)'"
+            + "|"
+            + "'(?:[^']++|'')*+'", Pattern.DOTALL);
+
+    /**
+     * Returns the pattern for string literals.
+     *
+     * @return the pattern for string literals.
+     */
+    @Override
+    public Pattern getQuoteLiteralPattern() {
+        return QUOTE_LITERAL_PATTERN;
     }
 
     /**

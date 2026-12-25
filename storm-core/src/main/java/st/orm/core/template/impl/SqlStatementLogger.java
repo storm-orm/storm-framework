@@ -21,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import st.orm.Data;
 import st.orm.core.template.Sql;
+import st.orm.core.template.SqlDialect;
 import st.orm.spi.StatementOrigin;
 
 /**
@@ -66,15 +67,16 @@ final class SqlStatementLogger {
      * Logs the statement if the logger for its data type is enabled.
      *
      * @param sql the statement about to execute.
+     * @param dialect the SQL dialect of the statement.
      */
-    static void log(Sql sql) {
+    static void log(Sql sql, SqlDialect dialect) {
         Logger logger = loggerFor(sql.dataType().orElse(null));
         if (!logger.isDebugEnabled()) {
             return;
         }
         boolean inlineParameters = logger.isTraceEnabled();
         String statement = inlineParameters
-                ? SqlLiterals.inline(sql.statement(), sql.parameters())
+                ? SqlLiterals.inline(sql.statement(), sql.parameters(), dialect)
                 : sql.statement();
         String message = "SQL (%s):%n%s".formatted(describe(sql), indent(statement));
         if (inlineParameters) {

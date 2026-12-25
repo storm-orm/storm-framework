@@ -407,4 +407,22 @@ class MySQLSqlDialectTest {
         assertTrue(dialect.applyOptimizerHintAfterKeyword());
         assertEquals("/*+ NO_MERGE(recent) QB_NAME(storm) */", dialect.optimizerHint(List.of("NO_MERGE(recent)", "QB_NAME(storm)")));
     }
+
+    @Test
+    void quoteLiteralPatternShouldMatchBackslashEscapes() {
+        var matcher = dialect.getQuoteLiteralPattern().matcher("'it\\'s' AND id = ?");
+        assertTrue(matcher.find());
+        assertEquals("'it\\'s'", matcher.group());
+    }
+
+    @Test
+    void singleLineCommentPatternShouldMatchHashAndDashes() {
+        assertTrue(dialect.getSingleLineCommentPattern().matcher("SELECT 1 # note").find());
+        assertTrue(dialect.getSingleLineCommentPattern().matcher("SELECT 1 -- note").find());
+    }
+
+    @Test
+    void toStringLiteralShouldDoubleQuotesAndBackslashes() {
+        assertEquals("'it''s a\\\\b'", dialect.toStringLiteral("it's a\\b"));
+    }
 }

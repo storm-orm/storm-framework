@@ -627,8 +627,7 @@ final class RecordValidation {
             }
         }
         if (literal) {
-            String cleared = SqlParser.clearStringLiterals(
-                    SqlParser.clearQuotedIdentifiers(SqlParser.removeComments(sql, dialect), dialect), dialect);
+            String cleared = SqlParser.clearQuotedText(sql, dialect);
             placeholders = 0;
             for (int i = 0; i < cleared.length(); i++) {
                 if (cleared.charAt(i) == '?') {

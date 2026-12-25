@@ -198,6 +198,20 @@ public interface SqlDialect {
     Pattern getQuoteLiteralPattern();
 
     /**
+     * Returns the string literal that the database reads as the given text.
+     *
+     * <p>A quote is doubled. A dialect in which another character has a meaning inside a literal, such as a
+     * backslash, escapes that too.</p>
+     *
+     * @param text the text.
+     * @return the string literal, with its quotes.
+     * @since 1.17
+     */
+    default String toStringLiteral(String text) {
+        return "'%s'".formatted(text.replace("'", "''"));
+    }
+
+    /**
      * Builds a multi-value IN clause.
      *
      * <p>The provided values are processed in a deterministic order. First, the list is iterated row by row. For each

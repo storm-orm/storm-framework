@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static st.orm.core.spi.Providers.getSqlDialect;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -29,37 +30,42 @@ import st.orm.core.template.SqlTemplate.PositionalParameter;
  */
 public class SqlLiteralsTest {
 
+    private static String inline(String statement, List<Parameter> parameters) {
+        return SqlLiterals.inline(statement, parameters, getSqlDialect());
+    }
+
     private static Parameter positional(int position, Object value) {
         return new PositionalParameter(position, value);
     }
 
     @Test
     public void nullRendersAsSqlNull() {
-        assertEquals("NULL", SqlLiterals.toLiteral(null));
+        assertEquals("NULL", SqlLiterals.toLiteral(null, getSqlDialect()));
     }
 
     @Test
     public void numbersRenderUnquoted() {
-        assertEquals("42", SqlLiterals.toLiteral(42));
-        assertEquals("42", SqlLiterals.toLiteral(42L));
+        assertEquals("42", SqlLiterals.toLiteral(42, getSqlDialect()));
+        assertEquals("42", SqlLiterals.toLiteral(42L, getSqlDialect()));
     }
 
     @Test
     public void stringsAreQuotedAndEscaped() {
-        assertEquals("'O''Hara'", SqlLiterals.toLiteral("O'Hara"));
+        assertEquals("'O''Hara'", SqlLiterals.toLiteral("O'Hara", getSqlDialect()));
+        assertEquals("'a\\b'", SqlLiterals.toLiteral("a\\b", getSqlDialect()));
     }
 
     @Test
     public void positionalPlaceholdersAreReplacedInOrder() {
         assertEquals("SELECT * FROM city WHERE name = 'Rome' AND id = 7",
-                SqlLiterals.inline("SELECT * FROM city WHERE name = ? AND id = ?",
+                inline("SELECT * FROM city WHERE name = ? AND id = ?",
                         List.of(positional(1, "Rome"), positional(2, 7))));
     }
 
     @Test
     public void namedPlaceholdersAreReplacedByName() {
         assertEquals("SELECT * FROM city WHERE name = 'Rome' AND id = 7",
-                SqlLiterals.inline("SELECT * FROM city WHERE name = :name AND id = :id",
+                inline("SELECT * FROM city WHERE name = :name AND id = :id",
                         List.of(new NamedParameter("name", "Rome"), new NamedParameter("id", 7))));
     }
 
@@ -67,20 +73,20 @@ public class SqlLiteralsTest {
     public void placeholdersInsideStringLiteralsAreLeftAlone() {
         // A quoted value carrying a placeholder character is part of the statement, not a placeholder.
         assertEquals("SELECT '?' , 'a:b' FROM city WHERE id = 7",
-                SqlLiterals.inline("SELECT '?' , 'a:b' FROM city WHERE id = ?", List.of(positional(1, 7))));
+                inline("SELECT '?' , 'a:b' FROM city WHERE id = ?", List.of(positional(1, 7))));
     }
 
     @Test
     public void quotedValuesDoNotConsumeParameters() {
         // The first ? is inside quotes, so the parameter belongs to the second.
         assertEquals("SELECT '?' FROM city WHERE id = 7",
-                SqlLiterals.inline("SELECT '?' FROM city WHERE id = ?", List.of(positional(1, 7))));
+                inline("SELECT '?' FROM city WHERE id = ?", List.of(positional(1, 7))));
     }
 
     @Test
     public void castOperatorIsNotMistakenForANamedPlaceholder() {
         assertEquals("SELECT id::text FROM city WHERE name = 'Rome'",
-                SqlLiterals.inline("SELECT id::text FROM city WHERE name = :name",
+                inline("SELECT id::text FROM city WHERE name = :name",
                         List.of(new NamedParameter("name", "Rome"))));
     }
 
@@ -88,16 +94,29 @@ public class SqlLiteralsTest {
     public void unmatchedPlaceholdersAreLeftAsTheyAre() {
         // Reporting the wrong value would be worse than reporting an unresolved placeholder.
         assertEquals("SELECT * FROM city WHERE name = 'Rome' AND id = ?",
-                SqlLiterals.inline("SELECT * FROM city WHERE name = ? AND id = ?",
+                inline("SELECT * FROM city WHERE name = ? AND id = ?",
                         List.of(positional(1, "Rome"))));
         assertEquals("SELECT * FROM city WHERE id = :missing",
-                SqlLiterals.inline("SELECT * FROM city WHERE id = :missing",
+                inline("SELECT * FROM city WHERE id = :missing",
                         List.of(new NamedParameter("other", 1))));
     }
 
     @Test
     public void anEscapedQuoteInsideAValueDoesNotUnbalanceTheScan() {
         assertEquals("SELECT 'it''s' FROM city WHERE id = 7",
-                SqlLiterals.inline("SELECT 'it''s' FROM city WHERE id = ?", List.of(positional(1, 7))));
+                inline("SELECT 'it''s' FROM city WHERE id = ?", List.of(positional(1, 7))));
+    }
+
+    @Test
+    public void commentsAndQuotedIdentifiersKeepTheirText() {
+        assertEquals("SELECT \"owner's?\" -- the user's row?\nFROM city /* :id */ WHERE id = 7 AND name = 'Rome'",
+                inline("SELECT \"owner's?\" -- the user's row?\nFROM city /* :id */ WHERE id = ? AND name = ?",
+                        List.of(positional(1, 7), positional(2, "Rome"))));
+    }
+
+    @Test
+    public void aCommentMarkerInsideAStringLiteralIsText() {
+        assertEquals("SELECT '--' FROM city WHERE id = 7",
+                inline("SELECT '--' FROM city WHERE id = ?", List.of(positional(1, 7))));
     }
 }

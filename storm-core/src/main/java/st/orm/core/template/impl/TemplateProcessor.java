@@ -1256,13 +1256,11 @@ class TemplateProcessor {
         /**
          * Converts a supported value into a SQL literal suitable for inline parameter rendering.
          *
-         * <p>This method performs basic string escaping for backslashes and single quotes.</p>
-         *
          * @param dbValue the value to convert.
          * @return the SQL literal.
          */
-        private static String toLiteral(@Nullable Object dbValue) {
-            return SqlLiterals.toLiteral(dbValue);
+        private String toLiteral(@Nullable Object dbValue) {
+            return SqlLiterals.toLiteral(dbValue, template.dialect());
         }
     }
 

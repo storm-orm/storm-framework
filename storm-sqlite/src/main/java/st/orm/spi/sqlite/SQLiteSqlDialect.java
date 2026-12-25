@@ -109,23 +109,6 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     }
 
     /**
-     * Regex for single-quoted string literals, handling doubled single quotes as escapes.
-     */
-    private static final Pattern QUOTE_LITERAL_PATTERN = Pattern.compile(
-            "'(?:''|[^'])*'"
-    );
-
-    /**
-     * Returns the pattern for string literals.
-     *
-     * @return the pattern for string literals.
-     */
-    @Override
-    public Pattern getQuoteLiteralPattern() {
-        return QUOTE_LITERAL_PATTERN;
-    }
-
-    /**
      * Returns a SQLite limit clause.
      *
      * @param limit the maximum number of records to return.
