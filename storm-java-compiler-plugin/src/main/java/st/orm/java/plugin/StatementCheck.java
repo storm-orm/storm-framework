@@ -23,10 +23,9 @@ import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -114,7 +113,7 @@ final class StatementCheck {
                     statement.addText(text.sql(), text.start(), text.end());
                 }
                 if (index < values.size()) {
-                    Set<String> names = new HashSet<>();
+                    List<String> names = new ArrayList<>();
                     addTypeNames(trees.getTypeMirror(new TreePath(arrayPath, values.get(index))), names);
                     statement.addValue(names);
                 }
@@ -132,13 +131,15 @@ final class StatementCheck {
                 && task.getElements().getPackageOf(method).getQualifiedName().contentEquals(PACKAGE);
     }
 
-    /** Adds the qualified names of a type and its supertypes; a type that names no class adds none. */
-    private void addTypeNames(TypeMirror type, Set<String> names) {
+    /** Adds the qualified name of a type and then those of its supertypes; a type that names no class adds none. */
+    private void addTypeNames(TypeMirror type, List<String> names) {
         if (type instanceof PrimitiveType primitive) {
             addTypeNames(task.getTypes().boxedClass(primitive).asType(), names);
         } else if (type.getKind() == TypeKind.DECLARED) {
             names.add(((TypeElement) ((DeclaredType) type).asElement()).getQualifiedName().toString());
             task.getTypes().directSupertypes(type).forEach(supertype -> addTypeNames(supertype, names));
+        } else if (type.getKind() == TypeKind.ARRAY) {
+            names.add(type.toString());
         }
     }
 }

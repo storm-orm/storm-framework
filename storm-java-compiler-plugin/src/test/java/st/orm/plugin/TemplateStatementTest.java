@@ -70,12 +70,35 @@ class TemplateStatementTest {
 
     @Test
     void valueOfUnknownContentLeavesTheStatementUnchecked() {
-        for (List<String> types : List.of(List.<String>of(), List.of("java.lang.Object"), List.of("st.orm.core.Element"))) {
+        for (List<String> types : List.of(
+                List.<String>of(),
+                List.of("java.lang.Object"),
+                List.of("java.lang.Record", "java.lang.Object"),
+                List.of("kotlin.Any"),
+                List.of("st.orm.Element", "java.lang.Object"),
+                List.of("st.orm.template.Template", "java.lang.Object"),
+                List.of("app.Custom", "java.lang.Object", "st.orm.Element"))) {
             TemplateStatement statement = new TemplateStatement();
             statement.addText("WHERE (id = ", 0, 12);
             statement.addValue(types);
             statement.addValue(INTEGER);
             assertEquals(Optional.empty(), offset(statement, "WHERE (id = "));
+        }
+    }
+
+    @Test
+    void valueThatIsBoundLeavesTheStatementChecked() {
+        for (List<String> types : List.of(
+                INTEGER,
+                List.of("java.sql.Date", "java.util.Date", "java.lang.Object"),
+                List.of("byte[]"),
+                List.of("app.Money", "java.lang.Record", "java.lang.Object"),
+                List.of("app.User", "java.lang.Record", "st.orm.Entity", "st.orm.Data"),
+                List.of("st.orm.Metamodel", "java.lang.Object", "st.orm.Navigable"))) {
+            TemplateStatement statement = new TemplateStatement();
+            statement.addText("WHERE (id = ", 0, 12);
+            statement.addValue(types);
+            assertEquals(Optional.of(6), offset(statement, "WHERE (id = "), types::toString);
         }
     }
 

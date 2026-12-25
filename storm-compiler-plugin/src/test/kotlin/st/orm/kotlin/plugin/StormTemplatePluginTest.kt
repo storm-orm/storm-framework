@@ -179,15 +179,24 @@ class StormTemplatePluginTest {
 
     @Test
     fun `values that hold no SQL of their own are checked`() {
-        for (value in listOf("name", "id", "ids", "date", "Status.ACTIVE", "User::class", "User::class.java")) {
-            assertStatementError("orm.query { \"SELECT (#{$value}\" }", "This parenthesis is not closed", "(#{")
-        }
+        val values = listOf(
+            "name", "id", "ids", "date", "Status.ACTIVE", "User::class", "User::class.java", "User()", "byteArrayOf(1)",
+            "arrayOf(1)", "java.sql.Date.valueOf(date)", "java.sql.Time(0)", "java.sql.Timestamp(0)", "java.util.Date()",
+            "java.util.Calendar.getInstance()", "java.time.Instant.now()", "java.time.Duration.ZERO",
+            "java.nio.ByteBuffer.allocate(1)", "java.util.UUID.randomUUID()", "java.math.BigDecimal.ONE",
+        )
+        // One compilation for all of them: each call is on a line of its own.
+        val result = compileStatement("listOf(\n" + values.joinToString(",\n") { "orm.query { \"SELECT (#{$it}\" }" } + "\n)")
+        assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+        val lines = Regex("Statement\\.kt:(\\d+):\\d+ This parenthesis is not closed").findAll(result.messages)
+        assertEquals(values.indices.map { it + 7 }, lines.map { it.groupValues[1].toInt() }.toList(), result.messages)
     }
 
     @Test
     fun `values that may hold SQL leave the statement unchecked`() {
         assertStatementAccepted("orm.query { \"SELECT (#any\" }")
-        assertStatementAccepted("orm.query { \"SELECT (#{StringBuilder()}\" }")
+        assertStatementAccepted("orm.query { \"SELECT (#{any as Record}\" }")
+        assertStatementAccepted("orm.query { \"SELECT (#{orm}\" }")
         assertStatementAccepted("orm.query { \"SELECT (#{orm.where { \"1)\" }}\" }")
     }
 

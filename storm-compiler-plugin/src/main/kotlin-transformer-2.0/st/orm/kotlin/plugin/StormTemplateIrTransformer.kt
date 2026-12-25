@@ -345,7 +345,7 @@ class StormTemplateIrTransformer(
             when {
                 isText(part) -> statement.addText((part as IrConst<*>).value as String, part.startOffset, part.endOffset)
                 part is IrCall && isAlreadyWrappedInT(part) -> statement.addValue(typeNames(valueArgument(part)?.type))
-                else -> statement.addValue(emptySet())
+                else -> statement.addValue(emptyList())
             }
         }
         statement.findProblem(currentParser?.fileText.orEmpty()).ifPresent { problem ->
@@ -367,10 +367,10 @@ class StormTemplateIrTransformer(
     private fun valueArgument(expression: IrCall): IrExpression? =
         if (expression.valueArgumentsCount > 0) expression.getValueArgument(0) else null
 
-    /** Returns the qualified names of a type and its supertypes, or nothing when the type names no class. */
-    private fun typeNames(type: IrType?): Set<String> {
-        val irClass = type?.classOrNull?.owner ?: return emptySet()
-        return setOfNotNull(irClass.fqNameWhenAvailable?.asString()) + irClass.superTypes.flatMap { typeNames(it) }
+    /** Returns the qualified name of a type and then those of its supertypes, or nothing when it names no class. */
+    private fun typeNames(type: IrType?): List<String> {
+        val irClass = type?.classOrNull?.owner ?: return emptyList()
+        return listOfNotNull(irClass.fqNameWhenAvailable?.asString()) + irClass.superTypes.flatMap { typeNames(it) }
     }
 
     /** Transforms [expression] with [textPosition] set for the duration of the visit. */

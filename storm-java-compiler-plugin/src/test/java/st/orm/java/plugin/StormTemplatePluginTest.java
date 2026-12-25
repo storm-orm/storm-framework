@@ -1052,7 +1052,7 @@ class StormTemplatePluginTest {
                     static Object query(Object template) { return template; }
 
                     static <E extends Number> Object run(QueryTemplate orm, String name, int age, Object any, E generic,
-                            LocalDate date, List<Integer> ids, StringBuilder other, byte[] bytes) {
+                            LocalDate date, List<Integer> ids, Record row, byte[] bytes) {
                         return @call@;
                     }
                 }
@@ -1106,7 +1106,12 @@ class StormTemplatePluginTest {
 
     @Test
     void valuesThatHoldNoSqlOfTheirOwnAreChecked() {
-        for (String value : List.of("name", "age", "generic.intValue()", "date", "ids", "Status.ACTIVE", "User.class")) {
+        for (String value : List.of(
+                "name", "age", "generic.intValue()", "date", "ids", "Status.ACTIVE", "User.class", "new User(1)", "bytes",
+                "new Integer[0]", "java.sql.Date.valueOf(date)", "new java.sql.Time(0)", "new java.sql.Timestamp(0)",
+                "new java.util.Date()", "java.util.Calendar.getInstance()", "java.time.Instant.now()",
+                "java.time.Duration.ZERO", "java.nio.ByteBuffer.allocate(1)", "java.util.UUID.randomUUID()",
+                "java.math.BigDecimal.ONE", "'a'", "true")) {
             Source source = statement("orm.query(sql(\"SELECT (${" + value + "}\"))");
             assertPosition(source, "(${", statementError(source));
         }
@@ -1114,7 +1119,7 @@ class StormTemplatePluginTest {
 
     @Test
     void valuesThatMayHoldSqlLeaveTheStatementUnchecked() {
-        for (String value : List.of("any", "other", "bytes", "null", "generic", "sql(\"1)\")")) {
+        for (String value : List.of("any", "row", "null", "generic", "sql(\"1)\")")) {
             assertAccepted("orm.query(sql(\"SELECT (${" + value.replace("\"", "\\\"") + "}\"))");
         }
     }

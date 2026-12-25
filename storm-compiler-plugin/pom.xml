@@ -19,6 +19,13 @@
         <module>kotlin-2.2</module>
         <module>kotlin-2.3</module>
     </modules>
+    <dependencies>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
     <build>
         <!-- The variants compile the shared sources one directory up; the source roots name them rather than the
              absent java directories of each variant. -->

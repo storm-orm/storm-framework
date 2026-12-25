@@ -16,7 +16,6 @@
 package st.orm.plugin;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -26,8 +25,8 @@ import st.orm.plugin.SqlTextScanner.Finding;
  * A template that is a complete SQL statement, checked for what it leaves open.
  *
  * <p>A compiler plugin adds the parts of the template in order, with the place in the source file each text is written
- * at. A value whose type does not tell what it adds to the SQL, such as a nested template, may hold a parenthesis or a
- * quote of its own, so a statement with one has no finding.</p>
+ * at. A value that can add SQL text, such as a nested template, may hold a parenthesis or a quote of its own, so a
+ * statement with one has no finding.</p>
  *
  * @since 1.17
  */
@@ -40,16 +39,17 @@ public final class TemplateStatement {
                     + "statement while it stays bound, and the parameters after it bind one position early. "
                     + "Interpolate it without the quotes around it.";
 
+    private static final String STORM_PACKAGE = "st.orm.";
+
     /**
-     * The types whose values add only bind parameters or SQL that Storm generates, which closes what it opens.
+     * The Storm types whose values add only bind parameters, or SQL that Storm generates and closes itself. A value of
+     * any other Storm type, such as a template, an element or a query builder, can add SQL text.
      */
-    private static final Set<String> CLOSED_TYPES = Set.of(
-            "java.lang.Boolean", "java.lang.Character", "java.lang.Class", "java.lang.Enum", "java.lang.Iterable",
-            "java.lang.Number", "java.lang.String", "java.time.temporal.TemporalAccessor", "java.util.Date",
-            "java.util.UUID",
-            "kotlin.Boolean", "kotlin.Char", "kotlin.Enum", "kotlin.Number", "kotlin.String",
-            "kotlin.collections.Iterable", "kotlin.reflect.KClass",
-            "st.orm.Data", "st.orm.Metamodel", "st.orm.Ref");
+    private static final Set<String> CLOSED_STORM_TYPES =
+            Set.of("st.orm.BindVars", "st.orm.Data", "st.orm.Navigable", "st.orm.Ref");
+
+    /** The types that a value of such a Storm type can be declared as. */
+    private static final Set<String> GENERAL_TYPES = Set.of("java.lang.Object", "java.lang.Record", "kotlin.Any");
 
     /**
      * A problem in the statement.
@@ -90,11 +90,20 @@ public final class TemplateStatement {
     /**
      * Adds a value of the template.
      *
-     * @param types the qualified names of the type of the value and of its supertypes; empty when it is not known.
+     * @param types the qualified name of the type of the value, followed by those of its supertypes; empty when the
+     *              type is not known.
      */
-    public void addValue(Collection<String> types) {
+    public void addValue(List<String> types) {
         // A value inside a literal is an error of its own. What follows it is shifted by it.
-        closed &= types.stream().anyMatch(CLOSED_TYPES::contains) && !scanner.isInsideLiteral();
+        closed &= isClosed(types) && !scanner.isInsideLiteral();
+    }
+
+    /** Checks whether a value can add no SQL text of its own: Storm binds every object that is not one of its types. */
+    private static boolean isClosed(List<String> types) {
+        return !types.isEmpty()
+                && !GENERAL_TYPES.contains(types.get(0))
+                && (types.stream().noneMatch(type -> type.startsWith(STORM_PACKAGE))
+                        || types.stream().anyMatch(CLOSED_STORM_TYPES::contains));
     }
 
     /**
