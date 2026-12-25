@@ -51,6 +51,10 @@ The Java API is now fully supported. It is feature complete, uses no preview fea
 - A block that runs outside the transaction around it, with `REQUIRES_NEW` or `NOT_SUPPORTED`, reads the database from its first lookup (#1037). Until the block had run a statement, a lookup found the entity cache of the outer transaction.
 - A Spring transaction that suspends another, as `REQUIRES_NEW` does, has its own entity cache. It shared the cache of the transaction it suspended when that transaction had already run a Storm statement.
 - With Spring's transaction manager, a block inside a `NOT_SUPPORTED` block runs outside the transaction around it from its first statement. It joined that transaction when the `NOT_SUPPORTED` block had not run a statement of its own yet.
+- A Kotlin template with an apostrophe in a comment, a quoted identifier or a dollar-quoted body compiles, as in `-- the user's own row`. The compiler plugin took the apostrophe for the start of a string literal and refused the value after it.
+- Valid SQL is no longer refused because of what a literal holds. Text after a comment marker in a literal, as in `mark = '--'`, was taken for a comment, so a value after it failed with "exposes 0 placeholders" and an `UPDATE` with a `WHERE` was reported as having none. The same goes for the `#>` and `#>>` operators of PostgreSQL and for `ESCAPE '\'`: a `#` starts a comment and a backslash escapes a quote on MySQL and MariaDB only.
+- The statement log and the slow statement log show every value at `TRACE` when a comment or a quoted identifier holds an apostrophe. The values after it were shown as `?`.
+- A template that holds a literal of thousands of characters no longer fails with a `StackOverflowError`.
 - The type index lists only repository interfaces. It also listed classes that implement one, so every native image build of a Spring application warned that it could not create a proxy for a class.
 
 ## [1.16.1] - 2026-12-17

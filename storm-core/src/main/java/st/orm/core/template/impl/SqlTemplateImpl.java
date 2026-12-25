@@ -505,7 +505,7 @@ public final class SqlTemplateImpl implements SqlTemplate {
             Sql sql = processor.bind(bindingContext, shapeId);
             if (applyInterceptors) {
                 // Interception logs the statement, so a plan compiled here logs on execution rather than now.
-                sql = intercept(sql);
+                sql = intercept(sql, dialect());
             }
             return sql;
         } catch (UncheckedSqlTemplateException e) {

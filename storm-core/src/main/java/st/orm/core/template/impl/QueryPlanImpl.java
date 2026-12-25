@@ -27,6 +27,7 @@ import st.orm.PersistenceException;
 import st.orm.core.template.Query;
 import st.orm.core.template.QueryPlan;
 import st.orm.core.template.Sql;
+import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.SqlTemplate.PositionalParameter;
 
@@ -41,6 +42,7 @@ import st.orm.core.template.SqlTemplate.PositionalParameter;
 final class QueryPlanImpl implements QueryPlan {
 
     private final Sql sql;
+    private final SqlDialect dialect;
     private final List<Function<Data, List<PositionalParameter>>> parameterExtractors;
     private final List<Function<Object, List<PositionalParameter>>> valueParameterExtractors;
     private final Function<Sql, Query> queryFactory;
@@ -48,6 +50,7 @@ final class QueryPlanImpl implements QueryPlan {
 
     /**
      * @param sql the processed statement.
+     * @param dialect the SQL dialect of the statement.
      * @param parameterExtractors the extractors of the parameters a bound record supplies.
      * @param valueParameterExtractors the extractors of the parameters a bound value supplies.
      * @param queryFactory creates the query of a bound statement.
@@ -56,11 +59,13 @@ final class QueryPlanImpl implements QueryPlan {
      *                             with the statement as context.
      */
     QueryPlanImpl(Sql sql,
+                  SqlDialect dialect,
                   List<Function<Data, List<PositionalParameter>>> parameterExtractors,
                   List<Function<Object, List<PositionalParameter>>> valueParameterExtractors,
                   Function<Sql, Query> queryFactory,
                   Function<Throwable, RuntimeException> exceptionTransformer) {
         this.sql = requireNonNull(sql, "sql");
+        this.dialect = requireNonNull(dialect, "dialect");
         this.parameterExtractors = List.copyOf(parameterExtractors);
         this.valueParameterExtractors = List.copyOf(valueParameterExtractors);
         this.queryFactory = requireNonNull(queryFactory, "queryFactory");
@@ -80,7 +85,7 @@ final class QueryPlanImpl implements QueryPlan {
                 parameters.addAll(extractor.apply(record));
             }
             // Interceptors observe every bound statement, matching the observability of per-call processing.
-            return queryFactory.apply(intercept(sql.parameters(parameters).bindVariables(null)));
+            return queryFactory.apply(intercept(sql.parameters(parameters).bindVariables(null), dialect));
         } catch (UncheckedSqlTemplateException e) {
             throw new PersistenceException(e.getCause());
         } catch (IntegrityViolationException e) {
@@ -105,7 +110,7 @@ final class QueryPlanImpl implements QueryPlan {
             parameters.addAll(sql.parameters());
             parameters.addAll(extracted);
             // Interceptors observe every bound statement, matching the observability of per-call processing.
-            return queryFactory.apply(intercept(sql.parameters(parameters).bindVariables(null)));
+            return queryFactory.apply(intercept(sql.parameters(parameters).bindVariables(null), dialect));
         } catch (UncheckedSqlTemplateException e) {
             throw new PersistenceException(e.getCause());
         }
@@ -117,6 +122,6 @@ final class QueryPlanImpl implements QueryPlan {
             throw new PersistenceException("Cannot execute a plan with bind variables without a record. Use bind() instead.");
         }
         // Interceptors observe every executed statement, matching the observability of per-call processing.
-        return queryFactory.apply(intercept(sql));
+        return queryFactory.apply(intercept(sql, dialect));
     }
 }

@@ -152,9 +152,9 @@ public class MySQLSqlDialect extends DefaultSqlDialect {
      * quotes.
      */
     private static final Pattern IDENTIFIER_PATTERN = Pattern.compile(
-            "\"(?:\"\"|[^\"])*\""   // Either: double‐quoted identifier (with "" as escape)
+            "\"(?:[^\"]++|\"\")*+\""   // Either: double‐quoted identifier (with "" as escape)
             + "|" +
-            "`(?:``|[^`])*`"    // Or: backtick‐quoted identifier (with `` as escape)
+            "`(?:[^`]++|``)*+`"    // Or: backtick‐quoted identifier (with `` as escape)
     );
 
     /**
@@ -166,6 +166,35 @@ public class MySQLSqlDialect extends DefaultSqlDialect {
     @Override
     public Pattern getIdentifierPattern() {
         return IDENTIFIER_PATTERN;
+    }
+
+    /** Regex for single line comments, which MySQL also starts with a hash. */
+    private static final Pattern SINGLE_LINE_COMMENT_PATTERN = Pattern.compile("(--|#).*?(\\n|$)");
+
+    /**
+     * Returns the pattern for single line comments.
+     *
+     * @return the pattern for single line comments.
+     */
+    @Override
+    public Pattern getSingleLineCommentPattern() {
+        return SINGLE_LINE_COMMENT_PATTERN;
+    }
+
+    /**
+     * Regex for single-quoted string literals, in which a quote is escaped by doubling it or with a backslash.
+     */
+    private static final Pattern QUOTE_LITERAL_PATTERN = Pattern.compile(
+            "'(?:[^'\\\\]++|''|\\\\.)*+'", Pattern.DOTALL);
+
+    /**
+     * Returns the pattern for string literals.
+     *
+     * @return the pattern for string literals.
+     */
+    @Override
+    public Pattern getQuoteLiteralPattern() {
+        return QUOTE_LITERAL_PATTERN;
     }
 
     /**

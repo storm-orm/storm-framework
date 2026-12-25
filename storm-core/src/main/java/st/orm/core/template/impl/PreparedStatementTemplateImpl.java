@@ -786,13 +786,13 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
             var exceptionTransformer = getExceptionTransformer(sql, dialect, strategies.exceptionMapper(),
                     strategies.transactionTemplateProvider(), integrityViolations);
             if (bindVariables == null) {
-                return new QueryPlanImpl(sql, List.of(), List.of(), bound -> createQuery(bound, dialect),
+                return new QueryPlanImpl(sql, dialect, List.of(), List.of(), bound -> createQuery(bound, dialect),
                         exceptionTransformer);
             }
             if (!(bindVariables instanceof BindVarsImpl bindVars)) {
                 throw new PersistenceException("Cannot compile a plan: unsupported bind variables implementation %s.".formatted(bindVariables.getClass().getName()));
             }
-            return new QueryPlanImpl(sql, bindVars.extractors(), bindVars.valueExtractors(),
+            return new QueryPlanImpl(sql, dialect, bindVars.extractors(), bindVars.valueExtractors(),
                     bound -> createQuery(bound, dialect), exceptionTransformer);
         } catch (SqlTemplateException e) {
             throw new PersistenceException(e);

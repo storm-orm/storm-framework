@@ -18,7 +18,9 @@ package st.orm.spi.postgresql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static st.orm.GenerationStrategy.NONE;
+import static st.orm.core.template.TemplateString.raw;
 
+import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -139,5 +141,16 @@ public class PostgreSQLJsonTest {
         repo.upsert(documents.stream().map(d -> PostgreSQLJsonTest_.Document_.builder(d).payload(Map.of("state", "final")).build()).toList());
         assertEquals(Map.of("state", "final"), repo.getById("doc-1").payload());
         assertEquals(Map.of("state", "final"), repo.getById("doc-2").payload());
+    }
+
+    @Test
+    public void testJsonOperatorKeepsTheParametersAfterIt() {
+        var orm = PreparedStatementTemplate.ORM(dataSource);
+        orm.entity(Document.class).insert(new Document("operators", Map.of("name", "it's")));
+        for (String text : List.of("E'it\\'s'", "$$it's$$", "'it''s'")) {
+            assertEquals("operators", orm.query(raw("SELECT key FROM document WHERE payload #>> '{name}' = " + text
+                            + " AND key = \0 AND key <> 'a'", "operators"))
+                    .getSingleResult(String.class), text);
+        }
     }
 }

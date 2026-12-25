@@ -3,6 +3,7 @@ package st.orm.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.core.template.TemplateString.raw;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
@@ -96,6 +97,15 @@ public class SqlStatementLoggingIntegrationTest {
         // The statement is runnable as logged: no placeholder left to substitute by hand.
         assertFalse(message.contains("?"), message);
         assertTrue(message.contains("= 2"), message);
+    }
+
+    @Test
+    public void testTraceLevelRendersValuesAfterACommentWithAnApostrophe() {
+        var orm = ORMTemplate.of(dataSource);
+        var events = capture("st.orm.sql", Level.TRACE, () ->
+                orm.query(raw("SELECT name FROM city -- the user's city\nWHERE id = \0", 2)).getResultList(String.class));
+        String message = events.getFirst().getFormattedMessage();
+        assertTrue(message.contains("WHERE id = 2"), message);
     }
 
     @Test

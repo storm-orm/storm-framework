@@ -157,7 +157,7 @@ public class DefaultSqlDialect implements SqlDialect {
         return name;
     }
 
-    private static final Pattern SINGLE_LINE_COMMENT_PATTERN = Pattern.compile("(--|#).*?(\\n|$)");
+    private static final Pattern SINGLE_LINE_COMMENT_PATTERN = Pattern.compile("--.*?(\\n|$)");
 
     /**
      * Returns the pattern for single line comments.
@@ -186,9 +186,9 @@ public class DefaultSqlDialect implements SqlDialect {
     /**
      * Regex for double-quoted identifiers (including escaped quotes inside). In ANSI SQL, an embedded double quote is
      * escaped by doubling it (""). Look for sequences of "" or any non-quote character, all enclosed between double
-     * quotes.
+     * quotes. The quantifiers are possessive, so a long identifier takes no stack.
      */
-    private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("\"(?:\"\"|[^\"])*\"");
+    private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("\"(?:[^\"]++|\"\")*+\"");
 
     /**
      * Returns the pattern for identifiers.
@@ -202,9 +202,10 @@ public class DefaultSqlDialect implements SqlDialect {
     }
 
     /**
-     * Regex for single-quoted string literals, handling double single quotes and backslash escapes.
+     * Regex for single-quoted string literals. A quote inside the literal is doubled; a backslash is an ordinary
+     * character. The quantifiers are possessive, so a long literal takes no stack.
      */
-    private static final Pattern QUOTE_LITERAL_PATTERN = Pattern.compile("'(?:''|\\\\.|[^'\\\\])*'");
+    private static final Pattern QUOTE_LITERAL_PATTERN = Pattern.compile("'(?:[^']++|'')*+'");
 
     /**
      * Returns the pattern for string literals.

@@ -4,30 +4,72 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.spi.Providers.getSqlDialect;
-import static st.orm.core.template.impl.SqlParser.clearQuotedIdentifiers;
-import static st.orm.core.template.impl.SqlParser.clearStringLiterals;
+import static st.orm.core.template.impl.SqlParser.clearQuotedText;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.hasWhereClause;
+import static st.orm.core.template.impl.SqlParser.removeComments;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
 
 import org.junit.jupiter.api.Test;
 
 public class SqlParserTest {
 
+    private static String clear(String sql) {
+        return clearQuotedText(sql, getSqlDialect());
+    }
+
+    // clearQuotedText
+
     @Test
-    public void testQuotedIdentifiers() {
-        // clearQuotedIdentifiers should remove content inside double-quoted identifiers but leave
-        // single-quoted string literals untouched (including escaped quotes like '''value''').
-        assertEquals("SELECT * FROM \"\" WHERE column = 'value'", clearQuotedIdentifiers("SELECT * FROM \"table\" WHERE column = 'value'", getSqlDialect()));
-        assertEquals("SELECT * FROM \"\" WHERE column = '''value'''", clearQuotedIdentifiers("SELECT * FROM \"\"\"table\"\"\" WHERE column = '''value'''", getSqlDialect()));
+    public void testClearQuotedTextEmptiesIdentifiersAndLiterals() {
+        assertEquals("SELECT * FROM \"\" WHERE x = ''", clear("SELECT * FROM \"table\" WHERE x = 'value'"));
+        assertEquals("SELECT * FROM \"\" WHERE x = ''", clear("SELECT * FROM \"\"\"table\"\"\" WHERE x = '''value'''"));
+        assertEquals("SELECT 1 FROM t WHERE x = y", clear("SELECT 1 FROM t WHERE x = y"));
     }
 
     @Test
-    public void testStringLiterals() {
-        // clearStringLiterals should remove content inside single-quoted string literals but leave
-        // double-quoted identifiers untouched (including escaped identifiers like """table""").
-        assertEquals("SELECT * FROM \"table\" WHERE column = ''", clearStringLiterals("SELECT * FROM \"table\" WHERE column = 'value'", getSqlDialect()));
-        assertEquals("SELECT * FROM \"\"\"table\"\"\" WHERE column = ''", clearStringLiterals("SELECT * FROM \"\"\"table\"\"\" WHERE column = '''value'''", getSqlDialect()));
+    public void testClearQuotedTextKeepsWhatFollowsAMarkerInsideALiteral() {
+        assertEquals("WHERE x = '' AND id = ?", clear("WHERE x = '--' AND id = ?"));
+        assertEquals("WHERE x = '' AND id = ?  ", clear("WHERE x = '/*' AND id = ? /* c */"));
+        assertEquals("WHERE x = '' AND id = ? AND y = ''", clear("WHERE x = '\"' AND id = ? AND y = '\"'"));
+    }
+
+    @Test
+    public void testClearQuotedTextKeepsWhatFollowsAMarkerInsideAnIdentifierOrComment() {
+        assertEquals("SELECT \"\" FROM t WHERE id = ?", clear("SELECT \"owner's -- id\" FROM t WHERE id = ?"));
+        assertEquals("FROM t  WHERE id = ? AND x = ''", clear("FROM t -- the user's\nWHERE id = ? AND x = 'a'"));
+        assertEquals("FROM t   WHERE id = ? AND x = ''", clear("FROM t /* \"user's */ WHERE id = ? AND x = 'a'"));
+    }
+
+    @Test
+    public void testClearQuotedTextReadsABackslashAsText() {
+        assertEquals("WHERE x LIKE ? ESCAPE '' AND y = ? AND z = ''",
+                clear("WHERE x LIKE ? ESCAPE '\\' AND y = ? AND z = 'a'"));
+    }
+
+    @Test
+    public void testClearQuotedTextReadsAHashAsText() {
+        assertEquals("WHERE data #>> '' = ?", clear("WHERE data #>> '{name}' = ?"));
+    }
+
+    @Test
+    public void testClearQuotedTextLeavesUnclosedTextInPlace() {
+        assertEquals("WHERE x = 'a", clear("WHERE x = 'a"));
+        assertEquals("WHERE id = 1 /* a", clear("WHERE id = 1 /* a"));
+    }
+
+    @Test
+    public void testClearQuotedTextReadsALongLiteral() {
+        assertEquals("WHERE x = '' AND id = ?", clear("WHERE x = '" + "it''s ".repeat(50_000) + "' AND id = ?"));
+    }
+
+    // removeComments
+
+    @Test
+    public void testRemoveCommentsKeepsIdentifiersAndLiterals() {
+        assertEquals("SELECT \"a--b\", '/* x */'  FROM t", removeComments("SELECT \"a--b\", '/* x */' /* c */FROM t",
+                getSqlDialect()));
+        assertEquals("FROM t WHERE x = 'a'", removeComments("FROM t WHERE x = 'a'", getSqlDialect()));
     }
 
     // endsWithKeyword
@@ -106,5 +148,11 @@ public class SqlParserTest {
         assertFalse(hasWhereClause("UPDATE t SET x = 'WHERE'", getSqlDialect()));
         assertFalse(hasWhereClause("UPDATE t SET \"where\" = 1", getSqlDialect()));
         assertFalse(hasWhereClause("UPDATE t SET x = 1 -- WHERE id = 1", getSqlDialect()));
+    }
+
+    @Test
+    public void testHasWhereClauseDetectsWhereAfterQuotedTextOrComment() {
+        assertTrue(hasWhereClause("UPDATE t SET x = '--' WHERE id = 1", getSqlDialect()));
+        assertTrue(hasWhereClause("DELETE FROM t--all\nWHERE id = 1", getSqlDialect()));
     }
 }

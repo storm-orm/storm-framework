@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import st.orm.core.template.Sql;
+import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate;
 import st.orm.spi.StatementOrigin;
 
@@ -201,7 +202,7 @@ public final class SqlInterceptorManager {
 
     /**
      * Number of registered global operators. Written under {@link #LOCK}'s write lock, read without locking so the
-     * hot {@link #intercept(Sql)} path can skip acquiring the read lock when no global operators are registered.
+     * hot {@link #intercept(Sql, SqlDialect)} path can skip acquiring the read lock when no global operators are registered.
      */
     private static volatile int globalOperatorCount = 0;
 
@@ -472,10 +473,11 @@ public final class SqlInterceptorManager {
      * statement.</p>
      *
      * @param sql the SQL statement to intercept.
+     * @param dialect the SQL dialect of the statement, which the statement log reads it by.
      * @return the adjusted SQL statement.
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
-    static Sql intercept(Sql sql) {
+    static Sql intercept(Sql sql, SqlDialect dialect) {
         var origin = StatementOriginScope.current();
         // Statements asked for directly already carry the default origin; leave them untouched.
         Sql adjusted = origin == StatementOrigin.DIRECT ? sql : sql.origin(origin);
@@ -503,7 +505,7 @@ public final class SqlInterceptorManager {
             }
         }
         // Log what executes, after the interceptors have had their say.
-        SqlStatementLogger.log(adjusted);
+        SqlStatementLogger.log(adjusted, dialect);
         return adjusted;
     }
 }

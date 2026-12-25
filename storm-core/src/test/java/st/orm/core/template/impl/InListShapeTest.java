@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.core.spi.Providers.getSqlDialect;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -175,7 +176,7 @@ class InListShapeTest {
     void anArrayInlinesAsAQuotedLiteral() {
         var array = new SqlArray("text", Arrays.asList("it's", null));
         var inlined = SqlLiterals.inline("WHERE c.name = ANY(?)",
-                List.of(new SqlTemplate.PositionalParameter(1, array)));
+                List.of(new SqlTemplate.PositionalParameter(1, array)), getSqlDialect());
         assertEquals("WHERE c.name = ANY('{\"it''s\",NULL}')", inlined);
     }
 

@@ -304,16 +304,11 @@ class StormTemplateIrTransformer(
      * ordinary. Quoting is never what the author wants here, since the value is bound rather than pasted in.
      */
     private fun checkQuotedInterpolations(arguments: List<IrExpression>) {
-        var inLiteral = false
+        val scanner = SqlLiteralScanner()
         for (argument in arguments) {
             if (argument is IrConst && argument.value is String) {
-                // A doubled quote escapes itself in SQL, which toggling twice already handles.
-                for (character in argument.value as String) {
-                    if (character == '\'') {
-                        inLiteral = !inLiteral
-                    }
-                }
-            } else if (inLiteral) {
+                scanner.append(argument.value as String)
+            } else if (scanner.isInsideLiteral()) {
                 report(
                     CompilerMessageSeverity.ERROR,
                     "This value is interpolated inside a SQL string literal, where it renders as '?': the database " +

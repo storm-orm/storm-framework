@@ -323,7 +323,7 @@ class QueryImpl implements Query, KeyedQuery {
             var handles = listen(operators, context, environment.parameters());
             if (slowLog) {
                 // The slow log listens the way a scope does, at the same point, for every execution.
-                handles = append(handles, SlowStatementLog.onExecute(context, environment.parameters(),
+                handles = append(handles, SlowStatementLog.onExecute(context, environment.parameters(), environment.dialect(),
                         environment.sqlCommenter(), advisories, environment.indexUsage(),
                         environment.dataSource(), environment.transactionTemplateProvider()));
             }
