@@ -8,7 +8,7 @@ import {
 } from '../components/tutorial/tutorialTheme';
 
 const TITLE = 'Benchmarks · ST/ORM vs Hibernate, jOOQ, Exposed, Ktorm and Jimmer';
-const DESC = 'Twelve workloads, eight implementations, one database: Storm runs 11% behind hand-written JDBC on average, the closest of the seven framework setups measured, and needs the fewest lines of code.';
+const DESC = 'Twelve workloads, eight implementations, one database: Storm runs 10% behind hand-written JDBC on average, the closest of the seven framework setups measured, and needs the fewest lines of code.';
 
 function fmt(v) {
   return v >= 1000 ? (v / 1000).toFixed(2) + ' ms' : Math.round(v) + ' µs';
@@ -1599,13 +1599,13 @@ ${navHtml('benchmarks')}
 
 <div class="pagehero">
   <h1>Concise <span class="ol">by design.</span><br><span class="grad">Fast <span class="ol">by default.</span></span></h1>
-  <p class="dek">Across twelve workloads Storm adds less than half the overhead of the next closest framework: 11% over hand-written JDBC on average, against 24%. Storm is in the leading group on ten of the twelve workloads, and it needs the fewest lines of code for the same work.</p>
+  <p class="dek">Across twelve workloads Storm adds less than half the overhead of the next closest framework: 10% over hand-written JDBC on average, against 24%. Storm is in the leading group on eleven of the twelve workloads, and it needs the fewest lines of code for the same work.</p>
   <p class="dek">Eight implementations run against the same database with identical schema, data, and transaction boundaries. Every result includes a real TCP round trip, and the source behind every number is open for inspection.</p>
   <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.17.0 · measured 2026-12-24</p>
 
   <div class="bm-stats">
-    <div class="bm-stat"><b>2x</b><span>less overhead than the next closest framework. Storm averages 11% over hand-written JDBC across the twelve workloads, the next closest 24%.</span></div>
-    <div class="bm-stat"><b>10 <span class="ol">of 12</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than four.</span></div>
+    <div class="bm-stat"><b>2x</b><span>less overhead than the next closest framework. Storm averages 10% over hand-written JDBC across the twelve workloads, the next closest 24%.</span></div>
+    <div class="bm-stat"><b>11 <span class="ol">of 12</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than five.</span></div>
     <div class="bm-stat"><b>111 <span class="ol">lines</span></b><span>of query code for all twelve workloads, the fewest of the eight implementations. The next needs 125.</span></div>
   </div>
   ${stormFieldHtml('benchmarks')}
@@ -1616,13 +1616,13 @@ ${navHtml('benchmarks')}
   <p>The workloads cover common data-access paths: point reads, joined entity hydration, projections, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates and one-to-many object graphs.</p>
   <p>Eight implementations, one database, one discipline: same schema, same data, same transaction boundaries, every score a real network round trip away from PostgreSQL. The chart plots every workload as a multiple of the hand-written JDBC baseline, so each line traces a framework's overhead across the twelve workloads. The chart opens with the primary key lookup and then orders the workloads by how far the field spreads from JDBC, keeping the three join sizes together, so overhead grows to the right and a flat line means the framework does not follow. Lower is faster; the dashed line is JDBC itself.</p>
   ${lineChartHtml()}
-  <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on ten of the twelve workloads. No other framework is there on more than four. On three of them Storm is in front alone: the primary-key lookup, keyset pagination and the ten-row join. Two workloads clearly go elsewhere. jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, and Storm needs 33% more time there. Jimmer takes the thousand-row join, where Storm needs 12% more. Inside a leading group the frameworks are a few percent apart, and their order can change from one run to the next.</p>
+  <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on eleven of the twelve workloads. No other framework is there on more than five. On three of them Storm is in front alone: the primary-key lookup, keyset pagination and the ten-row join. One workload clearly goes elsewhere: jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, and Storm needs 30% more time there. Inside a leading group the frameworks are a few percent apart, and their order can change from one run to the next.</p>
 
-  <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the thousand-row join, costs 35% over hand-written JDBC. Every other framework has at least one workload that costs 89% or more, and for five of the six it is close to double or above.</p>
+  <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the dynamic query, costs 27% over hand-written JDBC. Every other framework has at least one workload that costs 87% or more, and for five of the six it is close to double or above.</p>
 
-  <p class="bm-matrix-read">Hydration is where the field spreads furthest. On the thousand-row join Jimmer runs 21% behind hand-written JDBC and Storm 35%. The other frameworks are between 57% and 185% behind.</p>
+  <p class="bm-matrix-read">Hydration is where the field spreads furthest. On the thousand-row join Storm and Jimmer are level, 19% and 20% behind hand-written JDBC. The other frameworks are between 54% and 180% behind.</p>
 
-  <p class="bm-matrix-read">On the writes the largest differences are in volume: Hibernate needs 1.7x as long as Storm for the batch insert and 1.5x as long for the graph insert.</p>
+  <p class="bm-matrix-read">On the writes the largest differences are in volume: Hibernate needs 1.6x as long as Storm for the batch insert and 1.4x as long for the graph insert.</p>
 
   <details class="bm-details">
     <summary>Per-workload charts: each framework's distance to the fastest, fork range on hover</summary>

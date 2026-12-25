@@ -716,7 +716,7 @@ const SQL = [
 // are coming from; the rest are one click away. Nothing here changes on a timer.
 const VS = {
   hibernate: {
-    speed: ['8 of 12', 'workloads faster than Hibernate', 'Level on the other four; Storm is behind on none of the twelve, and leads by up to 1.7x.'],
+    speed: ['9 of 12', 'workloads faster than Hibernate', 'Level on the other three; Storm is behind on none of the twelve, and leads by up to 1.7x.'],
   },
   jooq: {
     speed: ['9 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the projection and the dynamic query are level; Storm leads the other nine, including all four writes.'],
@@ -728,13 +728,13 @@ const VS = {
     speed: ['12 of 12', 'workloads faster than Exposed DAO', 'Faster on all twelve workloads, from 4% to more than 2x ahead.'],
   },
   ktorm: {
-    speed: ['8 of 12', 'workloads faster than Ktorm', 'Level on the other four, the batch and graph inserts among them; Storm is behind on none of the twelve, and leads by up to 2.2x.'],
+    speed: ['8 of 12', 'workloads faster than Ktorm', 'Level on the other four, the batch and graph inserts among them; Storm is behind on none of the twelve, and leads by up to 2.3x.'],
   },
   jimmer: {
-    speed: ['8 of 12', 'workloads faster than Jimmer', 'Level on three; Jimmer takes the thousand-row join, where Storm needs 12% more time, and Storm leads by up to 1.9x elsewhere.'],
+    speed: ['7 of 12', 'workloads faster than Jimmer', 'Level on the other five, the hundred-row and thousand-row joins among them; Storm is behind on none of the twelve, and leads by up to 1.9x.'],
   },
   jdbc: {
-    speed: ['Within 12%', 'of hand-written JDBC speed', 'averaged across the twelve workloads, and 35% on its most expensive one; the next-closest framework averages 24%, and its most expensive workload costs 89%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
+    speed: ['Within 10%', 'of hand-written JDBC speed', 'averaged across the twelve workloads, and 27% on its most expensive one; the next-closest framework averages 24%, and its most expensive workload costs 88%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
   },
 };
 const BENCH = 'https://github.com/storm-orm/storm-benchmarks';
