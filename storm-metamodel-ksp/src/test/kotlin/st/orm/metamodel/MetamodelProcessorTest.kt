@@ -1158,7 +1158,7 @@ class MetamodelProcessorTest {
         assertTrue("com.example.FileLocal" in index.lines()) { "a private top-level class is listed:\n$index" }
     }
 
-    // Projections that name their source entity.
+    // Projections that name their source.
 
     private val clinic = """
         package fixtures
@@ -1226,12 +1226,51 @@ class MetamodelProcessorTest {
             """.trimIndent(),
             "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Plain.",
             "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Own.",
-            "Table takes its table from Owner, so @ProjectionOf cannot be combined with @DbTable.",
+            "Table reads the rows of Owner, so @ProjectionOf cannot be combined with @DbTable.",
             "CatView cannot be a projection of Cat",
-            "Key.ownerId is not the primary key of Owner. Name the component 'id', as the entity does.",
+            "Key.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.",
             "Keys.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.",
             "Keys.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).",
             "Pet.type is a foreign key, so Keys.type must be marked as @FK.",
+        )
+    }
+
+    @Test
+    fun `a component that the source does not have is rejected`() {
+        val messages = compileExpectingError(
+            clinic + """
+
+            data class Named(@PK val id: Int, val name: String) : Entity<Int> {
+                val label: String = name
+            }
+            @ProjectionOf(Named::class) data class Computed(@PK val id: Int, val label: String) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Misspelled(@PK val id: Int, val nmae: String) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Extra(@PK val id: Int, @DbColumn("n") val nick: String) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Pets(@PK val id: Int, @Json val pets: List<PetName>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Rows(@PK val id: Int, val pets: Set<PetName>) : Projection<Int>
+            """.trimIndent(),
+        )
+        listOf("Misspelled.nmae", "Extra.nick", "Pets.pets").forEach {
+            val expected = "$it is not a component of Owner. Use the name of a component of Owner, or map the column on Owner."
+            assertTrue(expected in messages, "Expected '$expected' in: $messages")
+        }
+        assertTrue("Computed.label is not a component of Named." in messages, messages)
+        assertFalse("Rows.pets is not a component" in messages, messages)
+    }
+
+    @Test
+    fun `a source without a primary key or with a source of its own is rejected`() {
+        assertClinicError(
+            """
+            data class Reading(val temperature: Double, @FK val owner: Ref<Owner>) : Data
+            @ProjectionOf(Reading::class) data class Temperature(val temperature: Double) : Data
+            @ProjectionOf(Reading::class) data class Keyed(@PK val temperature: Double) : Data
+            @ProjectionOf(Owner::class) data class OwnerView(@PK val id: Int, val readings: List<Temperature>) : Data
+            @ProjectionOf(PetName::class) data class Chained(val name: String) : Data
+            """.trimIndent(),
+            "Keyed.temperature is marked as @PK, but Reading has no primary key. Remove @PK.",
+            "OwnerView.readings cannot be read: Reading has no primary key, which orders the elements of a list.",
+            "Chained cannot be a projection of PetName, which is a projection of Pet itself. Use @ProjectionOf(Pet).",
         )
     }
 
@@ -1288,8 +1327,8 @@ class MetamodelProcessorTest {
             @ProjectionOf(Owner::class) data class Gardener(@PK val id: Int, val trees: List<TreeView>) : Projection<Int>
             """.trimIndent(),
             "Entities.pets is a list of the entity Pet, and a list holds projections.",
-            "Owned.pets is a list of Standalone, which names no source entity.",
-            "Column.pets is a list of PetName, which is read from the table of Pet and has no column. Remove @DbColumn",
+            "Owned.pets is a list of Standalone, which names no source.",
+            "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
             "Column declares the list Column.pets, so it must map its primary key",
             "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
             "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer.",
@@ -1332,7 +1371,7 @@ class MetamodelProcessorTest {
             @ProjectionOf(Owner::class) data class Mutable(@PK val id: Int, val pets: MutableList<PetName>) : Data
             data class Holder(@PK val id: Int, val pets: Set<Pet>) : Entity<Int>
             """.trimIndent(),
-            "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json.",
+            "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>.",
             "Any.pets holds rows of PetName, which are read as a List.",
             "Keyed.pets holds rows of PetName, which are read as a List.",
             "Fixed.pets holds rows of PetName, which are read as a List.",

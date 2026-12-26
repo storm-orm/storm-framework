@@ -47,7 +47,7 @@ import javax.lang.model.util.Types;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Checks the projections that name their source entity with {@code @ProjectionOf}, and tells their lists apart from
+ * Checks the projections that name their source with {@code @ProjectionOf}, and tells their lists apart from
  * their columns.
  *
  * <p>An error is one the runtime model reports as well, at the component that is wrong. Not every error of the runtime
@@ -92,7 +92,7 @@ final class ProjectionSources {
                     && !Boolean.TRUE.equals(attribute(mirror, "disableConversion")));
         }
 
-        /** Returns whether the component declares how its value is read, rather than taking that from its source entity. */
+        /** Returns whether the component declares how its value is read, rather than taking that from its source. */
         boolean declaresValueMapping() {
             return VALUE_MAPPINGS.stream().anyMatch(this::has);
         }
@@ -117,7 +117,7 @@ final class ProjectionSources {
     private record ColumnName(String name, boolean escape) {}
 
     /**
-     * A foreign key, by its path from the entity.
+     * A foreign key, by its path from the source.
      *
      * @param certain whether the runtime model has it as well. It is not certain inside a record that a converter can map
      *                to a column, or when the type it refers to is not known.
@@ -154,7 +154,7 @@ final class ProjectionSources {
     }
 
     /**
-     * Returns the type whose component of the given name says how the value is read: the source entity for a component of
+     * Returns the type whose component of the given name says how the value is read: the source for a component of
      * a projection that does not say so itself, and the type that declares the component otherwise.
      *
      * @param type the record.
@@ -167,7 +167,7 @@ final class ProjectionSources {
     }
 
     /**
-     * Reports a type that names a source entity and is no projection. An entity maps a table by itself, and a type that
+     * Reports a type that names a source and is no projection. An entity maps a table by itself, and a type that
      * is not {@code Data} is not read from a table.
      *
      * @param type any type.
@@ -180,7 +180,7 @@ final class ProjectionSources {
     }
 
     /**
-     * Reports what is wrong with a record that names its source entity, or that refers to a projection with lists. A
+     * Reports what is wrong with a record that names its source, or that refers to a projection with lists. A
      * record that is not {@code Data} is filled by its caller, as the caller sees fit.
      *
      * @param type the record.
@@ -209,26 +209,30 @@ final class ProjectionSources {
         }
         for (var annotation : type.getAnnotationMirrors()) {
             if (TABLE_ANNOTATIONS.stream().anyMatch(name -> isAnnotation(annotation, name))) {
-                error(type, "%s takes its table from %s, so @ProjectionOf cannot be combined with @%s.".formatted(
+                error(type, "%s reads the rows of %s, so @ProjectionOf cannot be combined with @%s.".formatted(
                         type.getSimpleName(), source.getSimpleName(), annotation.getAnnotationType().asElement().getSimpleName()));
             }
         }
         if (isPartOfHierarchy(source)) {
-            error(type, "%s cannot be a projection of %s, which is a sealed entity or one of its subtypes. @ProjectionOf names an entity that maps a table by itself."
+            error(type, "%s cannot be a projection of %s. @ProjectionOf names a record or data class that maps a table or a query by itself, and not a sealed entity or one of its subtypes."
                     .formatted(type.getSimpleName(), source.getSimpleName()));
+            return;
+        }
+        var original = source(source);
+        if (original != null) {
+            error(type, "%s cannot be a projection of %s, which is a projection of %s itself. Use @ProjectionOf(%3$s)."
+                    .formatted(type.getSimpleName(), source.getSimpleName(), original.getSimpleName()));
             return;
         }
         if (!isReadable(source)) {
             return;
         }
-        var sourceComponents = new LinkedHashMap<String, Component>();
-        components(source).forEach(component -> sourceComponents.put(component.name(), component));
         for (var component : components(type)) {
             var element = elementType(component);
             if (element != null) {
                 checkList(component, element, source);
-            } else {
-                checkComponent(component, source, sourceComponents);
+            } else if (rowType(component) == null) {
+                checkComponent(component, source);
             }
         }
         var joined = components(type).stream().filter(component -> component.has(JOINED)).toList();
@@ -257,7 +261,7 @@ final class ProjectionSources {
             if (rowType != null) {
                 if (!isList(component)) {
                     error(component, (source(type) != null
-                            ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>, or map it to a column with @Json."
+                            ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>."
                             : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json.")
                             .formatted(component, rowType.getSimpleName()));
                 }
@@ -267,17 +271,20 @@ final class ProjectionSources {
         }
     }
 
-    private void checkComponent(Component component, TypeElement source, Map<String, Component> sourceComponents) {
-        var sourceComponent = sourceComponents.get(component.name());
+    private void checkComponent(Component component, TypeElement source) {
+        var sourceComponent = component(source, component.name()).orElse(null);
         if (component.has(PK) && (sourceComponent == null || !sourceComponent.has(PK))) {
-            error(component, "%s is not the primary key of %s. Name the component '%s', as the entity does.".formatted(
-                    component, source.getSimpleName(), sourceComponents.values().stream()
-                            .filter(candidate -> candidate.has(PK)).map(Component::name).findFirst().orElse("id")));
+            error(component, primaryKey(source)
+                    .map(key -> "%s is not the primary key of %s. Name the component '%s', as %2$s does.".formatted(
+                            component, source.getSimpleName(), key.name()))
+                    .orElseGet(() -> "%s is marked as @PK, but %s has no primary key. Remove @PK.".formatted(
+                            component, source.getSimpleName())));
         } else if (component.has(FK) && (sourceComponent == null || !sourceComponent.has(FK))) {
             error(component, "%s takes its column from the foreign key of the same name, and %s declares no foreign key '%s'."
                     .formatted(component, source.getSimpleName(), component.name()));
         } else if (sourceComponent == null) {
-            return;     // A column the entity does not map keeps the mapping the projection declares.
+            error(component, "%s is not a component of %s. Use the name of a component of %2$s, or map the column on %2$s."
+                    .formatted(component, source.getSimpleName()));
         } else if (!component.columnNames().isEmpty() && !component.columnNames().equals(sourceComponent.columnNames())) {
             error(component, "%s takes its column from %s. Remove the column name.".formatted(component, sourceComponent));
         } else if (sourceComponent.has(FK)) {
@@ -292,13 +299,13 @@ final class ProjectionSources {
         var sourceTarget = target(sourceComponent);
         if (!component.has(FK)) {
             error(component, "%s is a foreign key, so %s must be marked as @FK.".formatted(sourceComponent, component));
-        } else if (target != null && sourceTarget != null && !entityOf(target).equals(entityOf(sourceTarget))) {
+        } else if (target != null && sourceTarget != null && !sourceOf(target).equals(sourceOf(sourceTarget))) {
             error(component, "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
-                    .formatted(component, target.getSimpleName(), sourceComponent, entityOf(sourceTarget).getSimpleName()));
+                    .formatted(component, target.getSimpleName(), sourceComponent, sourceOf(sourceTarget).getSimpleName()));
         }
     }
 
-    /** Checks a component whose type is not the one of the entity, which a primary key and an inline record keep. */
+    /** Checks a component whose type is not the one of the source, which a primary key and an inline record keep. */
     private void checkOtherType(Component component, Component sourceComponent) {
         var sourceTarget = asTypeElement(sourceComponent.fieldType());
         if (component.has(PK)) {
@@ -311,7 +318,7 @@ final class ProjectionSources {
         }
     }
 
-    /** Checks the id type of a projection against the primary key of its source entity, which identifies its rows. */
+    /** Checks the id type of a projection against the primary key of its source, which identifies its rows. */
     private void checkIdType(TypeElement type, TypeElement source) {
         var key = primaryKey(source).orElse(null);
         var declared = asTypeElement(idType.apply(type.asType()));
@@ -344,7 +351,7 @@ final class ProjectionSources {
         }
         var elementSource = source(element);
         if (!namesSource(element)) {
-            error(list, "%s is a list of %s, which names no source entity. The element of a list is a record or data class with @ProjectionOf, whose source entity declares the foreign key to %s."
+            error(list, "%s is a list of %s, which names no source. The element of a list is a record or data class with @ProjectionOf, whose source declares the foreign key to %s."
                     .formatted(list, element.getSimpleName(), source.getSimpleName()));
         }
         if (elementSource == null) {
@@ -352,7 +359,7 @@ final class ProjectionSources {
         }
         for (var annotation : COLUMN_ANNOTATIONS) {
             if (list.has(annotation)) {
-                error(list, "%s is a list of %s, which is read from the table of %s and has no column. Remove @%s, or map the list to a column with @Json."
+                error(list, "%s is a list of %s, which holds rows of %s and has no column. Remove @%s."
                         .formatted(list, element.getSimpleName(), elementSource.getSimpleName(),
                                 annotation.substring(annotation.lastIndexOf('.') + 1)));
             }
@@ -363,6 +370,10 @@ final class ProjectionSources {
         }
         if (!isReadable(elementSource)) {
             return;
+        }
+        if (primaryKey(elementSource).isEmpty()) {
+            error(list, "%s cannot be read: %s has no primary key, which orders the elements of a list.".formatted(list,
+                    elementSource.getSimpleName()));
         }
         var foreignKeys = new ArrayList<ForeignKey>();
         collectForeignKeys(elementSource, source, "", true, new HashSet<>(), foreignKeys);
@@ -378,16 +389,16 @@ final class ProjectionSources {
     }
 
     /**
-     * Collects the foreign keys of an entity that refer to another entity or to a projection of it.
+     * Collects the foreign keys of a source that refer to another source or to a projection of it.
      *
-     * @param type the entity, or a record that is part of it.
-     * @param entity the entity they refer to.
-     * @param prefix the path of the record, empty for the entity itself.
+     * @param type the source, or a record that is part of it.
+     * @param source the source they refer to.
+     * @param prefix the path of the record, empty for the source itself.
      * @param certain whether the record is part of the row for certain.
-     * @param path the types from the entity to the record, since a cycle of records is reported by a check of its own.
+     * @param path the types from the source to the record, since a cycle of records is reported by a check of its own.
      * @param foreignKeys the foreign keys found so far.
      */
-    private void collectForeignKeys(TypeElement type, TypeElement entity, String prefix, boolean certain,
+    private void collectForeignKeys(TypeElement type, TypeElement source, String prefix, boolean certain,
                                     Set<TypeElement> path, List<ForeignKey> foreignKeys) {
         if (!path.add(type)) {
             return;
@@ -396,12 +407,12 @@ final class ProjectionSources {
             var target = target(component);
             var name = prefix + component.name();
             if (component.has(FK)) {
-                if (target == null || entityOf(target).equals(entity)) {
+                if (target == null || sourceOf(target).equals(source)) {
                     foreignKeys.add(new ForeignKey(name, certain && target != null));
                 }
             } else if (target != null && isRecord(target) && !component.isColumn()) {
                 if (isReadable(target)) {
-                    collectForeignKeys(target, entity, name + ".", certain && component.has(INLINE), path, foreignKeys);
+                    collectForeignKeys(target, source, name + ".", certain && component.has(INLINE), path, foreignKeys);
                 } else {
                     foreignKeys.add(new ForeignKey(name, false));
                 }
@@ -458,7 +469,7 @@ final class ProjectionSources {
     }
 
     /**
-     * Returns whether a type is an entity or a projection. A type that names its source entity is a projection, whether
+     * Returns whether a type is an entity or a projection. A type that names its source is a projection, whether
      * it implements {@code Projection} or {@code Data} alone.
      */
     private static boolean isEntityOrProjection(TypeElement type) {
@@ -522,7 +533,7 @@ final class ProjectionSources {
     }
 
     /**
-     * Returns whether it is known which components of a record are columns, which a projection leaves to its source entity.
+     * Returns whether it is known which components of a record are columns, which a projection leaves to its source.
      */
     private boolean hasKnownMappings(TypeElement type) {
         var source = source(type);
@@ -552,16 +563,16 @@ final class ProjectionSources {
         return type.getAnnotationMirrors().stream().anyMatch(annotation -> isAnnotation(annotation, PROJECTION_OF));
     }
 
-    /** Returns the source entity a type names, or {@code null} when it names none and when the entity does not exist. */
+    /** Returns the source a type names, or {@code null} when it names none and when the source does not exist. */
     private static @Nullable TypeElement source(TypeElement type) {
         return type.getAnnotationMirrors().stream()
                 .filter(annotation -> isAnnotation(annotation, PROJECTION_OF))
-                .map(annotation -> attribute(annotation, "value") instanceof TypeMirror entity ? asTypeElement(entity) : null)
+                .map(annotation -> attribute(annotation, "value") instanceof TypeMirror source ? asTypeElement(source) : null)
                 .filter(Objects::nonNull)
                 .findFirst().orElse(null);
     }
 
-    private static TypeElement entityOf(TypeElement type) {
+    private static TypeElement sourceOf(TypeElement type) {
         var source = source(type);
         return source != null ? source : type;
     }
@@ -603,8 +614,8 @@ final class ProjectionSources {
                 List.copyOf(component.getAnnotationMirrors()));
     }
 
-    private static boolean isPartOfHierarchy(TypeElement entity) {
-        return entity.getModifiers().contains(Modifier.SEALED) || entity.getInterfaces().stream()
+    private static boolean isPartOfHierarchy(TypeElement source) {
+        return source.getModifiers().contains(Modifier.SEALED) || source.getInterfaces().stream()
                 .map(ProjectionSources::asTypeElement)
                 .anyMatch(parent -> parent != null && parent.getModifiers().contains(Modifier.SEALED)
                         && implementsInterface(parent, ENTITY));

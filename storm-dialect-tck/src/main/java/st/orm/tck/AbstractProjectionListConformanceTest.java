@@ -35,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import st.orm.Data;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
@@ -44,6 +45,7 @@ import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
+import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.core.template.ORMTemplate;
@@ -107,6 +109,22 @@ public abstract class AbstractProjectionListConformanceTest {
     @ProjectionOf(Owner.class)
     public record OwnerLists(@PK Integer id, List<PetName> names, @Joined List<PetView> pets)
             implements Projection<Integer> {}
+
+    public record KindOfOwner(int ownerId, int kindId) {}
+
+    /** The pets of an owner by kind, which the query counts. */
+    @ProjectionQuery("SELECT owner_id, kind_id, COUNT(*) AS pets FROM list_pet GROUP BY owner_id, kind_id")
+    public record PetCount(@PK KindOfOwner id, @FK Ref<Owner> owner, @FK Kind kind, int pets)
+            implements Projection<KindOfOwner> {}
+
+    @ProjectionOf(PetCount.class)
+    public record PetCountView(@FK Kind kind, int pets) implements Data {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerCounts(@PK Integer id, List<PetCountView> counts) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerCountsJoined(@PK Integer id, @Joined List<PetCountView> counts) implements Projection<Integer> {}
 
     /** A query of owners, written once for the projections that read them. */
     private record Owners(QueryBuilder<Projection<Integer>, Projection<Integer>, Integer> select,
@@ -248,6 +266,21 @@ public abstract class AbstractProjectionListConformanceTest {
         assertEquals(List.of(5), ids(read(query -> query.select().where(5).getResultList())));
         assertEquals(List.of(2, 8), ids(read(query -> query.select().whereId(List.of(8, 2)).orderBy(query.id())
                 .getResultList())));
+    }
+
+    @Test
+    public void listHoldsTheRowsOfAQuery() {
+        var id = Metamodel.<OwnerCounts, Integer>of(OwnerCounts.class, "id");
+        var owners = orm.projection(OwnerCounts.class).select().orderBy(id).limit(3).getResultList();
+        assertEquals(List.of(new OwnerCounts(1, List.of(new PetCountView(CAT, 1))),
+                new OwnerCounts(2, List.of(new PetCountView(CAT, 2))), new OwnerCounts(3, List.of())), owners);
+        var joinedId = Metamodel.<OwnerCountsJoined, Integer>of(OwnerCountsJoined.class, "id");
+        var joined = capture(() -> orm.projection(OwnerCountsJoined.class).select().orderBy(joinedId).limit(3)
+                .getResultList());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(owners, joined.stream().map(owner -> new OwnerCounts(owner.id(), owner.counts())).toList());
+        assertEquals(6, orm.projection(PetCount.class).count());
+        assertTrue(orm.projection(PetCount.class).existsById(new KindOfOwner(1, 1)));
     }
 
     @Test

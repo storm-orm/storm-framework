@@ -48,7 +48,7 @@ import st.orm.mapping.RecordField;
 /**
  * The lists of a projection: the components that hold the rows that refer to the projection's row.
  *
- * <p>A {@code List} component is one of these when the projection names its source entity with {@link ProjectionOf},
+ * <p>A {@code List} component is one of these when the projection names its source with {@link ProjectionOf},
  * the elements are entities or projections, and neither {@link Json} nor {@link Convert} maps the component to a column.
  * A default converter does not, so what a component means follows from its declaration and not from the converters on
  * the class path. {@link ProjectionMapping} refuses the lists that cannot be read, such as a list of entities.</p>
@@ -65,11 +65,10 @@ public final class ProjectionLists {
      * @param keyComponent the position of the primary key among the components of the projection.
      * @param compoundKey whether the primary key spans more than one column.
      * @param name the name of the component.
-     * @param key the primary key of the source entity of the projection.
+     * @param key the primary key of the source of the projection.
      * @param elementType the projection the list holds.
-     * @param foreignKey the foreign key of the source entity of the elements that refers to the source entity of the
-     *                   projection.
-     * @param elementKey the primary key of the source entity of the elements, which orders the list.
+     * @param foreignKey the foreign key of the source of the elements that refers to the source of the projection.
+     * @param elementKey the primary key of the source of the elements, which orders the list.
      * @param joined whether the statement that reads the projection reads the list as well.
      */
     record ProjectionList(Class<? extends Data> declaringType,
@@ -89,7 +88,7 @@ public final class ProjectionLists {
         }
     }
 
-    /** A foreign key of an entity, by its path from the entity. */
+    /** A foreign key of a source, by its path from the source. */
     record ForeignKey(String path, RecordField field) {}
 
     /** The lists per type, in declaration order; a type that cannot be read has no entry. */
@@ -151,11 +150,11 @@ public final class ProjectionLists {
     }
 
     /**
-     * Returns whether a type is an entity or a projection. A type that names its source entity is a projection,
+     * Returns whether a type is an entity or a projection. A type that names its source is a projection,
      * whether it implements {@link Projection} or {@link Data} alone.
      *
      * @param type any type.
-     * @return {@code true} if the type is read from a table.
+     * @return {@code true} if the type is read from a table or a query.
      */
     static boolean isEntityOrProjection(Class<?> type) {
         return Entity.class.isAssignableFrom(type) || Projection.class.isAssignableFrom(type)
@@ -201,15 +200,15 @@ public final class ProjectionLists {
     }
 
     /**
-     * Returns the foreign keys of an entity that refer to another entity, or to a projection of it. The ones of an
-     * inline record are foreign keys of the entity's own table.
+     * Returns the foreign keys of a source that refer to another source, or to a projection of it. The ones of an inline
+     * record are foreign keys of the source itself.
      *
-     * @param entity the entity that holds the foreign keys.
-     * @param target the entity they refer to.
+     * @param source the source that holds the foreign keys.
+     * @param target the source they refer to.
      */
-    static List<ForeignKey> foreignKeys(Class<?> entity, Class<?> target) throws SqlTemplateException {
+    static List<ForeignKey> foreignKeys(Class<?> source, Class<?> target) throws SqlTemplateException {
         var foreignKeys = new ArrayList<ForeignKey>();
-        collectForeignKeys(entity, target, "", foreignKeys);
+        collectForeignKeys(source, target, "", foreignKeys);
         return foreignKeys;
     }
 
@@ -217,7 +216,7 @@ public final class ProjectionLists {
             throws SqlTemplateException {
         for (var field : getRecordFields(type)) {
             if (field.isAnnotationPresent(FK.class)) {
-                if (ProjectionSource.entityOf(getFkTargetType(field)) == target) {
+                if (ProjectionSource.sourceOf(getFkTargetType(field)) == target) {
                     foreignKeys.add(new ForeignKey(prefix + field.name(), field));
                 }
             } else if (isRecord(field.type()) && getORMConverter(field).isEmpty()) {
@@ -256,7 +255,7 @@ public final class ProjectionLists {
                     continue;
                 }
                 var source = ProjectionSource.find(elementType).orElseThrow();
-                var foreignKey = foreignKeys(source, ProjectionSource.entityOf(type)).getFirst();
+                var foreignKey = foreignKeys(source, ProjectionSource.sourceOf(type)).getFirst();
                 lists.add(new ProjectionList(declaringType, i, keyComponent, compoundKey, fields.get(i).name(), key,
                         elementType, Metamodel.of(source, foreignKey.path()), keyOf(source),
                         fields.get(i).isAnnotationPresent(Joined.class)));
@@ -267,8 +266,8 @@ public final class ProjectionLists {
         }
     }
 
-    private static Metamodel<?, ?> keyOf(Class<? extends Data> entity) {
-        return Metamodel.of(entity, findPkField(entity).orElseThrow().name());
+    private static Metamodel<?, ?> keyOf(Class<? extends Data> source) {
+        return Metamodel.of(source, findPkField(source).orElseThrow().name());
     }
 
     /** Returns the path of the first list that a component of the type holds, at any depth a row is mapped to. */

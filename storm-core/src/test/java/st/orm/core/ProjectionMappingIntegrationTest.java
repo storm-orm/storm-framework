@@ -123,10 +123,78 @@ public class ProjectionMappingIntegrationTest {
         var exception = assertThrows(PersistenceException.class, () -> orm.model(OfEntity.class));
         assertTrue(exception.getMessage().contains(message + "OfEntity."), exception.getMessage());
         assertRefused(NoProjectionList.class, message + "NoProjectionPet.");
-        assertRefused(WithTable.class, "WithTable takes its table from Owner", "@DbTable");
-        assertRefused(WithQuery.class, "WithQuery takes its table from Owner", "@ProjectionQuery");
+        assertRefused(WithTable.class, "WithTable reads the rows of Owner", "@DbTable");
+        assertRefused(WithQuery.class, "WithQuery reads the rows of Owner", "@ProjectionQuery");
         assertRefused(OfSubtype.class, "OfSubtype cannot be a projection of Cat");
         assertRefused(OfSealed.class, "OfSealed cannot be a projection of Animal");
+    }
+
+    private interface Shape extends Data {}
+
+    @ProjectionOf(Shape.class)
+    private record OfInterface(@PK Integer id) implements Projection<Integer> {}
+
+    @ProjectionOf(PetName.class)
+    private record OfProjection(String name) implements Data {}
+
+    @ProjectionQuery("")
+    private record EmptyQuery(@PK Integer id) implements Projection<Integer> {}
+
+    @ProjectionOf(EmptyQuery.class)
+    private record OfEmptyQuery(@PK Integer id) implements Projection<Integer> {}
+
+    @ProjectionQuery("SELECT id FROM owner")
+    private record DataQuery(@PK Integer id) implements Data {}
+
+    @ProjectionOf(DataQuery.class)
+    private record OfDataQuery(@PK Integer id) implements Projection<Integer> {}
+
+    @Test
+    void sourceThatHasNoRowsOfItsOwnIsRefused() {
+        assertRefused(OfInterface.class, "OfInterface cannot be a projection of Shape. @ProjectionOf names a record or data class that maps a table or a query by itself");
+        assertRefused(OfProjection.class, "OfProjection cannot be a projection of PetName, which is a projection of Pet itself. Use @ProjectionOf(Pet).");
+        assertRefused(OfEmptyQuery.class, "ProjectionQuery must specify a query: EmptyQuery");
+        assertRefused(OfDataQuery.class, "ProjectionQuery must only be used on records implementing Projection: DataQuery");
+    }
+
+    /** A source that identifies its rows by no component. */
+    private record Reading(@FK Ref<Owner> owner, double temperature) implements Data {}
+
+    @ProjectionOf(Reading.class)
+    private record ReadingView(double temperature) implements Data {}
+
+    @ProjectionOf(Reading.class)
+    private record ReadingWithKey(@PK double temperature) implements Data {}
+
+    @ProjectionOf(Reading.class)
+    private record ReadingWithList(double temperature, List<PetName> pets) implements Data {}
+
+    @ProjectionOf(Owner.class)
+    private record OwnerWithReadings(@PK Integer id, List<ReadingView> readings) implements Data {}
+
+    @Test
+    void sourceWithoutAPrimaryKeyHasNoPartInAList() {
+        assertEquals(1, orm.model(ReadingView.class).columns().size());
+        assertRefused(ReadingWithKey.class, "ReadingWithKey.temperature is marked as @PK, but Reading has no primary key. Remove @PK.");
+        assertRefused(ReadingWithList.class, "ReadingWithList declares the list ReadingWithList.pets, so it must map its primary key");
+        assertRefused(OwnerWithReadings.class, "OwnerWithReadings.readings cannot be read: Reading has no primary key, which orders the elements of a list.");
+    }
+
+    @ProjectionOf(Owner.class)
+    private record Misspelled(@PK Integer id, String fristName) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record OwnColumn(@PK Integer id, @DbColumn("nick") String nickname) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record OwnListColumn(@PK Integer id, @Convert(converter = PetNames.class) List<PetName> pets)
+            implements Projection<Integer> {}
+
+    @Test
+    void componentThatTheSourceDoesNotHaveIsRefused() {
+        assertRefused(Misspelled.class, "Misspelled.fristName is not a component of Owner. Use the name of a component of Owner, or map the column on Owner.");
+        assertRefused(OwnColumn.class, "OwnColumn.nickname is not a component of Owner.");
+        assertRefused(OwnListColumn.class, "OwnListColumn.pets is not a component of Owner.");
     }
 
     @ProjectionOf(Owner.class)
@@ -151,7 +219,7 @@ public class ProjectionMappingIntegrationTest {
 
     @Test
     void componentThatDoesNotFitTheEntityIsRefused() {
-        assertRefused(OtherKey.class, "OtherKey.ownerId is not the primary key of Owner. Name the component 'id'");
+        assertRefused(OtherKey.class, "OtherKey.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.");
         assertRefused(KeyOfOtherComponent.class, "KeyOfOtherComponent.firstName is not the primary key of Owner");
         assertRefused(OtherKeyType.class, "OtherKeyType.id has type Long, but the primary key Owner.id has type Integer.");
         assertRefused(OtherIdType.class, "Projection OtherIdType declares id type String, but the primary key Owner.id identifies rows by Integer.");
@@ -213,7 +281,7 @@ public class ProjectionMappingIntegrationTest {
     @Test
     void listThatCannotBeReadIsRefused() {
         assertRefused(EntityList.class, "EntityList.pets is a list of the entity Pet", "@ProjectionOf(Pet)");
-        assertRefused(PlainList.class, "PlainList.pets is a list of PlainPet, which names no source entity.", "foreign key to Owner");
+        assertRefused(PlainList.class, "PlainList.pets is a list of PlainPet, which names no source.", "foreign key to Owner");
         assertRefused(ColumnList.class, "ColumnList.pets is a list of PetName", "Remove @DbColumn");
         assertRefused(WithoutKey.class, "WithoutKey declares the list WithoutKey.pets, so it must map its primary key");
         assertRefused(Unconnected.class, "Unconnected.pets cannot be read: Pet declares no foreign key to City.");
@@ -279,11 +347,13 @@ public class ProjectionMappingIntegrationTest {
         }
     }
 
-    @ProjectionOf(Owner.class)
+    private record Listing(@PK Integer id, String pets, List<String> tags) implements Entity<Integer> {}
+
+    @ProjectionOf(Listing.class)
     private record ConvertedList(@PK Integer id, @Convert(converter = PetNames.class) List<PetName> pets)
             implements Projection<Integer> {}
 
-    @ProjectionOf(Owner.class)
+    @ProjectionOf(Listing.class)
     private record ScalarList(@PK Integer id, List<String> tags) implements Projection<Integer> {}
 
     @Test
@@ -343,7 +413,7 @@ public class ProjectionMappingIntegrationTest {
     @Test
     void furtherMappingsThatCannotBeReadAreRefused() {
         assertRefused(OfJoinedSubtype.class, "OfJoinedSubtype cannot be a projection of JoinedCat");
-        assertRefused(InterfaceList.class, "InterfaceList.pets is a list of PetShape, which names no source entity.");
+        assertRefused(InterfaceList.class, "InterfaceList.pets is a list of PetShape, which names no source.");
         assertRefused(RawReference.class, "Ref must specify a Data type");
         assertRefused(PriceAsNumber.class, "PriceAsNumber.price has type Integer, but Price.price converts its column to Cents.");
     }
@@ -380,7 +450,10 @@ public class ProjectionMappingIntegrationTest {
     private record WildcardList(@PK Integer id, List<? extends PetName> pets) implements Projection<Integer> {}
 
     @SuppressWarnings("rawtypes")
-    @ProjectionOf(Owner.class)
+    private record RawListing(@PK Integer id, List pets) implements Entity<Integer> {}
+
+    @SuppressWarnings("rawtypes")
+    @ProjectionOf(RawListing.class)
     private record RawList(@PK Integer id, List pets) implements Projection<Integer> {}
 
     /** A projection may leave out the key, and then declares the id type of its entity or none. */
@@ -448,7 +521,7 @@ public class ProjectionMappingIntegrationTest {
     void rowsAreReadAsAListOnly() {
         for (var type : List.<Class<? extends Data>>of(WithSet.class, WithCollection.class, WithMap.class, WithArray.class,
                 WithArrayList.class)) {
-            assertRefused(type, type.getSimpleName() + ".pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json.");
+            assertRefused(type, type.getSimpleName() + ".pets holds rows of PetName, which are read as a List. Declare it as List<PetName>.");
         }
         assertRefused(EntityWithSet.class, "EntityWithSet.pets holds rows of Pet, which only a projection with @ProjectionOf can have.");
     }
@@ -462,7 +535,10 @@ public class ProjectionMappingIntegrationTest {
     /** A record that is filled by its caller, such as from a grouped result. */
     private record GroupedPets(@FK Owner owner, List<Pet> pets) implements Data {}
 
-    @ProjectionOf(Owner.class)
+    private record Values(@PK Integer id, Set<String> tags, Map<String, Integer> counts, byte[] image)
+            implements Entity<Integer> {}
+
+    @ProjectionOf(Values.class)
     private record WithValues(@PK Integer id, Set<String> tags, Map<String, Integer> counts, byte[] image) implements Data {}
 
     @Test

@@ -158,7 +158,7 @@ public final class Providers {
         return projectionReflection();
     }
 
-    /** Returns the reflection as the one that also knows what a projection takes from its source entity. */
+    /** Returns the reflection as the one that also knows what a projection takes from its source. */
     static ProjectionReflection projectionReflection() {
         return ORM_REFLECTION.updateAndGet(value -> requireNonNullElseGet(value, () -> enabled(ORM_REFLECTION_PROVIDERS)
                 .map(ORMReflectionProvider::getReflection)

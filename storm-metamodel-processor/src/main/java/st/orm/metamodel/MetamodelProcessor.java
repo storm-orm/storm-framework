@@ -179,7 +179,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private Types typeUtils;
     private boolean jspecifyAvailable;
 
-    /** The rules of the projections that name their source entity. */
+    /** The rules of the projections that name their source. */
     private ProjectionSources projectionSources;
 
     /** The records checked against those rules, so an error prints once. */
@@ -321,7 +321,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     /**
-     * Returns the type whose component of the given name says how the value is read, which is the source entity for a
+     * Returns the type whose component of the given name says how the value is read, which is the source for a
      * projection that leaves it to the entity.
      */
     private Element mappingElement(Element recordElement, String fieldName) {

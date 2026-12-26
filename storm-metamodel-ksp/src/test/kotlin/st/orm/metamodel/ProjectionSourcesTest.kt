@@ -65,9 +65,7 @@ class ProjectionSourcesTest {
         import st.orm.*
 
         data class Address(val street: String, val city: String)
-        data class Owner(@PK val id: Int, @DbColumn("full_name") val name: String, val address: Address) : Entity<Int> {
-            val label: Address = address
-        }
+        data class Owner(@PK val id: Int, @DbColumn("full_name") val name: String, val address: Address) : Entity<Int>
         data class PetType(@PK val id: Int, val name: String) : Entity<Int>
         data class Pet(
             @PK val id: Int, val name: String, @FK val type: Ref<PetType>, @FK val owner: Owner?, @Json val tags: List<String>,
@@ -115,7 +113,7 @@ class ProjectionSourcesTest {
         @ProjectionOf(Pet::class)
         data class PetView(@PK val id: Int, val name: String, @FK val type: Ref<PetType>, val tags: List<String>) : Projection<Int>
         @ProjectionOf(Owner::class)
-        data class OwnerView(@PK val id: Int, val name: String, val address: Address, val label: String, val pets: List<PetView>) : Projection<Int>
+        data class OwnerView(@PK val id: Int, val name: String, val address: Address, val pets: List<PetView>) : Projection<Int>
         """.trimIndent(),
     )
 
@@ -154,6 +152,30 @@ class ProjectionSourcesTest {
                 data class Puppy(@PK val id: Int, val name: String, val origin: Origin) : Entity<Int>
                 @ProjectionOf(Puppy::class) data class PuppyView(@PK val id: Int, val name: String) : Projection<Int>
                 @ProjectionOf(Owner::class) data class BreederView(@PK val id: Int, val puppies: List<PuppyView>) : Projection<Int>
+                """.trimIndent(),
+            ),
+        )
+    }
+
+    @Test
+    fun `a source that is a table or a query without an entity`() {
+        compile(
+            kotlinEntities,
+            SourceFile.kotlin(
+                "Rows.kt",
+                """
+                package clinic
+
+                import st.orm.*
+
+                @DbTable("pet") data class PetRow(@PK val id: Int, val name: String, @FK val owner: Ref<Owner>) : Data
+                @ProjectionQuery("SELECT id, name, owner_id FROM pet")
+                data class PetQuery(@PK val id: Int, val name: String, @FK val owner: Ref<Owner>) : Projection<Int>
+                data class Reading(val temperature: Double, val humidity: Int) : Data
+                @ProjectionOf(PetRow::class) data class RowName(val name: String) : Data
+                @ProjectionOf(PetQuery::class) data class QueryName(val name: String) : Data
+                @ProjectionOf(Reading::class) data class Temperature(val temperature: Double) : Data
+                @ProjectionOf(Owner::class) data class OwnerView(@PK val id: Int, val rows: List<RowName>, val queried: List<QueryName>) : Data
                 """.trimIndent(),
             ),
         )
@@ -274,7 +296,7 @@ class ProjectionSourcesTest {
                 @DbColumns(DbColumn("a"), DbColumn("b")) val pair: CatId, val size: Size, @Json val address: Summary,
                 val other: Address, val tags: List<String>, val since: java.time.LocalDate?,
             ) : Projection<Int>
-            @ProjectionOf(Named::class) data class Computed(val name: String, @DbColumn("total") val total: Int) : Projection<Void>
+            @ProjectionOf(Named::class) data class WithoutId(val name: String) : Projection<Void>
             @ProjectionOf(Passport::class) data class PassportView(
                 @PK(generation = GenerationStrategy.NONE) @FK val owner: Ref<Named>,
             ) : Projection<Int>

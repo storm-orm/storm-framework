@@ -219,13 +219,13 @@ record OwnerName(@PK Integer id,
 </TabItem>
 </Tabs>
 
-- The primary key keeps the name and the type it has on the entity. A projection may leave it out.
+- Every component, a [list](#projection-with-lists) apart, has the name of a component of the entity. A name the entity does not have is an error, so a misspelled component is found when the code is compiled. A projection that reads a column no entity maps names the table with `@DbTable` instead.
+- The primary key keeps the type it has on the entity. A projection may leave it out.
 - An `@FK` component has the name of a foreign key of the entity. Its type is the entity that key refers to, a projection of it, or a `Ref`.
 - An inline record has the type it has on the entity.
-- A component the entity does not have keeps its own mapping, such as `@DbColumn("stock") val copies: Int` for a column the entity leaves out.
 - A component may select a conversion of its own with `@Convert` or `@Json`. It still reads the column of the entity.
 
-[Record validation](validation.md#record-validation) checks every one of these rules, at startup. The metamodel processor reports a component that does not fit the entity earlier, as a compile error, where the declarations alone are enough to tell. It leaves the rest to the validation, such as a record that a converter of another module may map to a column. `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and it names an entity that maps a table by itself, not a sealed entity or one of its subtypes.
+[Record validation](validation.md#record-validation) checks every one of these rules, at startup. The metamodel processor reports a component that does not fit the entity earlier, as a compile error, where the declarations alone are enough to tell. It leaves the rest to the validation, such as a record that a converter of another module may map to a column.
 
 A projection of an entity that you only select needs no repository. It implements [`Data`](sql-templates.md#data-interface) instead of `Projection<ID>`, and leaves the primary key out if nothing uses it:
 
@@ -252,9 +252,85 @@ List<OwnerFullName> names = orm.selectFrom(OwnerFullName.class).getResultList();
 </TabItem>
 </Tabs>
 
+#### Other Sources
+
+The source of a projection does not have to be an entity. `@ProjectionOf` names any type that maps a table or a query by itself, and the same rules apply:
+
+| Source | Reads |
+|---|---|
+| An `Entity` | its table |
+| A `Projection` or a `Data` class | its table or database view |
+| A `Projection` with `@ProjectionQuery` | the rows of the query |
+
+A query that counts or sums can be the source of a list this way. Here every owner has the number of pets by type:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class PetCountPk(val ownerId: Int, val typeId: Int)
+
+@ProjectionQuery("""
+    SELECT owner_id, type_id, COUNT(*) AS pets
+    FROM pet
+    GROUP BY owner_id, type_id
+""")
+data class PetCount(
+    @PK val id: PetCountPk,
+    @FK val owner: Ref<Owner>,
+    @FK val type: PetType,
+    val pets: Int
+) : Projection<PetCountPk>
+
+@ProjectionOf(PetCount::class)
+data class PetCountView(@FK val type: PetType, val pets: Int) : Data
+
+@ProjectionOf(Owner::class)
+data class OwnerPetCounts(
+    @PK val id: Int,
+    val firstName: String,
+    val petCounts: List<PetCountView>
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record PetCountPk(int ownerId, int typeId) {}
+
+@ProjectionQuery("""
+    SELECT owner_id, type_id, COUNT(*) AS pets
+    FROM pet
+    GROUP BY owner_id, type_id
+    """)
+record PetCount(@PK PetCountPk id,
+                @FK Ref<Owner> owner,
+                @FK PetType type,
+                int pets
+) implements Projection<PetCountPk> {}
+
+@ProjectionOf(PetCount.class)
+record PetCountView(@FK PetType type, int pets) implements Data {}
+
+@ProjectionOf(Owner.class)
+record OwnerPetCounts(@PK Integer id,
+                      String firstName,
+                      List<PetCountView> petCounts
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+- The source of the elements of a list has a primary key, which orders them, and so has the source of the projection that holds the list. Any other source may do without.
+- A projection reads the rows of its source, so `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and the source is not a type with `@ProjectionOf` itself.
+- The source is a record or data class, not a sealed entity or one of its subtypes.
+- A condition applies to the rows of the query, as for every projection with `@ProjectionQuery`. For a query with a window function or a `LIMIT`, the database may compute all of its rows before it applies the condition, also when it reads a list.
+
 ### Projection with Lists
 
-A `List` of projections holds the rows that refer to the projection. The projections declare the complete shape of the read, and the entities stay as they are: the foreign key between them is the one the child entity declares.
+A `List` of projections holds the rows that refer to the projection. The projections declare the complete shape of the read, and the entities stay as they are: the foreign key between them is the one the child entity declares. What applies to an entity here applies to every [source](#other-sources) of a projection.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

@@ -33,6 +33,7 @@ import static st.orm.core.template.Templates.where;
 import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
 import static st.orm.core.template.impl.RecordReflection.findJoinedSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
+import static st.orm.core.template.impl.RecordReflection.findProjectionQuery;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
@@ -79,7 +80,6 @@ import st.orm.JoinType;
 import st.orm.Metamodel;
 import st.orm.Navigable;
 import st.orm.PK;
-import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.SelectMode;
 import st.orm.SqlFunction;
@@ -904,18 +904,19 @@ class TemplatePreparation {
                 alias = from.alias();
                 aliasMapper.setAlias(table, alias, path);
             }
-            var projectionQuery = isRecord(table)
-                    ? getRecordType(table).getAnnotation(ProjectionQuery.class)
-                    : null;  // Sealed entity interfaces don't have ProjectionQuery.
-            Source source = projectionQuery != null
-                    ? new TemplateSource(TemplateString.of(projectionQuery.value()))
-                    : new TableSource(table);
-            effectiveFrom = new From(source, alias, from.autoJoin());
+            effectiveFrom = new From(sourceOf(table), alias, from.autoJoin());
             mutableElements.replaceAll(element -> element instanceof From ? effectiveFrom : element);
             addJoins(table, mutableElements, effectiveFrom, aliasMapper, tableMapper);
         } else {
             addTableAliases(mutableElements, aliasMapper);
         }
+    }
+
+    /** Returns what the rows of a type are read from: the query of a projection, and the table of any other type. */
+    private static Source sourceOf(Class<? extends Data> type) {
+        return findProjectionQuery(type)
+                .<Source>map(query -> new TemplateSource(TemplateString.of(query.value()), type))
+                .orElseGet(() -> new TableSource(type));
     }
 
     /**
@@ -980,11 +981,7 @@ class TemplatePreparation {
                         aliasMapper.setAlias(ts.table(), j.sourceAlias(), null);
                     }
                     aliasMapper.addJoinAlias(ts.table(), alias);
-                    var projectionQuery = getRecordType(ts.table()).getAnnotation(ProjectionQuery.class);
-                    Source source = projectionQuery != null
-                            ? new TemplateSource(TemplateString.of(projectionQuery.value()))
-                            : ts;
-                    customJoins.add(new Join(source, alias, j.target(), j.type(), false));
+                    customJoins.add(new Join(sourceOf(ts.table()), alias, j.target(), j.type(), false));
                     tableMapper.mapPrimaryKey(
                             fromTable,
                             ts.table(),
@@ -1566,11 +1563,8 @@ class TemplatePreparation {
         // separately by schema validation. A foreign key that must neither filter nor join is modeled as a Ref, which
         // selects the foreign key column without a join.
         JoinType joinType = effectiveOuterJoin ? DefaultJoinType.LEFT : DefaultJoinType.INNER;
-        ProjectionQuery query = fieldType.getAnnotation(ProjectionQuery.class);
-        Source source = query == null
-                ? new TableSource(fieldType.requireDataType())
-                : new TemplateSource(TemplateString.of(query.value()));
-        Target target = query == null
+        Source source = sourceOf(fieldType.requireDataType());
+        Target target = source instanceof TableSource
                 ? new TableTarget(table, null, field, null)
                 : getTemplateTarget(
                 fromAlias,

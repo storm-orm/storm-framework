@@ -22,10 +22,12 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
 
 /**
- * Names the source entity of a projection, whose table and mapping the projection reads through.
+ * Names the source of a projection, whose rows and mapping the projection reads through.
  *
- * <p>The projection takes its table from the source entity, and a component takes its column and its value mapping
- * from the entity component of the same name, a renamed column and a converter included:</p>
+ * <p>The source is a type that maps a table or a query by itself: an {@link Entity}, a {@link Projection}, with or
+ * without a {@link ProjectionQuery}, or a {@link Data} type. The projection reads the rows of its source, and a component
+ * takes its column and its value mapping from the source component of the same name, a renamed column and a converter
+ * included:</p>
  *
  * <p>Java:
  * <pre>{@code
@@ -41,15 +43,15 @@ import java.lang.annotation.Target;
  *
  * <p>The annotated type implements {@link Projection}, which has a repository and names the type of the primary key, or
  * {@link Data} alone. A view that is only selected, or only read as the element of a list, needs no more than
- * {@code Data}, and leaves the primary key out where nothing uses it. Both are projections of the entity.</p>
+ * {@code Data}, and leaves the primary key out where nothing uses it. Both are projections of the source.</p>
  *
- * <p>A component that names no component of the source entity keeps its own mapping. An {@link FK} component always
- * takes the foreign key of the same name, and refers to the entity that key refers to or to a projection of it.</p>
+ * <p>Every component, a list apart, has the name of a component of the source. An {@link FK} component takes the foreign
+ * key of the same name, and refers to the type that key refers to or to a projection of it.</p>
  *
  * <h2>Lists</h2>
  *
  * <p>A {@code List} of projections that carry this annotation holds the rows that refer to the projection's row. The
- * projections declare the complete shape of the read, and the entities declare the foreign key that connects them:</p>
+ * projections declare the complete shape of the read, and their sources declare the foreign key that connects them:</p>
  *
  * <p>Java:
  * <pre>{@code
@@ -76,10 +78,10 @@ import java.lang.annotation.Target;
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
  * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each
  * list is read by one statement for all rows at once, or in the statement of the query when it is {@link Joined}. A
- * list that {@link Json} maps is a column.</p>
+ * list that {@link Json} maps is a column. The source of the elements has a primary key.</p>
  *
- * <p>The annotation cannot be combined with {@link DbTable} or {@link ProjectionQuery}. The source is a record or data
- * class that maps a table by itself, not a sealed entity or one of its subtypes.</p>
+ * <p>The annotation cannot be combined with {@link DbTable} or {@link ProjectionQuery}, which belong to the source. The
+ * source is a record or data class, not a sealed entity or one of its subtypes, and not a type with this annotation.</p>
  *
  * @see Projection
  * @see Data
@@ -91,7 +93,7 @@ import java.lang.annotation.Target;
 public @interface ProjectionOf {
 
     /**
-     * The entity the projection is a view of.
+     * The type the projection is a view of.
      */
-    Class<? extends Entity<?>> value();
+    Class<? extends Data> value();
 }

@@ -120,10 +120,10 @@ public class ProjectionOfIntegrationTest {
     @ProjectionOf(Author.class)
     public record AuthorView(@PK Integer id, List<BookValues> books) implements Projection<Integer> {}
 
-    /** The projection reads the column of the entity through a converter of its own, and a column of its own. */
+    /** The projection reads the column of the entity through a converter of its own. */
     @ProjectionOf(Book.class)
-    public record BookPrice(@PK UUID id, @Convert(converter = TextConverter.class) String price,
-                            @DbColumn("stock") int copies) implements Projection<UUID> {}
+    public record BookPrice(@PK UUID id, @Convert(converter = TextConverter.class) String price)
+            implements Projection<UUID> {}
 
     private static final UUID FIRST = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID SECOND = UUID.fromString("00000000-0000-0000-0000-000000000002");
@@ -141,8 +141,7 @@ public class ProjectionOfIntegrationTest {
                 CREATE TABLE books (isbn UUID PRIMARY KEY, book_title VARCHAR(50) NOT NULL,
                     written_by INTEGER NOT NULL REFERENCES writers (writer_key), price DECIMAL(12, 4) NOT NULL,
                     kind INTEGER NOT NULL, published DATE NOT NULL, printed TIMESTAMP(9) NOT NULL,
-                    updated TIMESTAMP(9) NOT NULL, cover VARBINARY(10) NOT NULL, subtitle VARCHAR(50),
-                    stock INTEGER DEFAULT 7 NOT NULL);
+                    updated TIMESTAMP(9) NOT NULL, cover VARBINARY(10) NOT NULL, subtitle VARCHAR(50));
                 INSERT INTO writers VALUES (1, 'Ursula', 'Le Guin'), (2, 'Mary', 'Shelley');
                 """);
         orm = ORMTemplate.of(dataSource);
@@ -202,7 +201,6 @@ public class ProjectionOfIntegrationTest {
     void componentWithItsOwnValueMappingKeepsTheColumn() {
         var price = orm.projection(BookPrice.class).getById(FIRST);
         assertEquals("12345678.1234", price.price());
-        assertEquals(7, price.copies());
     }
 
     @Test

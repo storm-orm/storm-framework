@@ -144,7 +144,7 @@ final class ProjectionListReader {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private <E extends Data> List<Row<PendingRecord<E>>> read(ProjectionList list, Class<E> elementType,
                                                               List<Object> keys) {
-        // The foreign key and the primary key are named by the source entity, so the projection can leave them out.
+        // The foreign key and the primary key are named by the source, so the projection can leave them out.
         var foreignKey = (Metamodel) list.foreignKey();
         List<Ref<Data>> parents = keys.stream()
                 .map(key -> (Ref<Data>) template.ref((Class<Data>) foreignKey.fieldType(), key))

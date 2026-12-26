@@ -408,18 +408,18 @@ final class AliasMapper {
     }
 
     /**
-     * Returns the alias of the query's own table when it is a projection of the given entity. Both name the same
-     * table, so a column the projection leaves out is read through the entity. It answers only for an entity that no
-     * query in scope holds by itself, whose own occurrence a path names first.
+     * Returns the alias of the query's own table when it is a projection of the given source. Both read the same rows,
+     * so a column the projection leaves out is read through the source. It answers only for a source that no query in
+     * scope holds by itself, whose own occurrence a path names first.
      *
-     * @param entity the entity a path is rooted at.
-     * @return the alias, or empty when the query's own table is not a projection of the entity.
+     * @param source the type a path is rooted at.
+     * @return the alias, or empty when the query's own table is not a projection of the source.
      */
-    public Optional<String> findProjectionAlias(Class<? extends Data> entity) {
+    public Optional<String> findProjectionAlias(Class<? extends Data> source) {
         return aliasMap.values().stream()
                 .flatMap(SequencedCollection::stream)
                 .filter(occurrence -> "".equals(occurrence.path()) && occurrence.origin() == null)
-                .filter(occurrence -> ProjectionSource.find(occurrence.table()).filter(entity::equals).isPresent())
+                .filter(occurrence -> ProjectionSource.find(occurrence.table()).filter(source::equals).isPresent())
                 .map(TableAlias::alias)
                 .findFirst();
     }

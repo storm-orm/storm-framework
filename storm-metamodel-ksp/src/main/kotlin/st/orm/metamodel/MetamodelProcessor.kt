@@ -275,7 +275,7 @@ class MetamodelProcessor(
      */
     private val defaultConvertedTypes = mutableSetOf<String>()
 
-    /** The rules of the projections that name their source entity. */
+    /** The rules of the projections that name their source. */
     private val projectionSources = ProjectionSources(logger, ::getDeclaredProperties)
 
     /** The classes checked against those rules, so an error prints once. */

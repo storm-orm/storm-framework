@@ -82,7 +82,8 @@ data class UserName(val name: String) : Data
 
 val cities = orm.projection(CityView::class).page(Pageable.ofSize(20).sortBy(CityView_.name))
 ```
-- `@ProjectionOf` takes the table and the columns from the entity: a component has the name of the entity's component, and no `@DbTable` or column name. An `@FK` component has the name of the entity's foreign key.
+- `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
+- The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
 - The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out.
 - A list holds projections with `@ProjectionOf`, never entities. Entities do not declare lists of other entities. The component is a `List`, not a `MutableList`, `Set` or `Map`.
 - A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.

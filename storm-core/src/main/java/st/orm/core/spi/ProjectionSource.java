@@ -17,21 +17,21 @@ package st.orm.core.spi;
 
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import st.orm.Entity;
+import st.orm.Data;
 import st.orm.ProjectionOf;
 import st.orm.mapping.RecordField;
 
 /**
- * Resolves the source entity a projection names with {@link ProjectionOf}, and the fields it maps its columns by.
+ * Resolves the source a projection names with {@link ProjectionOf}, and the fields it maps its columns by.
  *
  * @since 1.18
  */
 public final class ProjectionSource {
 
-    /** The source entity per projection type; empty for a type that names none. */
-    private static final ClassValue<Optional<Class<? extends Entity<?>>>> SOURCE = new ClassValue<>() {
+    /** The source per projection type; empty for a type that names none. */
+    private static final ClassValue<Optional<Class<? extends Data>>> SOURCE = new ClassValue<>() {
         @Override
-        protected Optional<Class<? extends Entity<?>>> computeValue(Class<?> type) {
+        protected Optional<Class<? extends Data>> computeValue(Class<?> type) {
             return Optional.ofNullable(type.getAnnotation(ProjectionOf.class)).map(ProjectionOf::value);
         }
     };
@@ -40,33 +40,33 @@ public final class ProjectionSource {
     }
 
     /**
-     * Returns the source entity of a projection.
+     * Returns the source of a projection.
      *
      * @param type the type to inspect.
-     * @return the source entity, or empty when the type names none.
+     * @return the source, or empty when the type names none.
      */
-    public static Optional<Class<? extends Entity<?>>> find(Class<?> type) {
+    public static Optional<Class<? extends Data>> find(Class<?> type) {
         return SOURCE.get(type);
     }
 
     /**
-     * Returns the entity whose rows a type reads: the source entity of a projection that names one, and the type
-     * itself otherwise.
+     * Returns the type whose rows a type reads: the source of a projection that names one, and the type itself
+     * otherwise.
      *
      * @param type the type to inspect.
-     * @return the source entity, or the type itself.
+     * @return the source, or the type itself.
      */
-    public static Class<?> entityOf(Class<?> type) {
+    public static Class<?> sourceOf(Class<?> type) {
         var source = find(type);
         return source.isPresent() ? source.get() : type;
     }
 
     /**
-     * Returns the component of the source entity that has the name of the given field.
+     * Returns the component of the source that has the name of the given field.
      *
      * @param field a field of any record type.
-     * @return the component of the source entity, or {@code null} when the declaring type names no source entity or
-     *         the entity has no component of that name.
+     * @return the component of the source, or {@code null} when the declaring type names no source or the source has
+     *         no component of that name.
      */
     public static @Nullable RecordField findField(RecordField field) {
         var source = find(field.declaringType()).orElse(null);
@@ -80,8 +80,8 @@ public final class ProjectionSource {
     }
 
     /**
-     * Returns the field a column is named by: the component of the source entity where there is one, and the field
-     * itself otherwise. The entity's own field goes to the name resolvers, so a projection and its source entity
+     * Returns the field a column is named by: the component of the source for a field of a projection that names one,
+     * and the field itself otherwise. The source's own field goes to the name resolvers, so a projection and its source
      * always name the same column.
      *
      * @param field a field of any record type.
@@ -94,7 +94,7 @@ public final class ProjectionSource {
 
     /**
      * Returns whether a field states itself how its value is read, through a converter, a JSON or an enum mapping. A
-     * component of a projection that states none takes the value mapping of its source entity.
+     * component of a projection that states none takes the value mapping of its source.
      *
      * @param field a field of any record type.
      * @return {@code true} if the type that declares the field also declares its value mapping.

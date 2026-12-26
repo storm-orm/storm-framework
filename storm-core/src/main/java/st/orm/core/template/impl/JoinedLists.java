@@ -228,7 +228,7 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
 
     private static Level level(Class<? extends Data> type, int offset) throws SqlTemplateException {
         return new Level(type, offset, RecordMapper.getColumnCount(type),
-                RecordReflection.getPkLeaves(ProjectionSource.entityOf(type)).stream()
+                RecordReflection.getPkLeaves(ProjectionSource.sourceOf(type)).stream()
                         .<Class<?>>map(leaf -> leaf.field().type()).toList());
     }
 

@@ -1290,7 +1290,7 @@ class MetamodelProcessorTest {
                 "a default-converted record gets no metamodel of its own");
     }
 
-    // Projections that name their source entity.
+    // Projections that name their source.
 
     private static final String CLINIC = """
             import java.util.List;
@@ -1378,12 +1378,56 @@ class MetamodelProcessorTest {
                 """,
                 "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Plain.",
                 "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Own.",
-                "Table takes its table from Owner, so @ProjectionOf cannot be combined with @DbTable.",
+                "Table reads the rows of Owner, so @ProjectionOf cannot be combined with @DbTable.",
                 "CatView cannot be a projection of Cat", "AnimalView cannot be a projection of Animal",
-                "Key.ownerId is not the primary key of Owner. Name the component 'id', as the entity does.",
+                "Key.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.",
                 "Keys.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.",
                 "Keys.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).",
                 "Pet.type is a foreign key, so Keys.type must be marked as @FK.");
+    }
+
+    @Test
+    void componentThatTheSourceDoesNotHaveIsRejected() throws Exception {
+        String errors = compile("Clinic.java", CLINIC + """
+                @ProjectionOf(Owner.class) record Misspelled(@PK Integer id, String nmae) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Extra(@PK Integer id, @DbColumn("n") String nick) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Pets(@PK Integer id, @Json List<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Rows(@PK Integer id, java.util.Set<PetName> pets) implements Projection<Integer> {}
+                """).errors();
+        for (String path : List.of("Misspelled.nmae", "Extra.nick", "Pets.pets")) {
+            assertTrue(errors.contains(path + " is not a component of Owner. Use the name of a component of Owner, or map the column on Owner."), errors);
+        }
+        assertFalse(errors.contains("Rows.pets is not a component"), errors);
+    }
+
+    @Test
+    void sourceIsAnyTypeThatMapsATableOrAQuery() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @DbTable("pet") record PetRow(@PK Integer id, String name, @FK Ref<Owner> owner) implements Data {}
+                @ProjectionQuery("SELECT id, name, owner_id FROM pet")
+                record PetQuery(@PK Integer id, String name, @FK Ref<Owner> owner) implements Projection<Integer> {}
+                record Reading(double temperature, int humidity) implements Data {}
+                @ProjectionOf(PetRow.class) record RowName(String name) implements Data {}
+                @ProjectionOf(PetQuery.class) record QueryName(String name) implements Data {}
+                @ProjectionOf(Reading.class) record Temperature(double temperature) implements Data {}
+                @ProjectionOf(Owner.class)
+                record OwnerView(@PK Integer id, List<RowName> rows, List<QueryName> queried) implements Data {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    @Test
+    void sourceWithoutAPrimaryKeyOrWithASourceOfItsOwnIsRejected() throws Exception {
+        assertClinicError("""
+                record Reading(double temperature, @FK Ref<Owner> owner) implements Data {}
+                @ProjectionOf(Reading.class) record Temperature(double temperature) implements Data {}
+                @ProjectionOf(Reading.class) record Keyed(@PK double temperature) implements Data {}
+                @ProjectionOf(Owner.class) record OwnerView(@PK Integer id, List<Temperature> readings) implements Data {}
+                @ProjectionOf(PetName.class) record Chained(String name) implements Data {}
+                """,
+                "Keyed.temperature is marked as @PK, but Reading has no primary key. Remove @PK.",
+                "OwnerView.readings cannot be read: Reading has no primary key, which orders the elements of a list.",
+                "Chained cannot be a projection of PetName, which is a projection of Pet itself. Use @ProjectionOf(Pet).");
     }
 
     @Test
@@ -1433,7 +1477,7 @@ class MetamodelProcessorTest {
                 record Same(@PK(name = "named_id") Integer id, @DbColumn(name = "full_name") String name, @FK("home") City city,
                             @DbColumns({@DbColumn("a"), @DbColumn("b")}) CatId pair, Size size, @Json Summary address, Address other)
                         implements Projection<Integer> {}
-                @ProjectionOf(Named.class) record Computed(String name, @DbColumn("total") Integer total) implements Projection<Void> {}
+                @ProjectionOf(Named.class) record WithoutId(String name) implements Projection<Void> {}
                 @ProjectionOf(Passport.class)
                 record PassportView(@PK(generation = GenerationStrategy.NONE) @FK Ref<Named> owner) implements Projection<Integer> {}
                 """);
@@ -1504,8 +1548,8 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Owner.class) record Gardener(@PK Integer id, List<TreeView> trees) implements Projection<Integer> {}
                 """,
                 "Entities.pets is a list of the entity Pet, and a list holds projections.",
-                "Owned.pets is a list of Standalone, which names no source entity.",
-                "Column.pets is a list of PetName, which is read from the table of Pet and has no column. Remove @DbColumn",
+                "Owned.pets is a list of Standalone, which names no source.",
+                "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
                 "Column declares the list Column.pets, so it must map its primary key",
                 "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
                 "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer.",
@@ -1544,7 +1588,7 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Owner.class) record Fixed(@PK Integer id, PetName[] pets) implements Data {}
                 record Holder(@PK Integer id, java.util.Set<Pet> pets) implements Entity<Integer> {}
                 """,
-                "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json.",
+                "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>.",
                 "Any.pets holds rows of PetName, which are read as a List.",
                 "Keyed.pets holds rows of PetName, which are read as a List.",
                 "Fixed.pets holds rows of PetName, which are read as a List.",

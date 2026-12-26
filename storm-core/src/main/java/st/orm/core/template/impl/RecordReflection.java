@@ -592,10 +592,20 @@ final class RecordReflection {
         if (findPkField(type).isEmpty()) {
             return false;
         }
-        if (type.isSealed() && isSealedEntity(type)) {
-            return true;    // Sealed entity interfaces are not records and carry no ProjectionQuery.
-        }
-        return !getRecordType(type).isAnnotationPresent(ProjectionQuery.class);
+        return findProjectionQuery(type).isEmpty();
+    }
+
+    /**
+     * Returns the query a type is read from in place of a table: its own, or the one of the source it names.
+     *
+     * @param type the type to inspect.
+     * @return the query, or empty for a type that is read from a table.
+     */
+    static Optional<ProjectionQuery> findProjectionQuery(Class<? extends Data> type) {
+        var source = ProjectionSource.sourceOf(type);
+        return isRecord(source)     // A sealed entity is not a record and has no query.
+                ? Optional.ofNullable(getRecordType(source).getAnnotation(ProjectionQuery.class))
+                : Optional.empty();
     }
 
     /**

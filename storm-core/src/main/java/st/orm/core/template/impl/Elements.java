@@ -357,7 +357,16 @@ public final class Elements {
     /** What a FROM clause or join reads from: a mapped table, or a template such as a subquery. */
     public sealed interface Source {}
     public record TableSource(Class<? extends Data> table) implements Source {}
-    public record TemplateSource(TemplateString template) implements Source {}
+
+    /**
+     * @param template the template to read from.
+     * @param type the type whose query the template is, or {@code null} for a template that stands for no type.
+     */
+    public record TemplateSource(TemplateString template, @Nullable Class<? extends Data> type) implements Source {
+        public TemplateSource(TemplateString template) {
+            this(template, null);
+        }
+    }
 
     /** What a join joins onto: a table whose join condition is derived, or a template supplying the ON clause. */
     public sealed interface Target {}

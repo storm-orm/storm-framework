@@ -20,6 +20,7 @@ import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import st.orm.Data;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.Inline;
@@ -751,8 +752,11 @@ public class JsonORMConverterIntegrationTest {
     @ProjectionOf(Owner.class)
     public record OwnerAddress(@PK Integer id, Address address, List<PetName> pets) implements Projection<Integer> {}
 
+    @DbTable("owner")
+    public record OwnerPetsRow(@PK Integer id, @Json List<PetName> pets) implements Data {}
+
     /** A JSON list is a column, although its elements could be read as a list of the projection. */
-    @ProjectionOf(Owner.class)
+    @ProjectionOf(OwnerPetsRow.class)
     public record OwnerWithJsonPets(@PK Integer id, @Json List<PetName> pets) implements Projection<Integer> {}
 
     @Test

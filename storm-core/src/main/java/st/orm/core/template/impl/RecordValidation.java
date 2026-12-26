@@ -358,7 +358,17 @@ final class RecordValidation {
                 return idMessage;
             }
         }
-        ProjectionQuery projectionQuery = type.getAnnotation(ProjectionQuery.class);
+        return validateProjectionQuery(dataType);
+    }
+
+    /**
+     * Validates the {@link ProjectionQuery} of a type.
+     *
+     * @param dataType the type to validate.
+     * @return an empty string if the type has a valid query or none, otherwise an error message.
+     */
+    static String validateProjectionQuery(Class<? extends Data> dataType) {
+        ProjectionQuery projectionQuery = dataType.getAnnotation(ProjectionQuery.class);
         if (projectionQuery != null) {
             if (!Projection.class.isAssignableFrom(dataType)) {
                 return "ProjectionQuery must only be used on records implementing Projection: %s".formatted(dataType.getSimpleName());

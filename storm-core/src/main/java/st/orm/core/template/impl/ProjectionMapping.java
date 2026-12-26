@@ -53,8 +53,8 @@ import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
 
 /**
- * Validates a projection that names its source entity with {@link ProjectionOf}: what its components take from the
- * entity, and the lists it declares.
+ * Validates a projection that names its source with {@link ProjectionOf}: what its components take from the source, and
+ * the lists it declares.
  *
  * <p>Every check reads the model alone, so a projection that cannot be read is refused before a statement runs, with
  * the path of the component and what to declare instead.</p>
@@ -71,11 +71,11 @@ final class ProjectionMapping {
     }
 
     /**
-     * Validates that a type that names a source entity is a projection. An entity maps a table by itself, and a type
+     * Validates that a type that names a source is a projection. An entity maps a table by itself, and a type
      * that is not {@link Data} is not read from a table.
      *
      * @param type any type.
-     * @return an empty string if the type is a projection or names no source entity, otherwise an error message.
+     * @return an empty string if the type is a projection or names no source, otherwise an error message.
      */
     static String validateUse(Class<?> type) {
         return ProjectionSource.find(type).isEmpty()
@@ -86,13 +86,13 @@ final class ProjectionMapping {
     }
 
     /**
-     * Validates a projection against its source entity.
+     * Validates a projection against its source.
      *
      * @param type the projection.
      * @param recordType the record type of the projection.
      * @return an empty string if the projection is valid, otherwise an error message. A type that names no source
-     *         entity is valid as long as it declares no list.
-     * @throws SqlTemplateException if a foreign key of the source entity cannot be resolved.
+     *         is valid as long as it declares no list.
+     * @throws SqlTemplateException if a foreign key of the source cannot be resolved.
      */
     static String validate(Class<? extends Data> type, RecordType recordType) throws SqlTemplateException {
         String useMessage = validateUse(type);
@@ -105,7 +105,7 @@ final class ProjectionMapping {
         if (misplaced != null) {
             String rows = requireNonNull(ProjectionLists.rowType(misplaced)).getSimpleName();
             return ProjectionSource.find(misplaced.declaringType()).isPresent()
-                    ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>, or map it to a column with @Json."
+                    ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>."
                             .formatted(path(misplaced), rows)
                     : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json."
                             .formatted(path(misplaced), rows);
@@ -124,14 +124,23 @@ final class ProjectionMapping {
         String sourceName = source.getSimpleName();
         for (var annotation : List.of(DbTable.class, ProjectionQuery.class)) {
             if (recordType.isAnnotationPresent(annotation)) {
-                return "%s takes its table from %s, so @ProjectionOf cannot be combined with @%s."
+                return "%s reads the rows of %s, so @ProjectionOf cannot be combined with @%s."
                         .formatted(name, sourceName, annotation.getSimpleName());
             }
         }
         if (!isRecord(source) || RecordReflection.findJoinedSealedParent(source).isPresent()
                 || RecordReflection.findSingleTableSealedParent(source).isPresent()) {
-            return "%s cannot be a projection of %s, which is a sealed entity or one of its subtypes. @ProjectionOf names an entity that maps a table by itself."
+            return "%s cannot be a projection of %s. @ProjectionOf names a record or data class that maps a table or a query by itself, and not a sealed entity or one of its subtypes."
                     .formatted(name, sourceName);
+        }
+        var original = ProjectionSource.find(source);
+        if (original.isPresent()) {
+            return "%s cannot be a projection of %s, which is a projection of %s itself. Use @ProjectionOf(%3$s)."
+                    .formatted(name, sourceName, original.get().getSimpleName());
+        }
+        String queryMessage = RecordValidation.validateProjectionQuery(source);
+        if (!queryMessage.isEmpty()) {
+            return queryMessage;
         }
         for (var field : recordType.fields()) {
             String message = ProjectionLists.isList(field)
@@ -178,8 +187,7 @@ final class ProjectionMapping {
     }
 
     /**
-     * Validates the id type of a projection against the primary key of the source entity, which identifies its rows
-     * whether the projection maps the key or leaves it out.
+     * Validates the id type of a projection against the primary key of the source, which identifies its rows whether the projection maps the key or leaves it out.
      */
     private static String validateIdType(Class<? extends Data> type, Class<?> source) {
         var declared = RecordReflection.findTypeArgument(type, Projection.class).orElse(null);
@@ -201,8 +209,11 @@ final class ProjectionMapping {
         String sourcePath = "%s.%s".formatted(source.getSimpleName(), field.name());
         if (field.isAnnotationPresent(PK.class)
                 && (sourceField == null || !sourceField.isAnnotationPresent(PK.class))) {
-            return "%s is not the primary key of %s. Name the component '%s', as the entity does.".formatted(path,
-                    source.getSimpleName(), findPkField(source).map(RecordField::name).orElse("id"));
+            return findPkField(source)
+                    .map(key -> "%s is not the primary key of %s. Name the component '%s', as %2$s does.".formatted(path,
+                            source.getSimpleName(), key.name()))
+                    .orElseGet(() -> "%s is marked as @PK, but %s has no primary key. Remove @PK.".formatted(path,
+                            source.getSimpleName()));
         }
         if (field.isAnnotationPresent(FK.class)
                 && (sourceField == null || !sourceField.isAnnotationPresent(FK.class))) {
@@ -210,7 +221,8 @@ final class ProjectionMapping {
                     .formatted(path, source.getSimpleName(), field.name());
         }
         if (sourceField == null) {
-            return "";  // A column the entity does not map keeps the mapping the projection declares.
+            return "%s is not a component of %s. Use the name of a component of %2$s, or map the column on %2$s."
+                    .formatted(path, source.getSimpleName());
         }
         if (namesOtherColumn(field, sourceField)) {
             return "%s takes its column from %s. Remove the column name.".formatted(path, sourcePath);
@@ -246,10 +258,10 @@ final class ProjectionMapping {
         }
         var target = getFkTargetType(field);
         var sourceTarget = getFkTargetType(sourceField);
-        if (ProjectionSource.entityOf(target) != ProjectionSource.entityOf(sourceTarget)) {
+        if (ProjectionSource.sourceOf(target) != ProjectionSource.sourceOf(sourceTarget)) {
             return "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
                     .formatted(path, target.getSimpleName(), sourcePath,
-                            ProjectionSource.entityOf(sourceTarget).getSimpleName());
+                            ProjectionSource.sourceOf(sourceTarget).getSimpleName());
         }
         return "";
     }
@@ -264,8 +276,8 @@ final class ProjectionMapping {
         }
         var elementSource = ProjectionSource.find(elementType).orElse(null);
         if (elementSource == null || !isRecord(elementType)) {
-            return "%s is a list of %s, which names no source entity. The element of a list is a record or data class with @ProjectionOf, whose source entity declares the foreign key to %s."
-                    .formatted(path, elementName, ProjectionSource.entityOf(field.declaringType()).getSimpleName());
+            return "%s is a list of %s, which names no source. The element of a list is a record or data class with @ProjectionOf, whose source declares the foreign key to %s."
+                    .formatted(path, elementName, ProjectionSource.sourceOf(field.declaringType()).getSimpleName());
         }
         String useMessage = validateUse(elementType);
         if (!useMessage.isEmpty()) {
@@ -273,7 +285,7 @@ final class ProjectionMapping {
         }
         for (var annotation : COLUMN_ANNOTATIONS) {
             if (field.isAnnotationPresent(annotation)) {
-                return "%s is a list of %s, which is read from the table of %s and has no column. Remove @%s, or map the list to a column with @Json."
+                return "%s is a list of %s, which holds rows of %s and has no column. Remove @%s."
                         .formatted(path, elementName, elementSource.getSimpleName(), annotation.getSimpleName());
             }
         }
@@ -281,6 +293,10 @@ final class ProjectionMapping {
         if (recordType.fields().stream().noneMatch(candidate -> candidate.isAnnotationPresent(PK.class))) {
             return "%s declares the list %s, so it must map its primary key: the elements of the list are read by it."
                     .formatted(field.declaringType().getSimpleName(), path);
+        }
+        if (findPkField(elementSource).isEmpty()) {
+            return "%s cannot be read: %s has no primary key, which orders the elements of a list."
+                    .formatted(path, elementSource.getSimpleName());
         }
         var foreignKeys = ProjectionLists.foreignKeys(elementSource, source);
         if (foreignKeys.isEmpty()) {

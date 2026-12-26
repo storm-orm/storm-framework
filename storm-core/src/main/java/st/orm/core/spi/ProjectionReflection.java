@@ -40,12 +40,12 @@ import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
 
 /**
- * Describes a projection that names its source entity with {@link ProjectionOf} by the value mapping of that entity,
+ * Describes a projection that names its source with {@link ProjectionOf} by the value mapping of that source,
  * and every other type as the language's own reflection describes it.
  *
- * <p>A component has the annotations it declares, and those of the entity component of the same name that say how its
+ * <p>A component has the annotations it declares, and those of the source component of the same name that say how its
  * value is read. Every part of Storm that reads a value mapping reads it from the record field, so a converter, a JSON
- * module or an enum mapping applies to the projection as it applies to the entity.</p>
+ * module or an enum mapping applies to the projection as it applies to the source.</p>
  *
  * @since 1.18
  */
@@ -116,7 +116,7 @@ final class ProjectionReflection implements ORMReflection {
     }
 
     /**
-     * Returns whether the declaring type of a field states its value mapping, before that of a source entity applies.
+     * Returns whether the declaring type of a field states its value mapping, before that of a source applies.
      */
     boolean declaresValueMapping(RecordField field) {
         return delegate.getRecordType(field.declaringType()).fields().stream()
