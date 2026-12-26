@@ -1525,7 +1525,7 @@ class MetamodelProcessorTest {
                 record Node(String text, @Inline Node next, List<Pet> pets) {}
                 record Cyclic(@PK Integer id, @Inline Node node) implements Entity<Integer> {}
                 """,
-                "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json or @Convert.",
+                "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json.",
                 "Holding.pets holds rows of PetData, which only a projection with @ProjectionOf can have.",
                 "Joining.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
                 "Sourceless.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
@@ -1544,7 +1544,7 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Owner.class) record Fixed(@PK Integer id, PetName[] pets) implements Data {}
                 record Holder(@PK Integer id, java.util.Set<Pet> pets) implements Entity<Integer> {}
                 """,
-                "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json or @Convert.",
+                "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json.",
                 "Any.pets holds rows of PetName, which are read as a List.",
                 "Keyed.pets holds rows of PetName, which are read as a List.",
                 "Fixed.pets holds rows of PetName, which are read as a List.",

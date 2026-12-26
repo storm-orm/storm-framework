@@ -319,7 +319,7 @@ An owner without pets is part of the result, with an empty list. A page holds tw
 
 **Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, or with more than one, the list is refused with a message that names the candidates.
 
-**What a list holds.** The elements are projections with `@ProjectionOf`, which implement `Projection<ID>` or `Data`. An element needs its primary key only if it has a list itself, so `VisitDate` has none. A list of entities is refused: an entity brings every table it refers to, for every row of the list. A list that `@Json` or `@Convert` maps is a column, as everywhere else.
+**What a list holds.** The elements are projections with `@ProjectionOf`, which implement `Projection<ID>` or `Data`. An element needs its primary key only if it has a list itself, so `VisitDate` has none. A list of entities is refused: an entity brings every table it refers to, for every row of the list. A list that `@Json` maps is a column, as everywhere else.
 
 **Which type.** The component is a `List`, as every result with more than one row is in Storm: its elements have an order, and two equal elements are two rows. A `Set`, a `Map`, an array or another collection of entities or projections is refused. Derive another shape from the list where you need it, for example with a computed property or a method of the class.
 

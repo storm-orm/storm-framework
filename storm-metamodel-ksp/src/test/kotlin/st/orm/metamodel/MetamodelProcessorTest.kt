@@ -1312,7 +1312,7 @@ class MetamodelProcessorTest {
             data class Cyclic(@PK val id: Int, @Inline val node: Node) : Entity<Int>
             """.trimIndent(),
             "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have. " +
-                "Declare a List on such a projection, or map it to a column with @Json or @Convert.",
+                "Declare a List on such a projection, or map it to a column with @Json.",
             "Holding.pets holds rows of PetData, which only a projection with @ProjectionOf can have.",
             "Joining.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
             "Sourceless.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
@@ -1332,7 +1332,7 @@ class MetamodelProcessorTest {
             @ProjectionOf(Owner::class) data class Mutable(@PK val id: Int, val pets: MutableList<PetName>) : Data
             data class Holder(@PK val id: Int, val pets: Set<Pet>) : Entity<Int>
             """.trimIndent(),
-            "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json or @Convert.",
+            "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json.",
             "Any.pets holds rows of PetName, which are read as a List.",
             "Keyed.pets holds rows of PetName, which are read as a List.",
             "Fixed.pets holds rows of PetName, which are read as a List.",

@@ -105,9 +105,9 @@ final class ProjectionMapping {
         if (misplaced != null) {
             String rows = requireNonNull(ProjectionLists.rowType(misplaced)).getSimpleName();
             return ProjectionSource.find(misplaced.declaringType()).isPresent()
-                    ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>, or map it to a column with @Json or @Convert."
+                    ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>, or map it to a column with @Json."
                             .formatted(path(misplaced), rows)
-                    : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json or @Convert."
+                    : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json."
                             .formatted(path(misplaced), rows);
         }
         for (var field : recordType.fields()) {
@@ -273,7 +273,7 @@ final class ProjectionMapping {
         }
         for (var annotation : COLUMN_ANNOTATIONS) {
             if (field.isAnnotationPresent(annotation)) {
-                return "%s is a list of %s, which is read from the table of %s and has no column. Remove @%s, or map the list to a column with a converter."
+                return "%s is a list of %s, which is read from the table of %s and has no column. Remove @%s, or map the list to a column with @Json."
                         .formatted(path, elementName, elementSource.getSimpleName(), annotation.getSimpleName());
             }
         }

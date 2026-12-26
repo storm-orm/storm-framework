@@ -418,7 +418,7 @@ public class ProjectionMappingIntegrationTest {
 
     @Test
     void listOutsideAProjectionWithASourceIsRefused() {
-        assertRefused(EntityWithList.class, "EntityWithList.pets holds rows of Pet, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json or @Convert.");
+        assertRefused(EntityWithList.class, "EntityWithList.pets holds rows of Pet, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json.");
         assertRefused(EntityWithJoinedList.class, "EntityWithJoinedList.pets holds rows of PetName, which only a projection with @ProjectionOf can have.");
         assertRefused(ProjectionWithoutSource.class, "ProjectionWithoutSource.pets holds rows of PetName, which only a projection with @ProjectionOf can have.");
         assertRefused(EntityWithDataList.class, "EntityWithDataList.pets holds rows of PetData, which only a projection with @ProjectionOf can have.");
@@ -448,7 +448,7 @@ public class ProjectionMappingIntegrationTest {
     void rowsAreReadAsAListOnly() {
         for (var type : List.<Class<? extends Data>>of(WithSet.class, WithCollection.class, WithMap.class, WithArray.class,
                 WithArrayList.class)) {
-            assertRefused(type, type.getSimpleName() + ".pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json or @Convert.");
+            assertRefused(type, type.getSimpleName() + ".pets holds rows of PetName, which are read as a List. Declare it as List<PetName>, or map it to a column with @Json.");
         }
         assertRefused(EntityWithSet.class, "EntityWithSet.pets holds rows of Pet, which only a projection with @ProjectionOf can have.");
     }

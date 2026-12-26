@@ -236,7 +236,7 @@ internal class ProjectionSources(
                     } else {
                         "which only a projection with @ProjectionOf can have. Declare a List on such a projection, "
                     }
-                    logger.error("${property.path()} holds rows of $rows, ${remedy}or map it to a column with @Json or @Convert.", property)
+                    logger.error("${property.path()} holds rows of $rows, ${remedy}or map it to a column with @Json.", property)
                 }
             } else if (target != null && property.has(INLINE)) {
                 checkMisplacedRows(target, checked)
@@ -267,7 +267,7 @@ internal class ProjectionSources(
         COLUMN_ANNOTATIONS.filter { list.has(it) }.forEach {
             logger.error(
                 "$path is a list of $name, which is read from the table of ${elementSource.name()} and has no column. " +
-                    "Remove @${it.substringAfterLast('.')}, or map the list to a column with a converter.",
+                    "Remove @${it.substringAfterLast('.')}, or map the list to a column with @Json.",
                 list,
             )
         }

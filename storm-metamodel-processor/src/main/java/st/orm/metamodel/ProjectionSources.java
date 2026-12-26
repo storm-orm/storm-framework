@@ -257,8 +257,8 @@ final class ProjectionSources {
             if (rowType != null) {
                 if (!isList(component)) {
                     error(component, (source(type) != null
-                            ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>, or map it to a column with @Json or @Convert."
-                            : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json or @Convert.")
+                            ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>, or map it to a column with @Json."
+                            : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json.")
                             .formatted(component, rowType.getSimpleName()));
                 }
             } else if (target != null && component.has(INLINE)) {
@@ -352,7 +352,7 @@ final class ProjectionSources {
         }
         for (var annotation : COLUMN_ANNOTATIONS) {
             if (list.has(annotation)) {
-                error(list, "%s is a list of %s, which is read from the table of %s and has no column. Remove @%s, or map the list to a column with a converter."
+                error(list, "%s is a list of %s, which is read from the table of %s and has no column. Remove @%s, or map the list to a column with @Json."
                         .formatted(list, element.getSimpleName(), elementSource.getSimpleName(),
                                 annotation.substring(annotation.lastIndexOf('.') + 1)));
             }
