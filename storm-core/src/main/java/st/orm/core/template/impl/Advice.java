@@ -78,6 +78,17 @@ enum Advice {
             "page(...) runs a count of every matching row to report the total.\n"
                     + "fix: slice(...) reads the same page without the count, and says whether a next page exists."),
 
+    /**
+     * A {@code @Joined} list in a statement that can read more than {@link #JOINED_LIST_ROWS} rows of the projection
+     * that holds it. How many it reads is the caller's to know, and joining the lists of a few rows saves a round
+     * trip, so only the slow statement log reports it.
+     */
+    JOINED_LIST("joined-list", Category.PERFORMANCE, true,
+            "the statement joins %1$s, so each row it returns repeats the columns of the rows that hold the list, and "
+                    + "to join the lists of many rows the database can read the joined table in full.\n"
+                    + "fix: if the statement reads many rows, remove @Joined from %1$s, so each list is read by a "
+                    + "statement of its own."),
+
     /** A limit or offset without an ORDER BY. */
     UNORDERED_LIMIT("unordered-limit", Category.CORRECTNESS, false,
             "the statement takes part of the result without an ORDER BY, so the database picks the rows, which can "
@@ -178,6 +189,9 @@ enum Advice {
      * executions saves little next to what each one costs on its own.
      */
     static final long STATEMENT_COST_NANOS = 10_000_000L;
+
+    /** The rows up to which a statement that reads no more, by its limit or its keys, does not carry {@link #JOINED_LIST}. */
+    static final int JOINED_LIST_ROWS = 100;
 
     /** The offset from which a statement carries {@link #DEEP_OFFSET}. */
     static final int DEEP_OFFSET_ROWS = 1_000;

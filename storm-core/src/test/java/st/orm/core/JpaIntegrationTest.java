@@ -3,6 +3,7 @@ package st.orm.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.template.JpaTemplate.ORM;
 import static st.orm.core.template.TemplateString.raw;
 
@@ -543,5 +544,14 @@ public class JpaIntegrationTest {
         public st.orm.mapping.TemplateDecorator withForeignKeyResolver(st.orm.mapping.ForeignKeyResolver r) {
             return this;
         }
+    }
+
+    @Test
+    public void projectionWithListsIsRefused() {
+        // The entity manager maps the rows of a JPA query, so Storm cannot read lists with them.
+        var orm = ORM(entityManager);
+        var projection = ProjectionListIntegrationTest.OwnerView.class;
+        var exception = assertThrows(st.orm.PersistenceException.class, () -> orm.selectFrom(projection).getResultList());
+        assertTrue(exception.getMessage().contains("does not support reading OwnerView.pets"), exception.getMessage());
     }
 }

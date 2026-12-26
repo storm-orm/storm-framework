@@ -179,6 +179,12 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private Types typeUtils;
     private boolean jspecifyAvailable;
 
+    /** The rules of the projections that name their source entity. */
+    private ProjectionSources projectionSources;
+
+    /** The records checked against those rules, so an error prints once. */
+    private final Set<String> checkedProjections = new HashSet<>();
+
     public MetamodelProcessor() {
         this.generatedMetamodelClasses = new HashSet<>();
         this.generatedMetamodelInterfaces = new HashSet<>();
@@ -198,6 +204,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
         this.elementUtils = processingEnv.getElementUtils();
         this.typeUtils = processingEnv.getTypeUtils();
         this.jspecifyAvailable = elementUtils.getTypeElement("org.jspecify.annotations.Nullable") != null;
+        this.projectionSources = new ProjectionSources(processingEnv.getMessager(), this::isConvertedField);
     }
 
     /**
@@ -364,12 +371,17 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return false;
     }
 
-    private static Optional<TypeMirror> getRecordComponentType(Element element) {
+    /**
+     * Returns the type of a component that maps columns, or empty for any other element. A list of a projection holds
+     * rows of another table, so the metamodel has no path for it.
+     */
+    private Optional<TypeMirror> getRecordComponentType(Element element) {
         // Using FIELD here instead of RECORD_COMPONENT to support both Java and Kotlin classes.
-        if (element.getKind() == FIELD) {
-            return ofNullable(element.asType());
+        if (element.getKind() != FIELD || projectionSources.isList((TypeElement) element.getEnclosingElement(),
+                element.getSimpleName().toString(), element.asType())) {
+            return empty();
         }
-        return empty();
+        return ofNullable(element.asType());
     }
 
     private static String extractNameIfRef(String input) {
@@ -721,10 +733,14 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * Generates the metamodel of a type and of the types nested in it, at any depth: a record that implements
      * {@code Data} or carries {@code @GenerateMetamodel}, and a sealed {@code Data} interface. A private type, or one
      * nested in a private type, is skipped: generated code in its package cannot reach it. So is a generic record,
-     * whose components a metamodel cannot type.
+     * whose components a metamodel cannot type. A {@code @ProjectionOf} is checked on every type that is not skipped as
+     * private, since it can be on one that gets no metamodel.
      */
     private void processType(Element element) {
         if (isInaccessible(element)) return;
+        if (element instanceof TypeElement type) {
+            projectionSources.checkUse(type);
+        }
         if (isRecord(element) && ((TypeElement) element).getTypeParameters().isEmpty()) {
             if (hasGenerateMetamodel(element) || implementsData(element)) {
                 generateMetamodelArtifacts(element);
@@ -954,6 +970,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
         TypeElement typeElement = asTypeElement(recordElement.asType());
         if (typeElement == null || isGeneratedElsewhere(typeElement, "Metamodel")) return;
         checkRecordCycles(typeElement);
+        if (checkedProjections.add(typeElement.getQualifiedName().toString())) {
+            projectionSources.check(typeElement);
+        }
 
         String qn = typeElement.getQualifiedName().toString();
         boolean isData = implementsData(recordElement);

@@ -118,6 +118,24 @@ public final class Elements {
     }
 
     /**
+     * Renders the select list of a derived table: the columns of a nested select, then the columns of the given paths.
+     *
+     * <p>Every column has a name of its own, {@code c1}, {@code c2} and so on for the select and {@code k1},
+     * {@code k2} for the paths, since the columns of joined tables can have the same name and the statement around the
+     * derived table addresses the paths by theirs.</p>
+     *
+     * @param table the selected type.
+     * @param keys the paths to select after its columns.
+     * @since 1.18
+     */
+    public record DerivedSelect(Class<? extends Data> table, List<Metamodel<?, ?>> keys) implements Element {
+        public DerivedSelect {
+            requireNonNull(table, "table");
+            keys = List.copyOf(requireNonNull(keys, "keys"));
+        }
+    }
+
+    /**
      * Renders the INSERT target: the table name and its insertable column list.
      *
      * <p>{@code ignoreAutoGenerate} includes auto-generated primary key columns, so caller-supplied keys are written

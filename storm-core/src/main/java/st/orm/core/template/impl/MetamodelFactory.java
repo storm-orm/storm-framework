@@ -419,6 +419,10 @@ public final class MetamodelFactory {
         try {
             RecordField field = getRecordField(fieldResolutionClass, path);
             declaringType = field.declaringType();
+            if (ProjectionLists.isList(field)) {
+                throw new SqlTemplateException("%s.%s is a list, which holds rows of another table and is no column."
+                        .formatted(declaringType.getSimpleName(), field.name()));
+            }
             fieldNullable = field.nullable();
             fieldIsUnique = field.isAnnotationPresent(UK.class) || field.isAnnotationPresent(PK.class);
             nullsDistinct = getNullsDistinct(field);

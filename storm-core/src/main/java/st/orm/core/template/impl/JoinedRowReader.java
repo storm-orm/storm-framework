@@ -1,0 +1,200 @@
+/*
+ * Copyright 2024 - 2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package st.orm.core.template.impl;
+
+import static java.util.Objects.requireNonNull;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import st.orm.SqlTemplateException;
+
+/**
+ * Reads the rows of a {@link JoinedLists} statement into records, each with the elements of the list it joins.
+ *
+ * <p>The rows of one record follow each other, so a record is read from its first row, and the columns it repeats on
+ * the rows after it are not decoded.</p>
+ *
+ * @param <T> the type of the records.
+ * @since 1.18
+ */
+final class JoinedRowReader<T> {
+
+    /** Reads the value of the column at a position from the current row. */
+    @FunctionalInterface
+    interface ValueReader {
+        Object read(ResultSet resultSet) throws SQLException;
+    }
+
+    /** Resolves the reader of the column at a position for the type its value takes. */
+    @FunctionalInterface
+    interface ValueReaders {
+        ValueReader of(Class<?> type, int position) throws SQLException;
+    }
+
+    /** Creates the mapper that reads the columns of a level. */
+    @FunctionalInterface
+    interface Mappers {
+        <V> ObjectMapper<PendingRecord<V>> of(Class<V> type, int columnCount) throws SqlTemplateException;
+    }
+
+    /** Reads the values that go with a record from its first row. */
+    @FunctionalInterface
+    interface CursorValues {
+        Object[] read() throws SQLException;
+    }
+
+    /** A level of the result, with the record its current rows belong to. */
+    private static final class Level {
+        private final ObjectMapper<? extends PendingRecord<?>> mapper;
+        private final ValueReader[] columns;
+        private final ValueReader[] keys;
+        private final boolean innermost;
+        private final Object[] key;
+        private @Nullable PendingRecord<?> record;
+
+        Level(JoinedLists.Level level, boolean innermost, ValueReaders readers, Mappers mappers) throws SQLException {
+            this.mapper = mappers.of(level.type(), level.columnCount());
+            this.columns = new ValueReader[level.columnCount()];
+            for (int i = 0; i < columns.length; i++) {
+                columns[i] = readers.of(mapper.getParameterTypes()[i], level.offset() + i + 1);
+            }
+            this.keys = new ValueReader[level.keyTypes().size()];
+            for (int i = 0; i < keys.length; i++) {
+                keys[i] = readers.of(level.keyTypes().get(i), level.offset() + level.columnCount() + i + 1);
+            }
+            this.innermost = innermost;
+            this.key = new Object[keys.length];
+        }
+
+        /**
+         * Returns whether the current row has a record at this level: the outer join leaves its key without a value
+         * when it found none.
+         */
+        boolean isPresent(ResultSet resultSet) throws SQLException {
+            return keys[0].read(resultSet) != null;
+        }
+
+        /**
+         * Returns whether the current row belongs to the record this level holds. A record of the innermost level has
+         * a row of its own.
+         */
+        boolean holds(ResultSet resultSet) throws SQLException {
+            if (innermost || record == null) {
+                return false;
+            }
+            for (int i = 0; i < keys.length; i++) {
+                if (!keys[i].read(resultSet).equals(key[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /** Reads the record of the current row, which the level holds from here. */
+        PendingRecord<?> open(ResultSet resultSet) throws SQLException {
+            var args = new Object[columns.length];
+            var skipper = mapper.columnSkipper();
+            if (skipper != null) {
+                skipper.readRow(args, index -> columns[index].read(resultSet));
+            } else {
+                for (int i = 0; i < args.length; i++) {
+                    args[i] = columns[i].read(resultSet);
+                }
+            }
+            PendingRecord<?> opened = mapper.newInstance(args);
+            if (!innermost) {
+                opened = opened.withElements();
+                for (int i = 0; i < keys.length; i++) {
+                    key[i] = keys[i].read(resultSet);
+                }
+            }
+            record = opened;
+            return opened;
+        }
+
+        /** Adds an element to the list of the record this level holds. */
+        void add(PendingRecord<?> element) {
+            requireNonNull(requireNonNull(record).elements()).add(element);
+        }
+    }
+
+    private final List<Level> levels = new ArrayList<>();
+    private final CursorValues cursorValues;
+    private final List<KeyedQuery.Row<PendingRecord<T>>> rows = new ArrayList<>();
+    private int rowCount;
+
+    /**
+     * @param lists the statement the rows are of.
+     * @param readers resolves the reader of a column.
+     * @param mappers creates the mapper of a level.
+     * @param cursorValues reads the values that go with a record.
+     */
+    JoinedRowReader(JoinedLists lists, ValueReaders readers, Mappers mappers, CursorValues cursorValues)
+            throws SQLException {
+        for (var level : lists.levels()) {
+            levels.add(new Level(level, level == lists.levels().getLast(), readers, mappers));
+        }
+        this.cursorValues = cursorValues;
+    }
+
+    /**
+     * Reads the records.
+     *
+     * @param resultSet the result, before its first row.
+     * @param size the maximum number of records to read.
+     * @return the records, and whether the result holds more.
+     */
+    KeyedQuery.Rows<PendingRecord<T>> read(ResultSet resultSet, int size) throws SQLException {
+        while (resultSet.next()) {
+            rowCount++;
+            if (rows.size() == size && !levels.getFirst().holds(resultSet)) {
+                return new KeyedQuery.Rows<>(rows, true);
+            }
+            readRow(resultSet);
+        }
+        return new KeyedQuery.Rows<>(rows, false);
+    }
+
+    /**
+     * Returns the number of rows read from the result, of which a record takes one per innermost element.
+     */
+    int rowCount() {
+        return rowCount;
+    }
+
+    /** Reads the records the current row is the first of, from the row of the query inwards. */
+    @SuppressWarnings("unchecked")
+    private void readRow(ResultSet resultSet) throws SQLException {
+        for (int i = 0; i < levels.size(); i++) {
+            var level = levels.get(i);
+            if (!level.isPresent(resultSet)) {
+                return;     // Without an element there is none further inwards.
+            }
+            if (level.holds(resultSet)) {
+                continue;
+            }
+            var record = level.open(resultSet);
+            if (i == 0) {
+                rows.add(new KeyedQuery.Row<>((PendingRecord<T>) record, cursorValues.read()));
+            } else {
+                levels.get(i - 1).add(record);
+            }
+        }
+    }
+}

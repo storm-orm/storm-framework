@@ -275,9 +275,16 @@ class MetamodelProcessor(
      */
     private val defaultConvertedTypes = mutableSetOf<String>()
 
+    /** The rules of the projections that name their source entity. */
+    private val projectionSources = ProjectionSources(logger, ::getDeclaredProperties, ::isConverted)
+
+    /** The classes checked against those rules, so an error prints once. */
+    private val checkedProjections = mutableSetOf<String>()
+
     override fun process(resolver: Resolver): List<KSAnnotated> {
         collectDefaultConverters(resolver)
         val deferred = mutableListOf<KSAnnotated>()
+        allClassDeclarations(resolver).filterNot { isInaccessible(it) }.forEach(projectionSources::checkUse)
         val symbols = resolver.getSymbolsWithAnnotation(GENERATE_METAMODEL)
             .plus(allClassDeclarations(resolver).filter { it.implementsInterface(DATA) })
             .filterIsInstance<KSClassDeclaration>()
@@ -477,9 +484,12 @@ class MetamodelProcessor(
      * Returns the properties to include in the metamodel for the given class declaration.
      * For sealed interfaces, only abstract declared properties are included: a defaulted property has no column.
      * For data classes, the primary constructor defines the components: a body-declared or inherited property has
-     * no column, so it carries no metamodel field.
+     * no column, so it carries no metamodel field. Neither does a list of a projection, which holds rows of another table.
      */
-    private fun getModelProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration)) {
+    private fun getModelProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = getDeclaredProperties(classDeclaration).filterNot(projectionSources::isList)
+
+    /** Returns the properties a class declares as its components: columns, and the lists of a projection. */
+    private fun getDeclaredProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration)) {
         classDeclaration.getDeclaredProperties().filter { it.isAbstract() }
     } else {
         val properties = classDeclaration.getAllProperties().associateBy { it.simpleName.asString() }
@@ -1653,6 +1663,9 @@ class MetamodelProcessor(
     private fun generateMetamodelArtifacts(classDeclaration: KSClassDeclaration, resolver: Resolver) {
         val qualifiedName = classDeclaration.qualifiedName?.asString() ?: return
         checkRecordCycles(classDeclaration)
+        if (checkedProjections.add(qualifiedName)) {
+            projectionSources.check(classDeclaration)
+        }
 
         // Always generate classes (both variants) once.
         if (processedClasses.add(qualifiedName)) {

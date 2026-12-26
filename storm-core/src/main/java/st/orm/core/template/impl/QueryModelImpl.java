@@ -29,6 +29,7 @@ import static st.orm.core.template.impl.RecordReflection.isJoinedEntity;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -520,6 +521,10 @@ final class QueryModelImpl implements QueryModel {
         // joined occurrence rather than the root one beyond a reference, the occurrence the path from an explicitly
         // joined table reaches otherwise.
         Metamodel<?, ?> navigated = isOwnModel(resolved) ? null : resolved;
+        // The values of a list name the same columns, so each column is resolved once however long the list is.
+        var qualifiedColumns = new IdentityHashMap<Column, String>();
+        Function<Column, String> qualified =
+                it -> qualifiedColumns.computeIfAbsent(it, k -> toFullyQualifiedColumn(k, navigated));
         List<SequencedMap<String, Object>> multiValues = new ArrayList<>();
         List<Object> values = new ArrayList<>();
         String column = null;
@@ -528,7 +533,7 @@ final class QueryModelImpl implements QueryModel {
             SequencedMap<String, Object> valueMap = new LinkedHashMap<>();
             if (o == null) {
                 // A NULL among the values of a list binds as NULL, which matches no row, as it does in SQL.
-                valueMap.put(toFullyQualifiedColumn(model.getSingleColumn(metamodel), navigated), null);
+                valueMap.put(qualified.apply(model.getSingleColumn(metamodel)), null);
             } else {
                 var derivedObject = switch (o) {
                     case Ref<?> ref -> ref.id();
@@ -537,7 +542,7 @@ final class QueryModelImpl implements QueryModel {
                 };
                 //noinspection unchecked
                 model.forEachValue((Metamodel<Data, ?>) metamodel, derivedObject,
-                        (k, v) -> valueMap.put(toFullyQualifiedColumn(k, navigated), v));
+                        (k, v) -> valueMap.put(qualified.apply(k), v));
             }
             if (compiler.isVersionAware()) {
                 if (o instanceof Data data) {
@@ -546,7 +551,7 @@ final class QueryModelImpl implements QueryModel {
                             .findFirst()
                             .orElseThrow();
                     model.forEachValue(List.of(versionColumn), data,
-                            (k, v) -> valueMap.put(toFullyQualifiedColumn(k, navigated), v));
+                            (k, v) -> valueMap.put(qualified.apply(k), v));
                 } else {
                     throw new SqlTemplateException("Data object expected for version-aware statement. When using optimistic locking, the WHERE clause value must be a Data instance that contains the version field.");
                 }
@@ -568,7 +573,7 @@ final class QueryModelImpl implements QueryModel {
             }
         }
         if (multiValues.isEmpty() && column == null) {
-            column = toFullyQualifiedColumn(model.getSingleColumn(metamodel), navigated);
+            column = qualified.apply(model.getSingleColumn(metamodel));
         }
         if (path != metamodel) {
             if (!multiValues.isEmpty()) {
@@ -1047,6 +1052,9 @@ final class QueryModelImpl implements QueryModel {
                 alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path()).orElse(null);
                 if (alias == null) {
                     alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path(), OUTER).orElse(null);
+                }
+                if (alias == null && navigated.path().isEmpty()) {
+                    alias = aliasMapper.findProjectionAlias(navigated.tableType()).orElse(null);
                 }
                 if (alias == null) {
                     throw new SqlTemplateException("Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(

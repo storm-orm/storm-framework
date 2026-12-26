@@ -95,6 +95,7 @@ import st.orm.core.template.impl.Elements.Column;
 import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Delete;
+import st.orm.core.template.impl.Elements.DerivedSelect;
 import st.orm.core.template.impl.Elements.Expression;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
@@ -1698,6 +1699,12 @@ class TemplatePreparation {
             // A nested select materializes the table's record, so its own foreign keys are part of what is selected;
             // the other modes select columns of that table alone.
             case Select(var table, var mode) -> (mode == SelectMode.NESTED ? hydratedTables : tables).add(table);
+            case DerivedSelect(var table, var keys) -> {
+                hydratedTables.add(table);
+                for (var key : keys) {
+                    addReferencedTablePath(rootTable, MetamodelFactory.canonical(key), paths);
+                }
+            }
             // A resolved reference is materialized in its own right: the referenced table is joined, and the foreign
             // keys of the record it holds are joined with it. The element's paths are prefix-closed.
             case Fetch fetch -> hydratedPaths.addAll(fetch.paths());

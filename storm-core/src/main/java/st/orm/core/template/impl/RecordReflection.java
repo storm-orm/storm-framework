@@ -57,6 +57,7 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.Version;
 import st.orm.core.spi.ORMReflection;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.mapping.ColumnNameResolver;
 import st.orm.mapping.ForeignKeyResolver;
@@ -748,6 +749,10 @@ final class RecordReflection {
         if (singleTableParent.isPresent()) {
             return getTableName(singleTableParent.get(), tableNameResolver, schemaResolver);
         }
+        var source = ProjectionSource.find(table);
+        if (source.isPresent()) {
+            return getTableName(source.get(), tableNameResolver, schemaResolver);
+        }
         var tableName = getTableName(table, tableNameResolver);
         var schema = schemaResolver.resolveSchema(table, tableName.schema());
         if (schema == null) {
@@ -771,6 +776,10 @@ final class RecordReflection {
         var singleTableParent = findSingleTableSealedParent(table);
         if (singleTableParent.isPresent()) {
             return getTableName(singleTableParent.get(), tableNameResolver);
+        }
+        var source = ProjectionSource.find(table);
+        if (source.isPresent()) {
+            return getTableName(source.get(), tableNameResolver);
         }
         RecordType type = getTableType(table);
         String tableName = null;
@@ -890,12 +899,13 @@ final class RecordReflection {
      * Returns the column name for the specified record field taking the column name resolver into account,
      * if present.
      *
-     * @param field the record field to obtain the column name for.
+     * @param declaredField the record field to obtain the column name for.
      * @param columnNameResolver the column name resolver.
      * @return the column name for the specified record field.
      */
-    static ColumnName getColumnName(RecordField field,
+    static ColumnName getColumnName(RecordField declaredField,
                                     ColumnNameResolver columnNameResolver) throws SqlTemplateException {
+        var field = ProjectionSource.columnField(declaredField);
         List<ColumnName> names = getColumnNames(field, COLUMN_ANNOTATIONS);
         if (names.size() == 1) {
             return names.getFirst();
@@ -955,17 +965,29 @@ final class RecordReflection {
         };
     }
 
+    /**
+     * Returns the column name(s) a field declares itself, through a key or column annotation.
+     *
+     * @param field the record field.
+     * @return the declared name(s), empty when the field leaves its column to be resolved.
+     * @throws SqlTemplateException if the annotations of the field name different columns.
+     */
+    static List<ColumnName> getDeclaredColumnNames(RecordField field) throws SqlTemplateException {
+        return getColumnNames(field, List.of(PK.class, FK.class, DbColumn.class, DbColumns.class));
+    }
+
     private static final List<Class<? extends Annotation>> PK_COLUMN_ANNOTATIONS = List.of(PK.class, DbColumn.class, DbColumns.class);
 
     /**
      * Returns the column name(s) for the specified primary key field.
      *
-     * @param field the record field to obtain the primary key column name(s) for.
+     * @param declaredField the record field to obtain the primary key column name(s) for.
      * @return the column name for the specified record component(s).
      */
-    static List<ColumnName> getPrimaryKeys(RecordField field,
+    static List<ColumnName> getPrimaryKeys(RecordField declaredField,
                                            ForeignKeyResolver foreignKeyResolver,
                                            ColumnNameResolver columnNameResolver) throws SqlTemplateException {
+        var field = ProjectionSource.columnField(declaredField);
         var columnNames = getColumnNames(field, PK_COLUMN_ANNOTATIONS);
         if (!columnNames.isEmpty()) {
             return columnNames;
@@ -1002,14 +1024,15 @@ final class RecordReflection {
      * Returns the column name(s) for the specified foreign key field taking the column name resolver into account,
      * if present.
      *
-     * @param field the record field to obtain the foreign key column name(s) for.
+     * @param declaredField the record field to obtain the foreign key column name(s) for.
      * @param foreignKeyResolver the foreign key resolver.
      * @return the column name for the specified record component(s).
      */
     @SuppressWarnings("unchecked")
-    static List<ColumnName> getForeignKeys(RecordField field,
+    static List<ColumnName> getForeignKeys(RecordField declaredField,
                                            ForeignKeyResolver foreignKeyResolver,
                                            ColumnNameResolver columnNameResolver) throws SqlTemplateException {
+        var field = ProjectionSource.columnField(declaredField);
         var columnNames = getColumnNames(field, FK_COLUMN_ANNOTATIONS);
         if (!columnNames.isEmpty()) {
             return columnNames;

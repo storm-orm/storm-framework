@@ -100,7 +100,7 @@ List<PetWithOwner> pets = orm.query(sql("""
 </TabItem>
 </Tabs>
 
-As with entities and projections, the table name derives from the class name using camelCase to snake_case conversion, so `PetWithOwner` would map to `pet_with_owner`. The `@DbTable` annotation points it at the `pet` table instead.
+As with entities and projections, the table name derives from the class name using camelCase to snake_case conversion, so `PetWithOwner` would map to `pet_with_owner`. The `@DbTable` annotation points it at the `pet` table instead. If the table has an entity, name that with `@ProjectionOf` rather than the table with `@DbTable`: the type then takes the column names and the conversions of the entity as well. See [Projection of an Entity](projections.md#projection-of-an-entity).
 
 **When to use:** Single-use queries where you want Storm's SQL generation, automatic joins via `@FK`, and type-safe column references.
 

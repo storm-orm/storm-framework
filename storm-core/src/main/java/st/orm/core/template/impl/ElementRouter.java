@@ -23,6 +23,7 @@ import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Correlation;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Delete;
+import st.orm.core.template.impl.Elements.DerivedSelect;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Insert;
@@ -58,6 +59,7 @@ class ElementRouter {
     private static final SetProcessor SET_PROCESSOR = new SetProcessor();
     private static final WhereProcessor WHERE_PROCESSOR = new WhereProcessor();
     private static final ValuesProcessor VALUES_PROCESSOR = new ValuesProcessor();
+    private static final DerivedSelectProcessor DERIVED_SELECT_PROCESSOR = new DerivedSelectProcessor();
     private static final ParamProcessor PARAM_PROCESSOR = new ParamProcessor();
     private static final VarProcessor VAR_PROCESSOR = new VarProcessor();
     private static final SubqueryProcessor SUBQUERY_PROCESSOR = new SubqueryProcessor();
@@ -83,6 +85,7 @@ class ElementRouter {
             case Columns ignored -> COLUMNS_PROCESSOR;
             case Fetch ignored -> FETCH_PROCESSOR;
             case Cursor ignored -> CURSOR_PROCESSOR;
+            case DerivedSelect ignored -> DERIVED_SELECT_PROCESSOR;
             case Set ignored -> SET_PROCESSOR;
             case Where ignored -> WHERE_PROCESSOR;
             case Values ignored -> VALUES_PROCESSOR;

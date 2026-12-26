@@ -158,6 +158,7 @@ public final class Providers {
         return ORM_REFLECTION.updateAndGet(value -> requireNonNullElseGet(value, () -> enabled(ORM_REFLECTION_PROVIDERS)
                 .map(ORMReflectionProvider::getReflection)
                 .findFirst()
+                .<ORMReflection>map(ProjectionReflection::new)
                 .orElseThrow()));
     }
 

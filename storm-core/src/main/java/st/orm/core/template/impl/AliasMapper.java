@@ -39,6 +39,7 @@ import st.orm.Data;
 import st.orm.Metamodel;
 import st.orm.ResolveScope;
 import st.orm.SqlTemplateException;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.TableAliasResolver;
 import st.orm.mapping.SchemaResolver;
@@ -402,7 +403,25 @@ final class AliasMapper {
             // Table is registered, but alias could not be resolved (due to empty registration). Revert to full table name.
             return getTableName(table, tableNameResolver, schemaResolver).qualified(dialect);
         }
-        throw exceptionSupplier.get();
+        var projection = scope == OUTER ? Optional.<String>empty() : findProjectionAlias(table);
+        return projection.orElseThrow(exceptionSupplier);
+    }
+
+    /**
+     * Returns the alias of the query's own table when it is a projection of the given entity. Both name the same
+     * table, so a column the projection leaves out is read through the entity. It answers only for an entity that no
+     * query in scope holds by itself, whose own occurrence a path names first.
+     *
+     * @param entity the entity a path is rooted at.
+     * @return the alias, or empty when the query's own table is not a projection of the entity.
+     */
+    public Optional<String> findProjectionAlias(Class<? extends Data> entity) {
+        return aliasMap.values().stream()
+                .flatMap(SequencedCollection::stream)
+                .filter(occurrence -> "".equals(occurrence.path()) && occurrence.origin() == null)
+                .filter(occurrence -> ProjectionSource.find(occurrence.table()).filter(entity::equals).isPresent())
+                .map(TableAlias::alias)
+                .findFirst();
     }
 
     /**

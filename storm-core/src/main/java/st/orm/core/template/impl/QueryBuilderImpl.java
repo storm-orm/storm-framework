@@ -114,13 +114,14 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
     }
 
     /**
-     * Executes the query reading the given columns from each row alongside the mapped result, without selecting a
-     * column the select list already carries again.
+     * Executes the query reading the given columns from its first rows alongside the mapped result, without selecting
+     * a column the select list already carries again.
      *
      * @param columns the cursor columns, in the order their values are wanted.
-     * @return the rows with their cursor values.
+     * @param size the maximum number of rows to return.
+     * @return the rows with their cursor values, and whether the result holds more.
      */
-    abstract List<KeyedQuery.Row<R>> getKeyedResultList(List<Metamodel<T, ?>> columns, List<TemplateString> expressions);
+    abstract KeyedQuery.Rows<R> getKeyedRows(List<Metamodel<T, ?>> columns, List<TemplateString> expressions, int size);
 
     @Override
     @SuppressWarnings("unchecked")
@@ -168,14 +169,9 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         for (var order : orders) {
             columns.add((Metamodel<T, ?>) order.field());
         }
-        List<KeyedQuery.Row<R>> rows = limited.getKeyedResultList(columns, ranks);
-        boolean more = rows.size() > size;
-        if (more) {
-            rows = rows.subList(0, size);
-        }
-        if (reverse) {
-            rows = rows.reversed();
-        }
+        var result = limited.getKeyedRows(columns, ranks, size);
+        boolean more = result.more();
+        var rows = reverse ? result.content().reversed() : result.content();
         List<R> content = rows.stream().map(KeyedQuery.Row::value).toList();
         Scrollable<T> next = null;
         Scrollable<T> previous = null;

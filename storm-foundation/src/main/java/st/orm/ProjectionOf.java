@@ -1,0 +1,97 @@
+/*
+ * Copyright 2024 - 2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package st.orm;
+
+import static java.lang.annotation.ElementType.TYPE;
+import static java.lang.annotation.RetentionPolicy.RUNTIME;
+
+import java.lang.annotation.Retention;
+import java.lang.annotation.Target;
+
+/**
+ * Names the source entity of a projection, whose table and mapping the projection reads through.
+ *
+ * <p>The projection takes its table from the source entity, and a component takes its column and its value mapping
+ * from the entity component of the same name, a renamed column and a converter included:</p>
+ *
+ * <p>Java:
+ * <pre>{@code
+ * @ProjectionOf(Owner.class)
+ * record OwnerName(@PK Integer id, String firstName) implements Projection<Integer> {}
+ * }</pre>
+ *
+ * <p>Kotlin:
+ * <pre>{@code
+ * @ProjectionOf(Owner::class)
+ * data class OwnerName(@PK val id: Int, val firstName: String) : Projection<Int>
+ * }</pre>
+ *
+ * <p>The annotated type implements {@link Projection}, which has a repository and names the type of the primary key, or
+ * {@link Data} alone. A view that is only selected, or only read as the element of a list, needs no more than
+ * {@code Data}, and leaves the primary key out where nothing uses it. Both are projections of the entity.</p>
+ *
+ * <p>A component that names no component of the source entity keeps its own mapping. An {@link FK} component always
+ * takes the foreign key of the same name, and refers to the entity that key refers to or to a projection of it.</p>
+ *
+ * <h2>Lists</h2>
+ *
+ * <p>A {@code List} of projections that carry this annotation holds the rows that refer to the projection's row. The
+ * projections declare the complete shape of the read, and the entities declare the foreign key that connects them:</p>
+ *
+ * <p>Java:
+ * <pre>{@code
+ * @ProjectionOf(Owner.class)
+ * record OwnerView(@PK Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
+ *
+ * @ProjectionOf(Pet.class)
+ * record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+ *
+ * List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
+ * }</pre>
+ *
+ * <p>Kotlin:
+ * <pre>{@code
+ * @ProjectionOf(Owner::class)
+ * data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+ *
+ * @ProjectionOf(Pet::class)
+ * data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+ *
+ * val owners = orm.projection(OwnerView::class).findAll()
+ * }</pre>
+ *
+ * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
+ * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each
+ * list is read by one statement for all rows at once, or in the statement of the query when it is {@link Joined}. A
+ * list that a converter maps, such as a {@link Json} list, is a column.</p>
+ *
+ * <p>The annotation cannot be combined with {@link DbTable} or {@link ProjectionQuery}. The source is a record or data
+ * class that maps a table by itself, not a sealed entity or one of its subtypes.</p>
+ *
+ * @see Projection
+ * @see Data
+ * @see Joined
+ * @since 1.18
+ */
+@Target({TYPE})
+@Retention(RUNTIME)
+public @interface ProjectionOf {
+
+    /**
+     * The entity the projection is a view of.
+     */
+    Class<? extends Entity<?>> value();
+}

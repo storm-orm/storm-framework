@@ -189,6 +189,184 @@ record BasketSummary(
 
 This is useful for aggregations, complex joins, or mapping database views.
 
+### Projection of an Entity
+
+`@ProjectionOf` names the entity a projection is a view of. The projection takes its table from that entity, and a component takes its column and its conversion from the entity component with the same name, so a renamed column or a converter is declared once:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerName(
+    @PK val id: Int,
+    val firstName: String,
+    val lastName: String
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerName(@PK Integer id,
+                 String firstName,
+                 String lastName
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+- The primary key keeps the name and the type it has on the entity. A projection may leave it out.
+- An `@FK` component has the name of a foreign key of the entity. Its type is the entity that key refers to, a projection of it, or a `Ref`.
+- An inline record has the type it has on the entity.
+- A component the entity does not have keeps its own mapping, such as `@DbColumn("stock") val copies: Int` for a column the entity leaves out.
+- A component may select a conversion of its own with `@Convert` or `@Json`. It still reads the column of the entity.
+
+The compiler reports a component that does not fit the entity. `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and it names an entity that maps a table by itself, not a sealed entity or one of its subtypes.
+
+A projection of an entity that you only select needs no repository. It implements [`Data`](sql-templates.md#data-interface) instead of `Projection<ID>`, and leaves the primary key out if nothing uses it:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerFullName(val firstName: String, val lastName: String) : Data
+
+val names: List<OwnerFullName> = orm.selectFrom(OwnerFullName::class).resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerFullName(String firstName, String lastName) implements Data {}
+
+List<OwnerFullName> names = orm.selectFrom(OwnerFullName.class).getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+### Projection with Lists
+
+A `List` of projections holds the rows that refer to the projection. The projections declare the complete shape of the read, and the entities stay as they are: the foreign key between them is the one the child entity declares.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerView(
+    @PK val id: Int,
+    val firstName: String,
+    val pets: List<PetView>
+) : Projection<Int>
+
+@ProjectionOf(Pet::class)
+data class PetView(
+    @PK val id: Int,
+    val name: String,
+    @FK val type: PetType,
+    val visits: List<VisitDate>
+) : Projection<Int>
+
+@ProjectionOf(Visit::class)
+data class VisitDate(val visitDate: LocalDate) : Data
+
+val owners: Page<OwnerView> = orm.projection(OwnerView::class)
+    .page(Pageable.ofSize(20).sortBy(OwnerView_.firstName))
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerView(@PK Integer id,
+                 String firstName,
+                 List<PetView> pets
+) implements Projection<Integer> {}
+
+@ProjectionOf(Pet.class)
+record PetView(@PK Integer id,
+               String name,
+               @FK PetType type,
+               List<VisitDate> visits
+) implements Projection<Integer> {}
+
+@ProjectionOf(Visit.class)
+record VisitDate(LocalDate visitDate) implements Data {}
+
+Page<OwnerView> owners = orm.projection(OwnerView.class)
+    .page(Pageable.ofSize(20).sortBy(OwnerView_.firstName));
+```
+
+</TabItem>
+</Tabs>
+
+An owner without pets is part of the result, with an empty list. A page holds twenty owners however many pets they have. The lists are unmodifiable, and nothing is read later: the result is complete when the call returns.
+
+**Order.** The owners keep the order of the query. The elements of a list are ordered by the primary key of their entity, also when the projection leaves that key out.
+
+**Statements.** The owners are read by one statement, and each list by one more, for all rows at once: three statements here, however many owners, pets and visits there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents. A list can be read [in the statement of its parents](#joined-lists) instead.
+
+**Snapshot.** Several statements at `READ COMMITTED` each see the data as it is when they run, so a pet that is added in between can show up under an owner that was read before it. Read in a `REPEATABLE_READ` transaction where all lists have to come from one snapshot.
+
+**Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, or with more than one, the compiler reports the list and names the candidates.
+
+**What a list holds.** The elements are projections with `@ProjectionOf`, which implement `Projection<ID>` or `Data`. An element needs its primary key only if it has a list itself, so `VisitDate` has none. A list of entities is refused: an entity brings every table it refers to, for every row of the list. A list that `@Json` or a converter maps is a column, as everywhere else.
+
+**Which type.** The component is a `List`, as every result with more than one row is in Storm: its elements have an order, and two equal elements are two rows. The compiler reports a `Set`, a `Map`, an array or another collection of entities or projections. Derive another shape from the list where you need it, for example with a computed property or a method of the class.
+
+**What can have a list.** Only a projection with `@ProjectionOf` can. An entity is one row of its table, for reading and for writing, so the compiler reports a collection of entities or projections on an entity, on an inline record, and on a projection that names no entity. A class that your own code fills holds any list you like.
+
+`getResultStream()` and `resultFlow` are refused for a projection with lists, since a row is complete only when its lists are. Use a list, a page, or `windows(size)`, where each window is complete. Counts, existence checks and ref reads never read the lists.
+
+#### Joined Lists
+
+`@Joined` reads a list in the statement that reads the rows holding it, which saves the round trip to the database. The result is the same:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerView(
+    @PK val id: Int,
+    val firstName: String,
+    @Joined val pets: List<PetView>
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerView(@PK Integer id,
+                 String firstName,
+                 @Joined List<PetView> pets
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+**When to use it.** It suits a projection that is read a few rows at a time, such as one owner or a page of twenty, with short lists. The further away the database is, the more the saved round trip matters.
+
+**When not to.** Every pet repeats the columns of its owner, so wide parents with long lists send the same data many times. To join the lists of hundreds of owners, the database can also decide to read the whole table of pets instead of using its index. Reads of many rows are faster without `@Joined`. Storm follows the annotation either way, and [advises](advice.md#joined-list) you when a statement with a joined list turns out to be slow.
+
+**Which lists.** Each list decides for itself. With `@Joined` on `pets` alone, the visits are read by a second statement; with `@Joined` on `visits` as well, one statement reads everything. One list of a projection can be `@Joined`, because two would multiply each other's rows. The compiler reports a second one.
+
+**Queries that cannot join.** A query whose rows cannot be joined to a list reads the list by a statement of its own, with the same result. That is a query that uses `distinct()` or `groupBy()`, joins a table explicitly, locks its rows, carries a hint, fetches a `Ref`, orders its rows by an expression instead of a column, or is written as a SQL template.
+
+A projection with lists is read by itself or as the element of a list. Other types refer to it as `Ref`.
+
 ---
 
 ## Querying Projections
@@ -503,7 +681,7 @@ data class OwnerSummary(
 ) : Projection<Int>
 ```
 
-Use `@DbColumn` to map fields to columns with different names.
+Use `@DbColumn` to map fields to columns with different names. A projection of a table that has an entity takes both from it with [`@ProjectionOf`](#projection-of-an-entity).
 
 ---
 
@@ -517,8 +695,8 @@ Use `@DbColumn` to map fields to columns with different names.
 | `existsById(id)` | Check if projection exists |
 | `findAll()` | Fetch all as a list |
 | `findAllById(ids)` | Fetch multiple by IDs |
-| `select().resultFlow` | Lazy Flow of all projections (Kotlin) |
-| `select().getResultStream()` | Lazy Stream of all projections (Java) |
+| `select().resultFlow` | Lazy Flow of all projections (Kotlin), without [lists](#projection-with-lists) |
+| `select().getResultStream()` | Lazy Stream of all projections (Java), without [lists](#projection-with-lists) |
 | `select().whereId(ids)` | Query builder for the rows with these IDs |
 | `select()` | Query builder for filtering |
 | `selectCount()` | Query builder for counting |

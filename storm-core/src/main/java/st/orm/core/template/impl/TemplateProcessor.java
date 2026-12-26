@@ -1297,6 +1297,11 @@ class TemplateProcessor {
         private int nameIndex;
 
         /**
+         * The model of the query whose elements are being bound, or {@code null} for a template without a table.
+         */
+        private @Nullable QueryModel queryModel = TemplateProcessor.this.queryModel;
+
+        /**
          * Cursor into the shared bind hint tape.
          */
         private int hintCursor;
@@ -1493,7 +1498,14 @@ class TemplateProcessor {
             try {
                 var context = templatePreparation.preprocess(templateString);
                 var preparedTemplate = templatePreparation.prepare(context, TemplateProcessor.this, correlate);
-                bindPreparedAttached(preparedTemplate);
+                // The nested template is bound by the model of its own query, as it is compiled by it.
+                var enclosing = queryModel;
+                queryModel = preparedTemplate.processor().queryModel;
+                try {
+                    bindPreparedAttached(preparedTemplate);
+                } finally {
+                    queryModel = enclosing;
+                }
             } catch (SqlTemplateException e) {
                 throw new UncheckedSqlTemplateException(e);
             }

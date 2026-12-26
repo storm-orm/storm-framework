@@ -195,6 +195,40 @@ first. This replaces the manual
 pattern of querying the many side and grouping in memory, and it loads the whole graph in a single query,
 without the N+1 queries or the join duplication handling that collection-based ORMs need.
 
+The grouping starts from the children, so a city without users is not part of it. A read that starts from the
+parents, with parents that have no children, a page of parents or more than one level, is a projection with a list:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(City::class)
+data class CityView(@PK val id: Int, val name: String, val users: List<UserName>) : Projection<Int>
+
+@ProjectionOf(User::class)
+data class UserName(val name: String) : Data
+
+val cities: List<CityView> = orm.projection(CityView::class).findAll()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(City.class)
+record CityView(@PK Integer id, String name, List<UserName> users) implements Projection<Integer> {}
+
+@ProjectionOf(User.class)
+record UserName(String name) implements Data {}
+
+List<CityView> cities = orm.projection(CityView.class).findAll();
+```
+
+</TabItem>
+</Tabs>
+
+See [Projection with Lists](projections.md#projection-with-lists).
+
 ---
 
 ## Many-to-Many

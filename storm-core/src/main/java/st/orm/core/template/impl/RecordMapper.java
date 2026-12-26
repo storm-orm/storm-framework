@@ -150,6 +150,55 @@ final class RecordMapper {
     }
 
     /**
+     * Returns a factory that reads rows of the specified record type without constructing the records, which hold
+     * lists that other statements read.
+     *
+     * @param columnCount the number of columns to use as constructor arguments.
+     * @param type the record type of the records to read.
+     * @param refFactory the factory for creating ref instances for entities and projections.
+     * @param caches the entity caches of the transaction the rows are read in, or null if not in a transaction.
+     * @param fetchPlan the references the statement resolved as part of its select list.
+     * @return a factory for reading records of the specified type.
+     * @param <T> the type of the records.
+     * @throws SqlTemplateException if an error occurred while creating the factory.
+     * @since 1.18
+     */
+    static <T> Optional<ObjectMapper<PendingRecord<T>>> getPendingFactory(int columnCount,
+                                                                          RecordType type,
+                                                                          RefFactory refFactory,
+                                                                          @Nullable QueryEntityCaches caches,
+                                                                          FetchPlan fetchPlan)
+            throws SqlTemplateException {
+        Compiled compiled = compiledFor(type, refFactory, fetchPlan);
+        if (compiled.parameterTypes().length != columnCount) {
+            return empty();
+        }
+        var interner = new WeakInterner();
+        boolean cacheReadEnabled = caches != null && caches.readEnabled();
+        // The records themselves are projections, which no entity cache holds; the entities they refer to are cached.
+        var columnSkipper = createColumnSkipper(type, compiled, cacheReadEnabled, null, interner, caches);
+        @SuppressWarnings("unchecked")
+        var construction = ObjectMapperFactory.construction((Constructor<T>) type.constructor());
+        return Optional.of(new ObjectMapper<>() {
+            @Override
+            public Class<?>[] getParameterTypes() {
+                return compiled.parameterTypes();
+            }
+
+            @Override
+            public @Nullable ColumnSkipper columnSkipper() {
+                return columnSkipper;
+            }
+
+            @Override
+            public PendingRecord<T> newInstance(Object[] args) throws SqlTemplateException {
+                return new PendingRecord<>(compiled.plan()
+                        .adapt(args, new Step.Offset(0), false, refFactory, interner, caches), construction);
+            }
+        });
+    }
+
+    /**
      * Returns a factory for creating instances from a sealed entity type (single-table or joined).
      * The factory reads a discriminator column to determine which concrete subtype to instantiate.
      *
@@ -433,6 +482,17 @@ final class RecordMapper {
     }
 
     /**
+     * Returns the number of columns a row of the given type has, without references that are resolved with it.
+     *
+     * @param type the record type.
+     * @return the number of columns.
+     * @throws SqlTemplateException if a component cannot be analyzed.
+     */
+    static int getColumnCount(Class<?> type) throws SqlTemplateException {
+        return getParameterCount(getRecordType(type), FetchPlan.NONE);
+    }
+
+    /**
      * Returns the number of parameters for the specified record type. This method takes into account its components
      * recursively.
      *
@@ -442,6 +502,9 @@ final class RecordMapper {
     private static int getParameterCount(RecordType type, FetchPlan fetchPlan) throws SqlTemplateException {
         int count = 0;
         for (RecordField field : type.fields()) {
+            if (ProjectionLists.isList(field)) {
+                continue;
+            }
             var converter = getORMConverter(field);
             if (converter.isPresent()) {
                 count += converter.get().getParameterCount();
@@ -657,6 +720,9 @@ final class RecordMapper {
         var parameterTypes = type.constructor().getParameterTypes();
         for (int i = 0; i < parameterTypes.length; i++) {
             var field = fields.get(i);
+            if (ProjectionLists.isList(field)) {
+                continue;
+            }
             var converter = getORMConverter(field);
             if (converter.isPresent()) {
                 expandedTypes.addAll(converter.get().getParameterTypes());
@@ -855,6 +921,22 @@ final class RecordMapper {
                             WeakInterner interner,
                             @Nullable QueryEntityCaches caches) {
             return flatArgs[offset.i++];
+        }
+    }
+
+    /**
+     * Step for a list of a projection, which has no column. The elements take the place of the empty list before the
+     * record is constructed.
+     */
+    private static final class ListStep implements Step {
+        @Override
+        public Object apply(Object[] flatArgs,
+                            Offset offset,
+                            boolean parentNullable,
+                            RefFactory refFactory,
+                            WeakInterner interner,
+                            @Nullable QueryEntityCaches caches) {
+            return List.of();
         }
     }
 
@@ -1215,6 +1297,10 @@ final class RecordMapper {
         Step[] steps = new Step[paramTypes.length];
         for (int i = 0; i < paramTypes.length; i++) {
             RecordField field = type.fields().get(i);
+            if (ProjectionLists.isList(field)) {
+                steps[i] = new ListStep();
+                continue;
+            }
             var converterOpt = getORMConverter(field);
             if (converterOpt.isPresent()) {
                 var converter = converterOpt.get();
@@ -1531,6 +1617,9 @@ final class RecordMapper {
                                            FetchPlan fetchPlan) throws SqlTemplateException {
         int cursor = base;
         for (RecordField field : type.fields()) {
+            if (ProjectionLists.isList(field)) {
+                continue;
+            }
             var converter = getORMConverter(field);
             if (converter.isPresent()) {
                 cursor += converter.get().getParameterCount();

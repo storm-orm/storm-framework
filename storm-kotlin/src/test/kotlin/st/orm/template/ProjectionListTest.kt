@@ -1,0 +1,162 @@
+package st.orm.template
+
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.test.context.ContextConfiguration
+import org.springframework.test.context.jdbc.Sql
+import org.springframework.test.context.junit.jupiter.SpringExtension
+import st.orm.Data
+import st.orm.FK
+import st.orm.Joined
+import st.orm.Metamodel
+import st.orm.PK
+import st.orm.Pageable
+import st.orm.PersistenceException
+import st.orm.Projection
+import st.orm.ProjectionOf
+import st.orm.Ref
+import st.orm.Scrollable
+import st.orm.TransactionIsolation.REPEATABLE_READ
+import st.orm.core.template.SqlInterceptor.observe
+import st.orm.repository.projection
+import st.orm.template.model.Address
+import st.orm.template.model.Owner
+import st.orm.template.model.Pet
+import st.orm.template.model.PetType
+import st.orm.template.model.Visit
+import java.time.LocalDate
+import java.util.function.Supplier
+
+@ProjectionOf(Visit::class)
+internal data class VisitItem(@PK val id: Int, val visitDate: LocalDate) : Projection<Int>
+
+@ProjectionOf(Pet::class)
+internal data class PetItem(
+    @PK val id: Int,
+    val name: String,
+    @FK val type: PetType,
+    @Joined val visits: List<VisitItem>,
+) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+internal data class OwnerItem(@PK val id: Int, val firstName: String, @Joined val pets: List<PetItem>) : Projection<Int>
+
+@ProjectionOf(Pet::class)
+internal data class PetLabel(val name: String, @FK val type: Ref<PetType>) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+internal data class OwnerWithSiblings(
+    @PK val id: Int,
+    val address: Address,
+    val labels: List<PetLabel>,
+    val pets: List<PetItem>,
+) : Projection<Int> {
+    /** Computed as the class is constructed, from lists that are complete by then. */
+    val petCount = pets.size
+}
+
+/** Projections that implement [Data] alone, which are selected rather than read through a repository. */
+@ProjectionOf(Pet::class)
+internal data class PetName(val name: String) : Data
+
+@ProjectionOf(Owner::class)
+internal data class OwnerWithNames(@PK val id: Int, val firstName: String, val pets: List<PetName>) : Data
+
+/** A projection reads its lists from Kotlin as it does from Java. */
+@ExtendWith(SpringExtension::class)
+@ContextConfiguration(classes = [IntegrationConfig::class])
+@Sql("/data.sql")
+internal open class ProjectionListTest(
+    @Autowired val orm: ORMTemplate,
+) {
+    private val id = Metamodel.key(Metamodel.of<OwnerItem, Int>(OwnerItem::class.java, "id"))
+    private val firstName = Metamodel.of<OwnerItem, String>(OwnerItem::class.java, "firstName")
+    private val statements = mutableListOf<String>()
+
+    private fun <T> capture(block: () -> T): T {
+        statements.clear()
+        return observe({ statements += it.statement() }, Supplier { block() })
+    }
+
+    @Test
+    fun `joined lists are read in one statement`() {
+        val owners = capture { orm.projection(OwnerItem::class).findAll() }
+        statements shouldHaveSize 1
+        owners shouldHaveSize 10
+        val jean = owners.single { it.firstName == "Jean" }
+        jean.pets.map { it.name } shouldBe listOf("Samantha", "Max")
+        jean.pets.first().type.name shouldBe "cat"
+        jean.pets.first().visits.map { it.visitDate } shouldBe listOf(LocalDate.of(2023, 1, 1), LocalDate.of(2023, 1, 13))
+        assertThrows<UnsupportedOperationException> { (jean.pets as MutableList<PetItem>).clear() }
+    }
+
+    @Test
+    fun `lists are read by a statement each`() {
+        val owner = capture { orm.projection<OwnerWithSiblings, Int>().getById(6) }
+        // The owner and both lists, with the visits joined to the pets.
+        statements shouldHaveSize 3
+        owner.labels.map { it.name } shouldBe listOf("Samantha", "Max")
+        owner.pets.map { it.name } shouldBe owner.labels.map { it.name }
+        owner.petCount shouldBe 2
+        owner.address.city?.name shouldBe "Monona"
+    }
+
+    @Test
+    fun `a data class reads its lists without a repository`() {
+        val id = Metamodel.of<OwnerWithNames, Int>(OwnerWithNames::class.java, "id")
+        val owners = capture { orm.selectFrom(OwnerWithNames::class).orderBy(id).resultList }
+        statements shouldHaveSize 2
+        owners shouldHaveSize 10
+        owners[5] shouldBe OwnerWithNames(6, "Jean", listOf(PetName("Samantha"), PetName("Max")))
+    }
+
+    @Test
+    fun `pages, slices and windows hold complete parents`() {
+        val owners = orm.projection(OwnerItem::class)
+        val all = owners.select().orderBy(id).resultList
+        owners.page(Pageable.ofSize(3).sortBy(id)).content() shouldBe all.take(3)
+        owners.slice(Pageable.ofSize(3).sortBy(id)).content() shouldBe all.take(3)
+        owners.scroll(Scrollable.of(id, 3)).content() shouldBe all.take(3)
+        owners.select().where(firstName eq "Jean").singleResult shouldBe all[5]
+    }
+
+    @Test
+    fun `a flow is refused before a statement runs`() {
+        val exception = capture {
+            assertThrows<PersistenceException> { runBlocking { orm.projection(OwnerItem::class).select().resultFlow.toList() } }
+        }
+        exception.message!! shouldContain "OwnerItem.pets is a list"
+        statements.shouldBeEmpty()
+    }
+
+    @Test
+    fun `the model has no column for a list`() {
+        orm.model(OwnerItem::class).columns.map { it.name } shouldBe listOf("id", "first_name")
+    }
+
+    @Test
+    fun `lists are read in the active transaction`() {
+        val owners = orm.projection(OwnerItem::class)
+        val before = owners.getById(1)
+        transactionBlocking(isolation = REPEATABLE_READ) {
+            setRollbackOnly()
+            val owner = orm.entity(Owner::class).getById(1)
+            val type = orm.entity(PetType::class).getById(1)
+            orm.entity(Pet::class).insert(Pet(name = "New", birthDate = LocalDate.of(2024, 1, 1), type = type, owner = owner))
+            // Joined into the statement of the query, and read by a statement of their own.
+            val joined = owners.getById(1)
+            joined.pets.map { it.name } shouldBe listOf("Leo", "New")
+            joined.pets.last().type shouldBe type
+            owners.select().distinct().where(1).singleResult shouldBe joined
+        }
+        owners.getById(1) shouldBe before
+    }
+}
