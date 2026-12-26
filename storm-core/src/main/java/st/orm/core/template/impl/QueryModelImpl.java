@@ -592,16 +592,23 @@ final class QueryModelImpl implements QueryModel {
             // An IN list keeps one shape whatever its length: bound as one array, or padded to a power of two. A
             // template that inlines its parameters renders the values as literals and keeps every one of them.
             if (InListShape.applies(operator) && !template.inlineParameters()) {
+                int length = Math.max(values.size(), multiValues.size());
                 if (!multiValues.isEmpty()) {
                     multiValues = InListShape.padRows(inListMode, multiValues, multiValues.getFirst().size(),
                             compiler.dialect());
-                } else {
-                    var shape = InListShape.shape(inListMode, values, path != metamodel || !valueFunction.isEmpty(), compiler.dialect());
+                } else if (!values.isEmpty()) {
+                    var shape = InListShape.shape(inListMode, values,
+                            model.getColumns(metamodel).getFirst().persistedType(),
+                            path != metamodel || !valueFunction.isEmpty(), compiler.dialect());
                     if (shape.array() != null) {
                         return compiler.dialect().arrayMembership(column, compiler.mapParameter(shape.array()),
                                 operator == Operator.NOT_IN);
                     }
                     values = shape.values();
+                }
+                // The key of a longer list does not hold its length.
+                if (length > CacheableProcessor.MAX_ARITY) {
+                    compiler.setLengthDependent();
                 }
             }
             List<String> placeholders = new ArrayList<>(values.size());
@@ -804,8 +811,9 @@ final class QueryModelImpl implements QueryModel {
             bindMultiValues(operator, multiValues, binder);
             return;
         }
-        if (shaped) {
-            var shape = InListShape.shape(inListMode, singleValues, path != metamodel || valueFunction, template.dialect());
+        if (shaped && !singleValues.isEmpty()) {
+            var shape = InListShape.shape(inListMode, singleValues, values.firstColumn.persistedType(),
+                    path != metamodel || valueFunction, template.dialect());
             if (shape.array() != null) {
                 binder.bindParameter(shape.array());
                 return;

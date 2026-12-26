@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
+import st.orm.Operator;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.TemplateString;
@@ -34,7 +35,8 @@ import st.orm.core.template.impl.Elements.TemplateExpression;
 
 final class CacheableProcessor implements ElementProcessor<Cacheable> {
 
-    private static final int MAX_ARITY = 2;
+    /** The largest collection whose size is part of the key. */
+    static final int MAX_ARITY = 2;
     private static final Class<?> CONSTANT_SHAPE = Object.class;
 
     /**
@@ -98,7 +100,7 @@ final class CacheableProcessor implements ElementProcessor<Cacheable> {
      */
     private static @Nullable Object comparisonKey(ObjectExpression expression, boolean ignoreArity)
             throws SqlTemplateException {
-        var objectShape = getObjectShape(expression.object(), ignoreArity);
+        var objectShape = getObjectShape(expression.operator(), expression.object(), ignoreArity);
         if (objectShape == null) {
             return null;
         }
@@ -116,44 +118,74 @@ final class CacheableProcessor implements ElementProcessor<Cacheable> {
     }
 
     /**
-     * Returns the shape of the given object to the degree that it can impact the compiled SQL. For collections,
-     * we will only allow a maximum of MAX_SHAPE_ARITY elements to be considered to prevent the cache from growing too
-     * large.
+     * Returns the shape of the given object to the degree that it can impact the compiled SQL.
      *
+     * @param operator the operator the object is compared with.
      * @param object the object to inspect.
-     * @return the shape of the object.
+     * @param ignoreArity whether collections of every size share their shape.
+     * @return the shape of the object, or {@code null} when it has none the cache can key on.
      * @throws SqlTemplateException if the shape cannot be determined.
      */
-    private static @Nullable Object getObjectShape(Object object, boolean ignoreArity)
+    private static @Nullable Object getObjectShape(Operator operator, Object object, boolean ignoreArity)
             throws SqlTemplateException {
         return switch (object) {
-            case Collection<?> c -> {
-                if (c.isEmpty()) {
-                    yield ignoreArity ? List.of(ARITY_ERASED, CONSTANT_SHAPE) : List.of(0, CONSTANT_SHAPE);
-                }
-                if (ignoreArity) {
-                    yield List.of(ARITY_ERASED, getElementShape(c));
-                }
-                if (c.size() > MAX_ARITY) {
-                    yield null;
-                }
-                yield List.of(c.size(), getElementShape(c));
-            }
-            case Object[] a -> {
-                if (a.length == 0) {
-                    yield ignoreArity ? List.of(ARITY_ERASED, CONSTANT_SHAPE) : List.of(0, CONSTANT_SHAPE);
-                }
-                if (ignoreArity) {
-                    yield List.of(ARITY_ERASED, getElementShape(Arrays.asList(a)));
-                }
-                if (a.length > MAX_ARITY) {
-                    yield null;
-                }
-                yield List.of(a.length, getElementShape(Arrays.asList(a)));
-            }
+            case Collection<?> c -> getCollectionShape(operator, c, ignoreArity);
+            case Object[] a -> getCollectionShape(operator, Arrays.asList(a), ignoreArity);
             case Iterable<?> ignore -> null;    // We cannot get the size of an iterable.
             default -> getTypeShape(object);
         };
+    }
+
+    /**
+     * Returns the shape of a collection: its size and the shape of its elements. Only sizes up to {@link #MAX_ARITY}
+     * have a shape of their own, to prevent the cache from growing too large.
+     *
+     * <p>An {@code IN} list also has the type of its values in its shape, which decides whether it binds as one array.
+     * Where it does, every length compiles the same, so the longer lists of a type share one shape. A statement that
+     * renders such a list with a placeholder per value is
+     * {@link TemplateCompiler#setLengthDependent() length dependent} and is not kept under it.</p>
+     */
+    private static @Nullable Object getCollectionShape(Operator operator, Collection<?> elements, boolean ignoreArity)
+            throws SqlTemplateException {
+        if (elements.isEmpty()) {
+            return List.of(ignoreArity ? ARITY_ERASED : 0, CONSTANT_SHAPE);
+        }
+        var elementShape = getElementShape(elements);
+        if (ignoreArity) {
+            return List.of(ARITY_ERASED, elementShape);
+        }
+        boolean keyedBySize = elements.size() <= MAX_ARITY;
+        if (!InListShape.applies(operator)) {
+            return keyedBySize ? List.of(elements.size(), elementShape) : null;
+        }
+        var valueType = getValueType(elements);
+        if (keyedBySize) {
+            return List.of(elements.size(), elementShape, valueType == null ? CONSTANT_SHAPE : valueType);
+        }
+        return valueType == null ? null : List.of(ARITY_ERASED, elementShape, valueType);
+    }
+
+    /**
+     * Returns the type all values of a list have, a ref counting as the key it holds and a {@code null} not counting,
+     * or {@code null} when the values have no type in common.
+     */
+    private static @Nullable Class<?> getValueType(Collection<?> values) {
+        Class<?> type = null;
+        for (var element : values) {
+            var value = element;
+            while (value instanceof Ref<?> ref) {
+                value = ref.id();
+            }
+            if (value == null) {
+                continue;
+            }
+            if (type == null) {
+                type = value.getClass();
+            } else if (type != value.getClass()) {
+                return null;
+            }
+        }
+        return type;
     }
 
     /**

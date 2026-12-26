@@ -157,6 +157,11 @@ class TemplateProcessor {
     private Boolean versionAware;
 
     /**
+     * Set when compilation renders a placeholder per value of a list whose length is not part of the compilation key.
+     */
+    private boolean lengthDependent;
+
+    /**
      * Compile-time only: generated keys configured during compilation (if any).
      */
     @Nullable
@@ -414,6 +419,11 @@ class TemplateProcessor {
             }
 
             @Override
+            protected void markLengthDependent() {
+                TemplateProcessor.this.markLengthDependent();
+            }
+
+            @Override
             protected void setGeneratedKeys(List<String> keys) {
                 TemplateProcessor.this.setGeneratedKeys(keys);
             }
@@ -496,6 +506,22 @@ class TemplateProcessor {
             throw new IllegalStateException("Version aware already set.");
         }
         versionAware = true;
+    }
+
+    /**
+     * Marks this compiled template as specific to the length of the lists it was compiled with.
+     */
+    protected void markLengthDependent() {
+        checkState(false);
+        lengthDependent = true;
+    }
+
+    /**
+     * Returns whether the compiled template only fits lists of the length it was compiled with, although its
+     * compilation key does not tell lengths apart.
+     */
+    boolean isLengthDependent() {
+        return lengthDependent;
     }
 
     /**
@@ -809,8 +835,8 @@ class TemplateProcessor {
         // A list that renders a placeholder per value is a statement per length to a database that keeps a plan
         // per statement text; the lengths are recorded while the advice log reports what they add up to, or while
         // a statement threshold would show them on a slow line, and a shape that has run in enough of them carries
-        // the advice from then on. A list of more than two values compiles anew for each execution, so the advice
-        // is appended per binding.
+        // the advice from then on. A longer list compiles anew for each execution, so the advice is appended per
+        // binding.
         if (session.inListLength > 0 && template.dialect().keepsPlanPerStatementText()
                 && (AdviceLog.reports(Advice.IN_LIST_SHAPES) || SlowStatementLog.timesStatements())) {
             var advisory = InListShapes.observe(shapeId, session.inListLength);
@@ -1067,6 +1093,11 @@ class TemplateProcessor {
         @Override
         public void setVersionAware() {
             markVersionAware();
+        }
+
+        @Override
+        public void setLengthDependent() {
+            markLengthDependent();
         }
 
         /**

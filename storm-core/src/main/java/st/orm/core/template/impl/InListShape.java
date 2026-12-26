@@ -15,6 +15,9 @@
  */
 package st.orm.core.template.impl;
 
+import static java.lang.reflect.Modifier.isFinal;
+
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -104,21 +107,23 @@ final class InListShape {
     }
 
     /**
-     * Returns the shape of a single-column list.
+     * Returns the shape of a single-column list that is not empty.
      *
      * @param mode the configured mode.
      * @param values the values of the list, in order.
+     * @param columnType the type the column declares for the values it persists.
      * @param functionApplied whether the column is compared through a SQL function call, which is applied to each
      *                        value, so the values cannot bind as one array.
      * @param dialect the dialect of the database.
      * @return the shape.
      */
-    static Shape shape(Mode mode, List<Object> values, boolean functionApplied, SqlDialect dialect) {
+    static Shape shape(Mode mode, List<Object> values, Class<?> columnType, boolean functionApplied,
+                       SqlDialect dialect) {
         return switch (mode) {
             case EXACT -> new Shape(values, null);
             case PADDED -> new Shape(pad(values, limit(dialect, 1)), null);
             case AUTO -> {
-                if (!functionApplied && !values.isEmpty()) {
+                if (!functionApplied && fixesValueType(columnType)) {
                     var array = SqlArray.of(values, dialect);
                     if (array != null) {
                         yield new Shape(List.of(), array);
@@ -127,6 +132,15 @@ final class InListShape {
                 yield new Shape(values, null);
             }
         };
+    }
+
+    /**
+     * Returns whether the type of a column leaves one type for its values. A converter declared for a wider type may
+     * return values of one type for one list and of another for the next, while a statement keeps the shape it is
+     * compiled with, so such a list binds its values one by one.
+     */
+    private static boolean fixesValueType(Class<?> columnType) {
+        return isFinal(columnType.getModifiers()) || columnType.isEnum() || columnType == BigDecimal.class;
     }
 
     /**

@@ -41,6 +41,8 @@ The compilation cache is Storm's most significant performance optimization. SQL 
 
 Each unique template shape (the combination of entity types, column selections, and query structure) produces a compiled result that is stored in a bounded LRU cache. When the same template shape is requested again, the cached result is reused and only the runtime parameter binding step is repeated.
 
+A list of values is part of the shape by how it binds. Where an [`IN` list](queries.md#in-lists) binds as one array parameter, lists of every length share one compiled result. Where each value has a placeholder, a list of more than two values is compiled for its own length each time.
+
 The performance difference is significant: a cache hit typically completes in single-digit microseconds, while a cache miss (full compilation) can take tens to hundreds of microseconds depending on entity complexity.
 
 ```
