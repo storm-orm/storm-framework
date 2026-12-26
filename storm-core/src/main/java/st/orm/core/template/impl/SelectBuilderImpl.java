@@ -45,6 +45,7 @@ import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Slice;
 import st.orm.SqlTemplateException;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.Model;
 import st.orm.core.template.Query;
 import st.orm.core.template.QueryBuilder;
@@ -57,6 +58,7 @@ import st.orm.core.template.impl.Elements.DerivedSelect;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.Select;
+import st.orm.core.template.impl.Elements.SelectedRows;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.Where;
@@ -355,7 +357,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * @param facts collects what the query asserts beside its statement.
      */
     private @Nullable JoinedLists joinedLists(List<Metamodel<T, ?>> columns, StatementFacts.Collector facts) {
-        if (!selectsLists() || selectType != fromType || !isNestedSelectOf(selectType) || distinct
+        if (!selectsLists() || !readsOwnRows() || !isNestedSelectOf(selectType) || distinct
                 || !groupBy.isEmpty() || !having.isEmpty() || !hints.isEmpty() || !fetchPaths.isEmpty()
                 || !join.isEmpty() || hasLockHint()) {
             return null;
@@ -365,7 +367,9 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             return null;
         }
         try {
-            var lists = JoinedLists.joined(fromType);
+            @SuppressWarnings("unchecked")
+            var projection = (Class<? extends Data>) selectType;
+            var lists = JoinedLists.joined(projection);
             if (lists.isEmpty()) {
                 return null;
             }
@@ -374,12 +378,17 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             }
             // A derived table has no order, so the query orders its rows only to choose which ones it returns.
             boolean paged = limit != null || offset != null;
-            return JoinedLists.of(queryTemplate, fromType, lists, (type, select) -> type == fromType
+            return JoinedLists.of(queryTemplate, projection, lists, (type, select) -> type == projection
                     ? toTemplateString(select, paged, facts)
                     : selectElements(queryTemplate, type).toTemplateString(select, false, facts), order, columns);
         } catch (SqlTemplateException e) {
             throw new PersistenceException(e);
         }
+    }
+
+    /** Returns whether a row of the result is a row of the query's own table, read as its type or as a projection of it. */
+    private boolean readsOwnRows() {
+        return selectType == fromType || ProjectionSource.find(selectType).filter(fromType::equals).isPresent();
     }
 
     /**
@@ -594,7 +603,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     public TemplateString getExistsSubquery() {
         // The database only tests for a row, so the record's columns are replaced by a constant, which lets it answer
         // from an index on the joining key; a select list of the query's own is kept.
-        return subquery(selectedRecordType() == null ? selectClause() : TemplateString.of("1"));
+        return subquery(selectedRecordType() == null ? selectClause() : forSelectedRows("1"));
     }
 
     private TemplateString subquery(TemplateString selectClause) {
@@ -733,6 +742,17 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     }
 
     /**
+     * Returns the select clause of a statement that counts or tests the rows of the selected record type: the given
+     * expression in place of the record's columns, over the same rows.
+     */
+    private TemplateString forSelectedRows(String expression) {
+        var recordType = requireNonNull(selectedRecordType(), "selectedRecordType");
+        return recordType == fromType
+                ? TemplateString.of(expression)
+                : TemplateString.combine(TemplateString.of(expression), wrap(new SelectedRows(recordType)));
+    }
+
+    /**
      * Returns the count query for this builder, or {@code null} when no count query can express this query's result
      * count and the results must be fetched and counted instead.
      *
@@ -761,7 +781,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         boolean rowShape = distinct || limit != null || offset != null
                 || !groupBy.isEmpty() || !having.isEmpty();
         if (recordType != null && !rowShape) {
-            return statement(toTemplateString(TemplateString.of("COUNT(*)"), false, facts));
+            return statement(toTemplateString(forSelectedRows("COUNT(*)"), false, facts));
         }
         TemplateString innerSelect;
         if (recordType == null) {
@@ -775,7 +795,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             innerSelect = wrap(select(recordType, PK));
         } else {
             // Named, since SQL Server refuses a derived table column without a name.
-            innerSelect = TemplateString.of("1 AS one");
+            innerSelect = forSelectedRows("1 AS one");
         }
         boolean withOrderBy = limit != null || offset != null;
         return statement(TemplateString.combine(
@@ -841,10 +861,10 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             var first = new SelectBuilderImpl<>(queryTemplate, fromType, selectType, false, join, where, 1, null,
                     forLock, selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType,
                     fetchPaths, modelSupplier);
-            return statement(first.toTemplateString(TemplateString.of("1"), false, facts));
+            return statement(first.toTemplateString(forSelectedRows("1"), false, facts));
         }
         // Named, since SQL Server refuses a derived table column without a name.
-        TemplateString innerSelect = selectedRecordType() == null ? selectTemplate : TemplateString.of("1 AS one");
+        TemplateString innerSelect = selectedRecordType() == null ? selectTemplate : forSelectedRows("1 AS one");
         boolean withOrderBy = limit != null || offset != null;
         var dialect = queryTemplate.dialect();
         String limitAfterSelect = dialect.applyLimitAfterSelect() ? dialect.limit(1) + " " : "";

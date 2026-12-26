@@ -181,8 +181,12 @@ interface UserRepository : EntityRepository<User, Int> {
         find(User_.email eq email)
 }
 
-// The read side: a projection of City, with a list of its users
-interface CityWithUsersRepository : ProjectionRepository<CityWithUsers, Int>
+interface CityRepository : EntityRepository<City, Int> {
+
+    // A projection of City, with a list of its users
+    fun findWithUsersById(id: Int): CityWithUsers? =
+        select(CityWithUsers::class).where(id).optionalResult
+}
 ```
 
 Inject into services and controllers:
@@ -198,10 +202,11 @@ class UserService(
 
 @RestController
 class CityController(
-    private val cities: CityWithUsersRepository
+    private val cityRepository: CityRepository
 ) {
-    @GetMapping("/cities")
-    fun findCities(): List<CityWithUsers> = cities.findAll()
+    @GetMapping("/cities/{id}")
+    fun findCity(@PathVariable id: Int): CityWithUsers? =
+        cityRepository.findWithUsersById(id)
 }
 ```
 
@@ -284,8 +289,13 @@ public interface UserRepository extends EntityRepository<User, Integer> {
     }
 }
 
-// The read side: a projection of City, with a list of its users
-public interface CityWithUsersRepository extends ProjectionRepository<CityWithUsers, Integer> {}
+public interface CityRepository extends EntityRepository<City, Integer> {
+
+    // A projection of City, with a list of its users
+    default Optional<CityWithUsers> findWithUsersById(int id) {
+        return select(CityWithUsers.class).where(id).getOptionalResult();
+    }
+}
 ```
 
 Inject into services and controllers:
@@ -308,15 +318,15 @@ public class UserService {
 @RestController
 public class CityController {
 
-    private final CityWithUsersRepository cities;
+    private final CityRepository cityRepository;
 
-    public CityController(CityWithUsersRepository cities) {
-        this.cities = cities;
+    public CityController(CityRepository cityRepository) {
+        this.cityRepository = cityRepository;
     }
 
-    @GetMapping("/cities")
-    public List<CityWithUsers> findCities() {
-        return cities.findAll();
+    @GetMapping("/cities/{id}")
+    public Optional<CityWithUsers> findCity(@PathVariable int id) {
+        return cityRepository.findWithUsersById(id);
     }
 }
 ```

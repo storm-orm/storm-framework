@@ -984,6 +984,40 @@ var next = users.scroll(window.next());
 </TabItem>
 </Tabs>
 
+## Selecting Another Type
+
+A query returns the type it selects from, unless you name another result. There are two forms, and a repository and `orm.selectFrom(...)` have both:
+
+- **A type of the query.** `select(City::class)` returns an entity or projection that the query joins, by a foreign key or by an explicit join, and Storm selects its columns. A [projection](projections.md#in-the-repository-of-the-entity) of the type the query selects from, or of one it joins, takes the place of that type: `users.select(UserView::class)`. A type that is not part of the query is refused before the statement is sent. The query returns one row per row it reads, so a city shows up once for each of its users; see [Distinct Results](#distinct-results).
+- **Any other class.** `select(CityCount::class) { ... }` names the columns in a template, which fill the components of the class by position, as in [Aggregation](#aggregation). Two columns of the same type in the wrong order are not noticed, so prefer the first form where it fits.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val cities: List<City> = users.select(City::class).distinct().resultList
+val sameCities: List<City> = orm.selectFrom<User, City>().distinct().resultList
+
+val counts: List<CityCount> = users.select(CityCount::class) { "${City::class}, COUNT(*)" }
+    .groupBy(User_.city)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+List<City> cities = users.select(City.class).distinct().getResultList();
+List<City> sameCities = orm.selectFrom(User.class, City.class).distinct().getResultList();
+
+List<CityCount> counts = users.select(CityCount.class, sql("${City.class}, COUNT(*)"))
+    .groupBy(User_.city)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
 ## Distinct Results
 
 Add `.distinct()` to eliminate duplicate rows from the result set. This is useful when selecting a related entity type from a query that could produce duplicates due to one-to-many relationships.

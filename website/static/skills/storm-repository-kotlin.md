@@ -39,6 +39,23 @@ Ask: which entity, what custom queries?
 
 Absent a clear stance (new code, greenfield), promote controller → service → repository: controllers never inject repositories, and services own the transaction boundaries and return view-model types. Never mix styles: layer-skipping controllers undermine the service layer's cross-cutting concerns (transactions, caching, authorization).
 
+**One repository per entity, whatever its methods return.** A method returns the entity, a projection of it, or a result class. Do not add a `ProjectionRepository` for a projection with `@ProjectionOf` an entity: select it in the repository of that entity.
+
+```kotlin
+interface OwnerRepository : EntityRepository<Owner, Int> {
+    fun findViewById(id: Int): OwnerView? = select(OwnerView::class).where(id).optionalResult
+
+    fun findAllViewByCity(city: Ref<City>): List<OwnerView> = select(OwnerView::class)
+        .where(Owner_.address.city eq city)
+        .orderBy(Owner_.lastName)
+        .resultList
+}
+```
+
+- Conditions and order take the paths of the entity (`Owner_`), also for tables the projection leaves out.
+- Name the shape before `By`, where `Ref` goes: `findAllByCity` returns owners, `findAllViewByCity` returns views.
+- Extend `ProjectionRepository` only for a projection without an entity (a database view, a `@ProjectionQuery`) or for code that must not write.
+
 **Result types are plain data classes, never `Data`.** Custom query result types (aggregation DTOs, computed shapes) do NOT implement `Data`, which is reserved for table-backed types. Define them top-level in the repository file whose queries return them, not in the model package, and document each one as a query result shape:
 
 ```kotlin
@@ -957,19 +974,20 @@ Pick the terminal: `.resultList`, `.singleResult`, `.optionalResult`, `.scroll(s
 **There is no `select(ResultType::class) { block }` form.** The block DSL always returns the root entity type; in `select(ResultType::class) { ... }` the trailing lambda is a SQL template for the SELECT clause, not a block DSL. To select a different result type, use the chained API:
 ```kotlin
 // ❌ Not valid: no block DSL overload for result type
-fun findSummaries(): List<UserSummary> = select(UserSummary::class) {
+fun findExampleCities(): List<City> = select(City::class) {
     where(User_.email like "%@example.com")
 }.resultList
 
 // ✅ Use chained API. Note: joins use .innerJoin<A>().on<B>(), not the two-type-arg form
-fun findSummaries(): List<UserSummary> = select(UserSummary::class)
+fun findExampleCities(): List<City> = select(City::class)
+    .distinct()
     .where(User_.email like "%@example.com")
     .resultList
 ```
 
 **What `select(ResultType::class)` is for:** selecting a different result type from the query.
-- It works for joined entity types (e.g., `select(City::class)` from a `User` query) and for a custom SELECT with a template string (`select(Summary::class) { template }`, where the result type is explicit).
-- It does **not** work for column subsets of the root entity: `select(UserSummary::class)` where `UserSummary` has a subset of `User` fields fails with "Cannot find alias for column." For column subsets, declare a `Projection<ID>` with `@ProjectionOf(User::class)` and read it with `orm.projection(UserSummary::class)`.
+- It works for a type the query joins (e.g., `select(City::class)` from a `User` query), for a projection with `@ProjectionOf` the repository's entity or a joined one, and for any other class with a template (`select(Summary::class) { template }`), whose columns fill the class by position. `orm.selectFrom<User, City>()` follows the same rule.
+- A column subset of an entity is a `Projection<ID>` or `Data` type with `@ProjectionOf(User::class)`. A plain class with some of the `User` fields does not compile without a template.
 
 **Cross-entity pitfall:** selecting a different entity type from the wrong root repository can fail with "Cannot find alias for column" when both entities have columns with the same name (e.g., `id`). Put the query on the target entity's repository instead.
 

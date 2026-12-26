@@ -111,13 +111,17 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
     public fun selectCount(): QueryBuilder<P, Long, ID>
 
     /**
-     * Creates a new query builder for the custom `selectType`.
+     * Creates a new query builder for the specified `selectType`.
      *
-     * @param selectType the result type of the query.
-     * @return a new query builder for the custom `selectType`.
+     * The query selects the columns of `selectType`, which is the type of this repository or a type the query joins,
+     * by a foreign key or by an explicit join. A projection of either, declared with `@ProjectionOf`, is selected in
+     * its place. A result of any other shape names its columns in a template.
+     *
+     * @param selectType the type to select.
+     * @return a new query builder for the specified `selectType`.
      * @param <R> the result type of the query.
      */
-    public fun <R : Any> select(selectType: KClass<R>): QueryBuilder<P, R, ID>
+    public fun <R : Data> select(selectType: KClass<R>): QueryBuilder<P, R, ID>
 
     /**
      * Creates a new query builder for selecting refs to projections of the type managed by this repository.
@@ -902,7 +906,7 @@ public interface ProjectionRepository<P, ID : Any> : Repository where P : Projec
  * @return a query builder producing results of type [R].
  * @since 1.16
  */
-public inline fun <reified R : Any, P : Projection<ID>, ID : Any> ProjectionRepository<P, ID>.select(): QueryBuilder<P, R, ID> = select(R::class)
+public inline fun <reified R : Data, P : Projection<ID>, ID : Any> ProjectionRepository<P, ID>.select(): QueryBuilder<P, R, ID> = select(R::class)
 
 /**
  * Constructs a SELECT query producing refs to records of type [R], such as an entity the projection references.

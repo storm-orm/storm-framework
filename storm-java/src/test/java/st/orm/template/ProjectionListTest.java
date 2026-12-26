@@ -22,6 +22,7 @@ import static st.orm.Operator.EQUALS;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.FK;
 import st.orm.Joined;
+import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
@@ -87,6 +89,25 @@ public class ProjectionListTest {
         assertEquals(List.of("Samantha", "Max"), jean.pets().stream().map(PetItem::name).toList());
         assertEquals("cat", jean.pets().getFirst().type().name());
         assertEquals(2, jean.pets().getFirst().visits().size());
+    }
+
+    @Test
+    void repositoryOfTheEntitySelectsItsProjections() {
+        var orm = ORMTemplate.of(dataSource);
+        var owners = orm.entity(Owner.class);
+        assertEquals(orm.projection(OwnerItem.class).findById(6), owners.select(OwnerItem.class).where(6).getOptionalResult());
+        assertEquals(Optional.empty(), owners.select(OwnerItem.class).where(100).getOptionalResult());
+        var davis = capture(() -> owners.select(OwnerItem.class)
+                .where(Metamodel.<Owner, String>of(Owner.class, "lastName"), EQUALS, "Davis")
+                .orderBy(Metamodel.<Owner, String>of(Owner.class, "firstName"))
+                .getResultList());
+        assertEquals(List.of("Betty", "Harold"), davis.stream().map(OwnerItem::firstName).toList());
+        // The owners, and the pets with their visits.
+        assertEquals(2, statements.size(), statements::toString);
+        // A pet can be without an owner, and such a pet yields no row.
+        var ownersOfPets = orm.selectFrom(Pet.class, OwnerItem.class);
+        assertEquals(12, ownersOfPets.getResultList().size());
+        assertEquals(12, ownersOfPets.getResultCount());
     }
 
     @Test

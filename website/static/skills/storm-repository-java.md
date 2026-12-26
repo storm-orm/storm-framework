@@ -37,6 +37,27 @@ Ask: which entity, what custom queries?
 
 Absent a clear stance (new code, greenfield), promote controller → service → repository: controllers never inject repositories, and services own the transaction boundaries (e.g. `@Transactional` on service methods) and return view-model types. Never mix styles: layer-skipping controllers undermine the service layer's cross-cutting concerns (transactions, caching, authorization).
 
+**One repository per entity, whatever its methods return.** A method returns the entity, a projection of it, or a result class. Do not add a `ProjectionRepository` for a projection with `@ProjectionOf` an entity: select it in the repository of that entity.
+
+```java
+interface OwnerRepository extends EntityRepository<Owner, Integer> {
+    default Optional<OwnerView> findViewById(int id) {
+        return select(OwnerView.class).where(id).getOptionalResult();
+    }
+
+    default List<OwnerView> findAllViewByCity(City city) {
+        return select(OwnerView.class)
+                .where(Owner_.address.city, EQUALS, city)
+                .orderBy(Owner_.lastName)
+                .getResultList();
+    }
+}
+```
+
+- Conditions and order take the paths of the entity (`Owner_`), also for tables the projection leaves out.
+- Name the shape before `By`, where `Ref` goes: `findAllByCity` returns owners, `findAllViewByCity` returns views.
+- Extend `ProjectionRepository` only for a projection without an entity (a database view, a `@ProjectionQuery`) or for code that must not write.
+
 **Result types are plain records, never `Data`.** Custom query result types (aggregation DTOs, computed shapes) do NOT implement `Data`, which is reserved for table-backed types. Define them in or beside the repository whose queries return them, not in the entity package, and document each one as a query result shape:
 
 ```java

@@ -264,7 +264,7 @@ List<PetWithOwner> pets = orm.projection(PetWithOwner.class).select()
 
 ### Without a Repository
 
-A projection implements `Projection<ID>` when you read it through a repository or by its key. One that you only select, or that is only the element of a list, implements [`Data`](sql-templates.md#data-interface) instead. It has no repository, and leaves the primary key out if nothing uses it:
+A projection implements `Projection<ID>` when you read it through a repository or by its key. One that you only select, or that is only the element of a list, implements [`Data`](sql-templates.md#data-interface) instead. It has no repository of its own, and leaves the primary key out if nothing uses it:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -787,9 +787,65 @@ For a query with a window function or a `LIMIT`, the database may compute all of
 
 ## Querying Projections
 
-### Getting a ProjectionRepository
+### In the Repository of the Entity
 
-Obtain a `ProjectionRepository` from the ORM template. It is the read-only counterpart of `EntityRepository`:
+An entity and its projections are shapes of the same rows, so one repository serves them all. Select the projection in the repository of the entity, and give each query a method there:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+interface OwnerRepository : EntityRepository<Owner, Int> {
+
+    fun findAllByCity(city: City): List<Owner> =
+        findAll(Owner_.address.city eq city)
+
+    fun findViewById(id: Int): OwnerView? =
+        select(OwnerView::class).where(id).optionalResult
+
+    fun findAllViewByCity(city: City): List<OwnerView> =
+        select(OwnerView::class)
+            .where(Owner_.address.city eq city)
+            .orderBy(Owner_.lastName)
+            .resultList
+}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+interface OwnerRepository extends EntityRepository<Owner, Integer> {
+
+    default List<Owner> findAllByCity(City city) {
+        return findAll(where(Owner_.address.city, EQUALS, city));
+    }
+
+    default Optional<OwnerView> findViewById(int id) {
+        return select(OwnerView.class).where(id).getOptionalResult();
+    }
+
+    default List<OwnerView> findAllViewByCity(City city) {
+        return select(OwnerView.class)
+            .where(Owner_.address.city, EQUALS, city)
+            .orderBy(Owner_.lastName)
+            .getResultList();
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+A service then takes one repository for its owners, and a read moves from `Owner` to `OwnerView` without moving to another class. The method name says which shape it returns, at the place where [`Ref`](repositories.md#reading-method-names) goes: `findAllByCity` returns owners, `findAllViewByCity` returns views.
+
+The conditions and the order take the paths of the entity, `Owner_`, whichever shape the query returns. They reach the tables the projection leaves out as well, such as `Owner_.address.city.name`.
+
+This is not special to a repository. A query selects a projection wherever it holds the source of that projection: `orm.selectFrom(...)` does the same, and a query on `Visit` selects `PetView` as it selects `Pet`. That query returns one row per visit; see [Selecting Another Type](queries.md#selecting-another-type).
+
+### ProjectionRepository
+
+A `ProjectionRepository` is the read-only counterpart of `EntityRepository`. Get one from the ORM template for a query on the spot:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -808,33 +864,33 @@ ProjectionRepository<OwnerView, Integer> ownerViews = orm.projection(OwnerView.c
 </TabItem>
 </Tabs>
 
-Extend it to name your own queries, as with an [entity repository](repositories.md#custom-repositories). Spring and Ktor find and inject these interfaces in the same way:
+Extend it for a projection that has no entity, which is one of a database view or of a [query](#projection-with-custom-sql), or for code that may read and not write. Spring and Ktor find and inject these interfaces as they do for an entity:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-interface OwnerViewRepository : ProjectionRepository<OwnerView, Int> {
+interface BasketSummaryRepository : ProjectionRepository<BasketSummary, Int> {
 
-    fun findByLastName(lastName: String): List<OwnerView> =
-        findAll(OwnerView_.lastName eq lastName)
+    fun findAllAbove(price: BigDecimal): List<BasketSummary> =
+        findAll(BasketSummary_.totalPrice greater price)
 }
 
-val ownerViews = orm.repository<OwnerViewRepository>()
+val basketSummaries = orm.repository<BasketSummaryRepository>()
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-interface OwnerViewRepository extends ProjectionRepository<OwnerView, Integer> {
+interface BasketSummaryRepository extends ProjectionRepository<BasketSummary, Integer> {
 
-    default List<OwnerView> findByLastName(String lastName) {
-        return findAll(where(OwnerView_.lastName, EQUALS, lastName));
+    default List<BasketSummary> findAllAbove(BigDecimal price) {
+        return findAll(where(BasketSummary_.totalPrice, GREATER_THAN, price));
     }
 }
 
-OwnerViewRepository ownerViews = orm.repository(OwnerViewRepository.class);
+BasketSummaryRepository basketSummaries = orm.repository(BasketSummaryRepository.class);
 ```
 
 </TabItem>
@@ -947,7 +1003,7 @@ long count = ownerViews.selectCount()
 
 ### Columns the Projection Leaves Out
 
-A projection decides what a row holds, not what a query can ask. A query on a projection of an entity can filter and sort by every column of that entity:
+A projection decides what a row holds, not what a query can ask. A query in the [repository of the entity](#in-the-repository-of-the-entity) takes every path of the entity. A query on the projection itself can filter and sort by every column of the entity's own table:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

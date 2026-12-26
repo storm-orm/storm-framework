@@ -63,11 +63,11 @@ Page<OwnerView> owners = orm.projection(OwnerView.class).page(Pageable.ofSize(20
 - The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
 - The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `record UserRoleView(@FK Role role) implements Data {}`.
 - An element is a projection or an entity. Prefer a projection with `@ProjectionOf` that leaves out the parent: an entity that holds its parent inline reads and serializes it again for every child. Use the entity when the children are changed and written back, or when it holds the parent as a `Ref`. Entities do not declare lists themselves. The component is a `List`, not a `Set`, `Map` or array.
-- A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
+- A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `select` or `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
 - A list is complete and ordered by the primary key of its elements. Sort or filter it with a method of the record. For the first few of many children, or a condition that changes per call, query the children. For a few per parent over many parents, make a `Projection` with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the source of the elements.
 - `getResultStream()` is refused; use `getResultList()`, `page`, `slice` or `windows`.
 - A list has no metamodel path. Filter parents by their children with a semi-join: `.semiJoin(Pet.class).on(OwnerView.class)` and conditions on `Pet_`.
-- A query can filter and sort by columns the projection leaves out: `orm.projection(OwnerView.class).select().widen().where(Owner_.telephone, IS_NOT_NULL)`. Do not add a component for a column that only a condition needs.
+- A query can filter and sort by columns the projection leaves out: `owners.select(OwnerView.class).where(Owner_.telephone, IS_NOT_NULL)` in the repository of the entity takes every path of the entity. Do not add a component for a column that only a condition needs.
 - Each list is read by one statement for all parents. `@Joined List<PetView> pets` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
 
 **Group the children you query with `getResultGroupedBy(path)`.** It groups the results by a related record, typically the parent entity of a foreign key, into an unmodifiable, insertion-ordered `Map<Parent, List<T>>`. Use it for children that a condition selects, or that are needed as entities. A parent without a matching child is not in the map.
@@ -168,7 +168,7 @@ Builder quick reference:
 - A condition on the join: `.leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Leo"))` adds the condition to the resolved foreign key. On a left join it keeps the rows without a match, which the same condition in `where` would drop. The condition is a filter on the joined rows; a term equating a key states a relation, and a relation of two keys is one predicate in place of the table, `innerJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id).and(it.where(Transfer_.pet.id, EQUALS, Pet_.id)))`, never the table with the second key as its condition. A filter on top goes in the same predicate.
 - Compare a column with a column of the query by passing a path in place of the value: `.where(Visit_.vet, EQUALS, Visit_.pet.regularVet)`, in `where`, `having` and a join condition, on a semi-join or anti-join as well; a predicate also states the relation of a join in place of the table, `on(it -> it.where(Invoice_.pet, EQUALS, Visit_.pet).and(it.where(Invoice_.vet, EQUALS, Visit_.vet)))`. A key compares with a key to the same table, and the key beyond a foreign key is that key, `Pet_.owner.id` is `p.owner_id`; never write such a comparison as a template.
 - Filtering by related rows: `.semiJoin(Pet.class).on(Owner.class)` keeps the rows with a related row matching the conditions that name it, each once; `.antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))` keeps the rows without one.
-- Result type: `.select(ResultType.class)` returns a different type than the root entity.
+- Result type: `.select(City.class)` returns a type the query joins, by a foreign key or an explicit join, or a projection with `@ProjectionOf` the root entity or a joined one. Any other class takes a template, `.select(Summary.class, sql("..."))`, whose columns fill the class by position. `orm.selectFrom(User.class, City.class)` follows the same rule.
 
 **Auto-join types follow FK nullability.** A `@FK` record component is non-null by default, so its auto-join is an INNER JOIN. Mark the component `@Nullable` (JSpecify `org.jspecify.annotations.Nullable` or `jakarta.annotation.Nullable`) when the FK column allows NULL; that produces a LEFT JOIN. If generated SQL shows INNER JOIN where you expect LEFT JOIN, the entity's FK component is missing `@Nullable`.
 
@@ -348,10 +348,9 @@ long userCount = orm.entity(User.class).selectCount()
     .where(User_.email, LIKE, "%@example.com")
     .getSingleResult();
 
-List<CitySummary> citySummaries = orm.entity(City.class)
-    .select(CitySummary.class)
+List<CountryCityCount> cityCounts = orm.entity(City.class)
+    .select(CountryCityCount.class, sql("${Country.class}, COUNT(*)"))
     .groupBy(City_.country)
-    .having(City_.population, GREATER_THAN, 100000)
     .getResultList();
 ```
 

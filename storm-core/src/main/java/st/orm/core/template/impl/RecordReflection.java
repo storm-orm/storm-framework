@@ -535,7 +535,8 @@ final class RecordReflection {
 
     private static boolean isTypeSelected(Class<?> source, Class<?> target, Set<Class<?>> visited)
             throws SqlTemplateException {
-        if (target.equals(source)) {
+        // A projection selects the columns of the table its source maps.
+        if (ProjectionSource.sourceOf(target) == ProjectionSource.sourceOf(source)) {
             return true;
         }
         if (!visited.add(source)) {

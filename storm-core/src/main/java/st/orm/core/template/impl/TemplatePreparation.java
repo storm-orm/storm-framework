@@ -85,6 +85,7 @@ import st.orm.SelectMode;
 import st.orm.SqlFunction;
 import st.orm.SqlTemplateException;
 import st.orm.core.spi.ORMReflection;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Query;
 import st.orm.core.template.SqlTemplate;
@@ -106,6 +107,7 @@ import st.orm.core.template.impl.Elements.PositionExpression;
 import st.orm.core.template.impl.Elements.RankingExpression;
 import st.orm.core.template.impl.Elements.SearchExpression;
 import st.orm.core.template.impl.Elements.Select;
+import st.orm.core.template.impl.Elements.SelectedRows;
 import st.orm.core.template.impl.Elements.Source;
 import st.orm.core.template.impl.Elements.Subquery;
 import st.orm.core.template.impl.Elements.Table;
@@ -501,7 +503,8 @@ class TemplatePreparation {
         return switch (operation) {
             case SELECT -> {
                 if (endsWithKeyword(previous, "FROM")) {
-                    boolean autoJoin = first instanceof Select select && isTypePresent(recordType, select.table());
+                    boolean autoJoin = first instanceof Select select && (isTypePresent(recordType, select.table())
+                            || isTypePresent(recordType, ProjectionSource.sourceOf(select.table())));
                     yield from(recordType, autoJoin);
                 }
                 if (endsWithKeyword(previous, "JOIN")) {
@@ -822,9 +825,12 @@ class TemplatePreparation {
         if (root == selected) {
             return "";
         }
+        var occurrences = selectedOccurrences(root);
+        // A projection the query does not hold is read from the rows of its source.
+        var held = occurrences.containsValue(selected) ? selected : ProjectionSource.sourceOf(selected);
         String found = null;
-        for (var occurrence : selectedOccurrences(root).entrySet()) {
-            if (occurrence.getValue() == selected) {
+        for (var occurrence : occurrences.entrySet()) {
+            if (occurrence.getValue() == held) {
                 if (found != null) {
                     return null;    // The table occurs more than once; the grouping has to name the occurrences.
                 }
@@ -1000,8 +1006,9 @@ class TemplatePreparation {
             }
         }
         List<Join> joins = new ArrayList<>();
-        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins);
-        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, from.autoJoin());
+        Set<Class<? extends Data>> explicitTables = explicitTables(mutableElements, customJoins);
+        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, explicitTables);
+        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, explicitTables, from.autoJoin());
         // Always ensure joins exist for referenced metamodel paths (in SELECT, WHERE, ORDER BY, ...). With auto-join the
         // whole hydrated entity graph is joined eagerly; without it only the referenced foreign keys are joined on
         // demand, so a selected or filtered column beyond the root's own columns (in particular beyond a reference)
@@ -1009,24 +1016,61 @@ class TemplatePreparation {
         addAutoJoins(fromTable, fromTable, customJoins, aliasMapper, tableMapper, joins,
                 referenced.withJoined(redirectedPaths(joinedPaths)), !from.autoJoin());
         addJoinedPathJoins(fromTable, joinedPaths, aliasMapper, tableMapper, joins);
+        for (var element : mutableElements) {
+            if (element instanceof Select(var selected, var ignore)) {
+                requireSelectedRows(fromTable, heldType(fromTable, selected, explicitTables), joins);
+            } else if (element instanceof SelectedRows(var selected)) {
+                var held = heldType(fromTable, selected, explicitTables);
+                // A subtype of the query's own table is read from the rows of that table.
+                if (!fromTable.isAssignableFrom(held) && joins.stream().noneMatch(join -> isJoinOf(join, held))) {
+                    throw new SqlTemplateException("Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join the table or select a type the query holds.".formatted(
+                            selected.getSimpleName(), fromTable.getSimpleName()));
+                }
+                if (requireSelectedRows(fromTable, held, joins)) {
+                    // The join decides which rows there are, so it is in use although no column is read from it.
+                    aliasMapper.findAlias(held, null, INNER);
+                }
+            }
+        }
         if (!joins.isEmpty()) {
-            mutableElements.stream()
-                .filter(Select.class::isInstance)
-                .map(Select.class::cast)
-                .findAny().ifPresent(select -> joins.replaceAll(join ->
-                    // The selected rows come from this join, so the row must exist and an outer join would produce
-                    // empty results. A join onto the table the query is rooted at is a different occurrence of that
-                    // table, and the selected rows come from the root occurrence instead, so it keeps its own type.
-                    join.source() instanceof TableSource(var joinTable)
-                        && joinTable == select.table() && joinTable != fromTable && join.type().isOuter()
-                        ? new Join(join.source(), join.sourceAlias(), join.target(), join.targetAlias(),
-                        DefaultJoinType.INNER, join.autoJoin())
-                        : join));
             List<ElementNode> elementNodes = new ArrayList<>();
             elementNodes.add(new ElementNode(from, false));
             elementNodes.addAll(orderJoins(joins).stream().map(it -> new ElementNode(it, it.autoJoin())).toList());
             mutableElements.replaceAll(element -> element instanceof From ? new Wrapped(elementNodes) : element);
         }
+    }
+
+    /**
+     * Turns an outer join of the selected table into an inner join. The selected rows come from this join, so the row
+     * must exist and an outer join would produce empty results. A join onto the table the query is rooted at is a
+     * different occurrence of that table, and the selected rows come from the root occurrence instead, so it keeps its
+     * own type.
+     *
+     * @param fromTable the root FROM table.
+     * @param selectedTable the table the query holds for the selected type.
+     * @param joins the joins of the statement, whose outer join of the selected table is replaced.
+     * @return whether an outer join was replaced.
+     */
+    private static boolean requireSelectedRows(Class<? extends Data> fromTable,
+                                               Class<? extends Data> selectedTable,
+                                               List<Join> joins) {
+        if (selectedTable == fromTable) {
+            return false;
+        }
+        boolean replaced = false;
+        for (var it = joins.listIterator(); it.hasNext(); ) {
+            var join = it.next();
+            if (isJoinOf(join, selectedTable) && join.type().isOuter()) {
+                it.set(new Join(join.source(), join.sourceAlias(), join.target(), join.targetAlias(),
+                        DefaultJoinType.INNER, join.autoJoin()));
+                replaced = true;
+            }
+        }
+        return replaced;
+    }
+
+    private static boolean isJoinOf(Join join, Class<? extends Data> table) {
+        return join.source() instanceof TableSource(var joinTable) && joinTable == table;
     }
 
     /**
@@ -1055,6 +1099,7 @@ class TemplatePreparation {
      * @param fromTable the root FROM table.
      * @param elements the statement elements, whose metamodels rooted at a joined table name the paths.
      * @param customJoins the explicit joins, with their aliases assigned.
+     * @param explicitTables the tables the statement names itself, by a join or an alias of their own.
      * @param autoJoin whether the root's foreign key graph is derived in full.
      * @return the demand per explicitly joined table the query names a path from or selects.
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
@@ -1063,6 +1108,7 @@ class TemplatePreparation {
             Class<? extends Data> fromTable,
             List<Element> elements,
             List<Join> customJoins,
+            Set<Class<? extends Data>> explicitTables,
             boolean autoJoin
     ) throws SqlTemplateException {
         var joinedPaths = new ArrayList<JoinedPaths>();
@@ -1076,6 +1122,11 @@ class TemplatePreparation {
                 collectReferencedTablePaths(table, element, paths, new HashSet<>(), hydratedTables, new HashSet<>());
             }
             boolean hydrated = hydratedTables.contains(table);
+            for (var selected : hydratedTables) {
+                if (selected != table && table != fromTable && heldType(fromTable, selected, explicitTables) == table) {
+                    addForeignKeyPaths(getRecordType(selected), "", paths);
+                }
+            }
             if (paths.isEmpty() && !hydrated) {
                 continue;
             }
@@ -1632,41 +1683,125 @@ class TemplatePreparation {
      */
     private ReferencedPaths collectReferencedTablePaths(Class<? extends Data> rootTable,
                                                         List<Element> elements,
-                                                        List<Join> customJoins) throws SqlTemplateException {
+                                                        List<Join> customJoins,
+                                                        Set<Class<? extends Data>> explicitTables) throws SqlTemplateException {
         Set<String> paths = new HashSet<>();
         Set<Class<? extends Data>> tables = new LinkedHashSet<>();
         Set<Class<? extends Data>> hydratedTables = new LinkedHashSet<>();
-        Set<Class<? extends Data>> explicitTables = new HashSet<>();
         Set<String> hydratedPaths = new HashSet<>();
         for (Element element : elements) {
             collectReferencedTablePaths(rootTable, element, paths, tables, hydratedTables, hydratedPaths);
-            if (element instanceof Table(var table, var ignore)) {
-                explicitTables.add(table);
-            }
         }
-        // Custom joins are lifted out of the element list before this runs, so they are inspected here. A join's
-        // target names a table of the root's graph, while its source is the table the join itself brings in: that
-        // occurrence carries its own alias, so a type reference to it is already satisfied and deriving a second
-        // occurrence would make the type ambiguous.
+        // Custom joins are lifted out of the element list before this runs, so their targets are inspected here.
         for (Join join : customJoins) {
             if (join.target() instanceof TableTarget target) {
                 tables.add(target.table());
             }
+        }
+        Set<String> hydrated = new HashSet<>(hydratedPaths);
+        for (Class<? extends Data> table : hydratedTables) {
+            var held = heldType(rootTable, table, explicitTables);
+            if (held == table) {
+                if (!explicitTables.contains(table)) {
+                    addReferencedTypePaths(rootTable, table, hydrated);
+                }
+            } else {
+                // The projection selects the foreign keys it holds, which can be fewer than its source selects, and
+                // can be a reference in the source.
+                for (String path : pathsOf(rootTable, held, explicitTables)) {
+                    if (!path.isEmpty()) {
+                        paths.add(path);
+                    }
+                    addForeignKeyPaths(getRecordType(table), path, paths);
+                }
+            }
+        }
+        paths.addAll(hydrated);
+        for (Class<? extends Data> table : tables) {
+            var held = heldType(rootTable, table, explicitTables);
+            if (!explicitTables.contains(held)) {
+                addReferencedTypePaths(rootTable, held, paths);
+            }
+        }
+        return new ReferencedPaths(paths, hydrated);
+    }
+
+    /**
+     * Returns the tables the statement names itself, as the source of a join or with an alias of their own. Such an
+     * occurrence carries its own alias, so a type reference to it is already satisfied and deriving a second
+     * occurrence would make the type ambiguous.
+     */
+    private static Set<Class<? extends Data>> explicitTables(List<Element> elements, List<Join> customJoins) {
+        Set<Class<? extends Data>> explicitTables = new HashSet<>();
+        for (Element element : elements) {
+            if (element instanceof Table(var table, var ignore)) {
+                explicitTables.add(table);
+            }
+        }
+        for (Join join : customJoins) {
             if (join.source() instanceof TableSource(var table)) {
                 explicitTables.add(table);
             }
         }
-        tables.removeAll(explicitTables);
-        hydratedTables.removeAll(explicitTables);
-        Set<String> hydrated = new HashSet<>(hydratedPaths);
-        for (Class<? extends Data> table : hydratedTables) {
-            addReferencedTypePaths(rootTable, table, hydrated);
+        return explicitTables;
+    }
+
+    /**
+     * Returns the type the query holds for a selected type: the type itself, or the source of a projection the query
+     * does not hold. Such a projection is read from the rows of its source, whose components its own are named after,
+     * so a path in the projection leads to the same table in the source. A path the source does not reach, because it
+     * holds a projection that leaves the table out, has no alias and is reported when the columns are resolved.
+     *
+     * @param rootTable the root FROM table.
+     * @param selected the selected type.
+     * @param explicitTables the tables the statement names itself.
+     */
+    private Class<? extends Data> heldType(Class<? extends Data> rootTable,
+                                           Class<? extends Data> selected,
+                                           Set<Class<? extends Data>> explicitTables) throws SqlTemplateException {
+        var source = ProjectionSource.find(selected);
+        return source.isEmpty() || explicitTables.contains(selected) || !pathsOf(rootTable, selected, explicitTables).isEmpty()
+                ? selected
+                : source.get();
+    }
+
+    /**
+     * Returns the paths at which the graph of the query's own table holds a type, with the empty path for the table
+     * itself. A table the statement names itself is not addressed by a path.
+     */
+    private Set<String> pathsOf(Class<? extends Data> rootTable,
+                                Class<? extends Data> table,
+                                Set<Class<? extends Data>> explicitTables) throws SqlTemplateException {
+        if (table == rootTable) {
+            return Set.of("");
         }
-        paths.addAll(hydrated);
-        for (Class<? extends Data> table : tables) {
+        Set<String> paths = new HashSet<>();
+        if (!explicitTables.contains(table)) {
             addReferencedTypePaths(rootTable, table, paths);
         }
-        return new ReferencedPaths(paths, hydrated);
+        return paths;
+    }
+
+    /**
+     * Records the paths of the foreign keys a record holds as records, whose tables a select of the record reads.
+     *
+     * @param type the record type.
+     * @param path the path the record is selected at, empty for the query's own table or an explicitly joined one.
+     * @param paths the paths to add to.
+     */
+    private void addForeignKeyPaths(RecordType type, String path, Set<String> paths) throws SqlTemplateException {
+        for (var field : type.fields()) {
+            if (!isRecord(field.type())) {
+                continue;
+            }
+            String fieldPath = path.isEmpty() ? field.name() : path + "." + field.name();
+            if (field.isAnnotationPresent(FK.class)) {
+                paths.add(fieldPath);
+                addForeignKeyPaths(getRecordType(field.type()), fieldPath, paths);
+            } else if (!field.isAnnotationPresent(PK.class) && getORMConverter(field).isEmpty()) {
+                addForeignKeyPaths(getRecordType(field.type()), fieldPath, paths);
+            }
+        }
     }
 
     private void collectReferencedTablePaths(Class<? extends Data> rootTable,
@@ -1693,6 +1828,7 @@ class TemplatePreparation {
             // A nested select materializes the table's record, so its own foreign keys are part of what is selected;
             // the other modes select columns of that table alone.
             case Select(var table, var mode) -> (mode == SelectMode.NESTED ? hydratedTables : tables).add(table);
+            case SelectedRows(var table) -> tables.add(table);
             case DerivedSelect(var table, var keys) -> {
                 hydratedTables.add(table);
                 for (var key : keys) {
@@ -1818,6 +1954,10 @@ class TemplatePreparation {
                 } else if (isRecord(field.type())) {
                     target = getRecordType(field.type()).requireDataType();
                 } else {
+                    continue;
+                }
+                if (target.isSealed()) {
+                    // A reference to a sealed type names no single table to join, so no path leads to or beyond it.
                     continue;
                 }
                 if (target == table) {

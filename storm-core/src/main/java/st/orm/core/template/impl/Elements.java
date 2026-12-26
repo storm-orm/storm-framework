@@ -69,6 +69,20 @@ public final class Elements {
     }
 
     /**
+     * Names the table whose rows a statement counts or tests, where a select of that table would return them.
+     *
+     * <p>Renders nothing. The rows of another table than the statement's own come with the join of that table, so the
+     * statement holds that join as the select would: a row without a record of the table is not a row of the result.</p>
+     *
+     * @since 1.18
+     */
+    public record SelectedRows(Class<? extends Data> table) implements Element {
+        public SelectedRows {
+            requireNonNull(table, "table");
+        }
+    }
+
+    /**
      * The references the statement resolves as part of its select list, named by field path relative to the
      * selected record.
      *

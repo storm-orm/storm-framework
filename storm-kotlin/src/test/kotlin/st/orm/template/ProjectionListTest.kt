@@ -26,7 +26,9 @@ import st.orm.Ref
 import st.orm.Scrollable
 import st.orm.TransactionIsolation.REPEATABLE_READ
 import st.orm.core.template.SqlInterceptor.observe
+import st.orm.repository.EntityRepository
 import st.orm.repository.projection
+import st.orm.repository.repository
 import st.orm.template.model.Address
 import st.orm.template.model.Owner
 import st.orm.template.model.Pet
@@ -86,6 +88,17 @@ internal data class PetView(@PK val id: Int, val name: String, @FK val owner: Re
 @ProjectionOf(Owner::class)
 internal data class OwnerWithPetViews(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
 
+/** The repository of an entity returns the entity and its projections. */
+internal interface OwnerRepository : EntityRepository<Owner, Int> {
+
+    fun findItemById(id: Int): OwnerItem? = select(OwnerItem::class).where(id).optionalResult
+
+    fun findAllWithNamesByLastName(lastName: String): List<OwnerWithNames> = select(OwnerWithNames::class)
+        .where(Metamodel.of<Owner, String>(Owner::class.java, "lastName") eq lastName)
+        .orderBy(Metamodel.of<Owner, String>(Owner::class.java, "firstName"))
+        .resultList
+}
+
 /** A projection reads its lists from Kotlin as it does from Java. */
 @ExtendWith(SpringExtension::class)
 @ContextConfiguration(classes = [IntegrationConfig::class])
@@ -143,6 +156,20 @@ internal open class ProjectionListTest(
         val joined = capture { orm.projection(OwnerWithJoinedPets::class).getById(6) }
         statements shouldHaveSize 1
         joined.pets shouldBe pets
+    }
+
+    @Test
+    fun `a repository of the entity selects its projections`() {
+        val owners = orm.repository<OwnerRepository>()
+        val owner = capture { owners.findItemById(6) }
+        statements shouldHaveSize 1
+        owner shouldBe orm.projection(OwnerItem::class).getById(6)
+        owners.findItemById(100) shouldBe null
+        val names = capture { owners.findAllWithNamesByLastName("Davis") }
+        statements shouldHaveSize 2
+        names shouldBe orm.projection(OwnerItem::class).findAllById(listOf(1, 4))
+            .sortedBy { it.firstName }
+            .map { item -> OwnerWithNames(item.id, item.firstName, item.pets.map { PetName(it.name) }) }
     }
 
     @Test

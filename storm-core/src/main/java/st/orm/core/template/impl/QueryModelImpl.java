@@ -33,6 +33,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -1072,6 +1073,14 @@ final class QueryModelImpl implements QueryModel {
                 alias = aliasMapper.findAlias(navigated.tableType(), navigated.path(), INNER).orElse(null);
             }
         }
+        var source = navigated == null ? aliasMapper.findHeldSource(root) : Optional.<Class<? extends Data>>empty();
+        if (source.isPresent()) {
+            // A projection the query selects from the rows of its source.
+            return path.isEmpty() && source.get() == model.type()
+                    ? table.alias()
+                    : aliasMapper.findSourceAlias(source.get(), tableType, path)
+                            .orElseThrow(() -> aliasNotFound(columnName, tableType));
+        }
         boolean isRootTable = root == model.type();
         if (!isRootTable && isRootedAt(model.type(), root)) {
             // A column of a sealed entity is rooted at the subtype declaring its field. In a single-table
@@ -1102,10 +1111,14 @@ final class QueryModelImpl implements QueryModel {
             alias = aliasMapper.findAlias(tableType, null, INNER).orElse(null);
         }
         if (alias == null) {
-            throw new SqlTemplateException("Cannot find alias for column %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
-                    columnName, tableType.getSimpleName(), model.type().getSimpleName()));
+            throw aliasNotFound(columnName, tableType);
         }
         return alias;
+    }
+
+    private SqlTemplateException aliasNotFound(String columnName, Class<? extends Data> tableType) {
+        return new SqlTemplateException("Cannot find alias for column %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                columnName, tableType.getSimpleName(), model.type().getSimpleName()));
     }
 
     /**

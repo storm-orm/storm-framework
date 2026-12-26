@@ -132,18 +132,19 @@ public interface QueryTemplate extends SubqueryTemplate {
     /**
      * Creates a query builder for the specified table and select type.
      *
-     * <p>The select list is rendered from the FROM table, so {@code selectType} may be any record shape over those
-     * columns, such as a wrapper record nesting the from-entity; it need not be a {@code Data} type itself.</p>
+     * <p>The query selects the columns of {@code selectType}, which is the type it selects from or a type it joins, by
+     * a foreign key or by an explicit join. A projection of either, declared with {@code @ProjectionOf}, is selected
+     * in its place. A result of any other shape names its columns in a template.</p>
      *
      * @param fromType the table to select from.
-     * @param selectType the result type of the query.
+     * @param selectType the type to select.
      * @return the query builder.
      * @param <T> the table type to select from.
      * @param <R> the result type.
      */
-    default <T extends Data, R> QueryBuilder<T, R, ?> selectFrom(Class<T> fromType,
-                                                                 Class<R> selectType) {
-        return selectFrom(fromType, selectType, Template.wrap(fromType));
+    default <T extends Data, R extends Data> QueryBuilder<T, R, ?> selectFrom(Class<T> fromType,
+                                                                              Class<R> selectType) {
+        return selectFrom(fromType, selectType, Template.wrap(selectType));
     }
 
     /**

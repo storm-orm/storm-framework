@@ -30,6 +30,7 @@ import st.orm.core.template.impl.Elements.Insert;
 import st.orm.core.template.impl.Elements.Param;
 import st.orm.core.template.impl.Elements.RelationKey;
 import st.orm.core.template.impl.Elements.Select;
+import st.orm.core.template.impl.Elements.SelectedRows;
 import st.orm.core.template.impl.Elements.Set;
 import st.orm.core.template.impl.Elements.Subquery;
 import st.orm.core.template.impl.Elements.Table;
@@ -55,6 +56,7 @@ class ElementRouter {
     private static final ColumnProcessor COLUMN_PROCESSOR = new ColumnProcessor();
     private static final ColumnsProcessor COLUMNS_PROCESSOR = new ColumnsProcessor();
     private static final FetchProcessor FETCH_PROCESSOR = new FetchProcessor();
+    private static final SelectedRowsProcessor SELECTED_ROWS_PROCESSOR = new SelectedRowsProcessor();
     private static final CursorProcessor CURSOR_PROCESSOR = new CursorProcessor();
     private static final SetProcessor SET_PROCESSOR = new SetProcessor();
     private static final WhereProcessor WHERE_PROCESSOR = new WhereProcessor();
@@ -84,6 +86,7 @@ class ElementRouter {
             case Column ignored -> COLUMN_PROCESSOR;
             case Columns ignored -> COLUMNS_PROCESSOR;
             case Fetch ignored -> FETCH_PROCESSOR;
+            case SelectedRows ignored -> SELECTED_ROWS_PROCESSOR;
             case Cursor ignored -> CURSOR_PROCESSOR;
             case DerivedSelect ignored -> DERIVED_SELECT_PROCESSOR;
             case Set ignored -> SET_PROCESSOR;

@@ -425,6 +425,46 @@ final class AliasMapper {
     }
 
     /**
+     * Returns the source of a projection whose rows are read from the table of that source, because the query holds the
+     * source and not the projection.
+     *
+     * @param projection the selected type.
+     * @return the source, or empty when the query holds the type itself, or neither of them.
+     */
+    public Optional<Class<? extends Data>> findHeldSource(Class<? extends Data> projection) {
+        return aliasMap.containsKey(projection)
+                ? empty()
+                : ProjectionSource.find(projection).filter(aliasMap::containsKey);
+    }
+
+    /**
+     * Returns the alias of the table at a path of a projection that is read from the rows of its source. The path leads
+     * to the same table in the source, which can hold it as another type: the entity itself, or a projection of it.
+     *
+     * @param source the source of the projection the path is rooted at.
+     * @param table the type of the table in the projection.
+     * @param path the path from the projection to the table.
+     * @return the alias, or empty when the table is not registered at the path.
+     * @throws SqlTemplateException if the alias is ambiguous.
+     */
+    public Optional<String> findSourceAlias(Class<? extends Data> source,
+                                            Class<? extends Data> table,
+                                            String path) throws SqlTemplateException {
+        if (path.isEmpty()) {
+            return findAlias(source, source, path);
+        }
+        for (var held : aliasMap.keySet()) {
+            if (ProjectionSource.sourceOf(held) == ProjectionSource.sourceOf(table)) {
+                var alias = findAlias(source, held, path);
+                if (alias.isPresent()) {
+                    return alias;
+                }
+            }
+        }
+        return empty();
+    }
+
+    /**
      * Returns the registered path for the specified table at the current nesting level, but only when the table is
      * registered exactly once (after de-duplication on path).
      *

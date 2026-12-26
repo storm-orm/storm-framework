@@ -527,6 +527,13 @@ internal open class ORMTemplateTest(
     }
 
     @Test
+    fun `selectFrom should select a joined type as a repository does`() {
+        val owners = orm.selectFrom<Pet, Owner>().resultList
+        owners.shouldNotBeEmpty()
+        owners shouldBe orm.entity(Pet::class).select(Owner::class).resultList
+    }
+
+    @Test
     fun `subquery with reified table type should match the class form`() {
         val owners = orm.entity(Owner::class)
         val withPets = owners.select().whereExists { subquery<Pet>() }.resultList

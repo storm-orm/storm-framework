@@ -100,13 +100,17 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
     QueryBuilder<P, Long, ID> selectCount();
 
     /**
-     * Creates a new query builder for the custom {@code selectType}.
+     * Creates a new query builder for the specified {@code selectType}.
      *
-     * @param selectType the result type of the query.
-     * @return a new query builder for the custom {@code selectType}.
+     * <p>The query selects the columns of {@code selectType}, which is the type of this repository or a type the query
+     * joins, by a foreign key or by an explicit join. A projection of either, declared with {@code @ProjectionOf}, is
+     * selected in its place. A result of any other shape names its columns in a template.</p>
+     *
+     * @param selectType the type to select.
+     * @return a new query builder for the specified {@code selectType}.
      * @param <R> the result type of the query.
      */
-    <R> QueryBuilder<P, R, ID> select(Class<R> selectType);
+    <R extends Data> QueryBuilder<P, R, ID> select(Class<R> selectType);
 
     /**
      * Creates a new query builder for selecting refs to projections of the type managed by this repository.

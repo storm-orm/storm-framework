@@ -218,7 +218,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      * @return a new query builder for the custom {@code selectType}.
      * @param <R> the result type of the query.
      */
-    public <R> QueryBuilder<E, R, ID> select(Class<R> selectType) {
+    public <R extends Data> QueryBuilder<E, R, ID> select(Class<R> selectType) {
         return select(selectType, wrap(selectType));
     }
     /**
