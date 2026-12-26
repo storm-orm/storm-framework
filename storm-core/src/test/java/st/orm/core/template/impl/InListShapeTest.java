@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.spi.Providers.getSqlDialect;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -47,6 +48,16 @@ import st.orm.core.template.impl.InListShape.Mode;
 class InListShapeTest {
 
     enum Color { RED, GREEN }
+
+    /** An enum whose constant has a body, which makes its class one that is not final. */
+    private enum Shade {
+        DARK {
+            @Override
+            public String toString() {
+                return "dark";
+            }
+        }
+    }
 
     /** A dialect that binds integers as arrays. */
     private static final SqlDialect ARRAYS = new DefaultSqlDialect() {
@@ -97,7 +108,7 @@ class InListShapeTest {
 
     @Test
     void aListBindsAsOneArrayWhereTheDialectBindsOne() {
-        var shape = InListShape.shape(Mode.AUTO, List.of(1, 2, 3), false, ARRAYS);
+        var shape = InListShape.shape(Mode.AUTO, List.of(1, 2, 3), Integer.class, false, ARRAYS);
         assertNotNull(shape.array());
         assertEquals("int4", shape.array().elementType());
         assertEquals(List.of(1, 2, 3), shape.array().elements());
@@ -106,27 +117,37 @@ class InListShapeTest {
 
     @Test
     void aListKeepsItsValuesWhereTheDialectBindsNoArrayAndPadsInThePaddedMode() {
-        assertNull(InListShape.shape(Mode.AUTO, List.of(1, 2, 3), false, NO_ARRAYS).array());
-        assertEquals(List.of(1, 2, 3), InListShape.shape(Mode.AUTO, List.of(1, 2, 3), false, NO_ARRAYS).values());
-        assertEquals(List.of(1, 2, 3, 3), InListShape.shape(Mode.PADDED, List.of(1, 2, 3), false, NO_ARRAYS).values());
+        assertNull(InListShape.shape(Mode.AUTO, List.of(1, 2, 3), Integer.class, false, NO_ARRAYS).array());
+        assertEquals(List.of(1, 2, 3), InListShape.shape(Mode.AUTO, List.of(1, 2, 3), Integer.class, false, NO_ARRAYS).values());
+        assertEquals(List.of(1, 2, 3, 3), InListShape.shape(Mode.PADDED, List.of(1, 2, 3), Integer.class, false, NO_ARRAYS).values());
     }
 
     @Test
     void thePaddedAndExactModesRenderPlaceholdersWhereTheDialectBindsAnArray() {
-        var padded = InListShape.shape(Mode.PADDED, List.of(1, 2, 3), false, ARRAYS);
+        var padded = InListShape.shape(Mode.PADDED, List.of(1, 2, 3), Integer.class, false, ARRAYS);
         assertNull(padded.array());
         assertEquals(List.of(1, 2, 3, 3), padded.values());
-        var exact = InListShape.shape(Mode.EXACT, List.of(1, 2, 3), false, ARRAYS);
+        var exact = InListShape.shape(Mode.EXACT, List.of(1, 2, 3), Integer.class, false, ARRAYS);
         assertNull(exact.array());
         assertEquals(List.of(1, 2, 3), exact.values());
     }
 
     @Test
     void aColumnComparedThroughAFunctionBindsNoArray() {
-        var shape = InListShape.shape(Mode.AUTO, List.of(1, 2, 3), true, ARRAYS);
+        var shape = InListShape.shape(Mode.AUTO, List.of(1, 2, 3), Integer.class, true, ARRAYS);
         assertNull(shape.array());
         assertEquals(List.of(1, 2, 3), shape.values());
-        assertEquals(List.of(1, 2, 3, 3), InListShape.shape(Mode.PADDED, List.of(1, 2, 3), true, ARRAYS).values());
+        assertEquals(List.of(1, 2, 3, 3), InListShape.shape(Mode.PADDED, List.of(1, 2, 3), Integer.class, true, ARRAYS).values());
+    }
+
+    @Test
+    void aListBindsAsAnArrayWhereTheColumnLeavesOneTypeForItsValues() {
+        for (var type : List.of(int.class, Integer.class, BigDecimal.class, Color.class, Shade.class)) {
+            assertNotNull(InListShape.shape(Mode.AUTO, List.of(1, 2, 3), type, false, ARRAYS).array(), type.getName());
+        }
+        for (var type : List.of(Object.class, Number.class, Comparable.class)) {
+            assertNull(InListShape.shape(Mode.AUTO, List.of(1, 2, 3), type, false, ARRAYS).array(), type.getName());
+        }
     }
 
     @Test

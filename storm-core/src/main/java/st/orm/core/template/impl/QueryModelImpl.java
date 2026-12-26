@@ -590,8 +590,10 @@ final class QueryModelImpl implements QueryModel {
                 if (!multiValues.isEmpty()) {
                     multiValues = InListShape.padRows(inListMode, multiValues, multiValues.getFirst().size(),
                             compiler.dialect());
-                } else {
-                    var shape = InListShape.shape(inListMode, values, path != metamodel || !valueFunction.isEmpty(), compiler.dialect());
+                } else if (!values.isEmpty()) {
+                    var shape = InListShape.shape(inListMode, values,
+                            model.getColumns(metamodel).getFirst().persistedType(),
+                            path != metamodel || !valueFunction.isEmpty(), compiler.dialect());
                     if (shape.array() != null) {
                         return compiler.dialect().arrayMembership(column, compiler.mapParameter(shape.array()),
                                 operator == Operator.NOT_IN);
@@ -799,8 +801,9 @@ final class QueryModelImpl implements QueryModel {
             bindMultiValues(operator, multiValues, binder);
             return;
         }
-        if (shaped) {
-            var shape = InListShape.shape(inListMode, singleValues, path != metamodel || valueFunction, template.dialect());
+        if (shaped && !singleValues.isEmpty()) {
+            var shape = InListShape.shape(inListMode, singleValues, values.firstColumn.persistedType(),
+                    path != metamodel || valueFunction, template.dialect());
             if (shape.array() != null) {
                 binder.bindParameter(shape.array());
                 return;
