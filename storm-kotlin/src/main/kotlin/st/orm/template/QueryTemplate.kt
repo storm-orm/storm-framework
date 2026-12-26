@@ -128,7 +128,7 @@ public interface QueryTemplate : SubqueryTemplate {
     public fun <T : Data, R : Data> selectFrom(
         fromType: KClass<T>,
         selectType: KClass<R>,
-    ): QueryBuilder<T, R, *> = selectFrom(fromType, selectType, wrap(selectType))
+    ): QueryBuilder<T, R, *> = selectFrom(fromType, selectType, wrap(selectType.java))
 
     /**
      * Creates a query builder for the specified table and select type using the given `template`.

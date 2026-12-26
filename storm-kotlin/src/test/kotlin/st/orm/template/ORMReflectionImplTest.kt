@@ -6,6 +6,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.Job
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
@@ -561,6 +562,16 @@ internal open class ORMReflectionImplTest(
         val proxy = proxy(ScanTestChild::class.java)
         val method = ScanTestChild::class.java.getMethod("value")
         reflection.execute(proxy, method) shouldBe "child"
+    }
+
+    @Test
+    fun `execute should invoke the default method of an interface in a package that is exported and not open`() {
+        // The coroutines module exports the package of Job and does not open it.
+        Job::class.java.module.isOpen(Job::class.java.packageName, ORMReflectionImpl::class.java.module).shouldBeFalse()
+        val job = proxy(Job::class.java)
+        val other = proxy(Job::class.java)
+        val method = Job::class.java.getMethod("plus", Job::class.java)
+        (reflection.execute(job, method, other) === other).shouldBeTrue()
     }
 
     @Test
