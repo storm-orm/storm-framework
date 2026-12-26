@@ -117,23 +117,23 @@ function buildBody(version) {
     K('interface ') + T('FolderRepository') + P(' : ') + T('EntityRepository') + P('<') + T('Folder') + P(', ') + T('Int') + P('>');
 
   const folders =
-    C('// FolderWithBookmarks.kt: the response of GET /folders\n') +
+    C('// FolderView.kt: the response of GET /folders\n') +
     A('@ProjectionOf') + P('(') + T('Folder') + P('::') + K('class') + P(')\n') +
-    K('data class ') + T('FolderWithBookmarks') + P('(\n') +
+    K('data class ') + T('FolderView') + P('(\n') +
     P('    ') + A('@PK') + P(' ') + K('val ') + P('id: ') + T('Int') + P(',\n') +
     P('    ') + K('val ') + P('name: ') + T('String') + P(',\n') +
-    P('    ') + K('val ') + P('bookmarks: ') + T('List') + P('<') + T('BookmarkLink') + P('>,\n') +
+    P('    ') + K('val ') + P('bookmarks: ') + T('List') + P('<') + T('BookmarkView') + P('>,\n') +
     P(') : ') + T('Projection') + P('<') + T('Int') + P('>\n\n') +
     A('@ProjectionOf') + P('(') + T('Bookmark') + P('::') + K('class') + P(')\n') +
-    K('data class ') + T('BookmarkLink') + P('(') + K('val ') + P('title: ') + T('String') + P(', ') + K('val ') + P('url: ') + T('String') + P(') : ') + T('Data');
+    K('data class ') + T('BookmarkView') + P('(') + A('@PK') + P(' ') + K('val ') + P('id: ') + T('Int') + P(', ') + K('val ') + P('title: ') + T('String') + P(', ') + K('val ') + P('url: ') + T('String') + P(') : ') + T('Projection') + P('<') + T('Int') + P('>');
   const foldersSql =
     QC('-- one statement for the folders, one for the bookmarks of all of them\n') +
-    QK('SELECT') + ' fwb.id, fwb.name\n' +
-    QK('FROM') + ' folder fwb\n\n' +
-    QK('SELECT') + ' bl.title, bl.url, bl.folder_id\n' +
-    QK('FROM') + ' bookmark bl\n' +
-    QK('WHERE') + ' bl.folder_id ' + QK('IN') + ' (' + QQ('?') + ', ' + QQ('?') + ')\n' +
-    QK('ORDER BY') + ' bl.id';
+    QK('SELECT') + ' fv.id, fv.name\n' +
+    QK('FROM') + ' folder fv\n\n' +
+    QK('SELECT') + ' bv.id, bv.title, bv.url, bv.folder_id\n' +
+    QK('FROM') + ' bookmark bv\n' +
+    QK('WHERE') + ' bv.folder_id ' + QK('IN') + ' (' + QQ('?') + ', ' + QQ('?') + ')\n' +
+    QK('ORDER BY') + ' bv.id';
 
   const app =
     C('// Application.kt\n') +
@@ -165,7 +165,7 @@ function buildBody(version) {
     P('        call.') + F('respond') + P('(bookmark ?: ') + T('HttpStatusCode') + P('.NotFound)\n') +
     P('    }\n\n') +
     P('    ') + F('get') + P('(') + S('"/folders"') + P(') {\n') +
-    P('        call.') + F('respond') + P('(') + F('projection') + P('(') + T('FolderWithBookmarks') + P('::') + K('class') + P(').') + F('findAll') + P('())\n') +
+    P('        call.') + F('respond') + P('(') + F('projection') + P('(') + T('FolderView') + P('::') + K('class') + P(').') + F('findAll') + P('())\n') +
     P('    }\n\n') +
     P('    ') + F('post') + P('(') + S('"/bookmarks"') + P(') {\n') +
     P('        ') + K('val ') + P('body = call.') + F('receive') + P('<') + T('NewBookmark') + P('>()\n') +
@@ -204,7 +204,7 @@ function buildBody(version) {
     P('curl -s localhost:8080/bookmarks\n\n') +
     C('# or the folders, each with a list of its bookmarks\n') +
     P('curl -s localhost:8080/folders\n') +
-    C('# [{"id":1,"name":"Reading","bookmarks":[{"title":"Storm","url":"https://orm.st"}]},\n#  {"id":2,"name":"Recipes","bookmarks":[]}]');
+    C('# [{"id":1,"name":"Reading","bookmarks":[{"id":1,"title":"Storm","url":"https://orm.st"}]},\n#  {"id":2,"name":"Recipes","bookmarks":[]}]');
 
   const test =
     C('// BookmarkRoutesTest.kt\n') +
@@ -268,8 +268,8 @@ ${navHtml('tutorials')}
   <p>An interface that extends <code>EntityRepository</code> inherits the CRUD methods. Add your own queries as default methods; <code>Bookmark_</code> is the generated metamodel, so a misspelled field fails to compile. <code>FolderRepository</code> declares nothing of its own.</p>
   ${editor({file: 'Repositories.kt', tag: 'Kotlin', code: repo, copy: true})}
 
-  <p>The API also lists the folders, each with its bookmarks. A <code>Folder</code> holds no collection; the response declares it. <code>@ProjectionOf</code> takes the table and the columns from the entity, and the list is connected by the <code>@FK</code> that <code>Bookmark</code> already has:</p>
-  ${editor({file: 'FolderWithBookmarks.kt', tag: 'Kotlin', code: folders, sql: foldersSql, copy: true})}
+  <p>The API also lists the folders, each with its bookmarks. A <code>Folder</code> holds no collection; <code>FolderView</code>, the view of a folder, declares it. <code>@ProjectionOf</code> takes the table and the columns from the entity, and the list is connected by the <code>@FK</code> that <code>Bookmark</code> already has:</p>
+  ${editor({file: 'FolderView.kt', tag: 'Kotlin', code: folders, sql: foldersSql, copy: true})}
   <p>A <a class="tlink" href="/docs/projections">projection</a> is read-only and complete when the call returns. A folder without bookmarks has an empty list, and the number of statements does not grow with the number of folders.</p>
 
   <h2><span class="hno">6</span>Wire up the application</h2>

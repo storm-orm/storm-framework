@@ -68,14 +68,19 @@ This is the default. Where the developer says otherwise, or the code they own al
   - From an id where it enters the program (a path variable, a request field, a message): `refById<City>(id)` in Kotlin (`import st.orm.template.refById`), `Ref.of(City.class, id)` in Java.
 - **Hand the `Ref` to Storm as is.** Repositories and queries take refs directly (`findByRef`, `getByRef`, `findAllByRef`, a foreign key field compared to a `Ref`), so never unwrap one into an id to query. Take a typed id with `entityId()` where an id must leave the program. How DTOs and other transfer types carry a reference is the developer's choice.
 
-### One Entity per Table, Projections for Performance or Customization
+### One Entity per Table, One View for Its Lists
 
 This is the default. Where the developer says otherwise, follow that.
 
 - **One type per table.** A second entity, or a partial entity over some columns, for a table that already has one is discouraged, for reads and for writes. Add one only for a good reason, and state it. Writing a few columns is not one: the update builder does that through the table's own entity. One type per table keeps the model small: queries, repositories, `Ref`s and tests all work with the same type, and the table has one mapping to keep in step with its schema.
 - **Read with the entity the table already has**, even where a screen or endpoint uses only a few of its columns. Every entity is checked against the design budget (10 joins and 96 columns beyond its own by default, configurable by the application, reported as design advice), so its read is already bounded.
-- **Create a summary projection only when performance counts or customization is required.** A projection names its entity with `@ProjectionOf` and takes its mapping from it, but it is a second type for the table, so it needs a reason.
-  - Customization: a read that needs a shape the entity cannot give, such as a foreign key inlined that the entity holds as a `Ref`, a column mapped through another converter, or a parent with a list of its children.
+- **Add at most one view per entity, for the lists that belong to it.** An entity holds no lists. Where reads need them, as an order with its lines or an owner with the pets, declare one projection with `@ProjectionOf` next to the entity, name it `<Entity>View` (`OrderView`, `OwnerView`), and use it in every read that needs those children.
+  - Build views from each other: `OwnerView` holds a `List<PetView>`, and a read of one pet uses the same `PetView`. An element can also be the entity itself, which saves the class.
+  - A list belongs in the view when almost every reader of the view needs it and it stays short, because it is read wherever the view is read. A long list, or one that few reads need, goes in a variation or in a query for the children.
+- **Create any other projection only when performance counts or customization is required.** It takes its mapping from the entity, but it is one more type for the table, so it needs a reason. Never add one per screen or endpoint.
+  - First look whether an existing class serves. A query can filter and sort by columns a projection leaves out, a property or method of the class can sort or filter a list, and `fetch` on the query resolves a `Ref`.
+  - Name it after what it adds, `CityWithUsers` or `PetWithOwner`, or `OwnerSummary` for fewer columns. Declare it next to the entity when more than one query can use it, and next to the query when it is made for that query alone.
+  - Customization: a read that needs a shape neither the entity nor the view gives, such as a foreign key inlined that the entity holds as a `Ref`, or a column mapped through another converter.
   - Performance: evidence the entity's width is the cost. That is `wide-entity-read` advice under a slow statement, a performance log summary showing a read that maps many columns for a call that uses few, a hot path or a large result set the user names, or the user asking.
   - Before adding one, consider a `Ref` on the branch the read does not need, which narrows every read of the entity at once.
 - **Write a subset of columns through the same entity.** Neither case needs a partial entity.

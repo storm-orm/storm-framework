@@ -193,7 +193,7 @@ Each rule has one home. Product rules go on the request type, invariants in the 
 | Use case | Type | Example |
 |----------|------|---------|
 | Rows that you write, and read as the table has them | `Entity<ID>` | `User`, `Order` |
-| Rows that you only read, in the shape a screen needs: fewer columns, other relationships, lists of children | `Projection<ID>` | `OrderSummary`, `UserWithOrders` |
+| Rows that you only read, in a shape the entity does not have: lists of children, other relationships, fewer columns | `Projection<ID>` | `OrderView`, `UserWithOrders` |
 | A type for one query, or the element of a list, for which Storm writes the columns and joins | `Data` | `OrderLine` |
 | The result of SQL that you write yourself | Plain data class or record | A count per city, a CTE |
 
@@ -450,15 +450,15 @@ To read parents together with their children, declare a projection with a list. 
 
 ```kotlin
 @ProjectionOf(User::class)
-data class UserWithOrders(@PK val id: Int, val name: String, val orders: List<OrderSummary>) : Projection<Int>
+data class UserWithOrders(@PK val id: Int, val name: String, val orders: List<OrderView>) : Projection<Int>
 
 @ProjectionOf(Order::class)
-data class OrderSummary(@PK val id: Int, val status: String) : Projection<Int>
+data class OrderView(@PK val id: Int, val status: String) : Projection<Int>
 
 val users = orm.projection(UserWithOrders::class).findAll()
 ```
 
-See [Projection with Lists](projections.md#projection-with-lists).
+See [Projection with Lists](projections.md#projection-with-lists), and [One View per Entity](projections.md#one-view-per-entity) for keeping the number of classes small.
 
 ### Why doesn't Storm support lazy loading?
 

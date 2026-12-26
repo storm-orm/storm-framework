@@ -63,7 +63,7 @@ public record LineItem(
 
 ### Reading a Projection with a List
 
-Declare the shape to read as projections of the entities. The foreign key from `LineItem` to `Order` connects the two:
+Declare an order with its lines as the [view](projections.md#one-view-per-entity) of the order, and use it for every read that shows an order. The foreign key from `LineItem` to `Order` connects the two:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

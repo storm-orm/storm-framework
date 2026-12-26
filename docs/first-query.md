@@ -209,11 +209,14 @@ A `User` holds its `City`, and a query for users brings the cities along. In the
 data class CityWithUsers(
     @PK val id: Int,
     val name: String,
-    val users: List<UserName>
+    val users: List<UserView>
 ) : Projection<Int>
 
 @ProjectionOf(User::class)
-data class UserName(val name: String) : Data
+data class UserView(
+    @PK val id: Int,
+    val name: String
+) : Projection<Int>
 
 val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 ```
@@ -225,11 +228,11 @@ val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 @ProjectionOf(City.class)
 record CityWithUsers(@PK Integer id,
                      String name,
-                     List<UserName> users
+                     List<UserView> users
 ) implements Projection<Integer> {}
 
 @ProjectionOf(User.class)
-record UserName(String name) implements Data {}
+record UserView(@PK Integer id, String name) implements Projection<Integer> {}
 
 List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 ```
@@ -237,7 +240,7 @@ List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 </TabItem>
 </Tabs>
 
-A projection takes its mapping from the entity it names, and is read-only. Every city is part of the result, also the ones without users, and the users of all cities are read by one statement. See [Projections](projections.md) for lists over more levels, and for the other shapes a projection can read.
+A projection takes its mapping from the entity it names, and is read-only. Every city is part of the result, also the ones without users, and the users of all cities are read by one statement. `UserView` is a class to use wherever users are shown, see [One View per Entity](projections.md#one-view-per-entity). See [Projections](projections.md) for lists over more levels, and for the other shapes a projection can read.
 
 ## Streaming
 

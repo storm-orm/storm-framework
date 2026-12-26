@@ -365,12 +365,12 @@ val pets = orm.findAll(Pet_.owner eq owner)
 Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`:
 ```kotlin
 @ProjectionOf(Owner::class)
-data class OwnerWithPets(@PK val id: Int, val firstName: String, val pets: List<PetName>) : Projection<Int>
+data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
 
 @ProjectionOf(Pet::class)
-data class PetName(val name: String) : Data
+data class PetView(@PK val id: Int, val name: String) : Projection<Int>
 
-val owners = orm.projection(OwnerWithPets::class).findAll()
+val owners = orm.projection(OwnerView::class).findAll()
 ```
 
 Without child collections on entities there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.

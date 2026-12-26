@@ -181,19 +181,19 @@ A [projection with a list](projections.md#projection-with-lists) serializes as a
 ```kotlin
 @Serializable
 @ProjectionOf(Owner::class)
-data class OwnerWithPets(
+data class OwnerView(
     @PK val id: Int,
     val firstName: String,
-    val pets: List<PetName>,
+    val pets: List<PetView>,
 ) : Projection<Int>
 
 @Serializable
 @ProjectionOf(Pet::class)
-data class PetName(val name: String) : Data
+data class PetView(@PK val id: Int, val name: String) : Projection<Int>
 
-val owner = orm.projection(OwnerWithPets::class).getById(3)
+val owner = orm.projection(OwnerView::class).getById(3)
 val json = Json.encodeToString(owner)
-// {"id":3,"firstName":"Eduardo","pets":[{"name":"Rosy"},{"name":"Jewel"}]}
+// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
 ```
 
 </TabItem>
@@ -201,17 +201,17 @@ val json = Json.encodeToString(owner)
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerWithPets(@PK Integer id,
-                     String firstName,
-                     List<PetName> pets
+record OwnerView(@PK Integer id,
+                 String firstName,
+                 List<PetView> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetName(String name) implements Data {}
+record PetView(@PK Integer id, String name) implements Projection<Integer> {}
 
-OwnerWithPets owner = orm.projection(OwnerWithPets.class).getById(3);
+OwnerView owner = orm.projection(OwnerView.class).getById(3);
 String json = mapper.writeValueAsString(owner);
-// {"id":3,"firstName":"Eduardo","pets":[{"name":"Rosy"},{"name":"Jewel"}]}
+// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
 ```
 
 </TabItem>

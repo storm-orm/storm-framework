@@ -41,13 +41,13 @@ package st.orm;
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerName(@PK Integer id, String firstName) implements Projection<Integer> {}
+ * record OwnerView(@PK Integer id, String firstName, List<Pet> pets) implements Projection<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerName(@PK val id: Int, val firstName: String) : Projection<Int>
+ * data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<Pet>) : Projection<Int>
  * }</pre>
  *
  * <p>Then, you can use a projection in a query like this:

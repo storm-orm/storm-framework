@@ -185,11 +185,14 @@ Declare the shape of the read as projections of the entities, with a `List` for 
 data class CityWithUsers(
     @PK val id: Int,
     val name: String,
-    val users: List<UserName>
+    val users: List<UserView>
 ) : Projection<Int>
 
 @ProjectionOf(User::class)
-data class UserName(val name: String) : Data
+data class UserView(
+    @PK val id: Int,
+    val name: String
+) : Projection<Int>
 
 val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 ```
@@ -201,11 +204,11 @@ val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 @ProjectionOf(City.class)
 record CityWithUsers(@PK Integer id,
                      String name,
-                     List<UserName> users
+                     List<UserView> users
 ) implements Projection<Integer> {}
 
 @ProjectionOf(User.class)
-record UserName(String name) implements Data {}
+record UserView(@PK Integer id, String name) implements Projection<Integer> {}
 
 List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 ```
@@ -213,7 +216,7 @@ List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 </TabItem>
 </Tabs>
 
-A city without users is part of the result, with an empty list. The users of all cities are read by one statement, so there is no N+1. See [Projection with Lists](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
+A city without users is part of the result, with an empty list. The users of all cities are read by one statement, so there is no N+1. `UserView` can serve every other read of a user as well: [one view per entity](projections.md#one-view-per-entity) says when a class is worth adding, and how to name it. See [Projection with Lists](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
 
 ### Children Grouped by Their Parent
 

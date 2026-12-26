@@ -448,8 +448,8 @@ If the total is needed but changes slowly, count it once, keep it, and pass it i
 ## A Joined List in a Slow Read {#joined-list}
 
 ```text
-the statement joins OwnerWithPets.pets, so each row it returns repeats the columns of the rows that hold the list, and to join the lists of many rows the database can read the joined table in full.
-fix: if the statement reads many rows, remove @Joined from OwnerWithPets.pets, so each list is read by a statement of its own.
+the statement joins OwnerView.pets, so each row it returns repeats the columns of the rows that hold the list, and to join the lists of many rows the database can read the joined table in full.
+fix: if the statement reads many rows, remove @Joined from OwnerView.pets, so each list is read by a statement of its own.
 ```
 
 **What it means.** `@Joined` reads a list of a projection in the statement that reads its parents. That saves a round trip, which pays off for one owner or a page of them. For many owners it costs more than it saves: every pet repeats the columns of its owner, and the database can decide to read the whole table of pets rather than look up the pets of each owner by index.
@@ -461,7 +461,7 @@ fix: if the statement reads many rows, remove @Joined from OwnerWithPets.pets, s
 
 ```kotlin
 @ProjectionOf(Owner::class)
-data class OwnerWithPets(@PK val id: Int, val firstName: String, val pets: List<PetName>) : Projection<Int>
+data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
 ```
 
 </TabItem>
@@ -469,7 +469,7 @@ data class OwnerWithPets(@PK val id: Int, val firstName: String, val pets: List<
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerWithPets(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
+record OwnerView(@PK Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
 ```
 
 </TabItem>

@@ -32,13 +32,13 @@ import java.lang.annotation.Target;
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerName(@PK Integer id, String firstName) implements Projection<Integer> {}
+ * record OwnerSummary(@PK Integer id, String firstName, String lastName) implements Projection<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerName(@PK val id: Int, val firstName: String) : Projection<Int>
+ * data class OwnerSummary(@PK val id: Int, val firstName: String, val lastName: String) : Projection<Int>
  * }</pre>
  *
  * <p>The annotated type implements {@link Projection}, which has a repository and names the type of the primary key, or
@@ -57,24 +57,27 @@ import java.lang.annotation.Target;
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerWithPets(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
+ * record OwnerView(@PK Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
  *
  * @ProjectionOf(Pet.class)
- * record PetName(String name) implements Data {}
+ * record PetView(@PK Integer id, String name) implements Projection<Integer> {}
  *
- * List<OwnerWithPets> owners = orm.projection(OwnerWithPets.class).findAll();
+ * List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerWithPets(@PK val id: Int, val firstName: String, val pets: List<PetName>) : Projection<Int>
+ * data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
  *
  * @ProjectionOf(Pet::class)
- * data class PetName(val name: String) : Data
+ * data class PetView(@PK val id: Int, val name: String) : Projection<Int>
  *
- * val owners = orm.projection(OwnerWithPets::class).findAll()
+ * val owners = orm.projection(OwnerView::class).findAll()
  * }</pre>
+ *
+ * <p>One such view per entity, next to the entity, serves every read that needs the children. The lists that few reads
+ * need go in a projection of their own, such as {@code CityWithOwners}.</p>
  *
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
  * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each

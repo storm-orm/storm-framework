@@ -57,28 +57,27 @@ Repository/entity methods fall into two categories.
 
 Terminal operations: `.resultList`, `.singleResult`, `.optionalResult`, `.resultFlow`, `.resultStream`, `.windows(size)`, `.resultCount`, `.exists()`, `.resultGroupedBy(path)`, `.resultGroupedByRef(path)`, `.page()`, `.scroll()`, `.executeUpdate()`
 
-**Load parents with their children (one-to-many) as a projection with `@ProjectionOf` and a `List`.** Parents without children are part of the result, the parents can be paged, and a child can have a list of its own:
+**Load parents with their children (one-to-many) as a view: a projection with `@ProjectionOf` and a `List`.** Parents without children are part of the result, the parents can be paged, and a child can have a list of its own:
 ```kotlin
-@ProjectionOf(City::class)
-data class CityWithUsers(@PK val id: Int, val name: String, val users: List<UserName>) : Projection<Int>
+@ProjectionOf(Owner::class)
+data class OwnerView(@PK val id: Int, val lastName: String, val pets: List<PetView>) : Projection<Int>
 
-@ProjectionOf(User::class)
-data class UserName(val name: String) : Data
+@ProjectionOf(Pet::class)
+data class PetView(@PK val id: Int, val name: String) : Projection<Int>
 
-val cities = orm.projection(CityWithUsers::class).page(Pageable.ofSize(20).sortBy(CityWithUsers_.name))
+val owners = orm.projection(OwnerView::class).page(Pageable.ofSize(20).sortBy(OwnerView_.lastName))
 ```
+- Reuse the view the parent already has. There is at most one per entity, `OwnerView` for `Owner`, declared next to the entity, and views are built from each other. A long list, or one that few reads need, goes in a variation named after it, `CityWithOwners`. See **One Entity per Table, One View for Its Lists** in the Storm rules before adding a class.
 - `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
 - The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
 - The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `data class UserRoleView(@FK val role: Role) : Data`.
 - An element is a projection or an entity. Prefer a projection with `@ProjectionOf` that leaves out the parent: an entity that holds its parent inline reads and serializes it again for every child. Use the entity when the children are changed and written back, or when it holds the parent as a `Ref`. Entities do not declare lists themselves. The component is a `List`, not a `MutableList`, `Set` or `Map`.
 - A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
 - A list is complete and ordered by the primary key of its elements. Sort or filter it with a property of the class: `val newestFirst get() = visits.sortedByDescending { it.visitDate }`. For the first few of many children, or a condition that changes per call, query the children. For a few per parent over many parents, make a `Projection` with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the source of the elements.
-- Declare a projection next to its entity when more than one query can use it, and next to the query when it is made for that query alone.
-- Name a projection after what it holds and give each read its own, `CityView` for columns and `CityWithUsers` for the list: a list is read wherever its projection is read.
 - `resultFlow` and `resultStream` are refused; use `resultList`, `page`, `slice` or `windows`.
-- A list has no metamodel path. Filter parents by their children with a semi-join: `.semiJoin<User>().on<CityWithUsers>()` and conditions on `User_`.
-- A query can filter and sort by columns the projection leaves out: `orm.projection(CityWithUsers::class).select { where(City_.population greater 100000) }`, or `widen()` on a chained `select()`. Do not add a component for a column that only a condition needs.
-- Each list is read by one statement for all parents. `@Joined val users: List<UserName>` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
+- A list has no metamodel path. Filter parents by their children with a semi-join: `.semiJoin<Pet>().on<OwnerView>()` and conditions on `Pet_`.
+- A query can filter and sort by columns the projection leaves out: `orm.projection(OwnerView::class).select { where(Owner_.telephone.isNotNull()) }`, or `widen()` on a chained `select()`. Do not add a component for a column that only a condition needs.
+- Each list is read by one statement for all parents. `@Joined val pets: List<PetView>` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
 
 **Group the children you query with `resultGroupedBy(path)`.** It groups the results by a related record, typically the parent entity of a foreign key, into an unmodifiable, insertion-ordered `Map<Parent, List<T>>`. Use it for children that a condition selects, or that are needed as entities. A parent without a matching child is not in the map.
 - The same select runs (single query, no SQL change); the grouping happens during hydration.
@@ -1057,7 +1056,7 @@ select(UserSummary::class)
 - **Joined entity types**, e.g., `select(City::class)` from a `User` query that joins `City`.
 - **Custom SELECT with template**, e.g., `select(Summary::class) { template }` with a custom SQL select clause that maps to the result type's fields.
 
-It does **not** work for selecting a column subset of the root entity: a `UserSummary` with only `id` and `name` from `User` fails with "Cannot find alias for column." Read the entity itself. Where the column subset matters for performance or the read needs a shape the entity cannot give, use a `Projection<T>` with `ProjectionRepository` (see **One Entity per Table, Projections for Performance or Customization** in the Storm rules).
+It does **not** work for selecting a column subset of the root entity: a `UserSummary` with only `id` and `name` from `User` fails with "Cannot find alias for column." Read the entity itself. Where the column subset matters for performance or the read needs a shape the entity cannot give, use a `Projection<T>` with `ProjectionRepository` (see **One Entity per Table, One View for Its Lists** in the Storm rules).
 
 **Cross-entity pitfall: put the query on the target entity's repository.** Selecting a different entity type from the wrong root repository can fail with "Cannot find alias for column" when both entities have columns with the same name (e.g., `id`).
 

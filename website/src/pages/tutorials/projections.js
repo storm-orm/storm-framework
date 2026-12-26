@@ -80,44 +80,44 @@ const SQL_STORM_QUERY = [
 
 const CODE_STORM_NESTED = [
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('PetView'), P('(\n'),
+  K('data class '), T('PetWithOwner'), P('(\n'),
   P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), A('@FK'), P(' '), K('val '), P('owner: '), T('OwnerSummary'), P(',   '), C('// a projection inside a projection\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   C('// The predicate follows the path into the nested projection\n'),
-  K('val '), P('smithsPets = orm.'), F('projection'), P('('), T('PetView'), P('::'), K('class'), P(')\n'),
-  P('    .'), F('findAll'), P('('), T('PetView_'), P('.owner.lastName '), K('eq'), P(' '), S('"Smith"'), P(')'),
+  K('val '), P('smithsPets = orm.'), F('projection'), P('('), T('PetWithOwner'), P('::'), K('class'), P(')\n'),
+  P('    .'), F('findAll'), P('('), T('PetWithOwner_'), P('.owner.lastName '), K('eq'), P(' '), S('"Smith"'), P(')'),
 ].join('');
 
 const SQL_STORM_NESTED = [
   QC('-- the nested projection is joined into the same statement'), '\n',
-  QK('SELECT'), ' pv.id, pv.name, pv.owner_id, os.first_name, os.last_name\n',
-  QK('FROM'), ' pet pv\n',
-  QK('INNER JOIN'), ' owner os ', QK('ON'), ' pv.owner_id = os.id\n',
+  QK('SELECT'), ' pwo.id, pwo.name, pwo.owner_id, os.first_name, os.last_name\n',
+  QK('FROM'), ' pet pwo\n',
+  QK('INNER JOIN'), ' owner os ', QK('ON'), ' pwo.owner_id = os.id\n',
   QK('WHERE'), ' os.last_name = ', QQ('?'),
 ].join('');
 
 const CODE_STORM_LIST = [
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('OwnerWithPets'), P('(\n'),
+  K('data class '), T('OwnerView'), P('(\n'),
   P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('lastName: '), T('String'), P(',\n'),
-  P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetName'), P('>,\n'),
+  P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('PetName'), P('('), K('val '), P('name: '), T('String'), P(') : '), T('Data'), P('\n\n'),
-  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerWithPets'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
+  K('data class '), T('PetView'), P('('), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
 
 const SQL_STORM_LIST = [
   QC('-- one statement for the owners, one for the pets of all of them'), '\n',
-  QK('SELECT'), ' owp.id, owp.last_name\n',
-  QK('FROM'), ' owner owp\n\n',
-  QK('SELECT'), ' pn.name, pn.owner_id\n',
-  QK('FROM'), ' pet pn\n',
-  QK('WHERE'), ' pn.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
-  QK('ORDER BY'), ' pn.id',
+  QK('SELECT'), ' ov.id, ov.last_name\n',
+  QK('FROM'), ' owner ov\n\n',
+  QK('SELECT'), ' pv.id, pv.name, pv.owner_id\n',
+  QK('FROM'), ' pet pv\n',
+  QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
+  QK('ORDER BY'), ' pv.id',
 ].join('');
 
 const CODE_STORM_PQ = [
@@ -176,13 +176,14 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">04</span>Relationships and lists</h2>
   <p>Each projection chooses how it reads a foreign key: as the whole entity, as a narrower projection, or as a <code>Ref</code> that holds the key alone. Here a pet brings the three columns of <code>OwnerSummary</code>. Storm joins them into the same statement, and a predicate follows the path:</p>
-  ${editor({file: 'PetView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_NESTED, sql: SQL_STORM_NESTED,
-    java: {file: 'PetView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'nested') + '\n\n' + javaSnippet(JAVA, 'nested-query')}})}
+  ${editor({file: 'PetWithOwner.kt', tag: 'Kotlin · Storm', code: CODE_STORM_NESTED, sql: SQL_STORM_NESTED,
+    java: {file: 'PetWithOwner.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'nested') + '\n\n' + javaSnippet(JAVA, 'nested-query')}})}
   <p>Within one query, equal owner rows hydrate into one <code>OwnerSummary</code> instance, so a thousand pets of fifty owners hold fifty owner objects. The <a class="tlink" href="/tutorials/n-plus-one">N+1 tutorial</a> shows the same sharing for entities.</p>
-  <p>A <code>List</code> of projections holds the rows that refer to the projection, connected by the foreign key that <code>Pet</code> declares:</p>
-  ${editor({file: 'OwnerWithPets.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LIST, sql: SQL_STORM_LIST,
-    java: {file: 'OwnerWithPets.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'list') + '\n\n' + javaSnippet(JAVA, 'list-use')}})}
-  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. <code>PetName</code> is only read inside the list, so it needs no key and no repository, and implements <code>Data</code>. The <a class="tlink" href="/tutorials/mapped-collections">tutorial on collections</a> compares this with <code>@OneToMany</code>, and shows a many-to-many list.</p>
+  <p>A <code>List</code> of projections or entities holds the rows that refer to the projection, connected by the foreign key that <code>Pet</code> declares:</p>
+  ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LIST, sql: SQL_STORM_LIST,
+    java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'list') + '\n\n' + javaSnippet(JAVA, 'list-use')}})}
+  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The same <code>PetView</code> serves a page about one pet, and an element can also be the entity itself, <code>List&lt;Pet&gt;</code>. The <a class="tlink" href="/tutorials/mapped-collections">tutorial on collections</a> compares this with <code>@OneToMany</code>, and shows a many-to-many list.</p>
+  <p>A few reusable classes go a long way: the entity for every write and most reads, and at most one view per entity, such as <code>OwnerView</code>, with the lists that nearly every reader needs. Name another projection after what it adds, as in <code>PetWithOwner</code>, and add it only when a read shows the need. See <a class="tlink" href="/docs/projections#one-view-per-entity">One View per Entity</a>.</p>
 
   <h2><span class="hno">05</span>Views and SQL</h2>
   <p>A projection without <code>@ProjectionOf</code> maps a database view by its name:</p>

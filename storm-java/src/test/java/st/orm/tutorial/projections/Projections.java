@@ -7,7 +7,6 @@ import static st.orm.template.Predicates.where;
 import java.time.LocalDate;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
-import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
@@ -54,7 +53,7 @@ record OwnerAddressView(
 
 // snippet: nested
 @ProjectionOf(Pet.class)
-record PetView(
+record PetWithOwner(
     @PK Integer id,
     String name,
     @FK OwnerSummary owner   // a projection inside a projection
@@ -63,14 +62,14 @@ record PetView(
 
 // snippet: list
 @ProjectionOf(Owner.class)
-record OwnerWithPets(
+record OwnerView(
     @PK Integer id,
     String lastName,
-    List<PetName> pets
+    List<PetView> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetName(String name) implements Data {}
+record PetView(@PK Integer id, String name) implements Projection<Integer> {}
 // end
 
 // snippet: projection-query
@@ -103,14 +102,14 @@ class Projections {
     void nested(ORMTemplate orm) {
         // snippet: nested-query
         // The predicate follows the path into the nested projection
-        var smithsPets = orm.projection(PetView.class)
-            .findAll(where(PetView_.owner.lastName, EQUALS, "Smith"));
+        var smithsPets = orm.projection(PetWithOwner.class)
+            .findAll(where(PetWithOwner_.owner.lastName, EQUALS, "Smith"));
         // end
     }
 
     void list(ORMTemplate orm) {
         // snippet: list-use
-        var owners = orm.projection(OwnerWithPets.class).findAll();
+        var owners = orm.projection(OwnerView.class).findAll();
         // end
     }
 
