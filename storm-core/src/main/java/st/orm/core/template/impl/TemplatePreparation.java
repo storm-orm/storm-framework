@@ -109,6 +109,7 @@ import st.orm.core.template.impl.Elements.Select;
 import st.orm.core.template.impl.Elements.SelectedRows;
 import st.orm.core.template.impl.Elements.Source;
 import st.orm.core.template.impl.Elements.Subquery;
+import st.orm.core.template.impl.Elements.SubtypeRows;
 import st.orm.core.template.impl.Elements.Table;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
@@ -905,7 +906,7 @@ class TemplatePreparation {
                 throw new SqlTemplateException("Cannot select from %1$s: its rows span the tables of the joined inheritance hierarchy %2$s, and a subtype reads its base table's columns only through the sealed type. Select %2$s and dispatch on %1$s."
                         .formatted(table.getSimpleName(), joinedParent.get().getSimpleName()));
             }
-            applySubtypeDiscriminator(table, mutableElements);
+            applySubtypeDiscriminator(rowType(table, mutableElements, queryTables), mutableElements);
             String path = "";
             String alias;
             if (from.alias().isEmpty()) {
@@ -930,28 +931,65 @@ class TemplatePreparation {
     }
 
     /**
-     * Marks the condition of a statement on a subtype of a single-table hierarchy with the discriminator, which
-     * selects the subtype's rows among the other subtypes' in the shared table. A statement without a condition has
-     * nowhere to carry it and is refused: the query builder and the repositories always supply one.
+     * Returns the type of the rows a query reads from its own table: the type of the table, or the subtype the query
+     * selects from the table of a single-table hierarchy.
      *
-     * @param table the statement's table.
-     * @param mutableElements the mutable element list, whose first WHERE element receives the discriminator.
-     * @throws SqlTemplateException if the table is a single-table subtype and the statement has no WHERE element.
+     * @param table the query's own table.
+     * @param elements the elements of the query.
+     * @param queryTables the tables the query holds.
+     * @throws SqlTemplateException if the query selects two subtypes, of which a row is one at most.
      */
-    private static void applySubtypeDiscriminator(Class<? extends Data> table, List<Element> mutableElements)
+    private static Class<? extends Data> rowType(Class<? extends Data> table,
+                                                 List<Element> elements,
+                                                 QueryTables queryTables) throws SqlTemplateException {
+        Class<? extends Data> rowType = table;
+        for (var element : elements) {
+            Class<? extends Data> selected = switch (element) {
+                case Select(var type, var ignore) -> type;
+                case SelectedRows(var type) -> type;
+                default -> null;
+            };
+            if (selected == null || selected == rowType || !queryTables.ownTableHolds(selected)) {
+                continue;
+            }
+            if (rowType != table) {
+                throw new SqlTemplateException("Cannot select both %1$s and %2$s: a row of %3$s is one of them. Select %3$s and dispatch on the subtype."
+                        .formatted(rowType.getSimpleName(), selected.getSimpleName(), table.getSimpleName()));
+            }
+            rowType = selected;
+        }
+        return rowType;
+    }
+
+    /**
+     * Marks the condition of a statement on a subtype of a single-table hierarchy with the discriminator, which
+     * selects the subtype's rows among the other subtypes' in the shared table. A statement with neither a condition
+     * nor an element in its place has nowhere to carry it and is refused: the query builder and the repositories
+     * always supply one.
+     *
+     * @param rowType the type of the rows the statement reads or writes.
+     * @param mutableElements the mutable element list, whose first WHERE element receives the discriminator.
+     * @throws SqlTemplateException if the type is a single-table subtype and the statement has no WHERE element.
+     */
+    private static void applySubtypeDiscriminator(Class<? extends Data> rowType, List<Element> mutableElements)
             throws SqlTemplateException {
-        var parent = findSingleTableSealedParent(table);
+        var parent = findSingleTableSealedParent(rowType);
         if (parent.isEmpty()) {
             return;
         }
         for (ListIterator<Element> it = mutableElements.listIterator(); it.hasNext(); ) {
-            if (it.next() instanceof Where where) {
-                it.set(where.withDiscriminator());
+            Element condition = switch (it.next()) {
+                case Where where -> where.withDiscriminator(rowType);
+                case SubtypeRows ignore -> new SubtypeRows(rowType);
+                default -> null;
+            };
+            if (condition != null) {
+                it.set(condition);
                 return;
             }
         }
         throw new SqlTemplateException("A statement on %1$s, a subtype of the single-table hierarchy %2$s, selects its rows by the discriminator, which its WHERE clause carries. Query %1$s through the query builder or its repository, or pass the condition as a where element."
-                .formatted(table.getSimpleName(), parent.get().getSimpleName()));
+                .formatted(rowType.getSimpleName(), parent.get().getSimpleName()));
     }
 
     /**
@@ -1064,11 +1102,10 @@ class TemplatePreparation {
                                                QueryTables queryTables,
                                                AliasMapper aliasMapper) throws SqlTemplateException {
         var held = queryTables.heldType(selected);
-        if (held == fromTable) {
+        if (held == fromTable || queryTables.ownTableHolds(held)) {
             return false;
         }
-        // A subtype of the query's own table is read from the rows of that table.
-        if (!fromTable.isAssignableFrom(held) && !aliasMapper.isRegistered(held)) {
+        if (!aliasMapper.isRegistered(held)) {
             throw new SqlTemplateException(held == selected
                     ? "Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds."
                             .formatted(selected.getSimpleName(), fromTable.getSimpleName())
@@ -1078,20 +1115,13 @@ class TemplatePreparation {
         boolean replaced = false;
         for (var it = joins.listIterator(); it.hasNext(); ) {
             var join = it.next();
-            if (isJoinOf(join, held) && join.type().isOuter()) {
+            if (join.source().type() == held && join.type().isOuter()) {
                 it.set(new Join(join.source(), join.sourceAlias(), join.target(), join.targetAlias(),
                         DefaultJoinType.INNER, join.autoJoin()));
                 replaced = true;
             }
         }
         return replaced;
-    }
-
-    private static boolean isJoinOf(Join join, Class<? extends Data> table) {
-        return switch (join.source()) {
-            case TableSource(var joined) -> joined == table;
-            case TemplateSource(var ignore, var type) -> type == table;
-        };
     }
 
     /**
@@ -1134,7 +1164,8 @@ class TemplatePreparation {
     ) throws SqlTemplateException {
         var joinedPaths = new ArrayList<JoinedPaths>();
         for (Join join : customJoins) {
-            if (!(join.source() instanceof TableSource(var table)) || isSealedEntity(table)) {
+            var table = join.source().type();
+            if (table == null || isSealedEntity(table)) {
                 continue;
             }
             Set<String> paths = new HashSet<>();

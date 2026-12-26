@@ -573,7 +573,9 @@ dogs.findById(1);                     // empty when row 1 is a cat
 </TabItem>
 </Tabs>
 
-A join onto the subtype matches its rows only: `innerJoin(Dog::class)` adds the discriminator to its ON clause. A SQL template on the subtype carries the discriminator in its WHERE element, so a template whose condition is written out as text, without a `where` element, is refused with a message saying so. Use the query builder or the repository for such a statement.
+The query of the hierarchy can select a subtype as well: `orm.entity(Pet::class).select(Dog::class)` returns the dogs, and its count counts them. A query selects one subtype at most, since a row is of one kind.
+
+A join onto the subtype matches its rows only: `innerJoin(Dog::class)` adds the discriminator to its ON clause. A SQL template that reads a subtype carries the discriminator in its WHERE element, so a template whose condition is written out as text, without a `where` element, is refused with a message saying so. Use the query builder or the repository for such a statement.
 
 ### Foreign Keys to Single-Table Entities
 

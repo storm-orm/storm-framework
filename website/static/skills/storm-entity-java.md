@@ -233,7 +233,7 @@ After generating, remind the user to rebuild for metamodel generation.
 
 **Query the sealed type for every kind, the subtype for one kind:**
 - `orm.entity(Treatment.class)` returns `Checkup` and `Surgery` instances; `Treatment_.pet` and `Treatment_.pet.name` filter through the shared foreign key.
-- `orm.entity(Surgery.class)`, or an `EntityRepository<Surgery, Integer>`, reads and writes the surgeries in the shared table: every statement carries the discriminator, `removeAll` keeps the checkups, and `Surgery_.surgeon` filters by a field only surgeries have. A Joined Table subtype has no repository of its own; query the sealed type and dispatch.
+- `orm.entity(Surgery.class)`, or an `EntityRepository<Surgery, Integer>`, reads and writes the surgeries in the shared table: every statement carries the discriminator, `removeAll` keeps the checkups, and `Surgery_.surgeon` filters by a field only surgeries have. `select(Surgery.class)` in a query of the sealed type returns the surgeries as well. A Joined Table subtype has no repository of its own; query the sealed type and dispatch.
 
 ## Verification
 

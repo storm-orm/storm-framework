@@ -33,6 +33,7 @@ import st.orm.core.template.impl.Elements.Select;
 import st.orm.core.template.impl.Elements.SelectedRows;
 import st.orm.core.template.impl.Elements.Set;
 import st.orm.core.template.impl.Elements.Subquery;
+import st.orm.core.template.impl.Elements.SubtypeRows;
 import st.orm.core.template.impl.Elements.Table;
 import st.orm.core.template.impl.Elements.Unsafe;
 import st.orm.core.template.impl.Elements.Update;
@@ -57,6 +58,7 @@ class ElementRouter {
     private static final ColumnsProcessor COLUMNS_PROCESSOR = new ColumnsProcessor();
     private static final FetchProcessor FETCH_PROCESSOR = new FetchProcessor();
     private static final SelectedRowsProcessor SELECTED_ROWS_PROCESSOR = new SelectedRowsProcessor();
+    private static final SubtypeRowsProcessor SUBTYPE_ROWS_PROCESSOR = new SubtypeRowsProcessor();
     private static final CursorProcessor CURSOR_PROCESSOR = new CursorProcessor();
     private static final SetProcessor SET_PROCESSOR = new SetProcessor();
     private static final WhereProcessor WHERE_PROCESSOR = new WhereProcessor();
@@ -87,6 +89,7 @@ class ElementRouter {
             case Columns ignored -> COLUMNS_PROCESSOR;
             case Fetch ignored -> FETCH_PROCESSOR;
             case SelectedRows ignored -> SELECTED_ROWS_PROCESSOR;
+            case SubtypeRows ignored -> SUBTYPE_ROWS_PROCESSOR;
             case Cursor ignored -> CURSOR_PROCESSOR;
             case DerivedSelect ignored -> DERIVED_SELECT_PROCESSOR;
             case Set ignored -> SET_PROCESSOR;

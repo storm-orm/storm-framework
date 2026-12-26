@@ -242,10 +242,12 @@ public class ResultCountIntegrationTest {
     }
 
     @Test
-    public void testCountOfASubtypeCountsTheRowsOfItsHierarchy() {
+    public void testCountOfASubtypeCountsItsRows() {
         var orm = ORMTemplate.of(dataSource);
-        var cats = orm.entity(Animal.class).select(Cat.class).where(raw("\0.dtype = 'Cat'", Animal.class));
-        assertEquals(cats.getResultList().size(), cats.getResultCount());
+        var cats = orm.entity(Animal.class).select(Cat.class);
+        assertEquals(orm.entity(Cat.class).findAll(), cats.getResultList());
+        assertEquals(2, cats.getResultCount());
+        assertTrue(cats.exists());
     }
 
     @Test

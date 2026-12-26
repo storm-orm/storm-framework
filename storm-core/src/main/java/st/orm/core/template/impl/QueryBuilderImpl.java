@@ -62,6 +62,7 @@ import st.orm.core.template.impl.Elements.PredicateTarget;
 import st.orm.core.template.impl.Elements.RankingExpression;
 import st.orm.core.template.impl.Elements.SearchExpression;
 import st.orm.core.template.impl.Elements.Subquery;
+import st.orm.core.template.impl.Elements.SubtypeRows;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.TemplateExpression;
@@ -503,7 +504,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
             // The placement resolves the searches, since a semi-join takes no part where a search leaves out its columns.
             var whereClause = FilterJoinPlacement.where(queryTemplate, fromType, join, this.where, clauses, subqueriesMayReadTable());
             if (whereClause == null) {
-                return template;
+                return appendSubtypeRows(template);
             }
             // The composed condition is one WHERE element, so a subtype of a single-table hierarchy carries its
             // discriminator in front of it.
@@ -511,26 +512,30 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                     wrap(new Where(new TemplateExpression(whereClause), null)));
         }
         var where = resolveSearches(this.where);
-        if (where.isEmpty() && isSingleTableSubtype()) {
-            // A statement on a subtype of a single-table hierarchy selects the subtype's rows by the discriminator,
-            // which its WHERE clause carries: without a condition, the clause holds the discriminator alone.
-            return TemplateString.combine(template, TemplateString.of("\nWHERE "), wrap(new Where(null, null)));
+        if (where.isEmpty()) {
+            return appendSubtypeRows(template);
         }
-        if (!where.isEmpty()) {
-            if (where.size() == 1) {
-                template = TemplateString.combine(template, TemplateString.of("\nWHERE "), wrap(where.getFirst()));
-            } else {
-                TemplateString whereClause = where.stream()
-                        .map(w -> w.expression() instanceof TemplateExpression(var ignore, var predicate)
-                                && predicate.grouped(true)
-                                ? TemplateString.combine(TemplateString.of("("), wrap(w), TemplateString.of(")"))
-                                : wrap(w))
-                        .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
-                        .orElseThrow();
-                template = TemplateString.combine(template, TemplateString.of("\nWHERE "), whereClause);
-            }
+        if (where.size() == 1) {
+            return TemplateString.combine(template, TemplateString.of("\nWHERE "), wrap(where.getFirst()));
         }
-        return template;
+        TemplateString whereClause = where.stream()
+                .map(w -> w.expression() instanceof TemplateExpression(var ignore, var predicate)
+                        && predicate.grouped(true)
+                        ? TemplateString.combine(TemplateString.of("("), wrap(w), TemplateString.of(")"))
+                        : wrap(w))
+                .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
+                .orElseThrow();
+        return TemplateString.combine(template, TemplateString.of("\nWHERE "), whereClause);
+    }
+
+    /**
+     * Appends what takes the place of the WHERE clause in a statement without a condition. In the table of a
+     * single-table hierarchy the clause may still have to select the rows of the subtype the statement reads.
+     */
+    private TemplateString appendSubtypeRows(TemplateString template) {
+        return isSingleTableSubtype() || RecordReflection.isSingleTableEntity(fromType)
+                ? TemplateString.combine(template, wrap(new SubtypeRows()))
+                : template;
     }
 
     /**

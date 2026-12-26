@@ -63,10 +63,7 @@ final class FromProcessor implements ElementProcessor<From> {
      * @throws SqlTemplateException if compilation fails.
      */
     public CompiledElement compile(From from, TemplateCompiler compiler) throws SqlTemplateException {
-        var type = switch (from.source()) {
-            case TableSource source -> source.table();
-            case TemplateSource source -> source.type();
-        };
+        var type = from.source().type();
         if (type != null) {
             // Observability fallback for statements without a select list, such as count queries; a preceding
             // select element takes precedence because the first recorded data type wins.

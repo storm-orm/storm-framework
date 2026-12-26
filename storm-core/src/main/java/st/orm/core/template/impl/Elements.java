@@ -330,28 +330,49 @@ public final class Elements {
     }
 
     /**
+     * Takes the place of the WHERE clause in a statement without a condition on the table of a single-table hierarchy.
+     *
+     * <p>The table holds the rows of every subtype. The clause selects the rows of the subtype the statement reads, by
+     * the discriminator, and renders nothing when the statement reads the rows of them all. Which of the two it is
+     * depends on what the statement selects, so it is decided where the statement as a whole is known.</p>
+     *
+     * @param subtype the subtype the statement reads, or {@code null} for the rows of every subtype.
+     * @since 1.18
+     */
+    public record SubtypeRows(@Nullable Class<? extends Data> subtype) implements Element {
+        public SubtypeRows() {
+            this(null);
+        }
+    }
+
+    /**
      * Renders a WHERE condition from the expression, or from {@code bindVars} placeholders for batch execution.
      *
      * <p>{@code bindVarsKey} compiles the bind-vars condition for a specific key, so a raw key value can supply
      * every column; query plans use this to bind key lookups without a full record.</p>
+     *
+     * @param subtype the subtype of a single-table hierarchy whose rows the condition is tested on, or {@code null} for
+     *                the rows of the whole table.
      */
     public record Where(@Nullable Expression expression, @Nullable BindVars bindVars,
-                        @Nullable Metamodel<?, ?> bindVarsKey, boolean discriminator) implements Element {
+                        @Nullable Metamodel<?, ?> bindVarsKey, @Nullable Class<? extends Data> subtype) implements Element {
         public Where(@Nullable Expression expression, @Nullable BindVars bindVars) {
             this(expression, bindVars, null);
         }
         public Where(@Nullable Expression expression, @Nullable BindVars bindVars,
                      @Nullable Metamodel<?, ?> bindVarsKey) {
-            this(expression, bindVars, bindVarsKey, false);
+            this(expression, bindVars, bindVarsKey, null);
         }
 
         /**
-         * Returns this condition carrying the discriminator of the statement's table, a subtype of a single-table
-         * hierarchy: the rendered WHERE clause selects the subtype's rows before it tests the condition. A condition
-         * without expression and bind variables renders the discriminator alone.
+         * Returns this condition carrying the discriminator of a subtype of a single-table hierarchy: the rendered
+         * WHERE clause selects the subtype's rows before it tests the condition. A condition without expression and bind
+         * variables renders the discriminator alone.
+         *
+         * @param subtype the subtype whose rows the statement reads or writes.
          */
-        public Where withDiscriminator() {
-            return new Where(expression, bindVars, bindVarsKey, true);
+        public Where withDiscriminator(Class<? extends Data> subtype) {
+            return new Where(expression, bindVars, bindVarsKey, subtype);
         }
     }
 
@@ -369,8 +390,17 @@ public final class Elements {
     }
 
     /** What a FROM clause or join reads from: a mapped table, or a template such as a subquery. */
-    public sealed interface Source {}
-    public record TableSource(Class<? extends Data> table) implements Source {}
+    public sealed interface Source {
+
+        /** The type whose rows the source holds, or {@code null} for a template that stands for no type. */
+        @Nullable Class<? extends Data> type();
+    }
+    public record TableSource(Class<? extends Data> table) implements Source {
+        @Override
+        public Class<? extends Data> type() {
+            return table;
+        }
+    }
 
     /**
      * @param template the template to read from.

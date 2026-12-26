@@ -17,6 +17,7 @@ package st.orm.core.template.impl;
 
 import static java.util.List.copyOf;
 import static st.orm.core.spi.Providers.getORMConverter;
+import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
@@ -39,8 +40,6 @@ import st.orm.SqlTemplateException;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Table;
-import st.orm.core.template.impl.Elements.TableSource;
-import st.orm.core.template.impl.Elements.TemplateSource;
 import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
 
@@ -82,12 +81,9 @@ final class QueryTables {
         Set<Class<? extends Data>> named = new HashSet<>();
         for (Element element : elements) {
             switch (element) {
-                case From from -> root = switch (from.source()) {
-                    case TableSource(var table) -> table;
-                    case TemplateSource(var ignore, var type) -> type;
-                };
+                case From from -> root = from.source().type();
                 case Table(var table, var ignore) -> named.add(table);
-                case Join join when join.source() instanceof TableSource(var table) -> named.add(table);
+                case Join join when join.source().type() != null -> named.add(join.source().type());
                 default -> {
                 }
             }
@@ -124,6 +120,18 @@ final class QueryTables {
             heldTypes.put(selected, held);
         }
         return held;
+    }
+
+    /**
+     * Returns whether a type is a subtype whose rows are in the query's own table: the table of a single-table
+     * hierarchy, which holds the rows of every subtype and tells them apart by the discriminator. Such a type is read
+     * from the query's own table as the hierarchy itself is, and a join onto the same table is another occurrence of
+     * it, from which nothing is selected.
+     *
+     * @param type the type.
+     */
+    boolean ownTableHolds(Class<? extends Data> type) {
+        return findSingleTableSealedParent(type).filter(parent -> parent == root).isPresent();
     }
 
     /**

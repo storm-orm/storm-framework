@@ -81,6 +81,16 @@ public abstract class AbstractPolymorphicConformanceTest {
     }
 
     @Test
+    public void testSelectSubtypeFromAnimals() {
+        var orm = ORMTemplate.of(dataSource);
+        var cats = orm.entity(Animal.class).select(Cat.class);
+        assertEquals(orm.entity(Cat.class).findAll(), cats.getResultList());
+        assertEquals(2, cats.getResultCount());
+        assertEquals(1, cats.limit(1).getResultList().size());
+        assertTrue(cats.exists());
+    }
+
+    @Test
     public void testInsertAnimalCat() {
         var orm = ORMTemplate.of(dataSource);
         var animals = orm.entity(Animal.class);

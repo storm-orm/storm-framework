@@ -145,6 +145,10 @@ public class ProjectionSelectIntegrationTest {
     @ProjectionQuery("SELECT MIN(id) AS id, owner_id, COUNT(*) AS pets FROM pet GROUP BY owner_id")
     public record PetCount(@PK Integer id, @Nullable @FK Ref<Owner> owner, int pets) implements Projection<Integer> {}
 
+    @ProjectionQuery("SELECT MIN(id) AS id, type_id, owner_id, COUNT(*) AS pets FROM pet GROUP BY type_id, owner_id")
+    public record TypeCount(@PK Integer id, @FK PetType type, @Nullable @FK Ref<Owner> owner, int pets)
+            implements Projection<Integer> {}
+
     /** Refers to a projection of its own table, in a column of which not every value is the key of a row. */
     @DbTable("pet")
     public record PetNode(@PK Integer id, String name, @Nullable @FK("type_id") Ref<PetNodeView> next)
@@ -436,6 +440,25 @@ public class ProjectionSelectIntegrationTest {
             assertEquals(2, query.getResultCount());
         }
         assertEquals(10, owners.select().leftJoin(PetCount.class).on(join).getResultCount());
+    }
+
+    @Test
+    void aQueryProjectionSelectedFromAJoinHoldsItsForeignKeys() {
+        var join = raw("o.id = tc.owner_id");
+        var owners = orm.entity(Owner.class);
+        var expected = orm.projection(TypeCount.class).findAll().stream()
+                .filter(count -> count.owner() != null).collect(toSet());
+        assertFalse(expected.isEmpty());
+        for (var query : List.of(owners.select(TypeCount.class).innerJoin(TypeCount.class).on(join),
+                owners.select(TypeCount.class).leftJoin(TypeCount.class).on(join))) {
+            assertEquals(expected, Set.copyOf(query.getResultList()));
+            assertEquals(expected.size(), query.getResultCount());
+        }
+        var type = expected.iterator().next().type();
+        var ofType = owners.select(TypeCount.class).innerJoin(TypeCount.class).on(join)
+                .widen()
+                .where(Metamodel.<TypeCount, String>of(TypeCount.class, "type.name"), EQUALS, type.name());
+        assertEquals(expected.stream().filter(count -> count.type().equals(type)).collect(toSet()), Set.copyOf(ofType.getResultList()));
     }
 
     @Test
