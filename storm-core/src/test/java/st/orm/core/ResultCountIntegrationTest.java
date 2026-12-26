@@ -45,6 +45,8 @@ import st.orm.core.model.Visit;
 import st.orm.core.model.VisitView;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
+import st.orm.core.model.polymorphic.JoinedAnimal;
+import st.orm.core.model.polymorphic.JoinedCat;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.TemplateString;
 
@@ -244,6 +246,17 @@ public class ResultCountIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         var cats = orm.entity(Animal.class).select(Cat.class).where(raw("\0.dtype = 'Cat'", Animal.class));
         assertEquals(cats.getResultList().size(), cats.getResultCount());
+    }
+
+    @Test
+    public void testCountOfAJoinedSubtypeCountsTheRowsOfItsTable() {
+        var orm = ORMTemplate.of(dataSource);
+        var animals = orm.entity(JoinedAnimal.class);
+        var expected = animals.findAll().stream().filter(JoinedCat.class::isInstance).toList();
+        assertEquals(2, expected.size());
+        var cats = animals.select(JoinedCat.class);
+        assertEquals(expected, cats.getResultList());
+        assertEquals(2, cats.getResultCount());
     }
 
     @Test

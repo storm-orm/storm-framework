@@ -45,7 +45,6 @@ import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Slice;
 import st.orm.SqlTemplateException;
-import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.Model;
 import st.orm.core.template.Query;
 import st.orm.core.template.QueryBuilder;
@@ -357,7 +356,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * @param facts collects what the query asserts beside its statement.
      */
     private @Nullable JoinedLists joinedLists(List<Metamodel<T, ?>> columns, StatementFacts.Collector facts) {
-        if (!selectsLists() || !readsOwnRows() || !isNestedSelectOf(selectType) || distinct
+        if (!selectsLists() || !isNestedSelectOf(selectType) || distinct
                 || !groupBy.isEmpty() || !having.isEmpty() || !hints.isEmpty() || !fetchPaths.isEmpty()
                 || !join.isEmpty() || hasLockHint()) {
             return null;
@@ -370,7 +369,8 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             @SuppressWarnings("unchecked")
             var projection = (Class<? extends Data>) selectType;
             var lists = JoinedLists.joined(projection);
-            if (lists.isEmpty()) {
+            // A row of the result has to be a row of the query's own table, read as its type or as a projection of it.
+            if (lists.isEmpty() || QueryTables.of(fromType).heldType(projection) != fromType) {
                 return null;
             }
             if (!readsFewRows()) {
@@ -384,11 +384,6 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         } catch (SqlTemplateException e) {
             throw new PersistenceException(e);
         }
-    }
-
-    /** Returns whether a row of the result is a row of the query's own table, read as its type or as a projection of it. */
-    private boolean readsOwnRows() {
-        return selectType == fromType || ProjectionSource.find(selectType).filter(fromType::equals).isPresent();
     }
 
     /**

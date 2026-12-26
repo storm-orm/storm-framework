@@ -33,7 +33,6 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -87,6 +86,7 @@ final class QueryModelImpl implements QueryModel {
     private final InListShape.Mode inListMode;
     private final ModelBuilder modelBuilder;
     private final AliasedTable table;
+    private final QueryTables queryTables;
     private final TableMapper tableMapper;
     private final AliasMapper aliasMapper;
 
@@ -98,6 +98,7 @@ final class QueryModelImpl implements QueryModel {
      * @param template     the SQL template driving compilation and dialect behavior.
      * @param modelBuilder the model builder used to resolve entity metadata.
      * @param table        the root aliased table of the query.
+     * @param queryTables  the tables the query holds.
      * @param tableMapper  mapper tracking table usage and uniqueness.
      * @param aliasMapper  mapper responsible for resolving table aliases.
      * @throws SqlTemplateException if the root model cannot be built.
@@ -106,12 +107,14 @@ final class QueryModelImpl implements QueryModel {
             SqlTemplate template,
             ModelBuilder modelBuilder,
             AliasedTable table,
+            QueryTables queryTables,
             TableMapper tableMapper,
             AliasMapper aliasMapper) throws SqlTemplateException {
         this.template = template;
         this.inListMode = InListShape.Mode.of(template.config());
         this.modelBuilder = modelBuilder;
         this.table = table;
+        this.queryTables = queryTables;
         this.tableMapper = tableMapper;
         this.aliasMapper = aliasMapper;
         this.model = modelBuilder.build(table.type(), false);
@@ -1073,15 +1076,15 @@ final class QueryModelImpl implements QueryModel {
                 alias = aliasMapper.findAlias(navigated.tableType(), navigated.path(), INNER).orElse(null);
             }
         }
-        var source = navigated == null ? aliasMapper.findHeldSource(root) : Optional.<Class<? extends Data>>empty();
-        if (source.isPresent()) {
+        boolean isRootTable = root == model.type();
+        var held = isRootTable || navigated != null ? root : queryTables.heldType(root);
+        if (held != root) {
             // A projection the query selects from the rows of its source.
-            return path.isEmpty() && source.get() == model.type()
+            return path.isEmpty() && held == model.type()
                     ? table.alias()
-                    : aliasMapper.findSourceAlias(source.get(), tableType, path)
+                    : aliasMapper.findSourceAlias(held, tableType, path)
                             .orElseThrow(() -> aliasNotFound(columnName, tableType));
         }
-        boolean isRootTable = root == model.type();
         if (!isRootTable && isRootedAt(model.type(), root)) {
             // A column of a sealed entity is rooted at the subtype declaring its field. In a single-table
             // hierarchy it is a column of the root table. In a joined hierarchy a field only some subtypes

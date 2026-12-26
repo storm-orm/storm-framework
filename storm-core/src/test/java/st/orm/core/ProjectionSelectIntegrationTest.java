@@ -15,8 +15,12 @@
  */
 package st.orm.core;
 
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
@@ -25,6 +29,7 @@ import static st.orm.core.template.TemplateString.raw;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -42,6 +47,7 @@ import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Joined;
+import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
@@ -67,6 +73,7 @@ import st.orm.core.model.polymorphic.Adoption;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Comment;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
 
 /**
  * Tests that a projection with {@link ProjectionOf} is selected wherever the query holds its source: the query's own
@@ -134,6 +141,24 @@ public class ProjectionSelectIntegrationTest {
 
     @ProjectionOf(FirstOwners.class)
     public record FirstOwnerName(@PK Integer id, String lastName) implements Projection<Integer> {}
+
+    @ProjectionQuery("SELECT MIN(id) AS id, owner_id, COUNT(*) AS pets FROM pet GROUP BY owner_id")
+    public record PetCount(@PK Integer id, @Nullable @FK Ref<Owner> owner, int pets) implements Projection<Integer> {}
+
+    /** Refers to a projection of its own table, in a column of which not every value is the key of a row. */
+    @DbTable("pet")
+    public record PetNode(@PK Integer id, String name, @Nullable @FK("type_id") Ref<PetNodeView> next)
+            implements Entity<Integer> {}
+
+    @DbTable("visit")
+    public record NodeVisit(@PK Integer id, @FK("pet_id") Ref<PetNode> node) implements Entity<Integer> {}
+
+    @ProjectionOf(NodeVisit.class)
+    public record NodeVisitView(@PK Integer id) implements Projection<Integer> {}
+
+    @ProjectionOf(PetNode.class)
+    public record PetNodeView(@PK Integer id, String name, @Joined List<NodeVisitView> visits)
+            implements Projection<Integer> {}
 
     /** Holds a compound key, whose record is not a table of its own. */
     @ProjectionOf(VetSpecialty.class)
@@ -385,6 +410,35 @@ public class ProjectionSelectIntegrationTest {
     }
 
     @Test
+    void aProjectionTheEntityRefersToIsReadFromTheRowsItRefersTo() {
+        var nodes = orm.entity(PetNode.class);
+        var views = orm.projection(PetNodeView.class).findAll().stream().collect(toMap(PetNodeView::id, identity()));
+        var expected = nodes.findAll().stream().map(node -> views.get(node.next().id())).filter(Objects::nonNull).toList();
+        assertNotEquals(nodes.count(), expected.size());
+        assertTrue(expected.stream().anyMatch(view -> !view.visits().isEmpty()));
+        var query = nodes.select(PetNodeView.class).orderBy(Metamodel.of(PetNode.class, "id"));
+        // The rows repeat a pet that others refer to, so its visits are not joined to them.
+        assertEquals(expected, capture(query::getResultList));
+        assertEquals(2, statements.size(), statements::toString);
+        assertEquals(expected.size(), query.getResultCount());
+    }
+
+    @Test
+    void aQueryProjectionIsSelectedFromTheJoinThatNamesIt() {
+        var join = raw("o.id = pc.owner_id AND pc.pets > 1");
+        var owners = orm.entity(Owner.class);
+        var expected = orm.projection(PetCount.class).findAll().stream()
+                .filter(count -> count.owner() != null && count.pets() > 1).collect(toSet());
+        assertEquals(2, expected.size());
+        for (var query : List.of(owners.select(PetCount.class).innerJoin(PetCount.class).on(join),
+                owners.select(PetCount.class).leftJoin(PetCount.class).on(join))) {
+            assertEquals(expected, Set.copyOf(query.getResultList()));
+            assertEquals(2, query.getResultCount());
+        }
+        assertEquals(10, owners.select().leftJoin(PetCount.class).on(join).getResultCount());
+    }
+
+    @Test
     void aSourceThatRefersToASealedTypeIsRead() {
         assertEquals(List.of("Nice post!", "Great photo!", "Love it!"),
                 orm.entity(Comment.class).select(CommentText.class).getResultList().stream().map(CommentText::text).toList());
@@ -405,15 +459,33 @@ public class ProjectionSelectIntegrationTest {
 
     @Test
     void aProjectionOfATableTheQueryDoesNotHoldIsRefused() {
-        for (var query : List.of(orm.entity(Vet.class).select(OwnerName.class),
-                orm.entity(City.class).select(OwnerAddress.class),
-                orm.projection(OwnerView.class).select(OwnerName.class))) {
-            var exception = assertThrows(PersistenceException.class, () -> capture(query::getResultList));
-            assertTrue(exception.getMessage().contains("is not part of this query"), exception.getMessage());
-            assertEquals(List.of(), statements);
-        }
+        assertRefused(orm.entity(Vet.class).select(OwnerName.class), "Cannot select OwnerName: it is a projection of "
+                + "Owner, and Owner is not part of this query rooted at Vet. Join Owner or select a projection of Vet.");
+        assertRefused(orm.entity(City.class).select(OwnerAddress.class), "Cannot select OwnerAddress: it is a "
+                + "projection of Owner, and Owner is not part of this query rooted at City. Join Owner or select a "
+                + "projection of City.");
+        assertRefused(orm.projection(OwnerView.class).select(OwnerName.class), "Cannot select OwnerName: it is a "
+                + "projection of Owner, and Owner is not part of this query rooted at OwnerView. Join Owner or select "
+                + "a projection of OwnerView.");
         assertThrows(PersistenceException.class,
                 () -> capture(() -> orm.query(raw("SELECT \0 FROM \0", OwnerName.class, Vet.class)).getResultList()));
         assertEquals(List.of(), statements);
+    }
+
+    @Test
+    void aTableTheQueryDoesNotHoldIsRefused() {
+        assertRefused(orm.entity(Vet.class).select(Owner.class), "Cannot select Owner: Owner is not part of this query "
+                + "rooted at Vet. Join Owner or select a type the query holds.");
+        assertRefused(orm.entity(Vet.class).selectRef(Owner.class), "Cannot select Owner: Owner is not part of this "
+                + "query rooted at Vet. Join Owner or select a type the query holds.");
+    }
+
+    /** Asserts that a query and its count are refused alike, before a statement is sent. */
+    private void assertRefused(QueryBuilder<?, ?, ?> query, String message) {
+        for (Supplier<?> read : List.<Supplier<?>>of(query::getResultList, query::getResultCount, query::exists)) {
+            var exception = assertThrows(PersistenceException.class, () -> capture(read));
+            assertTrue(exception.getMessage().contains(message), exception.getMessage());
+            assertEquals(List.of(), statements);
+        }
     }
 }

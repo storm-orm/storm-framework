@@ -207,6 +207,13 @@ final class AliasMapper {
         return alias;
     }
 
+    /**
+     * Returns whether an occurrence of the table is registered at the current nesting level.
+     */
+    boolean isRegistered(Class<? extends Data> table) {
+        return aliasMap.containsKey(table);
+    }
+
     private boolean exists(Class<? extends Data> table, ResolveScope scope) throws SqlTemplateException {
         return findAlias(table, null, scope).isPresent();
     }
@@ -422,19 +429,6 @@ final class AliasMapper {
                 .filter(occurrence -> ProjectionSource.find(occurrence.table()).filter(source::equals).isPresent())
                 .map(TableAlias::alias)
                 .findFirst();
-    }
-
-    /**
-     * Returns the source of a projection whose rows are read from the table of that source, because the query holds the
-     * source and not the projection.
-     *
-     * @param projection the selected type.
-     * @return the source, or empty when the query holds the type itself, or neither of them.
-     */
-    public Optional<Class<? extends Data>> findHeldSource(Class<? extends Data> projection) {
-        return aliasMap.containsKey(projection)
-                ? empty()
-                : ProjectionSource.find(projection).filter(aliasMap::containsKey);
     }
 
     /**

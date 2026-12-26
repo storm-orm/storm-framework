@@ -85,7 +85,6 @@ import st.orm.SelectMode;
 import st.orm.SqlFunction;
 import st.orm.SqlTemplateException;
 import st.orm.core.spi.ORMReflection;
-import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Query;
 import st.orm.core.template.SqlTemplate;
@@ -298,11 +297,12 @@ class TemplatePreparation {
                 template.schemaResolver(),
                 correlate ? parentProcessor.aliasMapper() : null
         );
-        var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), aliasMapper, tableMapper);
+        var queryTables = QueryTables.of(bindingContext.elements());
+        var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
                 .toList();
-        var queryModel = queryModelFactory.getQueryModel(flattened, tableMapper, aliasMapper).orElse(null);
+        var queryModel = queryModelFactory.getQueryModel(flattened, queryTables, tableMapper, aliasMapper).orElse(null);
         TemplateProcessor processor;
         if (parentProcessor == null) {
             processor = new TemplateProcessor(template, this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel, facts);
@@ -503,8 +503,8 @@ class TemplatePreparation {
         return switch (operation) {
             case SELECT -> {
                 if (endsWithKeyword(previous, "FROM")) {
-                    boolean autoJoin = first instanceof Select select && (isTypePresent(recordType, select.table())
-                            || isTypePresent(recordType, ProjectionSource.sourceOf(select.table())));
+                    boolean autoJoin = first instanceof Select select
+                            && isTypePresent(recordType, QueryTables.of(recordType).heldType(select.table()));
                     yield from(recordType, autoJoin);
                 }
                 if (endsWithKeyword(previous, "JOIN")) {
@@ -652,6 +652,7 @@ class TemplatePreparation {
      *
      * @param sqlOperation the statement operation.
      * @param elements     the resolved elements to post-process.
+     * @param queryTables  the tables the statement holds.
      * @param aliasMapper  alias mapper used for alias derivation and lookups.
      * @param tableMapper  table mapper used for primary key and foreign key mapping availability.
      * @return the mutated list of elements.
@@ -660,17 +661,18 @@ class TemplatePreparation {
     private List<Element> postProcessElements(
             SqlOperation sqlOperation,
             List<Element> elements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
         var mutableElements = new ArrayList<>(elements);
         switch (sqlOperation) {
-            case SELECT -> postProcessSelect(mutableElements, aliasMapper, tableMapper);
-            case UPDATE -> postProcessUpdate(mutableElements, aliasMapper, tableMapper);
-            case DELETE -> postProcessDelete(mutableElements, aliasMapper, tableMapper);
-            default -> postProcessUndefined(mutableElements, aliasMapper, tableMapper);
+            case SELECT -> postProcessSelect(mutableElements, queryTables, aliasMapper, tableMapper);
+            case UPDATE -> postProcessUpdate(mutableElements, queryTables, aliasMapper, tableMapper);
+            case DELETE -> postProcessDelete(mutableElements, queryTables, aliasMapper, tableMapper);
+            default -> postProcessUndefined(mutableElements, queryTables, aliasMapper, tableMapper);
         }
-        resolveColumns(mutableElements);
+        resolveColumns(mutableElements, queryTables);
         return mutableElements;
     }
 
@@ -692,7 +694,8 @@ class TemplatePreparation {
      * individual element renders: the choice is a property of the statement, and asking for it during rendering
      * would mean reading state that rendering itself mutates.</p>
      */
-    private static void resolveColumns(List<Element> mutableElements) throws SqlTemplateException {
+    private static void resolveColumns(List<Element> mutableElements,
+                                       QueryTables queryTables) throws SqlTemplateException {
         Class<? extends Data> selected = mutableElements.stream()
                 .filter(Select.class::isInstance)
                 .map(Select.class::cast)
@@ -715,7 +718,7 @@ class TemplatePreparation {
             }
         }
         if (lastGrouping >= 0 && selected != null) {
-            completeGrouping(mutableElements, lastGrouping, grouped, selected);
+            completeGrouping(mutableElements, lastGrouping, grouped, selected, queryTables);
         }
     }
 
@@ -734,7 +737,8 @@ class TemplatePreparation {
     private static void completeGrouping(List<Element> mutableElements,
                                          int lastGrouping,
                                          List<Metamodel<?, ?>> grouped,
-                                         Class<? extends Data> selected) throws SqlTemplateException {
+                                         Class<? extends Data> selected,
+                                         QueryTables queryTables) throws SqlTemplateException {
         var groupedPaths = new HashSet<String>();
         for (var field : grouped) {
             // Only an identity grouping determines anything: grouping a value says nothing about other tables.
@@ -747,7 +751,7 @@ class TemplatePreparation {
             return;
         }
         var root = grouped.getFirst().root();
-        var prefix = selectedPathOf(root, selected);
+        var prefix = selectedPathOf(root, selected, queryTables);
         if (prefix == null) {
             return;
         }
@@ -820,16 +824,15 @@ class TemplatePreparation {
     }
 
     /** Returns the path of the selected table within the query root's selected graph, or {@code null} if ambiguous. */
-    private static @Nullable String selectedPathOf(Class<? extends Data> root, Class<? extends Data> selected)
-            throws SqlTemplateException {
+    private static @Nullable String selectedPathOf(Class<? extends Data> root,
+                                                   Class<? extends Data> selected,
+                                                   QueryTables queryTables) throws SqlTemplateException {
         if (root == selected) {
             return "";
         }
-        var occurrences = selectedOccurrences(root);
-        // A projection the query does not hold is read from the rows of its source.
-        var held = occurrences.containsValue(selected) ? selected : ProjectionSource.sourceOf(selected);
+        var held = queryTables.heldType(selected);
         String found = null;
-        for (var occurrence : occurrences.entrySet()) {
+        for (var occurrence : selectedOccurrences(root).entrySet()) {
             if (occurrence.getValue() == held) {
                 if (found != null) {
                     return null;    // The table occurs more than once; the grouping has to name the occurrences.
@@ -885,6 +888,7 @@ class TemplatePreparation {
      */
     private void postProcessSelect(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -912,7 +916,7 @@ class TemplatePreparation {
             }
             effectiveFrom = new From(sourceOf(table), alias, from.autoJoin());
             mutableElements.replaceAll(element -> element instanceof From ? effectiveFrom : element);
-            addJoins(table, mutableElements, effectiveFrom, aliasMapper, tableMapper);
+            addJoins(table, mutableElements, effectiveFrom, queryTables, aliasMapper, tableMapper);
         } else {
             addTableAliases(mutableElements, aliasMapper);
         }
@@ -968,6 +972,7 @@ class TemplatePreparation {
             Class<? extends Data> fromTable,
             List<Element> mutableElements,
             From from,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -1006,9 +1011,8 @@ class TemplatePreparation {
             }
         }
         List<Join> joins = new ArrayList<>();
-        Set<Class<? extends Data>> explicitTables = explicitTables(mutableElements, customJoins);
-        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, explicitTables, from.autoJoin());
-        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, explicitTables, from.autoJoin());
+        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, queryTables, from.autoJoin());
+        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, queryTables, from.autoJoin());
         // Always ensure joins exist for referenced metamodel paths (in SELECT, WHERE, ORDER BY, ...). With auto-join the
         // whole hydrated entity graph is joined eagerly; without it only the referenced foreign keys are joined on
         // demand, so a selected or filtered column beyond the root's own columns (in particular beyond a reference)
@@ -1017,19 +1021,18 @@ class TemplatePreparation {
                 referenced.withJoined(redirectedPaths(joinedPaths)), !from.autoJoin());
         addJoinedPathJoins(fromTable, joinedPaths, aliasMapper, tableMapper, joins);
         for (var element : mutableElements) {
-            if (element instanceof Select(var selected, var ignore)) {
-                requireSelectedRows(fromTable, heldType(fromTable, selected, explicitTables), joins);
-            } else if (element instanceof SelectedRows(var selected)) {
-                var held = heldType(fromTable, selected, explicitTables);
-                // A subtype of the query's own table is read from the rows of that table.
-                if (!fromTable.isAssignableFrom(held) && joins.stream().noneMatch(join -> isJoinOf(join, held))) {
-                    throw new SqlTemplateException("Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join the table or select a type the query holds.".formatted(
-                            selected.getSimpleName(), fromTable.getSimpleName()));
+            switch (element) {
+                case Select(var selected, var ignore) ->
+                        requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper);
+                case SelectedRows(var selected) -> {
+                    if (requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper)) {
+                        // The join decides which rows there are, so it is in use although no column is read from it.
+                        // The occurrence is the one a select reads its columns from.
+                        var held = queryTables.heldType(selected);
+                        aliasMapper.findAlias(held, held, "");
+                    }
                 }
-                if (requireSelectedRows(fromTable, held, joins)) {
-                    // The join decides which rows there are, so it is in use although no column is read from it. The
-                    // occurrence is the one a select reads its columns from.
-                    aliasMapper.findAlias(held, held, "");
+                default -> {
                 }
             }
         }
@@ -1042,26 +1045,40 @@ class TemplatePreparation {
     }
 
     /**
-     * Turns an outer join of the selected table into an inner join. The selected rows come from this join, so the row
-     * must exist and an outer join would produce empty results. A join onto the table the query is rooted at is a
-     * different occurrence of that table, and the selected rows come from the root occurrence instead, so it keeps its
-     * own type.
+     * Makes the query return the rows of a selected type. The query has to hold the type, or the source of a projection.
+     * An outer join of its table is turned into an inner join: the selected rows come from this join, so the row must
+     * exist and an outer join would produce empty results. A join onto the table the query is rooted at is a different
+     * occurrence of that table, and the selected rows come from the root occurrence instead, so it keeps its own type.
      *
      * @param fromTable the root FROM table.
-     * @param selectedTable the table the query holds for the selected type.
+     * @param selected the selected type.
      * @param joins the joins of the statement, whose outer join of the selected table is replaced.
+     * @param queryTables the tables the statement holds.
+     * @param aliasMapper the alias mapper, in which the tables of the joins are registered.
      * @return whether an outer join was replaced.
+     * @throws SqlTemplateException if the query does not hold the selected type.
      */
     private static boolean requireSelectedRows(Class<? extends Data> fromTable,
-                                               Class<? extends Data> selectedTable,
-                                               List<Join> joins) {
-        if (selectedTable == fromTable) {
+                                               Class<? extends Data> selected,
+                                               List<Join> joins,
+                                               QueryTables queryTables,
+                                               AliasMapper aliasMapper) throws SqlTemplateException {
+        var held = queryTables.heldType(selected);
+        if (held == fromTable) {
             return false;
+        }
+        // A subtype of the query's own table is read from the rows of that table.
+        if (!fromTable.isAssignableFrom(held) && !aliasMapper.isRegistered(held)) {
+            throw new SqlTemplateException(held == selected
+                    ? "Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds."
+                            .formatted(selected.getSimpleName(), fromTable.getSimpleName())
+                    : "Cannot select %1$s: it is a projection of %2$s, and %2$s is not part of this query rooted at %3$s. Join %2$s or select a projection of %3$s."
+                            .formatted(selected.getSimpleName(), held.getSimpleName(), fromTable.getSimpleName()));
         }
         boolean replaced = false;
         for (var it = joins.listIterator(); it.hasNext(); ) {
             var join = it.next();
-            if (isJoinOf(join, selectedTable) && join.type().isOuter()) {
+            if (isJoinOf(join, held) && join.type().isOuter()) {
                 it.set(new Join(join.source(), join.sourceAlias(), join.target(), join.targetAlias(),
                         DefaultJoinType.INNER, join.autoJoin()));
                 replaced = true;
@@ -1071,7 +1088,10 @@ class TemplatePreparation {
     }
 
     private static boolean isJoinOf(Join join, Class<? extends Data> table) {
-        return join.source() instanceof TableSource(var joinTable) && joinTable == table;
+        return switch (join.source()) {
+            case TableSource(var joined) -> joined == table;
+            case TemplateSource(var ignore, var type) -> type == table;
+        };
     }
 
     /**
@@ -1100,7 +1120,7 @@ class TemplatePreparation {
      * @param fromTable the root FROM table.
      * @param elements the statement elements, whose metamodels rooted at a joined table name the paths.
      * @param customJoins the explicit joins, with their aliases assigned.
-     * @param explicitTables the tables the statement names itself, by a join or an alias of their own.
+     * @param queryTables the tables the statement holds.
      * @param autoJoin whether the root's foreign key graph is derived in full.
      * @return the demand per explicitly joined table the query names a path from or selects.
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
@@ -1109,7 +1129,7 @@ class TemplatePreparation {
             Class<? extends Data> fromTable,
             List<Element> elements,
             List<Join> customJoins,
-            Set<Class<? extends Data>> explicitTables,
+            QueryTables queryTables,
             boolean autoJoin
     ) throws SqlTemplateException {
         var joinedPaths = new ArrayList<JoinedPaths>();
@@ -1124,7 +1144,7 @@ class TemplatePreparation {
             }
             boolean hydrated = hydratedTables.contains(table);
             for (var selected : hydratedTables) {
-                if (selected != table && table != fromTable && heldType(fromTable, selected, explicitTables) == table) {
+                if (selected != table && table != fromTable && queryTables.heldType(selected) == table) {
                     addForeignKeyPaths(getRecordType(selected), "", paths);
                 }
             }
@@ -1685,7 +1705,7 @@ class TemplatePreparation {
     private ReferencedPaths collectReferencedTablePaths(Class<? extends Data> rootTable,
                                                         List<Element> elements,
                                                         List<Join> customJoins,
-                                                        Set<Class<? extends Data>> explicitTables,
+                                                        QueryTables queryTables,
                                                         boolean autoJoin) throws SqlTemplateException {
         Set<String> paths = new HashSet<>();
         Set<Class<? extends Data>> tables = new LinkedHashSet<>();
@@ -1702,18 +1722,18 @@ class TemplatePreparation {
         }
         Set<String> hydrated = new HashSet<>(hydratedPaths);
         for (Class<? extends Data> table : hydratedTables) {
-            var held = heldType(rootTable, table, explicitTables);
+            var held = queryTables.heldType(table);
             if (held == table) {
-                if (!explicitTables.contains(table)) {
-                    addReferencedTypePaths(rootTable, table, hydrated);
+                if (table != rootTable && !queryTables.isNamed(table)) {
+                    hydrated.addAll(queryTables.pathsTo(table));
                 }
             } else {
                 // The projection selects the foreign keys it holds, which can be fewer than its source selects, and
                 // can be a reference in the source. A table that is also joined explicitly is read where the root's
                 // own graph holds it, which is derived without following a reference.
-                var heldPaths = held != rootTable && explicitTables.contains(held)
+                var heldPaths = held != rootTable && queryTables.isNamed(held)
                         ? hydratedPathsOf(rootTable, held, autoJoin)
-                        : pathsOf(rootTable, held);
+                        : queryTables.pathsTo(held);
                 for (String path : heldPaths) {
                     if (!path.isEmpty()) {
                         paths.add(path);
@@ -1724,65 +1744,12 @@ class TemplatePreparation {
         }
         paths.addAll(hydrated);
         for (Class<? extends Data> table : tables) {
-            var held = heldType(rootTable, table, explicitTables);
-            if (!explicitTables.contains(held)) {
-                addReferencedTypePaths(rootTable, held, paths);
+            var held = queryTables.heldType(table);
+            if (held != rootTable && !queryTables.isNamed(held)) {
+                paths.addAll(queryTables.pathsTo(held));
             }
         }
         return new ReferencedPaths(paths, hydrated);
-    }
-
-    /**
-     * Returns the tables the statement names itself, as the source of a join or with an alias of their own. Such an
-     * occurrence carries its own alias, so a type reference to it is already satisfied and deriving a second
-     * occurrence would make the type ambiguous.
-     */
-    private static Set<Class<? extends Data>> explicitTables(List<Element> elements, List<Join> customJoins) {
-        Set<Class<? extends Data>> explicitTables = new HashSet<>();
-        for (Element element : elements) {
-            if (element instanceof Table(var table, var ignore)) {
-                explicitTables.add(table);
-            }
-        }
-        for (Join join : customJoins) {
-            if (join.source() instanceof TableSource(var table)) {
-                explicitTables.add(table);
-            }
-        }
-        return explicitTables;
-    }
-
-    /**
-     * Returns the type the query holds for a selected type: the type itself, or the source of a projection the query
-     * does not hold. Such a projection is read from the rows of its source, whose components its own are named after,
-     * so a path in the projection leads to the same table in the source. A path the source does not reach, because it
-     * holds a projection that leaves the table out, has no alias and is reported when the columns are resolved.
-     *
-     * @param rootTable the root FROM table.
-     * @param selected the selected type.
-     * @param explicitTables the tables the statement names itself.
-     */
-    private Class<? extends Data> heldType(Class<? extends Data> rootTable,
-                                           Class<? extends Data> selected,
-                                           Set<Class<? extends Data>> explicitTables) throws SqlTemplateException {
-        var source = ProjectionSource.find(selected);
-        return source.isEmpty() || explicitTables.contains(selected) || !pathsOf(rootTable, selected).isEmpty()
-                ? selected
-                : source.get();
-    }
-
-    /**
-     * Returns the paths at which the graph of the query's own table holds a type, with the empty path for the table
-     * itself. References are followed, as a path beyond one joins the table on demand.
-     */
-    private Set<String> pathsOf(Class<? extends Data> rootTable,
-                                Class<? extends Data> table) throws SqlTemplateException {
-        if (table == rootTable) {
-            return Set.of("");
-        }
-        Set<String> paths = new HashSet<>();
-        addReferencedTypePaths(rootTable, table, paths);
-        return paths;
     }
 
     /**
@@ -1939,67 +1906,6 @@ class TemplatePreparation {
     }
 
     /**
-     * Records the paths at which {@code table} is reachable from {@code rootTable}, for a query element that names the
-     * table by type rather than by path. The root itself is not a path, and a type the root's graph does not reach
-     * contributes nothing: such a table is resolved by other means, or reported as unresolvable when its alias is
-     * looked up.
-     *
-     * <p>Every path is recorded when a type is reachable at more than one, because the query has not said which one it
-     * means. Alias resolution reports the ambiguity, and a derived join that ends up unreferenced is pruned by
-     * {@link JoinProcessor}.</p>
-     */
-    private void addReferencedTypePaths(Class<? extends Data> rootTable,
-                                        Class<? extends Data> table,
-                                        Set<String> paths) throws SqlTemplateException {
-        if (table == rootTable || isSealedEntity(rootTable)) {
-            return;
-        }
-        // A type already on the path terminates the walk: references may be cyclic, and a table repeated on one path
-        // is not aliased per occurrence, so a deeper occurrence would not be addressable anyway.
-        Set<Class<? extends Data>> visited = new HashSet<>();
-        visited.add(rootTable);
-        addReferencedTypePaths(getRecordType(rootTable), table, List.of(), visited, paths);
-    }
-
-    private void addReferencedTypePaths(RecordType type,
-                                        Class<? extends Data> table,
-                                        List<RecordField> path,
-                                        Set<Class<? extends Data>> visited,
-                                        Set<String> paths) throws SqlTemplateException {
-        for (var field : type.fields()) {
-            var list = new ArrayList<>(path);
-            list.add(field);
-            var copy = copyOf(list);
-            if (field.isAnnotationPresent(FK.class)) {
-                Class<? extends Data> target;
-                if (Ref.class.isAssignableFrom(field.type())) {
-                    target = getRefDataType(field);
-                } else if (isRecord(field.type())) {
-                    target = getRecordType(field.type()).requireDataType();
-                } else {
-                    continue;
-                }
-                if (target.isSealed()) {
-                    // A reference to a sealed type names no single table to join, so no path leads to or beyond it.
-                    continue;
-                }
-                if (target == table) {
-                    paths.add(toPathString(copy));
-                }
-                if (visited.add(target)) {
-                    addReferencedTypePaths(getRecordType(target), table, copy, visited, paths);
-                    visited.remove(target);
-                }
-            } else if (isRecord(field.type())
-                    && !field.isAnnotationPresent(PK.class)
-                    && getORMConverter(field).isEmpty()) {
-                // An inline record stays on the same table, so it extends the path without contributing a join.
-                addReferencedTypePaths(getRecordType(field.type()), table, copy, visited, paths);
-            }
-        }
-    }
-
-    /**
      * Records the table path of a metamodel that is rooted at {@code rootTable}. The table path is the path up to the
      * table holding the referenced column; the demand-driven join gate expands it to every foreign key it crosses.
      */
@@ -2103,6 +2009,7 @@ class TemplatePreparation {
      */
     private void postProcessUpdate(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -2144,7 +2051,7 @@ class TemplatePreparation {
                 effectiveFrom = from;
                 aliasMapper.setAlias(table, from.alias(), path);
             }
-            addJoins(table, mutableElements, effectiveFrom, aliasMapper, tableMapper);
+            addJoins(table, mutableElements, effectiveFrom, queryTables, aliasMapper, tableMapper);
             return;
         }
         if (update != null) {
@@ -2178,6 +2085,7 @@ class TemplatePreparation {
      */
     private void postProcessDelete(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -2223,7 +2131,7 @@ class TemplatePreparation {
                     }
                 }
             }
-            addJoins(table, mutableElements, effectiveFrom, aliasMapper, tableMapper);
+            addJoins(table, mutableElements, effectiveFrom, queryTables, aliasMapper, tableMapper);
         } else if (delete != null) {
             throw new SqlTemplateException("From element required when using Delete element.");
         } else {
@@ -2244,9 +2152,10 @@ class TemplatePreparation {
      */
     private void postProcessUndefined(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
-        postProcessSelect(mutableElements, aliasMapper, tableMapper);
+        postProcessSelect(mutableElements, queryTables, aliasMapper, tableMapper);
     }
 }

@@ -15,10 +15,15 @@
  */
 package st.orm.tck;
 
+import static java.util.Comparator.comparing;
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.GenerationStrategy.NONE;
+import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
 
 import java.math.BigDecimal;
@@ -28,8 +33,10 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -109,6 +116,9 @@ public abstract class AbstractProjectionListConformanceTest {
     @ProjectionOf(Owner.class)
     public record OwnerLists(@PK Integer id, List<PetName> names, @Joined List<PetView> pets)
             implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerName(@PK Integer id, String name) implements Projection<Integer> {}
 
     public record KindOfOwner(int ownerId, int kindId) {}
 
@@ -290,5 +300,54 @@ public abstract class AbstractProjectionListConformanceTest {
         assertEquals(3, statements.size(), statements::toString);
         assertEquals(List.of(new PetName("pet54"), new PetName("pet55")), owner.names());
         assertEquals(orm.projection(OwnerView.class).getById(5).pets(), owner.pets());
+    }
+
+    @Test
+    public void queryOfAnEntityReadsItsProjection() {
+        var id = Metamodel.<Owner, Integer>of(Owner.class, "id");
+        var name = Metamodel.<Owner, String>of(Owner.class, "name");
+        var expected = orm.projection(OwnerView.class).select()
+                .orderBy(Metamodel.<OwnerView, Integer>of(OwnerView.class, "id")).getResultList();
+        var owners = orm.entity(Owner.class);
+        assertEquals(expected, owners.select(OwnerView.class).orderBy(id).getResultList());
+        var joined = capture(() -> owners.select(OwnerJoined.class).orderBy(id).getResultList());
+        assertEquals(expected, joined.stream().map(OwnerJoined::view).toList());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(List.of(expected.get(3)),
+                owners.select(OwnerView.class).where(name, EQUALS, "owner5").getResultList());
+        var page = owners.select(OwnerView.class).page(Pageable.ofSize(4).sortBy(id));
+        assertEquals(expected.subList(0, 4), page.content());
+        assertEquals(9, page.totalCount());
+    }
+
+    @Test
+    public void queryThatHoldsAnEntityReadsItsProjection() {
+        var id = Metamodel.<Pet, Integer>of(Pet.class, "id");
+        var name = Metamodel.<Pet, String>of(Pet.class, "name");
+        var owners = orm.projection(OwnerView.class).findAll().stream().collect(toMap(OwnerView::id, identity()));
+        // A pet leads to its owner, so an owner is read once for each of its pets.
+        var query = orm.entity(Pet.class).select(OwnerView.class);
+        assertEquals(Stream.of(1, 2, 2, 4, 5, 5, 7, 8, 8).map(owners::get).toList(),
+                query.orderBy(id).getResultList());
+        assertEquals(9, query.getResultCount());
+        assertEquals(List.of(owners.get(5)), query.where(name, EQUALS, "pet54").getResultList());
+        assertTrue(query.where(name, EQUALS, "pet54").exists());
+        assertFalse(query.where(name, EQUALS, "none").exists());
+        assertEquals(Set.of(1, 2, 4, 5, 7, 8), orm.entity(Pet.class).select(OwnerName.class).distinct().getResultList()
+                .stream().map(OwnerName::id).collect(toSet()));
+    }
+
+    @Test
+    public void queryThatJoinsAnEntityReadsItsProjection() {
+        var id = Metamodel.<Pet, Integer>of(Pet.class, "id");
+        var expected = orm.entity(Pet.class).select(PetView.class).orderBy(id).getResultList();
+        assertEquals(9, expected.size());
+        var owners = orm.entity(Owner.class);
+        // The selected rows are the pets, so an owner without pets has no row in an outer join either.
+        for (var query : List.of(owners.select(PetView.class).innerJoin(Pet.class).on(Owner.class),
+                owners.select(PetView.class).leftJoin(Pet.class).on(Owner.class))) {
+            assertEquals(expected, query.getResultList().stream().sorted(comparing(PetView::id)).toList());
+            assertEquals(9, query.getResultCount());
+        }
     }
 }
