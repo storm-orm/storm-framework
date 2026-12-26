@@ -109,6 +109,46 @@ The `preferences` field is automatically serialized to JSON when writing and des
 </TabItem>
 </Tabs>
 
+### Changing a Collection
+
+A collection in a record is a value: it is replaced, not changed. A `@Json` field declared as `List`, `Set`, `Map` or `Collection` is read as an unmodifiable collection, with the order and the null elements of the JSON. A change in place throws an `UnsupportedOperationException`. To change the collection, update the entity with a new one.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class User(
+    @PK val id: Int = 0,
+    val email: String,
+    @Json val tags: List<String>
+) : Entity<Int>
+
+users.update(user.copy(tags = user.tags + "vip"))
+```
+
+Declare the read-only type. The metamodel processor reports a `MutableList`, `MutableSet`, `MutableMap` or `MutableCollection` in an entity, a projection or an `@Inline` record as a compile error.
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record User(@PK Integer id,
+            String email,
+            @Json List<String> tags
+) implements Entity<Integer> {}
+
+var tags = new ArrayList<>(user.tags());
+tags.add("vip");
+users.update(User_.builder(user).tags(tags).build());
+```
+
+A Java `List` does not say whether it can change. A record that should also refuse changes to the lists the application passes in copies them in its compact constructor: `tags = List.copyOf(tags)`.
+
+</TabItem>
+</Tabs>
+
+A collection inside the JSON, such as the inner lists of a `List<List<String>>` or a list in a stored object, is left as the JSON library reads it, and so is a field declared as a class such as `ArrayList`.
+
 ### JSON Columns in the Metamodel
 
 A JSON column is stored as text while the record holds a map, a list, or a structured object. The metamodel keeps both: it addresses the column by its stored type, so a predicate compares against the stored JSON, while value extraction returns what the record holds.

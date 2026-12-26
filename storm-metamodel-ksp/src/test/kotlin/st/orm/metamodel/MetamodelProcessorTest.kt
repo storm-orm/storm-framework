@@ -1438,6 +1438,77 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a mutable collection is rejected on an entity, a projection and an inline record`() {
+        val remedy = "but a collection in a record is a value: it is replaced, not changed. Declare it as"
+        assertClinicError(
+            """
+            typealias Names = MutableList<String>
+            data class Tagged(
+                @PK val id: Int, @Json val tags: MutableList<String>, @Json val labels: MutableSet<String>?,
+                @Json val settings: MutableMap<String, MutableList<Int>>, @Json val aliases: MutableCollection<String?>,
+                @Json val names: Names,
+            ) : Entity<Int>
+            data class Summary(@PK val id: Int, @Json val tags: MutableList<String>) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Tags(@PK val id: Int, val tags: MutableList<String>) : Data
+            data class Preferences(@Json val labels: MutableSet<String>)
+            data class Holder(@PK val id: Int, @Inline val preferences: Preferences) : Entity<Int>
+            """.trimIndent(),
+            "Tagged.tags is a MutableList, $remedy List<String>.",
+            "Tagged.labels is a MutableSet, $remedy Set<String>?.",
+            "Tagged.settings is a MutableMap, $remedy Map<String, MutableList<Int>>.",
+            "Tagged.aliases is a MutableCollection, $remedy Collection<String?>.",
+            "Tagged.names is a MutableList, $remedy List<String>.",
+            "Summary.tags is a MutableList, $remedy List<String>.",
+            "Tags.tags is a MutableList, $remedy List<String>.",
+            "Preferences.labels is a MutableSet, $remedy Set<String>.",
+        )
+    }
+
+    @Test
+    fun `a mutable collection is rejected on a projection of a Java record`() {
+        val result = compilation(
+            SourceFile.java(
+                "Account.java",
+                """
+                package fixtures;
+                import st.orm.*;
+                public record Account(@PK Integer id, @Json java.util.List<String> tags) implements Entity<Integer> {}
+                """.trimIndent(),
+            ),
+            SourceFile.kotlin(
+                "Views.kt",
+                """
+                package fixtures
+
+                import st.orm.*
+
+                @ProjectionOf(Account::class) data class AccountTags(@PK val id: Int, val tags: MutableList<String>) : Projection<Int>
+                """.trimIndent(),
+            ),
+        ).compile()
+        assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+        assertTrue("AccountTags.tags is a MutableList, but a collection in a record is a value" in result.messages, result.messages)
+    }
+
+    @Test
+    fun `a mutable collection of rows is reported once, with the list to declare`() {
+        val messages = compileExpectingError(
+            clinic + """
+
+            @ProjectionOf(Owner::class) data class Mutable(@PK val id: Int, val pets: MutableList<PetName>) : Data
+            @ProjectionOf(Owner::class) data class Unique(@PK val id: Int, val pets: MutableSet<PetName>) : Data
+            data class Holder(@PK val id: Int, val pets: MutableList<Pet>) : Entity<Int>
+            data class Envelope<T>(@PK val id: Int, @Json val content: T) : Entity<Int>
+            """.trimIndent(),
+        )
+        assertFalse("Envelope" in messages, messages)
+        assertTrue("Mutable.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>." in messages, messages)
+        assertTrue("Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>." in messages, messages)
+        assertTrue("Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have." in messages, messages)
+        assertFalse("a collection in a record is a value" in messages, messages)
+    }
+
+    @Test
     fun `a list that is a column, is computed or is filled by the caller is left alone`() {
         compile(
             clinic + """

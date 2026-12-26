@@ -16,14 +16,20 @@
 package st.orm.core.template.impl;
 
 import static java.util.Collections.singletonList;
+import static java.util.Collections.unmodifiableCollection;
+import static java.util.Collections.unmodifiableList;
+import static java.util.Collections.unmodifiableMap;
+import static java.util.Collections.unmodifiableSet;
 import static java.util.Objects.requireNonNull;
 
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.WildcardType;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import st.orm.Json;
@@ -42,6 +48,11 @@ import st.orm.mapping.RecordField;
  * conversion in progress, and the walk of the field's type for the sealed types whose subtypes the library has to
  * know. A converter binds a JSON library by implementing {@link #write} and {@link #read}.
  *
+ * <p>A field declared as {@code List}, {@code Set}, {@code Map} or {@code Collection} is read as an unmodifiable
+ * collection, whatever the library: a collection in a record is a value, which is replaced and not changed. The
+ * collections inside the JSON, and a field declared as a class such as {@code ArrayList}, are left as the library
+ * read them.</p>
+ *
  * @since 1.16
  */
 public abstract class JsonConverterSupport implements ORMConverter {
@@ -51,8 +62,14 @@ public abstract class JsonConverterSupport implements ORMConverter {
     /** The ref factory of the conversion in progress on this thread, for the refs the JSON holds. */
     private static final ThreadLocal<RefFactory> REF_FACTORY = new ThreadLocal<>();
 
+    /** The types a field is declared as when its value is a collection that a read returns unmodifiable. */
+    private static final Set<Class<?>> COLLECTION_TYPES = Set.of(List.class, Set.class, Map.class, Collection.class);
+
     /** The field the converter serves. */
     protected final RecordField field;
+
+    /** Whether the field is declared as one of the {@link #COLLECTION_TYPES}. */
+    private final boolean collection;
 
     /**
      * Creates the converter for the given field.
@@ -61,6 +78,7 @@ public abstract class JsonConverterSupport implements ORMConverter {
      */
     protected JsonConverterSupport(RecordField field) {
         this.field = requireNonNull(field, "field");
+        this.collection = COLLECTION_TYPES.contains(field.type());
     }
 
     /**
@@ -84,7 +102,9 @@ public abstract class JsonConverterSupport implements ORMConverter {
     protected abstract String write(Object value) throws Exception;
 
     /**
-     * Reads the field's value from JSON.
+     * Reads the field's value from JSON. A collection it returns for a field declared as {@code List}, {@code Set},
+     * {@code Map} or {@code Collection} is handed to the record as an unmodifiable view, so nothing else should hold
+     * it.
      *
      * @param json the JSON; never {@code null}.
      * @return the value; {@code null} when the JSON is the null literal.
@@ -146,7 +166,8 @@ public abstract class JsonConverterSupport implements ORMConverter {
         RefFactory outerRefFactory = REF_FACTORY.get();
         REF_FACTORY.set(refFactory);
         try {
-            return read((String) value);
+            Object result = read((String) value);
+            return collection ? unmodifiable(result) : result;
         } catch (Exception e) {
             throw new SqlTemplateException(e);
         } finally {
@@ -156,6 +177,28 @@ public abstract class JsonConverterSupport implements ORMConverter {
                 REF_FACTORY.set(outerRefFactory);
             }
         }
+    }
+
+    /**
+     * Returns an unmodifiable view of a collection that was read for a field declared as one of the
+     * {@link #COLLECTION_TYPES}. The view is the one of the interface the collection implements, so it keeps the
+     * order and the null elements of the collection and is equal to what the collection is equal to. A collection
+     * that is neither a list nor a set has no equality of its own to keep.
+     */
+    private static @Nullable Object unmodifiable(@Nullable Object value) {
+        if (value instanceof List<?> list) {
+            return unmodifiableList(list);
+        }
+        if (value instanceof Set<?> set) {
+            return unmodifiableSet(set);
+        }
+        if (value instanceof Map<?, ?> map) {
+            return unmodifiableMap(map);
+        }
+        if (value instanceof Collection<?> other) {
+            return unmodifiableCollection(other);
+        }
+        return value;
     }
 
     /**

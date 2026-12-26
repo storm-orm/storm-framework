@@ -20,6 +20,8 @@ import static tools.jackson.databind.DeserializationFeature.FAIL_ON_MISSING_CREA
 import static tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES;
 
 import com.fasterxml.jackson.annotation.JsonTypeName;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import st.orm.Json;
 import st.orm.core.spi.ORMConverter;
 import st.orm.core.template.impl.JsonConverterSupport;
@@ -79,6 +81,8 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
             // A collection or map of final types writes by its declared type, so the collection's runtime class is
             // never introspected.
             builder.addModule(new DeclaredContainerTypeModule());
+            // A set keeps the order of its JSON array, as a list and a map do.
+            builder.addModule(new SimpleModule("StormOrderedSet").addAbstractTypeMapping(Set.class, LinkedHashSet.class));
             // Register custom serializers/deserializers if specified.
             if (serializerClass != null || deserializerClass != null) {
                 var customModule = new SimpleModule();

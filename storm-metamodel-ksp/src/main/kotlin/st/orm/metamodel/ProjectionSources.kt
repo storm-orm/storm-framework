@@ -26,14 +26,14 @@ import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.Modifier
 
 /**
- * Checks the projections that name their source with `@ProjectionOf`, and tells their lists apart from their
- * columns.
+ * Checks the projections that name their source with `@ProjectionOf`, tells their lists apart from their columns, and
+ * checks the collections of every entity and projection.
  *
  * An error is one the runtime model reports as well, at the property that is wrong. Not every error of the runtime model is
  * reported here: the converters of other modules are not known, and one of them can map a record to a column unless `@FK`
  * or `@Inline` makes it part of the row. The components of a Java record are not known either. What does not follow from
- * the declarations alone is left to the runtime model. Only a `MutableList` of rows is reported here alone: at run time it
- * is a `List` like any other, and the rows it is given are read-only.
+ * the declarations alone is left to the runtime model. Only a mutable collection is reported here alone: at run time it
+ * is the class its read-only type is, and a record replaces a collection instead of changing it.
  *
  * @param logger reports the errors.
  * @param properties returns the properties a data class maps, its lists included, and none for a class of another kind.
@@ -88,7 +88,7 @@ internal class ProjectionSources(
      */
     fun check(type: KSClassDeclaration) {
         if (!isReadable(type) || !type.implements(DATA)) return
-        if (type.isEntityOrProjection()) checkMisplacedRows(type, mutableSetOf())
+        if (type.isEntityOrProjection()) checkCollections(type, mutableSetOf())
         properties(type).forEach { property ->
             if (property.has(JOINED) && !isList(property)) {
                 logger.error(
@@ -238,17 +238,21 @@ internal class ProjectionSources(
     }
 
     /**
-     * Reports the properties among the columns of a class, its `@Inline` records included, that hold rows of an entity or
-     * projection without being a list of a projection. Such a property is not a column and cannot be read.
+     * Reports the collections among the components of a class, its `@Inline` records included, that are not what they are
+     * declared as. One that holds rows of an entity or projection without being a list of a projection is not a column
+     * and cannot be read. One that is declared as a mutable collection is replaced like any other and never changed, so
+     * a change made in it is not written. Each property is reported once, with the type to declare.
      *
      * @param type the class to check.
      * @param checked the classes checked so far, since a cycle of inline records is reported by a check of its own.
      */
-    private fun checkMisplacedRows(type: KSClassDeclaration, checked: MutableSet<String>) {
-        if (!checked.add(type.qualified()) || !hasKnownMappings(type)) return
+    private fun checkCollections(type: KSClassDeclaration, checked: MutableSet<String>) {
+        if (!checked.add(type.qualified()) || !isReadable(type)) return
+        val knownMappings = hasKnownMappings(type)
         properties(type).forEach { property ->
-            val rows = rowType(property)?.name()
+            val rows = if (knownMappings) rowType(property)?.name() else null
             val target = declaration(property.type.resolve())
+            val readOnly = target?.let { READ_ONLY_COLLECTIONS[it.qualified()] }
             if (rows != null) {
                 if (!isList(property)) {
                     val remedy = if (source(type) != null) {
@@ -258,8 +262,15 @@ internal class ProjectionSources(
                     }
                     logger.error("${property.path()} holds rows of $rows, $remedy", property)
                 }
-            } else if (target != null && property.has(INLINE)) {
-                checkMisplacedRows(target, checked)
+            } else if (readOnly != null) {
+                val declared = expand(property.type.resolve()).toString()
+                logger.error(
+                    "${property.path()} is a Mutable$readOnly, but a collection in a record is a value: it is replaced, not changed. " +
+                        "Declare it as ${declared.replaceFirst("Mutable$readOnly", readOnly)}.",
+                    property,
+                )
+            } else if (target != null && knownMappings && property.has(INLINE)) {
+                checkCollections(target, checked)
             }
         }
     }
@@ -528,6 +539,9 @@ internal class ProjectionSources(
         /** The type of a list, which is read-only. */
         val LISTS = setOf("kotlin.collections.List", "java.util.List")
         val CONTAINERS = setOf("kotlin.collections.Iterable", "java.lang.Iterable", "kotlin.collections.Map", "java.util.Map", "kotlin.Array")
+
+        /** The mutable collection types, and the read-only type to declare in place of each. */
+        val READ_ONLY_COLLECTIONS = listOf("List", "Set", "Map", "Collection").associateBy { "kotlin.collections.Mutable$it" }
 
         /** The Java collections that a Kotlin collection is at run time. */
         val JAVA_COLLECTIONS = setOf("Iterator", "ListIterator", "Collection", "List", "Set", "Map").map { "java.util.$it" }

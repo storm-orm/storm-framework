@@ -24,6 +24,12 @@ import java.lang.annotation.Target;
 
 /**
  * Marks a record component as a json object.
+ *
+ * <p>A component declared as {@code List}, {@code Set}, {@code Map} or {@code Collection} holds an unmodifiable
+ * collection after a read, with the order and the null elements of the JSON. A collection in a record is a value: it
+ * is replaced by updating the record with a new collection, and a change in place throws an
+ * {@link UnsupportedOperationException}. The collections inside the JSON, and a component declared as a class such
+ * as {@code ArrayList}, are left as the JSON library reads them.</p>
  */
 @Target({RECORD_COMPONENT, PARAMETER})
 @Retention(RUNTIME)

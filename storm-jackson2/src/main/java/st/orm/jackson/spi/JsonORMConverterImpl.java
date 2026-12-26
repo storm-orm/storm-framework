@@ -30,6 +30,8 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.jsontype.NamedType;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import st.orm.Json;
 import st.orm.core.spi.ORMConverter;
 import st.orm.core.template.impl.JsonConverterSupport;
@@ -80,6 +82,8 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
             // A collection or map of final types writes by its declared type, so the collection's runtime class is
             // never introspected.
             builder.addModule(new DeclaredContainerTypeModule());
+            // A set keeps the order of its JSON array, as a list and a map do.
+            builder.addModule(new SimpleModule("StormOrderedSet").addAbstractTypeMapping(Set.class, LinkedHashSet.class));
             // Register custom serializers/deserializers if specified.
             if (serializerClass != null || deserializerClass != null) {
                 var customModule = new SimpleModule();

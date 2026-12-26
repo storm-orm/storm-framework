@@ -296,7 +296,7 @@ class ProjectionSourcesTest {
                 @PK("named_id") val id: Int, @DbColumn("full_name") val name: String, @FK("home") val city: Ref<City>,
                 @DbColumns(DbColumn("a"), DbColumn("b")) val pair: CatId, @DbEnum(EnumType.ORDINAL) val size: Size,
                 @Json val address: Address, @Convert(disableConversion = true) val other: Address,
-                @Json val tags: MutableList<String>, val since: java.time.LocalDate,
+                @Json val tags: List<String>, val since: java.time.LocalDate,
             ) : Entity<Int>
             data class Passport(@PK(generation = GenerationStrategy.NONE) @FK val owner: Ref<Named>) : Entity<Int>
             """.trimIndent(),
@@ -376,6 +376,77 @@ class ProjectionSourcesTest {
         )
         assertTrue("Missing" in messages, messages)
         listOf("holds rows of", "is a list of", "cannot be read").forEach { assertFalse(it in messages, messages) }
+    }
+
+    @Test
+    fun `collections that are read-only, or that are not a component of an entity, a projection or an inline record`() {
+        val entities = SourceFile.kotlin(
+            "Accounts.kt",
+            """
+            package accounts
+
+            import st.orm.*
+
+            typealias Items<T> = List<T>
+            data class Preferences(@Json val labels: Set<String>, @Json val settings: Map<String, String?>)
+            data class Profile(val nicknames: MutableList<String>)
+            data class History(val entries: MutableList<String>)
+            class HistoryConverter : Converter<String, History> {
+                override fun toDatabase(value: History?): String? = null
+                override fun fromDatabase(dbValue: String?): History? = null
+            }
+            data class Audit(val entries: MutableList<String>)
+            @DefaultConverter class AuditConverter : Converter<String, Audit> {
+                override fun toDatabase(value: Audit?): String? = null
+                override fun fromDatabase(dbValue: String?): Audit? = null
+            }
+            data class Account(
+                @PK val id: Int,
+                @Json val tags: List<String>,
+                @Json val labels: Set<String>?,
+                @Json val settings: Map<String, String?>,
+                @Json val aliases: Collection<String>,
+                @Json val names: Items<String>,
+                @Json val matrix: List<MutableList<String>>,
+                @Json val index: Map<String, MutableSet<String>>,
+                @Json val arrayList: ArrayList<String>,
+                @Json val hashMap: HashMap<String, String>,
+                @Json val linkedHashMap: LinkedHashMap<String, String>,
+                @Json val profile: Profile,
+                @Convert(converter = HistoryConverter::class) val history: History,
+                @Inline val preferences: Preferences,
+                @Inline val limits: Limits,
+            ) : Entity<Int> {
+                val changes: MutableList<String> = mutableListOf()
+            }
+            data class AccountSummary(@PK val id: Int, @Json val tags: List<String>, @Json val names: Items<String>) : Projection<Int>
+            """.trimIndent(),
+        )
+        val others = SourceFile.kotlin(
+            "Others.kt",
+            """
+            package others
+
+            import accounts.*
+            import st.orm.*
+
+            typealias Changes = MutableList<String>
+            @ProjectionOf(Account::class)
+            data class AccountView(
+                @PK val id: Int, val tags: List<String>, val settings: Map<String, String?>, val names: Items<String>,
+                val preferences: Preferences,
+            ) : Projection<Int>
+            data class Archive(@PK val id: Int, val audit: Audit) : Entity<Int>
+            data class Draft(val tags: MutableList<String>, val index: MutableMap<String, MutableSet<String>>, val changes: Changes)
+            data class Batch(val accounts: MutableCollection<Account>)
+            data class Row(@Json val tags: MutableList<String>) : Data
+            @GenerateMetamodel data class Report(@Json val tags: MutableList<String>, val accounts: MutableList<Account>)
+            class Registry { val accounts: MutableList<Account> = mutableListOf() }
+            """.trimIndent(),
+        )
+        val limits = SourceFile.java("Limits.java", "package accounts; public record Limits(int daily, int monthly) {}")
+        compile(entities, limits, others)
+        compile(others, library = compile(entities, limits, processed = false).classesDir)
     }
 
     @Test

@@ -18,6 +18,14 @@ data class User(
 ) : Entity<Int>
 ```
 
+## Changing a Collection
+
+**A `@Json` list, set or map is a value: replace it, never change it in place.** A field declared as `List`, `Set`, `Map` or `Collection` is read as an unmodifiable collection, so a change in place throws `UnsupportedOperationException`. Declare the read-only type: `MutableList`, `MutableSet`, `MutableMap` and `MutableCollection` are compile errors in an entity, a projection or an `@Inline` record.
+
+```kotlin
+users.update(user.copy(tags = user.tags + "vip"))
+```
+
 ## Complex Types
 
 **JSON columns can store structured domain objects,** not just maps and primitives. With kotlinx.serialization, annotate the nested type with `@Serializable`. Jackson discovers types through reflection.

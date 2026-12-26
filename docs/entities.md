@@ -789,6 +789,27 @@ The key has the type the target declares, `Integer` for a `Pet` that is an `Enti
 
 The builder is generated on the `_` interface of every record the processor handles: an entity's `User_` holds it next to the metamodel paths, and an inline record such as `Address` gets an `Address_` with only the builder. A record nested in another type has its `_` nested the same way, as `Clinic_.Owner_.builder()` for `Clinic.Owner`.
 
+A collection in a record is a value as well: it is replaced, not changed. Inside a transaction, an update compares the entity with the record that was read. That record holds the same collection, so a change made in place would not be seen or written. A [`@Json` collection](json.md#changing-a-collection) is therefore read as an unmodifiable collection, and the Kotlin metamodel processor reports a `MutableList`, `MutableSet`, `MutableMap` or `MutableCollection` in an entity, a projection or an `@Inline` record as a compile error.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+users.update(user.copy(tags = user.tags + "vip"))
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+var tags = new ArrayList<>(user.tags());
+tags.add("vip");
+users.update(User_.builder(user).tags(tags).build());
+```
+
+</TabItem>
+</Tabs>
+
 :::note Your choice
 Storm reads and writes records however they are created, so the generated builder is an option, not a requirement: the canonical constructor, Lombok's builder or your own approach work just as well. Java has also proposed derived record creation ([JEP 468](https://openjdk.org/jeps/468)), `user with { email = "new@example.com"; }`, which copies a record in the language itself; once it is available in a released JDK, the examples that copy a record move to it. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity).
 :::

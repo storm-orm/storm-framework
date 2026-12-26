@@ -17,6 +17,16 @@ record User(@PK Integer id,
 ) implements Entity<Integer> {}
 ```
 
+## Changing a Collection
+
+**A `@Json` list, set or map is a value: replace it, never change it in place.** A field declared as `List`, `Set`, `Map` or `Collection` is read as an unmodifiable collection, so a change in place throws `UnsupportedOperationException`. Copy it, change the copy, and update the entity through the generated builder.
+
+```java
+var tags = new ArrayList<>(user.tags());
+tags.add("vip");
+users.update(User_.builder(user).tags(tags).build());
+```
+
 ## Complex Types
 
 **JSON columns can store structured domain objects,** not just maps and primitives. Jackson handles records without additional annotations.
