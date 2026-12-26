@@ -3,7 +3,7 @@
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-Once you can insert and fetch records (see [First Entity](first-entity.md)), the next step is querying. This page covers the query patterns you will use most often: filtering with predicates, using repositories, streaming results, and writing type-safe queries with the metamodel.
+Once you can insert and fetch records (see [First Entity](first-entity.md)), the next step is querying. This page covers the query patterns you will use most often: filtering with predicates, using repositories, reading records with their children, streaming results, and writing type-safe queries with the metamodel.
 
 ## Filtering with Predicates
 
@@ -197,6 +197,48 @@ List<CityCount> counts = users
 
 See [Queries](queries.md) for the full query reference, including scrolling, distinct results, and compound field handling.
 
+## Records with Their Children
+
+A `User` holds its `City`, and a query for users brings the cities along. In the other direction, an entity holds no list of the rows that refer to it. Declare the shape you want to read as projections of the entities:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(City::class)
+data class CityWithUsers(
+    @PK val id: Int,
+    val name: String,
+    val users: List<UserName>
+) : Projection<Int>
+
+@ProjectionOf(User::class)
+data class UserName(val name: String) : Data
+
+val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(City.class)
+record CityWithUsers(@PK Integer id,
+                     String name,
+                     List<UserName> users
+) implements Projection<Integer> {}
+
+@ProjectionOf(User.class)
+record UserName(String name) implements Data {}
+
+List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
+```
+
+</TabItem>
+</Tabs>
+
+A projection takes its mapping from the entity it names, and is read-only. Every city is part of the result, also the ones without users, and the users of all cities are read by one statement. See [Projections](projections.md) for lists over more levels, and for the other shapes a projection can read.
+
 ## Streaming
 
 For large result sets, streaming avoids loading all rows into memory at once. Rows are fetched lazily from the database as you consume them.
@@ -278,6 +320,7 @@ Storm provides multiple query styles that you can mix freely:
 | Predicate methods (`find`, `findAll`) | Simple single-entity lookups |
 | Custom repositories | Reusable domain-specific queries |
 | Query builder | Ordering, pagination, joins, aggregation |
+| Projections | Records with lists of their children, and other shapes than the entity has |
 | SQL Templates | Complex SQL, CTEs, window functions |
 
 Start with the simplest approach that fits your query, and move down the table only when it stops fitting.
@@ -287,5 +330,6 @@ Start with the simplest approach that fits your query, and move down the table o
 - [Queries](queries.md) -- full query reference
 - [Repositories](repositories.md) -- repository pattern and Spring integration
 - [Entities](entities.md) -- annotations, nullability, and naming conventions
-- [Relationships](relationships.md) -- one-to-one, many-to-one, many-to-many
+- [Relationships](relationships.md) -- many-to-one, one-to-many, many-to-many
+- [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
 - [Metamodel](metamodel.md) -- compile-time type-safe field references

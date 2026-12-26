@@ -61,6 +61,8 @@ internal data class OwnerWithSiblings(
 ) : Projection<Int> {
     /** Computed as the class is constructed, from lists that are complete by then. */
     val petCount = pets.size
+
+    val petsByName get() = pets.sortedBy { it.name }
 }
 
 /** Projections that implement [Data] alone, which are selected rather than read through a repository. */
@@ -135,6 +137,26 @@ internal open class ProjectionListTest(
             .where(lastName eq "Coleman")
             .resultList
         owners shouldBe listOf(OwnerWithNames(6, "Jean", listOf(PetName("Samantha"), PetName("Max"))))
+    }
+
+    @Test
+    fun `the block of a select reads a column that the projection leaves out`() {
+        val ownerId = Metamodel.of<Owner, Int>(Owner::class.java, "id")
+        val lastName = Metamodel.of<Owner, String>(Owner::class.java, "lastName")
+        val names = listOf("Coleman", "Davis")
+        val expected = orm.entity(Owner::class).findAll(lastName inList names).sortedWith(compareBy({ it.lastName }, { it.id }))
+        val owners = orm.projection(OwnerItem::class).select {
+            where(lastName inList names)
+            orderBy(lastName, ownerId)
+        }.resultList
+        owners.map { it.id } shouldBe expected.map { it.id }
+    }
+
+    @Test
+    fun `a property orders a complete list`() {
+        val owner = orm.projection(OwnerWithSiblings::class).getById(6)
+        owner.petsByName.map { it.name } shouldBe listOf("Max", "Samantha")
+        owner.pets.map { it.name } shouldBe listOf("Samantha", "Max")
     }
 
     @Test

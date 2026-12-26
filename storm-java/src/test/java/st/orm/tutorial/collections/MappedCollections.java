@@ -44,24 +44,28 @@ record UserRole(
 // snippet: owners-with-pets
 // The shape of the read, as projections of the entities
 @ProjectionOf(Owner.class)
-record OwnerView(
+record OwnerWithPets(
     @PK Integer id,
     String name,
-    List<PetView> pets
+    List<PetName> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(String name) implements Data {}
+record PetName(String name) implements Data {}
 // end
 
 // snippet: users-with-roles
 // The list holds the rows of the join entity, each with its role
 @ProjectionOf(User.class)
-record UserView(
+record UserWithRoles(
     @PK Integer id,
     String name,
-    List<UserRoleView> roles
-) implements Projection<Integer> {}
+    List<UserRoleView> userRoles
+) implements Projection<Integer> {
+    List<Role> roles() {
+        return userRoles.stream().map(UserRoleView::role).toList();
+    }
+}
 
 @ProjectionOf(UserRole.class)
 record UserRoleView(@FK Role role) implements Data {}
@@ -86,7 +90,7 @@ class MappedCollections {
             .limit(10)
             .getResultList();
 
-        // The pets of many owners in one query, grouped per owner
+        // The pets of these owners as entities, grouped per owner
         Map<Owner, List<Pet>> petsByOwner = orm.entity(Pet.class).select()
             .where(Pet_.owner, IN, owners)
             .getResultGroupedBy(Pet_.owner);
@@ -96,13 +100,13 @@ class MappedCollections {
     void ownersWithPets(ORMTemplate orm) {
         // snippet: owners-with-pets-use
         // Every owner, with the pets or with an empty list
-        var owners = orm.projection(OwnerView.class).findAll();
+        var owners = orm.projection(OwnerWithPets.class).findAll();
         // end
     }
 
     void usersWithRoles(ORMTemplate orm) {
         // snippet: users-with-roles-use
-        var users = orm.projection(UserView.class).findAll();
+        var users = orm.projection(UserWithRoles.class).findAll();
         // end
     }
 

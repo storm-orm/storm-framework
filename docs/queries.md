@@ -793,6 +793,8 @@ List<CityCount> counts = orm.query(sql("""
 </TabItem>
 </Tabs>
 
+These queries start from the users, so a city without users has no row. To count for every city, zero included, define a projection by a query with a `LEFT JOIN`; see [Counting the Children](projections.md#counting-the-children).
+
 ### Grouping by an entity
 
 A grouping states what one row stands for. `groupBy` accepts the entity you want one row of, and Storm emits whichever columns express that on the database in hand:
@@ -1014,13 +1016,15 @@ List<City> cities = orm.entity(User.class)
 ## Grouped Results
 
 Group results by a related record, typically the parent entity of a foreign key. The metamodel path names the
-group key; the result is a map from parent to its children:
+group key; the result is a map from parent to its children. The query reads the children, so a parent without
+children is not part of the map. To read parents with their children, including the ones that have none, use a
+[projection with a list](projections.md#projection-with-lists):
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-// Load cities with their users in one query
+// The users of a domain, by city
 val usersByCity: Map<City, List<User>> = orm.entity(User::class)
     .select()
     .where(User_.email like "%@example.com")
@@ -1031,7 +1035,7 @@ val usersByCity: Map<City, List<User>> = orm.entity(User::class)
 <TabItem value="java" label="Java">
 
 ```java
-// Load cities with their users in one query
+// The users of a domain, by city
 Map<City, List<User>> usersByCity = orm.entity(User.class)
     .select()
     .where(User_.email, LIKE, "%@example.com")
@@ -1153,7 +1157,7 @@ val roles = orm.entity(Role::class)
     .resultList
 ```
 
-The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `resultGroupedBy` needs the root back: `narrow<Role>()` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join, admitting short-form references to the entities already in the query's graph.
+The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `resultGroupedBy` needs the root back: `narrow<Role>()` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join. The clauses then take paths that start at another type: short-form references to the entities already in the query's graph, and on a projection of an entity the [columns the projection leaves out](projections.md#columns-the-projection-leaves-out).
 
 The infix `and`/`or` combinators follow the same discipline: a combination roots at its operands' least common root, and written directly in a `where(...)` call the builder's root drives the inference. On the widened query above, `.where((UserRole_.user eq user) and (Role_.name eq name))` composes predicates across the joined entities in one clause, while the same expression on a narrow, join-less builder is rejected at the call site.
 
@@ -1172,7 +1176,7 @@ List<Role> roles = orm.entity(Role.class)
     .getResultList();
 ```
 
-The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `getResultGroupedBy` needs the root back: `narrow(Role.class)` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join, admitting short-form references to the entities already in the query's graph.
+The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `getResultGroupedBy` needs the root back: `narrow(Role.class)` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join. The clauses then take paths that start at another type: short-form references to the entities already in the query's graph, and on a projection of an entity the [columns the projection leaves out](projections.md#columns-the-projection-leaves-out).
 
 ### Joins (SQL Templates)
 
@@ -1734,9 +1738,10 @@ Rows reached through other tables take the same form as for [`delete()`](#deleti
 Query result classes can be:
 - **Plain records** -- Storm maps columns to fields (you write all SQL)
 - **`Data` implementations** -- enable SQL template helpers like `${Class::class}`
-- **`Entity`/`Projection`** -- full repository support with CRUD operations
+- **`Projection`** -- a read-only type with a repository, such as a [projection of an entity](projections.md#projection-of-an-entity) with fewer columns or with lists of children
+- **`Entity`** -- a type with a repository that also writes
 
-Choose the simplest option that meets your needs. See [SQL Templates](sql-templates.md) for details.
+Choose the simplest option that meets your needs. [Which Type to Use](projections.md#which-type-to-use) lists the cases, and [SQL Templates](sql-templates.md) covers plain records and `Data`.
 
 ---
 

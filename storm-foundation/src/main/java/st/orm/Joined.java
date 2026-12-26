@@ -32,13 +32,13 @@ import java.lang.annotation.Target;
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerView(@PK Integer id, String firstName, @Joined List<PetView> pets) implements Projection<Integer> {}
+ * record OwnerWithPets(@PK Integer id, String firstName, @Joined List<PetName> pets) implements Projection<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerView(@PK val id: Int, val firstName: String, @Joined val pets: List<PetView>) : Projection<Int>
+ * data class OwnerWithPets(@PK val id: Int, val firstName: String, @Joined val pets: List<PetName>) : Projection<Int>
  * }</pre>
  *
  * <p>It suits a projection that is read a few rows at a time, such as one row or a page, with short lists. Every row of

@@ -88,7 +88,7 @@ const CODE_STORM_COMPOSE = [
   P('    .'), F('orderBy'), P('('), T('Pet_'), P('.name)\n'),
   P('    .'), F('limit'), P('('), N('10'), P(')\n'),
   P('    .resultList\n\n'),
-  C('// The pets of many owners in one query, grouped per owner\n'),
+  C('// The pets of these owners as entities, grouped per owner\n'),
   K('val '), P('petsByOwner: '), T('Map'), P('<'), T('Owner'), P(', '), T('List'), P('<'), T('Pet'), P('>> = orm.'), F('entity'), P('('), T('Pet'), P('::'), K('class'), P(').'), F('select'), P('()\n'),
   P('    .'), F('where'), P('('), T('Pet_'), P('.owner '), K('inList'), P(' owners)\n'),
   P('    .'), F('resultGroupedBy'), P('('), T('Pet_'), P('.owner)'),
@@ -122,44 +122,46 @@ const SQL_STORM_MANY_TO_MANY = [
 const CODE_STORM_OWNERS_WITH_PETS = [
   C('// The shape of the read, as projections of the entities\n'),
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('OwnerView'), P('(\n'),
+  K('data class '), T('OwnerWithPets'), P('(\n'),
   P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
-  P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
+  P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetName'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('PetView'), P('('), K('val '), P('name: '), T('String'), P(') : '), T('Data'), P('\n\n'),
+  K('data class '), T('PetName'), P('('), K('val '), P('name: '), T('String'), P(') : '), T('Data'), P('\n\n'),
   C('// Every owner, with the pets or with an empty list\n'),
-  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
+  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerWithPets'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
 
 const SQL_STORM_OWNERS_WITH_PETS = [
   QC('-- one statement for the owners, one for the pets of all of them'), '\n',
-  QK('SELECT'), ' ov.id, ov.name\n',
-  QK('FROM'), ' owner ov\n\n',
-  QK('SELECT'), ' pv.name, pv.owner_id\n',
-  QK('FROM'), ' pet pv\n',
-  QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
-  QK('ORDER BY'), ' pv.id',
+  QK('SELECT'), ' owp.id, owp.name\n',
+  QK('FROM'), ' owner owp\n\n',
+  QK('SELECT'), ' pn.name, pn.owner_id\n',
+  QK('FROM'), ' pet pn\n',
+  QK('WHERE'), ' pn.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
+  QK('ORDER BY'), ' pn.id',
 ].join('');
 
 const CODE_STORM_USERS_WITH_ROLES = [
   C('// The list holds the rows of the join entity, each with its role\n'),
   A('@ProjectionOf'), P('('), T('User'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('UserView'), P('(\n'),
+  K('data class '), T('UserWithRoles'), P('(\n'),
   P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
-  P('    '), K('val '), P('roles: '), T('List'), P('<'), T('UserRoleView'), P('>,\n'),
-  P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  P('    '), K('val '), P('userRoles: '), T('List'), P('<'), T('UserRoleView'), P('>,\n'),
+  P(') : '), T('Projection'), P('<'), T('Int'), P('> {\n'),
+  P('    '), K('val '), P('roles '), K('get'), P('() = userRoles.'), F('map'), P(' { it.role }\n'),
+  P('}\n\n'),
   A('@ProjectionOf'), P('('), T('UserRole'), P('::'), K('class'), P(')\n'),
   K('data class '), T('UserRoleView'), P('('), A('@FK'), P(' '), K('val '), P('role: '), T('Role'), P(') : '), T('Data'), P('\n\n'),
-  K('val '), P('users = orm.'), F('projection'), P('('), T('UserView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
+  K('val '), P('users = orm.'), F('projection'), P('('), T('UserWithRoles'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
 
 const SQL_STORM_USERS_WITH_ROLES = [
   QC('-- the roles are joined into the statement that reads the list'), '\n',
-  QK('SELECT'), ' uv.id, uv.name\n',
-  QK('FROM'), ' "user" uv\n\n',
+  QK('SELECT'), ' uwr.id, uwr.name\n',
+  QK('FROM'), ' "user" uwr\n\n',
   QK('SELECT'), ' urv.role_id, r.name, urv.user_id\n',
   QK('FROM'), ' user_role urv\n',
   QK('INNER JOIN'), ' role r ', QK('ON'), ' urv.role_id = r.id\n',
@@ -206,13 +208,13 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">05</span>Parents with their children</h2>
   <p>A screen that lists owners with their pets needs the collection after all. In Storm it belongs to the read and not to the entity. A <a class="tlink" href="/docs/projections#projection-of-an-entity">projection of the entity</a> declares the shape, with a list for the children:</p>
-  ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_OWNERS_WITH_PETS, sql: SQL_STORM_OWNERS_WITH_PETS,
-    java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'owners-with-pets') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets-use')}})}
+  ${editor({file: 'OwnerWithPets.kt', tag: 'Kotlin · Storm', code: CODE_STORM_OWNERS_WITH_PETS, sql: SQL_STORM_OWNERS_WITH_PETS,
+    java: {file: 'OwnerWithPets.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'owners-with-pets') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets-use')}})}
   <p>There is no mapping to repeat: the tables, the columns and the foreign key come from <code>Owner</code> and <code>Pet</code>, and a component that the entity does not have is a compile error. The result is complete when the call returns. An owner without pets has an empty list, a page holds whole owners however many pets they have, and the number of statements does not grow with the number of owners.</p>
-  <p>Many-to-many has the same form. The list holds the rows of the join entity, and each brings the role:</p>
-  ${editor({file: 'UserView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_USERS_WITH_ROLES, sql: SQL_STORM_USERS_WITH_ROLES,
-    java: {file: 'UserView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'users-with-roles') + '\n\n' + javaSnippet(JAVA, 'users-with-roles-use')}})}
-  <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/projections#projection-with-lists">Projection with Lists</a> for paging, order, and reading a list in the statement of its parents.</p>
+  <p>Many-to-many has the same form. The list holds the rows of the join entity, each with the role, and a <span class="only-kotlin">property</span><span class="only-java">method</span> gives the roles themselves:</p>
+  ${editor({file: 'UserWithRoles.kt', tag: 'Kotlin · Storm', code: CODE_STORM_USERS_WITH_ROLES, sql: SQL_STORM_USERS_WITH_ROLES,
+    java: {file: 'UserWithRoles.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'users-with-roles') + '\n\n' + javaSnippet(JAVA, 'users-with-roles-use')}})}
+  <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/projections#projection-with-lists">Projection with Lists</a> for paging, for sorting or limiting a list, and for reading a list in the statement of its parents.</p>
 
   <h2><span class="hno">06</span>Side by side</h2>
   <table class="cmp">

@@ -42,7 +42,7 @@ import java.lang.annotation.Target;
  * }</pre>
  *
  * <p>The annotated type implements {@link Projection}, which has a repository and names the type of the primary key, or
- * {@link Data} alone. A view that is only selected, or only read as the element of a list, needs no more than
+ * {@link Data} alone. A type that is only selected, or only read as the element of a list, needs no more than
  * {@code Data}, and leaves the primary key out where nothing uses it. Both are projections of the source.</p>
  *
  * <p>Every component, a list apart, has the name of a component of the source. An {@link FK} component takes the foreign
@@ -57,23 +57,23 @@ import java.lang.annotation.Target;
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerView(@PK Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
+ * record OwnerWithPets(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
  *
  * @ProjectionOf(Pet.class)
- * record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+ * record PetName(String name) implements Data {}
  *
- * List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
+ * List<OwnerWithPets> owners = orm.projection(OwnerWithPets.class).findAll();
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+ * data class OwnerWithPets(@PK val id: Int, val firstName: String, val pets: List<PetName>) : Projection<Int>
  *
  * @ProjectionOf(Pet::class)
- * data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+ * data class PetName(val name: String) : Data
  *
- * val owners = orm.projection(OwnerView::class).findAll()
+ * val owners = orm.projection(OwnerWithPets::class).findAll()
  * }</pre>
  *
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
@@ -94,7 +94,7 @@ import java.lang.annotation.Target;
 public @interface ProjectionOf {
 
     /**
-     * The type the projection is a view of.
+     * The type whose rows the projection reads.
      */
     Class<? extends Data> value();
 }

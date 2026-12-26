@@ -398,7 +398,7 @@ fun Application.module() {
 
 ### Direct Entity and Projection Access
 
-For simple operations that do not require custom query methods, skip custom repositories entirely: the `entity(User::class)` and `projection(OwnerSummary::class)` extensions are available on `Application`, `ApplicationCall`, and `RoutingContext`, just like `repository<T>()` and `orm`:
+For simple operations that do not require custom query methods, skip custom repositories entirely: the `entity(User::class)` and `projection(OwnerWithPets::class)` extensions are available on `Application`, `ApplicationCall`, and `RoutingContext`, just like `repository<T>()` and `orm`:
 
 ```kotlin
 get("/users") {
@@ -412,9 +412,12 @@ get("/users/{id}") {
 }
 
 get("/owners") {
-    call.respond(projection(OwnerSummary::class).findAll())
+    // a projection with a list: each owner, with the pets
+    call.respond(projection(OwnerWithPets::class).findAll())
 }
 ```
+
+A [projection](projections.md) declares the shape of a response, so an owner with a list of pets needs no mapping code in the route.
 
 Repositories are stateless, so these are cheap to create; custom repository interfaces remain the better home for query logic you want to name, share, and test.
 

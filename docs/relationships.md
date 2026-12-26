@@ -139,7 +139,15 @@ record User(@PK Integer id,
 
 ## One-to-Many
 
-An entity holds no collection on the "one" side of a relationship, which keeps entities stateless and avoids the lazy-loading pitfalls found in traditional ORMs. Query the "many" side and filter by the parent entity, or read parents together with their children as a [projection with a list](projections.md#projection-with-lists).
+An entity holds no collection on the "one" side of a relationship, which keeps entities stateless and avoids the lazy-loading pitfalls found in traditional ORMs. The read decides instead:
+
+| You want | Read |
+|---|---|
+| The children of one parent | The "many" side, filtered by the parent |
+| Parents with their children | A [projection with a list](projections.md#projection-with-lists) |
+| The children you query, grouped by their parent | The "many" side, grouped by the path to the parent |
+
+### The Children of a Parent
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -147,16 +155,6 @@ An entity holds no collection on the "one" side of a relationship, which keeps e
 ```kotlin
 // Find all users in a city
 val usersInCity: List<User> = orm.findAll(User_.city eq city)
-```
-
-To load parents with their children, group the query by the parent path. The same select is executed; the
-results are grouped during hydration:
-
-```kotlin
-// Load cities with their users in one query
-val usersByCity: Map<City, List<User>> = orm.entity(User::class)
-    .select()
-    .resultGroupedBy(User_.city)
 ```
 
 </TabItem>
@@ -170,45 +168,30 @@ List<User> usersInCity = orm.entity(User.class)
     .getResultList();
 ```
 
-To load parents with their children, group the query by the parent path. The same select is executed; the
-results are grouped during hydration:
-
-```java
-// Load cities with their users in one query
-Map<City, List<User>> usersByCity = orm.entity(User.class)
-    .select()
-    .getResultGroupedBy(User_.city);
-```
-
 </TabItem>
 </Tabs>
 
-The grouped terminal returns an unmodifiable, insertion-ordered map: parents appear in the order
-their first row is encountered, children in row order within each parent, which without an `orderBy()` is the
-order the database returns them in. The grouping does not depend on that order, since a parent collects its
-children wherever they fall in the result set, so order by what you want ordered rather than by the parent:
-`orderBy(User_.city.name, User_.email)` gives the cities alphabetically with their users by email. Because
-duplicate entities within a result set are guaranteed to share the same instance, each child's reference to its
-parent is the map key itself, and repeated parents are materialized once rather than once per row. The path must
-resolve to a non-null record for every result; narrow queries over nullable foreign keys with a `where()` clause
-first. This replaces the manual
-pattern of querying the many side and grouping in memory, and it loads the whole graph in a single query,
-without the N+1 queries or the join duplication handling that collection-based ORMs need.
+This is a query like any other, so it takes conditions, an order and a limit.
 
-The grouping starts from the children, so a city without users is not part of it. A read that starts from the
-parents, with parents that have no children, a page of parents or more than one level, is a projection with a list:
+### Parents with Their Children
+
+Declare the shape of the read as projections of the entities, with a `List` for the children:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @ProjectionOf(City::class)
-data class CityView(@PK val id: Int, val name: String, val users: List<UserName>) : Projection<Int>
+data class CityWithUsers(
+    @PK val id: Int,
+    val name: String,
+    val users: List<UserName>
+) : Projection<Int>
 
 @ProjectionOf(User::class)
 data class UserName(val name: String) : Data
 
-val cities: List<CityView> = orm.projection(CityView::class).findAll()
+val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 ```
 
 </TabItem>
@@ -216,18 +199,52 @@ val cities: List<CityView> = orm.projection(CityView::class).findAll()
 
 ```java
 @ProjectionOf(City.class)
-record CityView(@PK Integer id, String name, List<UserName> users) implements Projection<Integer> {}
+record CityWithUsers(@PK Integer id,
+                     String name,
+                     List<UserName> users
+) implements Projection<Integer> {}
 
 @ProjectionOf(User.class)
 record UserName(String name) implements Data {}
 
-List<CityView> cities = orm.projection(CityView.class).findAll();
+List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 ```
 
 </TabItem>
 </Tabs>
 
-See [Projection with Lists](projections.md#projection-with-lists).
+A city without users is part of the result, with an empty list. The users of all cities are read by one statement, so there is no N+1. See [Projection with Lists](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
+
+### Children Grouped by Their Parent
+
+A query for the children can return them grouped. It keeps the entities, and the condition of the query decides which children are part of a group:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+// The users of a domain, by city
+val usersByCity: Map<City, List<User>> = orm.entity(User::class)
+    .select()
+    .where(User_.email like "%@example.com")
+    .resultGroupedBy(User_.city)
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+// The users of a domain, by city
+Map<City, List<User>> usersByCity = orm.entity(User.class)
+    .select()
+    .where(User_.email, LIKE, "%@example.com")
+    .getResultGroupedBy(User_.city);
+```
+
+</TabItem>
+</Tabs>
+
+The grouping starts from the children, so a city without a matching user is not part of the map. The select is the same as without the grouping, and the cities are read by the join it already has. See [Grouped Results](queries.md#grouped-results) for the order of the map and for grouping by a `Ref`.
 
 ---
 
@@ -329,14 +346,14 @@ List<Role> roles = orm.entity(Role.class)
 </TabItem>
 </Tabs>
 
-To read users together with their roles, use a [projection with a list](projections.md#projection-with-lists). The list holds the rows of the join table, each with its role. A user without roles is part of the result:
+To read users together with their roles, use a [projection with a list](projections.md#projection-with-lists). The list holds the rows of the join table, each with its role, and a property gives the roles themselves. A user without roles is part of the result:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @ProjectionOf(User::class)
-data class UserView(
+data class UserWithRoles(
     @PK val id: Int,
     val name: String,
     val userRoles: List<UserRoleView>
@@ -347,7 +364,7 @@ data class UserView(
 @ProjectionOf(UserRole::class)
 data class UserRoleView(@FK val role: Role) : Data
 
-val users: List<UserView> = orm.projection(UserView::class).findAll()
+val users: List<UserWithRoles> = orm.projection(UserWithRoles::class).findAll()
 ```
 
 </TabItem>
@@ -355,9 +372,9 @@ val users: List<UserView> = orm.projection(UserView::class).findAll()
 
 ```java
 @ProjectionOf(User.class)
-record UserView(@PK Integer id,
-                String name,
-                List<UserRoleView> userRoles
+record UserWithRoles(@PK Integer id,
+                     String name,
+                     List<UserRoleView> userRoles
 ) implements Projection<Integer> {
     List<Role> roles() {
         return userRoles.stream().map(UserRoleView::role).toList();
@@ -367,7 +384,7 @@ record UserView(@PK Integer id,
 @ProjectionOf(UserRole.class)
 record UserRoleView(@FK Role role) implements Data {}
 
-List<UserView> users = orm.projection(UserView.class).findAll();
+List<UserWithRoles> users = orm.projection(UserWithRoles.class).findAll();
 ```
 
 </TabItem>
@@ -715,7 +732,7 @@ Storm's approach:
 
 | Benefit | Description |
 |---------|-------------|
-| **Predictable queries** | One query per `find`/`select` operation |
+| **Predictable queries** | The call decides the statements, and never the data: one for a `find` or `select`, and one more for each [list of a projection](projections.md#how-lists-are-read) |
 | **No session required** | Entities work anywhere, no transaction scope needed |
 | **Transparent behavior** | What you query is what you get |
 | **Simple debugging** | Easy to trace and optimize SQL |
@@ -741,7 +758,7 @@ Deciding which edges to cut, and which to leave inlined, is a design question in
 ## Tips
 
 1. **Model foreign keys as direct types by default.** A join on a primary key is cheap, and one query beats several. Reach for `Ref` when an edge lets the graph grow, not because a join exists. See [Entity Design](entity-design.md).
-2. **Query the "many" side.** For one-to-many, query the child entity with a filter on the parent.
+2. **Let the read decide for one-to-many.** Query the child entity for the children of one parent, and read a [projection with a list](projections.md#projection-with-lists) for parents with their children.
 3. **Use join entities for many-to-many.** Explicit join tables give you control over the relationship.
 4. **Match nullability to your schema.** Use nullable FKs only when the database column allows NULL.
 5. **Use Ref for circular references.** Prevents infinite recursion in self-referential entities.

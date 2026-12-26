@@ -29,6 +29,8 @@ When you execute a query through Storm, the framework performs these steps:
 
 Steps 1 and 2 are where Storm's compilation cache provides its largest performance benefit. Steps 4 and 5 are dominated by database I/O and are largely outside the framework's control.
 
+What you read does change steps 4 and 5. When the [slow statement log](sql-logging.md#the-slow-statement-log) shows that a read maps far more columns than its caller uses, read a [projection of the entity](projections.md#projection-of-an-entity) with fewer columns there. For parents with their children, a [projection with a list](projections.md#how-lists-are-read) takes one statement per list, however many parents there are.
+
 ---
 
 ## Template Compilation Cache

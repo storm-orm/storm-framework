@@ -268,7 +268,7 @@ record User(@PK Integer id,
 </Tabs>
 
 :::tip When to use `Ref<T>` vs the full entity type
-Use the full entity type (e.g., `@FK val city: City`) when you always want the related entity loaded. Use `Ref<T>` (e.g., `@FK val city: Ref<City>`) when you only sometimes need the related entity, when the relationship is optional, or to prevent circular dependencies. See [Refs](refs.md) for details.
+Use the full entity type (e.g., `@FK val city: City`) when you always want the related entity loaded. Use `Ref<T>` (e.g., `@FK val city: Ref<City>`) when you only sometimes need the related entity, when the relationship is optional, or to prevent circular dependencies. A read that needs the related entity anyway names it with `fetch(...)`, or declares a [projection](projections.md#projection-with-foreign-keys) that holds it inline. See [Refs](refs.md) for details.
 :::
 
 ---

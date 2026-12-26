@@ -57,7 +57,29 @@ Repository/entity methods fall into two categories.
 
 Terminal operations: `.resultList`, `.singleResult`, `.optionalResult`, `.resultFlow`, `.resultStream`, `.windows(size)`, `.resultCount`, `.exists()`, `.resultGroupedBy(path)`, `.resultGroupedByRef(path)`, `.page()`, `.scroll()`, `.executeUpdate()`
 
-**Load one-to-many with `resultGroupedBy(path)`.** It groups results by a related record, typically the parent entity of a foreign key, into an unmodifiable, insertion-ordered `Map<Parent, List<T>>`.
+**Load parents with their children (one-to-many) as a projection with `@ProjectionOf` and a `List`.** Parents without children are part of the result, the parents can be paged, and a child can have a list of its own:
+```kotlin
+@ProjectionOf(City::class)
+data class CityWithUsers(@PK val id: Int, val name: String, val users: List<UserName>) : Projection<Int>
+
+@ProjectionOf(User::class)
+data class UserName(val name: String) : Data
+
+val cities = orm.projection(CityWithUsers::class).page(Pageable.ofSize(20).sortBy(CityWithUsers_.name))
+```
+- `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
+- The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
+- The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `data class UserRoleView(@FK val role: Role) : Data`.
+- A list holds projections with `@ProjectionOf`, never entities. Entities do not declare lists of other entities. The component is a `List`, not a `MutableList`, `Set` or `Map`.
+- A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
+- A list is complete and ordered by the primary key of its elements. Sort or filter it with a property of the class: `val newestFirst get() = visits.sortedByDescending { it.visitDate }`. For the first few of many children, or a condition that changes per call, query the children. For a few per parent over many parents, make a `Projection` with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the source of the elements.
+- Name a projection after what it holds and give each read its own, `CityView` for columns and `CityWithUsers` for the list: a list is read wherever its projection is read.
+- `resultFlow` and `resultStream` are refused; use `resultList`, `page`, `slice` or `windows`.
+- A list has no metamodel path. Filter parents by their children with a semi-join: `.semiJoin<User>().on<CityWithUsers>()` and conditions on `User_`.
+- A query can filter and sort by columns the projection leaves out: `orm.projection(CityWithUsers::class).select { where(City_.population greater 100000) }`, or `widen()` on a chained `select()`. Do not add a component for a column that only a condition needs.
+- Each list is read by one statement for all parents. `@Joined val users: List<UserName>` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
+
+**Group the children you query with `resultGroupedBy(path)`.** It groups the results by a related record, typically the parent entity of a foreign key, into an unmodifiable, insertion-ordered `Map<Parent, List<T>>`. Use it for children that a condition selects, or that are needed as entities. A parent without a matching child is not in the map.
 - The same select runs (single query, no SQL change); the grouping happens during hydration.
 - Repeated parents are materialized once and grouped by instance identity, so the join's duplication is not paid during hydration.
 - The grouping does not depend on row order: a parent collects its children wherever they fall in the result set.
@@ -66,31 +88,12 @@ Terminal operations: `.resultList`, `.singleResult`, `.optionalResult`, `.result
 - `resultGroupedByRef(path)` returns `Map<Ref<Parent>, List<T>>` with keys compared by primary key. For eager entity paths the keys are loaded refs (`getOrNull()` returns the already-materialized record). For `Ref` foreign-key fields it groups on the foreign key without fetching the parent; `findAllByRef(map.keys)` fetches the parents in one query when needed.
 
 ```kotlin
-// Load cities with their users in one query
+// The users of a domain, by city
 val usersByCity: Map<City, List<User>> = orm.entity(User::class)
     .select()
+    .where(User_.email like "%@example.com")
     .resultGroupedBy(User_.city)
 ```
-
-**Load parents with their lists through a projection with `@ProjectionOf`.** Use it when parents without children belong in the result, when the parents are paged, or for more than one level:
-```kotlin
-@ProjectionOf(City::class)
-data class CityView(@PK val id: Int, val name: String, val users: List<UserName>) : Projection<Int>
-
-@ProjectionOf(User::class)
-data class UserName(val name: String) : Data
-
-val cities = orm.projection(CityView::class).page(Pageable.ofSize(20).sortBy(CityView_.name))
-```
-- `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
-- The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
-- The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `data class UserRoleView(@FK val role: Role) : Data`.
-- A list holds projections with `@ProjectionOf`, never entities. Entities do not declare lists of other entities. The component is a `List`, not a `MutableList`, `Set` or `Map`.
-- A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
-- The elements are ordered by their primary key. `resultFlow` and `resultStream` are refused; use `resultList`, `page`, `slice` or `windows`.
-- A list has no metamodel path. Filter parents by their children with a semi-join: `.semiJoin<User>().on<CityView>()` and conditions on `User_`.
-- A query can filter and sort by columns the projection leaves out: `orm.projection(CityView::class).select().widen().where(City_.population greater 100000)`. Do not add a component for a column that only a condition needs.
-- Each list is read by one statement for all parents. `@Joined val users: List<UserName>` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
 
 **Convenience methods** execute immediately and return results directly:
 - `findById()`, `findByRef()`, `findAll()`, `findAllRef()`, `findBy()`, `findAllBy()`, `getById()`, `getByRef()`, `getBy()`, `count()`, `exists()`, `remove()`, `removeById()`, `removeByRef()`, `removeAll()`, `removeAll(predicate)`, `removeAllBy()`, `page()`, `pageRef()`, `scroll()`
@@ -120,8 +123,8 @@ val cities = orm.projection(CityView::class).page(Pageable.ofSize(20).sortBy(Cit
 | Delete by predicate | `removeAll(predicate)` | `delete(predicate).executeUpdate()` |
 | Delete by field | `removeAllBy(field, value)` | `delete(field eq value).executeUpdate()` |
 | Set columns on rows not read | `update { set(...); where(...) }` | a second, partial entity for the table, or an `orm.query { "UPDATE ..." }` template |
-| Parents with their children (one-to-many) | `select().resultGroupedBy(parentPath)` | per-parent queries in a loop (N+1) or manual `groupBy` after `resultList` |
-| Parents with lists, childless parents or a page of parents included | a projection with `@ProjectionOf` and a `List` | a second query per parent, or `resultGroupedBy`, which has no parent without children |
+| Parents with their children (one-to-many) | a projection with `@ProjectionOf` and a `List` | a query per parent in a loop (N+1), a manual `groupBy` after `resultList`, or JSON aggregation |
+| Children that a query selects, grouped by parent | `select().where(...).resultGroupedBy(parentPath)` | manual `groupBy` after `resultList` |
 | Filtered + **ordering/pagination** | `select(predicate).orderBy(...).resultList` | convenience methods (can't add ordering) |
 | Filtered + **joins** | `select { }` or `select().innerJoin(...)` | convenience methods (can't add joins) |
 | Filtered + **streaming** | `select(predicate).resultFlow` (consume-only) or `.windows(size)` (loop may query/write; `.rows()` flattens it) | convenience methods (return List, not Flow) |

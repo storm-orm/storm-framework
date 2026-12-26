@@ -73,8 +73,8 @@ function buildBody(version) {
       P('    title      ') + strCol(200) + P(' ') + K('NOT NULL') + P(',\n') +
       fkLines +
       P(');\n') +
-      C('-- one folder to start with\n') +
-      K('INSERT INTO ') + P('folder (name) ') + K('VALUES') + P(' (') + S("'Reading'") + P(');')
+      C('-- two folders to start with\n') +
+      K('INSERT INTO ') + P('folder (name) ') + K('VALUES') + P(' (') + S("'Reading'") + P('), (') + S("'Recipes'") + P(');')
     );
   };
 
@@ -116,6 +116,25 @@ function buildBody(version) {
     C('// the minimal case (optional): one line, nothing to implement\n') +
     K('interface ') + T('FolderRepository') + P(' : ') + T('EntityRepository') + P('<') + T('Folder') + P(', ') + T('Int') + P('>');
 
+  const folders =
+    C('// FolderWithBookmarks.kt: the response of GET /folders\n') +
+    A('@ProjectionOf') + P('(') + T('Folder') + P('::') + K('class') + P(')\n') +
+    K('data class ') + T('FolderWithBookmarks') + P('(\n') +
+    P('    ') + A('@PK') + P(' ') + K('val ') + P('id: ') + T('Int') + P(',\n') +
+    P('    ') + K('val ') + P('name: ') + T('String') + P(',\n') +
+    P('    ') + K('val ') + P('bookmarks: ') + T('List') + P('<') + T('BookmarkLink') + P('>,\n') +
+    P(') : ') + T('Projection') + P('<') + T('Int') + P('>\n\n') +
+    A('@ProjectionOf') + P('(') + T('Bookmark') + P('::') + K('class') + P(')\n') +
+    K('data class ') + T('BookmarkLink') + P('(') + K('val ') + P('title: ') + T('String') + P(', ') + K('val ') + P('url: ') + T('String') + P(') : ') + T('Data');
+  const foldersSql =
+    QC('-- one statement for the folders, one for the bookmarks of all of them\n') +
+    QK('SELECT') + ' fwb.id, fwb.name\n' +
+    QK('FROM') + ' folder fwb\n\n' +
+    QK('SELECT') + ' bl.title, bl.url, bl.folder_id\n' +
+    QK('FROM') + ' bookmark bl\n' +
+    QK('WHERE') + ' bl.folder_id ' + QK('IN') + ' (' + QQ('?') + ', ' + QQ('?') + ')\n' +
+    QK('ORDER BY') + ' bl.id';
+
   const app =
     C('// Application.kt\n') +
     K('fun ') + F('main') + P('(args: ') + T('Array') + P('<') + T('String') + P('>) = ') + T('EngineMain') + P('.') + F('main') + P('(args)\n\n') +
@@ -144,6 +163,9 @@ function buildBody(version) {
     P('        ') + K('val ') + P('id = call.parameters.') + F('getOrFail') + P('(') + S('"id"') + P(').') + F('toInt') + P('()\n') +
     P('        ') + K('val ') + P('bookmark = ') + F('repository') + P('<') + T('BookmarkRepository') + P('>().') + F('findById') + P('(id)\n') +
     P('        call.') + F('respond') + P('(bookmark ?: ') + T('HttpStatusCode') + P('.NotFound)\n') +
+    P('    }\n\n') +
+    P('    ') + F('get') + P('(') + S('"/folders"') + P(') {\n') +
+    P('        call.') + F('respond') + P('(') + F('projection') + P('(') + T('FolderWithBookmarks') + P('::') + K('class') + P(').') + F('findAll') + P('())\n') +
     P('    }\n\n') +
     P('    ') + F('post') + P('(') + S('"/bookmarks"') + P(') {\n') +
     P('        ') + K('val ') + P('body = call.') + F('receive') + P('<') + T('NewBookmark') + P('>()\n') +
@@ -179,7 +201,10 @@ function buildBody(version) {
     P("  -H 'content-type: application/json' \\\n") +
     P('  -d ') + S('\'{"url":"https://orm.st","title":"Storm","folderId":1}\'') + P('\n\n') +
     C('# list them back: each bookmark includes its folder object\n') +
-    P('curl -s localhost:8080/bookmarks');
+    P('curl -s localhost:8080/bookmarks\n\n') +
+    C('# or the folders, each with a list of its bookmarks\n') +
+    P('curl -s localhost:8080/folders\n') +
+    C('# [{"id":1,"name":"Reading","bookmarks":[{"title":"Storm","url":"https://orm.st"}]},\n#  {"id":2,"name":"Recipes","bookmarks":[]}]');
 
   const test =
     C('// BookmarkRoutesTest.kt\n') +
@@ -206,7 +231,7 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/">Home</a><span class="sep">/</span><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Build a REST API</div>
   <h1>Build a REST API<br><span class="grad ol">from scratch.</span></h1>
-  <p class="dek">Start with an empty project and finish with a running, tested REST API: two entities, their relationship loaded in one query, CRUD routes on Ktor, and a test that asserts on the SQL. It takes about twenty minutes.</p>
+  <p class="dek">Start with an empty project and finish with a running, tested REST API: two entities, their relationship read in both directions, CRUD routes on Ktor, and a test that asserts on the SQL. It takes about twenty minutes.</p>
   <div class="meta"><span>Kotlin</span><span>Ktor 3</span><span>~20 min</span></div>
   <div class="note only-java">This tutorial builds the API with Ktor, a Kotlin framework, so it is in Kotlin. For Java, the <a class="tlink" href="/templates/">Spring Boot starter template</a> is a working API on Storm to start from.</div>
 
@@ -239,9 +264,13 @@ ${navHtml('tutorials')}
   <p>The <code>ktor</code> section tells <code>EngineMain</code> the port and the module to load. The <code>storm</code> section configures the Storm plugin: <code>install(Storm)</code> builds a connection pool from <code>storm.datasource</code> and registers the repositories the metamodel processor indexed at compile time. Schema validation in <code>warn</code> mode logs any mismatch between the entities and the tables.</p>
   ${editor({file: 'application.conf', tag: 'HOCON', code: conf, copy: true})}
 
-  <h2><span class="hno">5</span>Add a repository</h2>
+  <h2><span class="hno">5</span>Add a repository and a projection</h2>
   <p>An interface that extends <code>EntityRepository</code> inherits the CRUD methods. Add your own queries as default methods; <code>Bookmark_</code> is the generated metamodel, so a misspelled field fails to compile. <code>FolderRepository</code> declares nothing of its own.</p>
   ${editor({file: 'Repositories.kt', tag: 'Kotlin', code: repo, copy: true})}
+
+  <p>The API also lists the folders, each with its bookmarks. A <code>Folder</code> holds no collection; the response declares it. <code>@ProjectionOf</code> takes the table and the columns from the entity, and the list is connected by the <code>@FK</code> that <code>Bookmark</code> already has:</p>
+  ${editor({file: 'FolderWithBookmarks.kt', tag: 'Kotlin', code: folders, sql: foldersSql, copy: true})}
+  <p>A <a class="tlink" href="/docs/projections">projection</a> is read-only and complete when the call returns. A folder without bookmarks has an empty list, and the number of statements does not grow with the number of folders.</p>
 
   <h2><span class="hno">6</span>Wire up the application</h2>
   <p>The module installs Storm, registers Storm's Jackson module for entity serialization, and mounts the routes. The <code>migration</code> hook runs the schema script once, after the pool is built and before schema validation. A real project runs Flyway or Liquibase there.</p>
@@ -262,9 +291,10 @@ ${navHtml('tutorials')}
   ${editor({file: 'BookmarkRoutesTest.kt', tag: 'Kotlin · test', code: test, copy: true})}
 
   <h2><span class="hno">✓</span>You built it</h2>
-  <p>You went from an empty project to a running, tested API: two entities, a relationship loaded with a join, four routes and a repository. From here:</p>
+  <p>You went from an empty project to a running, tested API: two entities, a relationship read in both directions, five routes and a repository. From here:</p>
   <div class="refs">
     <a href="/docs/relationships">Relationships</a>
+    <a href="/docs/projections">Projections</a>
     <a href="/docs/repositories">Repositories</a>
     <a href="/docs/ktor-integration">Ktor integration</a>
     <a href="/docs/testing">Testing</a>

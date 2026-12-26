@@ -12,7 +12,7 @@ This page collects practical patterns for recurring requirements that are not co
 An entity is one row of its table, so it has no collection fields. That keeps lazy loading and N+1 queries out of the model. There are two ways to load the "many" side:
 
 - **A [projection with a list](projections.md#projection-with-lists)** reads the parents together with their children. Use it to show parents with what belongs to them: one parent, a page, or more than one level.
-- **A query for the children** gives you the children as entities. Use it to filter, order or page them, or to change them.
+- **A query for the children** gives you the children as entities. Use it to page them, to filter them by a condition that changes per call, or to change them. A list that a projection holds can be [sorted and filtered](projections.md#sorting-and-filtering-a-list) in the class.
 
 ### Entity Definitions
 

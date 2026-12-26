@@ -39,6 +39,7 @@ import st.orm.jackson.model.Specialty;
 import st.orm.jackson.model.Vet;
 import st.orm.jackson.model.VetSpecialty;
 import st.orm.test.StormTest;
+import tools.jackson.databind.json.JsonMapper;
 
 @StormTest(scripts = "/data.sql")
 public class JsonORMConverterIntegrationTest {
@@ -767,6 +768,16 @@ public class JsonORMConverterIntegrationTest {
         assertEquals(owner.address(), view.address());
         assertEquals(2, view.pets().size());
         assertEquals(view, orm.projection(OwnerAddress.class).select().distinct().where(3).getSingleResult());
+    }
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithPets(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
+
+    @Test
+    public void projectionWithAListIsWrittenAsNestedJson() {
+        var owner = of(dataSource).projection(OwnerWithPets.class).getById(3);
+        assertEquals("{\"id\":3,\"firstName\":\"Eduardo\",\"pets\":[{\"id\":3,\"name\":\"Rosy\"},{\"id\":4,\"name\":\"Jewel\"}]}",
+                JsonMapper.builder().addModule(new StormModule()).build().writeValueAsString(owner));
     }
 
     @Test

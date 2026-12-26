@@ -629,5 +629,5 @@ If all columns for `address` are NULL, the field is set to `null`. If some colum
 
 - [Entity Cache](entity-cache.md) - identity interning across a transaction
 - [Refs](refs.md) - Ref column layout and lazy loading
-- [Projections](projections.md) - projection mapping for partial entity views
+- [Projections](projections.md) - reading an entity in another shape, with lists of its children
 - [Entities](entities.md) - entity definitions and annotations

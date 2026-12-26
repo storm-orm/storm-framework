@@ -3,56 +3,139 @@
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-## What Are Projections?
+A projection is a **read-only** type for one shape of your data. An entity maps a table once. Projections read it in the shapes your screens and endpoints need: a few columns, a relationship inline, or a list of children. Like entities, they are plain Kotlin data classes or Java records, and their repository has every read operation and no write operation.
 
-Projections are **read-only** data structures for the query side of your application. Like entities, they are plain Kotlin data classes or Java records with no proxies and no bytecode manipulation, so you get purpose-built read models without writing a DTO mapping layer by hand. Unlike entities, projections support only read operations: no insert, update, or remove.
+## A First Example
 
-A projection reads its rows from one of three places:
+These entities map the tables. A `Pet` refers to its `Owner`:
 
-| Rows of | Declared with | Use it for |
-|---|---|---|
-| An entity | [`@ProjectionOf`](#projection-of-an-entity) | An entity's data in the shape a read needs: fewer columns, other relationships, a list of its children |
-| A database view, or a table without an entity | [The class name, or `@DbTable`](#projection-of-a-database-view) | Views and materialized views that the database maintains |
-| A query | [`@ProjectionQuery`](#projection-with-custom-sql) | Joins, aggregates and subqueries that you reuse |
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
 
+```kotlin
+data class Owner(
+    @PK val id: Int = 0,
+    val firstName: String,
+    val lastName: String,
+    val address: Address,
+    val telephone: String?
+) : Entity<Int>
+
+data class Pet(
+    @PK val id: Int = 0,
+    val name: String,
+    @FK val type: PetType,
+    @FK val owner: Owner
+) : Entity<Int>
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                  Entity vs Projection                               │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Entity<ID>                          Projection<ID>                 │
-│  ───────────                         ──────────────                 │
-│  - Full CRUD operations              - Read-only operations         │
-│  - Represents a database table       - Represents a view of data    │
-│  - Primary key required              - Primary key optional         │
-│  - Dirty checking supported          - No dirty checking needed     │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record Owner(@PK Integer id,
+             String firstName,
+             String lastName,
+             Address address,
+             @Nullable String telephone
+) implements Entity<Integer> {}
+
+record Pet(@PK Integer id,
+           String name,
+           @FK PetType type,
+           @FK Owner owner
+) implements Entity<Integer> {}
 ```
 
-## When to Use Projections
+</TabItem>
+</Tabs>
 
-**An entity's data in another shape:** Read a parent together with its children, read a foreign key inline that the entity holds as a `Ref`, or read a few columns of a wide entity for a list of many rows. The projection names the entity with `@ProjectionOf` and repeats nothing of its mapping.
+A screen shows the owners with the names of their pets. Declare that shape, and read it:
 
-Start with the entity itself where its own shape fits the read. Storm checks it against the [design budget](entity-design.md#the-budget), so its read is already bounded, and one type per table keeps the model small. Add a projection where a read needs a shape the entity cannot give, or where the [slow statement log](sql-logging.md#the-slow-statement-log) or the [performance log](sql-logging.md#the-performance-log) shows that the width of the entity matters.
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
 
-**Database views:** Represent database views or materialized views as first-class types in your application.
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerWithPets(
+    @PK val id: Int,
+    val firstName: String,
+    val lastName: String,
+    val pets: List<PetName>
+) : Projection<Int>
 
-**Complex reusable queries:** Use `@ProjectionQuery` to define projections backed by complex SQL involving joins, aggregations, or subqueries that you want to reuse across your application.
+@ProjectionOf(Pet::class)
+data class PetName(val name: String) : Data
 
-**Not for writes:** A projection is read-only, and a second entity mapping a table that already has one is a second mapping to keep in step with it. To write a few columns, use the table's own entity: rows you did not read take the [`update()` builder](queries.md#updating-rows-by-condition), which sets only the columns it names, and an entity you read in the same transaction takes `update(entity)`, with [`@DynamicUpdate(FIELD)`](dirty-checking.md) on the entity writing only the columns that changed.
+val owners: List<OwnerWithPets> = orm.projection(OwnerWithPets::class).findAll()
+```
 
-For simple ad-hoc queries or one-off aggregations, prefer using a plain data class. Projections are best suited for reusable, view-like structures. See [SQL Templates](sql-templates.md) for details.
+</TabItem>
+<TabItem value="java" label="Java">
 
----
+```java
+@ProjectionOf(Owner.class)
+record OwnerWithPets(@PK Integer id,
+                     String firstName,
+                     String lastName,
+                     List<PetName> pets
+) implements Projection<Integer> {}
 
-## Defining a Projection
+@ProjectionOf(Pet.class)
+record PetName(String name) implements Data {}
 
-A projection is a data class (Kotlin) or record (Java) that implements `Projection<ID>`, where `ID` is the type of the primary key.
+List<OwnerWithPets> owners = orm.projection(OwnerWithPets.class).findAll();
+```
 
-### Projection of an Entity
+</TabItem>
+</Tabs>
 
-`@ProjectionOf` names the entity a projection is a view of. The components choose what to read of it, by the names they have on the entity:
+`@ProjectionOf` names the entity, and the mapping stays there. The projections name no table, no column and no join: the foreign key that connects the two is the one `Pet` declares. Storm reads the owners, and then the pets of all of them:
+
+```sql
+SELECT owp.id, owp.first_name, owp.last_name
+FROM owner owp
+
+SELECT pn.name, pn.owner_id
+FROM pet pn
+WHERE pn.owner_id IN (?, ?, ?)
+ORDER BY pn.id
+```
+
+The result is complete when the call returns, so an endpoint can return it as it is:
+
+```json
+[
+  {"id": 1, "firstName": "Betty", "lastName": "Davis", "pets": [{"name": "Leo"}]},
+  {"id": 3, "firstName": "Eduardo", "lastName": "Rodriquez", "pets": [{"name": "Rosy"}, {"name": "Jewel"}]},
+  {"id": 4, "firstName": "Harold", "lastName": "Davis", "pets": []}
+]
+```
+
+## Which Type to Use
+
+Start with the entity where its own shape fits the read. Storm checks it against the [design budget](entity-design.md#the-budget), which limits the joins and the columns of a read, and one type per table keeps the model small. Add another type where a read needs something the entity does not give:
+
+| You need | Use |
+|---|---|
+| To write rows, or to read them as the table has them | The `Entity` |
+| Parents with lists of their children | A [projection of the entity](#projection-with-lists) with a `List` |
+| A relationship inline that the entity holds as a `Ref` | A [projection of the entity](#projection-with-foreign-keys) for a result you return or serialize, [`fetch(...)`](refs.md#resolving-a-ref-as-part-of-the-query) on the query for code that works with the entity |
+| Fewer columns, because the width of the entity shows in the [slow statement log](sql-logging.md#the-slow-statement-log) or the [performance log](sql-logging.md#the-performance-log) | A [projection of the entity](#projection-of-an-entity) |
+| The rows of a database view | A [projection of the view](#projection-of-a-database-view) |
+| SQL of your own that several places read | A projection with [`@ProjectionQuery`](#projection-with-custom-sql) |
+| A count, a sum or another result of one query | A plain data class or record, with [a select clause](queries.md#aggregation) or a [SQL template](sql-templates.md) |
+| A SQL template in which Storm writes the columns and joins of your type | A type that implements [`Data`](sql-templates.md#data-interface) |
+| The children you query, grouped by their parent | [`resultGroupedBy`](queries.md#grouped-results) on the query for the children |
+| Values collected across several tables into one column | [JSON aggregation](json.md#json-aggregation) |
+
+A projection is not for writes. To change a few columns, use the entity of the table: the [`update()` builder](queries.md#updating-rows-by-condition) sets only the columns it names, and [`@DynamicUpdate(FIELD)`](dirty-checking.md) writes only the columns that changed.
+
+Give every read that differs its own projection, and name it after what it holds: `OwnerView` for the columns, `OwnerWithPets` for the owner with a list. A list is read wherever its projection is read, so with one type for all readers, every one of them reads the pets.
+
+## Projection of an Entity
+
+A projection is a data class (Kotlin) or record (Java) that implements `Projection<ID>`, where `ID` is the type of the primary key. With `@ProjectionOf` it reads the rows of an entity. The components choose what to read, by the names they have on the entity:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -82,60 +165,21 @@ record OwnerView(@PK Integer id,
 </TabItem>
 </Tabs>
 
-That is the whole declaration, and it gives you more than a subset of the columns:
-
 - **One mapping.** The table, the column names, the converters and the type of the key come from the entity. Rename a column or add a converter there, and every projection of the entity follows.
-- **Checked against the entity.** A component that does not fit the entity is an error: a misspelled name, another type, a foreign key the entity does not have. The compiler reports most mistakes, and the validation at startup finds the rest.
-- **Relationships per read.** Each projection reads a foreign key as the entity it refers to, as [another projection](#projection-with-foreign-keys), or as a `Ref`, whatever the entity itself declares.
-- **Lists of children.** A projection can hold the rows that refer to it, such as the pets of an owner, [over any number of levels](#projection-with-lists).
+- **Checked against the entity.** A misspelled name, another type or a foreign key the entity does not have is an error. The compiler reports most mistakes, and the validation at startup finds the rest. See [Rules](#rules).
 - **The queries of the entity.** A projection joins through the foreign keys of its entity, and a query can filter and sort by [columns the projection leaves out](#columns-the-projection-leaves-out).
-
-#### Rules
-
-- Every component, a [list](#projection-with-lists) apart, has the name of a component of the entity. A name the entity does not have is an error, so a misspelled component is found when the code is compiled. A projection that reads a column no entity maps names the table with [`@DbTable`](#mapping-to-custom-tables) instead.
-- The primary key keeps the type it has on the entity. A projection may leave it out.
-- An `@FK` component has the name of a foreign key of the entity. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the entity is.
-- An inline record has the type it has on the entity.
-- A component may select a conversion of its own with `@Convert` or `@Json`. It still reads the column of the entity.
-
-[Record validation](validation.md#record-validation) checks every one of these rules, at startup. The metamodel processor reports a component that does not fit the entity earlier, as a compile error, where the declarations alone are enough to tell. It leaves the rest to the validation, such as a record that a converter of another module may map to a column.
-
-#### Without a Repository
-
-A projection of an entity that you only select needs no repository. It implements [`Data`](sql-templates.md#data-interface) instead of `Projection<ID>`, and leaves the primary key out if nothing uses it:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-@ProjectionOf(Owner::class)
-data class OwnerFullName(val firstName: String, val lastName: String) : Data
-
-val names: List<OwnerFullName> = orm.selectFrom(OwnerFullName::class).resultList
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-@ProjectionOf(Owner.class)
-record OwnerFullName(String firstName, String lastName) implements Data {}
-
-List<OwnerFullName> names = orm.selectFrom(OwnerFullName.class).getResultList();
-```
-
-</TabItem>
-</Tabs>
 
 ### Projection with Foreign Keys
 
-A projection declares a foreign key with `@FK`, as an entity does. For a projection of an entity, the type of the component decides how much of the relationship this read brings along:
+A projection declares a foreign key with `@FK`, as an entity does. The type of the component decides how much of the relationship this read brings along:
 
 | Type of `owner` | Reads |
 |---|---|
 | `Owner` | The whole owner, with the relationships `Owner` declares |
 | `OwnerView` | The columns of that projection |
 | `Ref<Owner>` | The key alone, without a join |
+
+The choice is independent of the entity. An entity that holds a foreign key as a [`Ref`](refs.md) stays narrow for every other read, while a projection of it reads that relationship inline where it is needed.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -171,17 +215,13 @@ FROM pet pv
 INNER JOIN owner ov ON pv.owner_id = ov.id
 ```
 
-The choice is independent of the entity. An entity that holds a foreign key as a `Ref` stays narrow for every other read, while a projection of it reads that relationship inline where it is needed.
-
-Where the entity allows a pet without an owner, the projection does as well: `@FK val owner: OwnerView?` in Kotlin, `@Nullable @FK OwnerView owner` in Java. A foreign key that is not nullable is an `INNER JOIN`, which would leave out the pets without an owner, so a projection that requires what the entity does not is an error. To read only the pets with an owner, state it as a condition:
+Where the entity allows a pet without an owner, the projection does as well: `@FK val owner: OwnerView?` in Kotlin, `@Nullable @FK OwnerView owner` in Java. Requiring the owner there is an error, because it would silently leave out the pets that have none. To read only the pets with an owner, state it as a condition:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val pets = orm.projection(PetView::class).select()
-    .where(PetView_.owner.isNotNull())
-    .resultList
+val pets = orm.projection(PetView::class).findAll(PetView_.owner.isNotNull())
 ```
 
 </TabItem>
@@ -196,25 +236,52 @@ List<PetView> pets = orm.projection(PetView.class).select()
 </TabItem>
 </Tabs>
 
-A projection of a view or a query declares its foreign keys in the same way, and refers to entities and projections alike.
+### Without a Repository
 
-### Projection with Lists
-
-A `List` of projections holds the rows that refer to the projection. The projections declare the complete shape of the read, and the entities stay as they are: the foreign key between them is the one the child entity declares. What applies to an entity here applies to every [source](#other-sources) of a projection.
+A projection implements `Projection<ID>` when you read it through a repository or by its key. One that you only select, or that is only the element of a list, implements [`Data`](sql-templates.md#data-interface) instead. It has no repository, and leaves the primary key out if nothing uses it:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @ProjectionOf(Owner::class)
-data class OwnerView(
+data class OwnerFullName(val firstName: String, val lastName: String) : Data
+
+val names: List<OwnerFullName> = orm.selectFrom(OwnerFullName::class).resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerFullName(String firstName, String lastName) implements Data {}
+
+List<OwnerFullName> names = orm.selectFrom(OwnerFullName.class).getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+Everything else on this page applies to both.
+
+## Projection with Lists
+
+A `List` of projections holds the rows that refer to the projection. A child can have a list of its own, over any number of levels. This page of twenty owners brings the pets of each owner, and the visits of each pet:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerWithVisits(
     @PK val id: Int,
-    val firstName: String,
-    val pets: List<PetView>
+    val lastName: String,
+    val pets: List<PetWithVisits>
 ) : Projection<Int>
 
 @ProjectionOf(Pet::class)
-data class PetView(
+data class PetWithVisits(
     @PK val id: Int,
     val name: String,
     @FK val type: PetType,
@@ -224,8 +291,8 @@ data class PetView(
 @ProjectionOf(Visit::class)
 data class VisitDate(val visitDate: LocalDate) : Data
 
-val owners: Page<OwnerView> = orm.projection(OwnerView::class)
-    .page(Pageable.ofSize(20).sortBy(OwnerView_.firstName))
+val owners: Page<OwnerWithVisits> = orm.projection(OwnerWithVisits::class)
+    .page(Pageable.ofSize(20).sortBy(OwnerWithVisits_.lastName))
 ```
 
 </TabItem>
@@ -233,61 +300,233 @@ val owners: Page<OwnerView> = orm.projection(OwnerView::class)
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id,
-                 String firstName,
-                 List<PetView> pets
+record OwnerWithVisits(@PK Integer id,
+                       String lastName,
+                       List<PetWithVisits> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id,
-               String name,
-               @FK PetType type,
-               List<VisitDate> visits
+record PetWithVisits(@PK Integer id,
+                     String name,
+                     @FK PetType type,
+                     List<VisitDate> visits
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Visit.class)
 record VisitDate(LocalDate visitDate) implements Data {}
 
-Page<OwnerView> owners = orm.projection(OwnerView.class)
-    .page(Pageable.ofSize(20).sortBy(OwnerView_.firstName));
+Page<OwnerWithVisits> owners = orm.projection(OwnerWithVisits.class)
+    .page(Pageable.ofSize(20).sortBy(OwnerWithVisits_.lastName));
 ```
 
 </TabItem>
 </Tabs>
 
-An owner without pets is part of the result, with an empty list. A page holds twenty owners however many pets they have. The lists are unmodifiable, and nothing is read later: the result is complete when the call returns.
+An owner without pets is part of the result, with an empty list. A page holds twenty owners however many pets they have. The lists are unmodifiable, and nothing is read later.
 
-**Conditions.** A condition selects owners, and never shortens a list: an owner found by the name of one pet has all pets in the list. See [Columns the Projection Leaves Out](#columns-the-projection-leaves-out) for a query that filters by related rows.
+### Sorting and Filtering a List
 
-**Order.** The owners keep the order of the query. The elements of a list are ordered by the primary key of their entity, also when the projection leaves that key out.
+A list is always complete, and holds the children in the order of their primary key. A condition on the query selects parents and never shortens a list: an owner found by the name of one pet has all pets in the list. To [find parents by their children](#columns-the-projection-leaves-out), use a semi-join.
 
-**Statements.** The owners are read by one statement, and each list by one more, for all rows at once: three statements here, however many owners, pets and visits there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents. A list can be read [in the statement of its parents](#joined-lists) instead.
+Because the list is complete, another order or a selection is a line in the class:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Pet::class)
+data class PetWithVisits(
+    @PK val id: Int,
+    val name: String,
+    val visits: List<VisitDate>
+) : Projection<Int> {
+    val newestFirst: List<VisitDate> get() = visits.sortedByDescending { it.visitDate }
+}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Pet.class)
+record PetWithVisits(@PK Integer id,
+                     String name,
+                     List<VisitDate> visits
+) implements Projection<Integer> {
+
+    List<VisitDate> newestFirst() {
+        return visits.stream().sorted(comparing(VisitDate::visitDate).reversed()).toList();
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### Reading Only Some of the Children
+
+Where the children are many and the read needs a few, let the database select them. For one parent, or with a condition that changes per call, query the children:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+// The last five visits of a pet
+val visits = orm.entity(Visit::class).select()
+    .where(Visit_.pet eq pet)
+    .orderByDescending(Visit_.visitDate)
+    .limit(5)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+// The last five visits of a pet
+List<Visit> visits = orm.entity(Visit.class).select()
+    .where(Visit_.pet, EQUALS, pet)
+    .orderByDescending(Visit_.visitDate)
+    .limit(5)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+For many parents at once, write the selection as a query and make it the source of the list. The elements are then a projection of that query, and the foreign key it returns connects them to the parent:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionQuery("""
+    SELECT id, visit_date, pet_id
+    FROM (
+        SELECT id, visit_date, pet_id,
+               ROW_NUMBER() OVER (PARTITION BY pet_id ORDER BY visit_date DESC, id DESC) AS recency
+        FROM visit
+    ) ranked
+    WHERE recency <= 5
+""")
+data class RecentVisit(
+    @PK val id: Int,
+    val visitDate: LocalDate,
+    @FK val pet: Ref<Pet>
+) : Projection<Int>
+
+@ProjectionOf(RecentVisit::class)
+data class RecentVisitDate(val visitDate: LocalDate) : Data
+
+@ProjectionOf(Pet::class)
+data class PetWithRecentVisits(
+    @PK val id: Int,
+    val name: String,
+    val recentVisits: List<RecentVisitDate>
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionQuery("""
+    SELECT id, visit_date, pet_id
+    FROM (
+        SELECT id, visit_date, pet_id,
+               ROW_NUMBER() OVER (PARTITION BY pet_id ORDER BY visit_date DESC, id DESC) AS recency
+        FROM visit
+    ) ranked
+    WHERE recency <= 5
+    """)
+record RecentVisit(@PK Integer id,
+                   LocalDate visitDate,
+                   @FK Ref<Pet> pet
+) implements Projection<Integer> {}
+
+@ProjectionOf(RecentVisit.class)
+record RecentVisitDate(LocalDate visitDate) implements Data {}
+
+@ProjectionOf(Pet.class)
+record PetWithRecentVisits(@PK Integer id,
+                           String name,
+                           List<RecentVisitDate> recentVisits
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+A fixed condition, such as only the active children, takes the same form with a `WHERE` and no ranking. The database may rank every visit before it picks the ones of the pets you read, so check the plan on a large table.
+
+### Counting the Children
+
+A count per parent needs no list. A query with a `LEFT JOIN` counts them, and an owner without pets has zero:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionQuery("""
+    SELECT o.id, o.first_name, o.last_name, COUNT(p.id) AS pet_count
+    FROM owner o
+    LEFT JOIN pet p ON p.owner_id = o.id
+    GROUP BY o.id, o.first_name, o.last_name
+""")
+data class OwnerWithPetCount(
+    @PK val id: Int,
+    val firstName: String,
+    val lastName: String,
+    val petCount: Int
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionQuery("""
+    SELECT o.id, o.first_name, o.last_name, COUNT(p.id) AS pet_count
+    FROM owner o
+    LEFT JOIN pet p ON p.owner_id = o.id
+    GROUP BY o.id, o.first_name, o.last_name
+    """)
+record OwnerWithPetCount(@PK Integer id,
+                         String firstName,
+                         String lastName,
+                         int petCount
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+### Many-to-Many Lists
+
+The list holds the rows of the join table, each with the other side. See [Many-to-Many](relationships.md#many-to-many) for the users with their roles.
+
+### How Lists Are Read
+
+**Statements.** The parents are read by one statement, and each list by one more, for all parents at once. The owners with pets and visits take three statements, however many rows there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents.
 
 **Snapshot.** Several statements at `READ COMMITTED` each see the data as it is when they run, so a pet that is added in between can show up under an owner that was read before it. Read in a `REPEATABLE_READ` transaction where all lists have to come from one snapshot.
 
 **Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, or with more than one, the list is refused with a message that names the candidates.
 
-**What a list holds.** The elements are projections with `@ProjectionOf`, which implement `Projection<ID>` or `Data`. An element needs its primary key only if it has a list itself, so `VisitDate` has none. A list of entities is refused: an entity brings every table it refers to, for every row of the list. A list that `@Json` maps is a column, as everywhere else.
-
-**Which type.** The component is a `List`, as every result with more than one row is in Storm: its elements have an order, and two equal elements are two rows. A `Set`, a `Map`, an array or another collection of entities or projections is refused. Derive another shape from the list where you need it, for example with a computed property or a method of the class.
-
-**What can have a list.** Only a projection with `@ProjectionOf` can. An entity is one row of its table, for reading and for writing, so a collection of entities or projections is refused on an entity, on an inline record, and on a projection that names no entity. A class that your own code fills holds any list you like.
-
-`getResultStream()` and `resultFlow` are refused for a projection with lists, since a row is complete only when its lists are. Use a list, a page, or `windows(size)`, where each window is complete. Counts, existence checks and ref reads never read the lists.
-
 #### Joined Lists
 
-`@Joined` reads a list in the statement that reads the rows holding it, which saves the round trip to the database. The result is the same:
+`@Joined` reads a list in the statement that reads its parents, which saves the round trip to the database. The result is the same:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @ProjectionOf(Owner::class)
-data class OwnerView(
+data class OwnerWithPets(
     @PK val id: Int,
     val firstName: String,
-    @Joined val pets: List<PetView>
+    val lastName: String,
+    @Joined val pets: List<PetName>
 ) : Projection<Int>
 ```
 
@@ -296,9 +535,10 @@ data class OwnerView(
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id,
-                 String firstName,
-                 @Joined List<PetView> pets
+record OwnerWithPets(@PK Integer id,
+                     String firstName,
+                     String lastName,
+                     @Joined List<PetName> pets
 ) implements Projection<Integer> {}
 ```
 
@@ -309,89 +549,23 @@ record OwnerView(@PK Integer id,
 
 **When not to.** Every pet repeats the columns of its owner, so wide parents with long lists send the same data many times. To join the lists of hundreds of owners, the database can also decide to read the whole table of pets instead of using its index. Reads of many rows are faster without `@Joined`. Storm follows the annotation either way, and [advises](advice.md#joined-list) you when a statement with a joined list turns out to be slow.
 
-**Which lists.** Each list decides for itself. With `@Joined` on `pets` alone, the visits are read by a second statement; with `@Joined` on `visits` as well, one statement reads everything. One list of a projection can be `@Joined`, because two would multiply each other's rows. The compiler reports a second one.
+**Which lists.** Each list decides for itself, on every level. One list of a projection can be `@Joined`, because two would multiply each other's rows. The compiler reports a second one.
 
-**Queries that cannot join.** A query whose rows cannot be joined to a list reads the list by a statement of its own, with the same result. That is a query that uses `distinct()` or `groupBy()`, joins a table explicitly, locks its rows, carries a hint, fetches a `Ref`, orders its rows by an expression instead of a column, or is written as a SQL template.
+**Queries that cannot join.** Some queries read a joined list by a statement of its own, with the same result: a query that uses `distinct()` or `groupBy()`, joins a table explicitly, locks its rows, carries a hint, fetches a `Ref`, orders its rows by an expression instead of a column, or is written as a SQL template.
 
-A projection with lists is read by itself or as the element of a list. Other types refer to it as `Ref`.
+### What a List Does Not Do
 
-### Other Sources
-
-The source of a projection does not have to be an entity. `@ProjectionOf` names any type that maps a table or a query by itself, and the same rules apply:
-
-| Source | Reads |
+| Not possible | Use instead |
 |---|---|
-| An `Entity` | its table |
-| A `Projection` or a `Data` class | its table or database view |
-| A `Projection` with `@ProjectionQuery` | the rows of the query |
+| Streaming a projection with lists: `resultFlow` and `getResultStream()` throw | `windows(size)`, where each window is complete, a page, or a projection without the list |
+| A projection with lists as the type of an `@FK` | A projection without the list, or a `Ref` |
+| A list of entities, such as `List<Pet>` | A list of projections of that entity. An entity brings every table it refers to, for every row of the list |
+| A `Set`, a `Map`, an array or a `MutableList` | A `List`, and a property or method of the class for another shape |
+| A list on an entity, on an inline record, or on a projection without `@ProjectionOf` | A projection of the entity. An entity is one row of its table, for reading and for writing |
 
-A query that counts or sums can be the source of a list this way. Here every owner has the number of pets by type:
+A list that `@Json` maps is a [JSON column](json.md), not a list of related rows.
 
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-data class PetCountPk(val ownerId: Int, val typeId: Int)
-
-@ProjectionQuery("""
-    SELECT owner_id, type_id, COUNT(*) AS pets
-    FROM pet
-    GROUP BY owner_id, type_id
-""")
-data class PetCount(
-    @PK val id: PetCountPk,
-    @FK val owner: Ref<Owner>,
-    @FK val type: PetType,
-    val pets: Int
-) : Projection<PetCountPk>
-
-@ProjectionOf(PetCount::class)
-data class PetCountView(@FK val type: PetType, val pets: Int) : Data
-
-@ProjectionOf(Owner::class)
-data class OwnerPetCounts(
-    @PK val id: Int,
-    val firstName: String,
-    val petCounts: List<PetCountView>
-) : Projection<Int>
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-record PetCountPk(int ownerId, int typeId) {}
-
-@ProjectionQuery("""
-    SELECT owner_id, type_id, COUNT(*) AS pets
-    FROM pet
-    GROUP BY owner_id, type_id
-    """)
-record PetCount(@PK PetCountPk id,
-                @FK Ref<Owner> owner,
-                @FK PetType type,
-                int pets
-) implements Projection<PetCountPk> {}
-
-@ProjectionOf(PetCount.class)
-record PetCountView(@FK PetType type, int pets) implements Data {}
-
-@ProjectionOf(Owner.class)
-record OwnerPetCounts(@PK Integer id,
-                      String firstName,
-                      List<PetCountView> petCounts
-) implements Projection<Integer> {}
-```
-
-</TabItem>
-</Tabs>
-
-- The source of the elements of a list has a primary key, which orders them, and so has the source of the projection that holds the list. Any other source may do without.
-- A projection reads the rows of its source, so `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and the source is not a type with `@ProjectionOf` itself.
-- The source is a record or data class, not a sealed entity or one of its subtypes.
-- A condition applies to the rows of the query, as for every projection with `@ProjectionQuery`. For a query with a window function or a `LIMIT`, the database may compute all of its rows before it applies the condition, also when it reads a list.
-
-### Projection of a Database View
+## Projection of a Database View
 
 Without `@ProjectionOf`, a projection maps a view or a table by itself. Storm derives the name from the class name using camelCase to snake_case conversion, so this projection reads the `owner_address_view` view:
 
@@ -421,11 +595,39 @@ record OwnerAddressView(@PK Integer id,
 </TabItem>
 </Tabs>
 
-Use [`@DbTable`](#mapping-to-custom-tables) for a view with another name.
+### Mapping to Custom Tables
 
-### Projection with Custom SQL
+Use `@DbTable` for a view or a table with another name, and `@DbColumn` for a column with another name than its component:
 
-Use `@ProjectionQuery` to define a projection backed by custom SQL:
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@DbTable("v_owner")
+data class OwnerSummary(
+    @PK val id: Int,
+    @DbColumn("full_name") val name: String
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@DbTable("v_owner")
+record OwnerSummary(@PK Integer id,
+                    @DbColumn("full_name") String name
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+This is the mapping for a database view, and for a table without an entity. Where the table has an entity, [`@ProjectionOf`](#projection-of-an-entity) takes both names from it.
+
+## Projection with Custom SQL
+
+`@ProjectionQuery` defines a projection by a query, such as one with joins, aggregates or subqueries that you want to reuse:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -468,18 +670,25 @@ record BasketSummary(
 
 Storm reads the query as a derived table, so conditions, sorting and pagination apply to its rows and to the columns it computes.
 
+A projection of a view or a query declares its foreign keys with `@FK` as well, and refers to entities and projections alike.
+
 ### Projection Without Primary Key
 
-When a projection doesn't need a primary key (e.g., aggregation results), use `Projection<Void>`:
+Rows without a natural key, such as the groups of an aggregation, use `Projection<Void>`:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-data class VisitSummary(
+@ProjectionQuery("""
+    SELECT visit_date, COUNT(*) AS visit_count, COUNT(DISTINCT pet_id) AS unique_pets
+    FROM visit
+    GROUP BY visit_date
+""")
+data class DailyVisits(
     val visitDate: LocalDate,
-    val description: String?,
-    val petName: String
+    val visitCount: Int,
+    val uniquePets: Int
 ) : Projection<Void>
 ```
 
@@ -487,33 +696,42 @@ data class VisitSummary(
 <TabItem value="java" label="Java">
 
 ```java
-record VisitSummary(
+@ProjectionQuery("""
+    SELECT visit_date, COUNT(*) AS visit_count, COUNT(DISTINCT pet_id) AS unique_pets
+    FROM visit
+    GROUP BY visit_date
+    """)
+record DailyVisits(
     LocalDate visitDate,
-    @Nullable String description,
-    String petName
+    int visitCount,
+    int uniquePets
 ) implements Projection<Void> {}
 ```
 
 </TabItem>
 </Tabs>
 
-This projection reads the `visit_summary` view. The id-based operations of the repository, such as `findById`, do not apply to it.
+The id-based operations of the repository, such as `findById`, do not apply to it.
 
-### The ID Type Parameter
+### Other Sources
 
-`Projection<ID>` declares the projection's row identity type: the type the id-based operations work with, such as `findById`, `ref(id)`, and `findAllById`. When the primary key component is a foreign key, the row identity is the referenced table's key rather than the component value. A projection with `@PK @FK val basket: Basket` is identified by the basket's `Int` key, so it declares `Projection<Int>`.
+`@ProjectionOf` can name more than an entity. The type it names is the source of the projection, and it is any type that maps a table or a query by itself:
 
-Unlike entities, projections expose no `id()` accessor: a projection's row identity is not always derivable from its components. It may differ in type from the primary key component, as above, or it may not be among the mapped columns at all. Operations that need the id of a projection instance take it explicitly, as in `Ref.of(projection, id)`.
+| Source | Reads |
+|---|---|
+| An `Entity` | its table |
+| A `Projection` or a `Data` class | its table or database view |
+| A `Projection` with `@ProjectionQuery` | the rows of the query |
 
-Storm validates the declared type argument against the mapped primary key: a projection that maps a `@PK` component must not declare `Void`, and the declared type must match the key's row identity type. A projection without a `@PK` component may still declare a row identity type. This supports typed detached refs, while the id-based repository operations require the mapped key.
+Everything a projection of an entity can do, a projection of another source can do as well. The [recent visits of a pet](#reading-only-some-of-the-children) are a list from a query.
 
----
+For a query with a window function or a `LIMIT`, the database may compute all of its rows before it applies a condition, also when it reads a list.
 
 ## Querying Projections
 
 ### Getting a ProjectionRepository
 
-Obtain a `ProjectionRepository` from the ORM template. This is the read-only counterpart to `EntityRepository`. It provides find, select, count, and existence-check operations, but no insert, update, or remove.
+Obtain a `ProjectionRepository` from the ORM template. It is the read-only counterpart of `EntityRepository`:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -532,9 +750,39 @@ ProjectionRepository<OwnerView, Integer> ownerViews = orm.projection(OwnerView.c
 </TabItem>
 </Tabs>
 
-### Basic Operations
+Extend it to name your own queries, as with an [entity repository](repositories.md#custom-repositories). Spring and Ktor find and inject these interfaces in the same way:
 
-The `ProjectionRepository` supports the same query patterns as `EntityRepository`, minus write operations. Results are plain data objects with no proxy behavior or session attachment.
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+interface OwnerViewRepository : ProjectionRepository<OwnerView, Int> {
+
+    fun findByLastName(lastName: String): List<OwnerView> =
+        findAll(OwnerView_.lastName eq lastName)
+}
+
+val ownerViews = orm.repository<OwnerViewRepository>()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+interface OwnerViewRepository extends ProjectionRepository<OwnerView, Integer> {
+
+    default List<OwnerView> findByLastName(String lastName) {
+        return findAll(where(OwnerView_.lastName, EQUALS, lastName));
+    }
+}
+
+OwnerViewRepository ownerViews = orm.repository(OwnerViewRepository.class);
+```
+
+</TabItem>
+</Tabs>
+
+### Basic Operations
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -552,8 +800,9 @@ val owner = ownerViews.getById(1)
 // Check existence
 val exists = ownerViews.existsById(1)
 
-// Fetch all as a list
+// Fetch all, or those with the given keys
 val allOwners = ownerViews.findAll()
+val someOwners = ownerViews.findAllById(listOf(1, 2, 3))
 
 // Fetch all as a lazy Flow (collect from a coroutine)
 ownerViews.select().resultFlow.collect { owner ->
@@ -577,8 +826,9 @@ OwnerView owner = ownerViews.getById(1);
 // Check existence
 boolean exists = ownerViews.existsById(1);
 
-// Fetch all as a list
+// Fetch all, or those with the given keys
 List<OwnerView> allOwners = ownerViews.findAll();
+List<OwnerView> someOwners = ownerViews.findAllById(List.of(1, 2, 3));
 
 // Fetch all as a stream (must close)
 try (Stream<OwnerView> owners = ownerViews.select().getResultStream()) {
@@ -597,24 +847,20 @@ Use the `select()` method for type-safe queries with the generated metamodel:
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-// Filter by field value
+// Filter and sort
 val owners = ownerViews.select()
-    .where(OwnerView_.lastName eq "Smith")
+    .where(OwnerView_.lastName eq "Davis")
+    .orderBy(OwnerView_.firstName)
     .resultList
 
-// Filter with comparison operators
-val recentVisits = orm.projection(VisitView::class).select()
-    .where(VisitView_.visitDate greater LocalDate.of(2024, 1, 1))
+// Filter through a foreign key
+val pets = orm.projection(PetView::class).select()
+    .where(PetView_.owner.lastName eq "Davis")
     .resultList
 
-// Filter by nested foreign key
-val ownerPets = orm.projection(PetView::class).select()
-    .where(PetView_.owner.id eq 1)
-    .resultList
-
-// Count with filter
+// Count with a filter
 val count = ownerViews.selectCount()
-    .where(OwnerView_.lastName eq "Smith")
+    .where(OwnerView_.lastName eq "Davis")
     .singleResult
 ```
 
@@ -622,20 +868,21 @@ val count = ownerViews.selectCount()
 <TabItem value="java" label="Java">
 
 ```java
-// Filter by field value
+// Filter and sort
 List<OwnerView> owners = ownerViews.select()
-    .where(OwnerView_.lastName, EQUALS, "Smith")
+    .where(OwnerView_.lastName, EQUALS, "Davis")
+    .orderBy(OwnerView_.firstName)
     .getResultList();
 
-// Filter with comparison operators
-List<VisitView> recentVisits = orm.projection(VisitView.class).select()
-    .where(VisitView_.visitDate, GREATER_THAN, LocalDate.of(2024, 1, 1))
+// Filter through a foreign key
+List<PetView> pets = orm.projection(PetView.class).select()
+    .where(PetView_.owner.lastName, EQUALS, "Davis")
     .getResultList();
 
-// Filter by nested foreign key
-List<PetView> ownerPets = orm.projection(PetView.class).select()
-    .where(PetView_.owner.id, EQUALS, 1)
-    .getResultList();
+// Count with a filter
+long count = ownerViews.selectCount()
+    .where(OwnerView_.lastName, EQUALS, "Davis")
+    .getSingleResult();
 ```
 
 </TabItem>
@@ -643,19 +890,20 @@ List<PetView> ownerPets = orm.projection(PetView.class).select()
 
 ### Columns the Projection Leaves Out
 
-A projection decides what a row holds, not what a query can ask. After `widen()`, a query on a projection of an entity accepts every column of that entity:
+A projection decides what a row holds, not what a query can ask. A query on a projection of an entity can filter and sort by every column of that entity:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 // OwnerView does not read the city of an owner
-val owners = ownerViews.select()
-    .widen()
-    .where(Owner_.city eq "Madison")
-    .orderBy(Owner_.lastName)
-    .resultList
+val owners = ownerViews.select {
+    where(Owner_.address.city eq madison)
+    orderBy(Owner_.lastName)
+}.resultList
 ```
+
+The block takes the paths of the entity as they are. A chained query takes them after `widen()`: `ownerViews.select().widen().where(Owner_.address.city eq madison)`.
 
 </TabItem>
 <TabItem value="java" label="Java">
@@ -664,10 +912,12 @@ val owners = ownerViews.select()
 // OwnerView does not read the city of an owner
 List<OwnerView> owners = ownerViews.select()
     .widen()
-    .where(Owner_.city, EQUALS, "Madison")
+    .where(Owner_.address.city, EQUALS, madison)
     .orderBy(Owner_.lastName)
     .getResultList();
 ```
+
+`widen()` lets the query take paths that start at another type than the one it reads, here the entity.
 
 </TabItem>
 </Tabs>
@@ -675,7 +925,7 @@ List<OwnerView> owners = ownerViews.select()
 ```sql
 SELECT ov.id, ov.first_name, ov.last_name, ov.telephone
 FROM owner ov
-WHERE ov.city = ?
+WHERE ov.city_id = ?
 ORDER BY ov.last_name
 ```
 
@@ -708,216 +958,7 @@ List<OwnerView> owners = ownerViews.select()
 
 The projection needs its primary key for this, since that is what the foreign key refers to. See [Filtering by Related Rows](queries.md#filtering-by-related-rows).
 
-### Batch Operations
-
-Efficiently fetch multiple projections by ID:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-// Fetch multiple by IDs
-val ids = listOf(1, 2, 3)
-val owners = ownerViews.findAllById(ids)
-
-// Flow-based fetching (lazy evaluation, collect from a coroutine)
-ownerViews.select()
-    .where(OwnerView_.id inList ids)
-    .resultFlow
-    .collect { owner ->
-        // Process each owner
-    }
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-// Fetch multiple by IDs
-List<Integer> ids = List.of(1, 2, 3);
-List<OwnerView> owners = ownerViews.findAllById(ids);
-
-// A stream of the rows instead of a list (must close)
-try (Stream<OwnerView> stream = ownerViews.select().whereId(ids).getResultStream()) {
-    stream.forEach(owner -> {
-        // Process each owner
-    });
-}
-```
-
-</TabItem>
-</Tabs>
-
----
-
-## Choosing Between Entities and Projections
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    When to Use What                                  │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  Use Entity when you need to:                                       │
-│  • Create, update, or delete records                                │
-│  • Work with the full row including all columns                     │
-│  • Use dirty checking and optimistic locking                        │
-│  • Maintain referential integrity through the ORM                   │
-│                                                                     │
-│  Use Projection when you need to:                                   │
-│  • Read an entity in another shape via @ProjectionOf                │
-│  • Read parents together with lists of their children               │
-│  • Map database views or materialized views                         │
-│  • Define reusable complex queries via @ProjectionQuery             │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-### Example: One Entity, Different Views
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-// Full entity for writes
-data class Owner(
-    @PK val id: Int = 0,
-    val firstName: String,
-    val lastName: String,
-    val address: String,
-    val city: String,
-    val telephone: String?,
-    @Version val version: Int = 0
-) : Entity<Int>
-
-// A few columns, for a list of many owners
-@ProjectionOf(Owner::class)
-data class OwnerListItem(
-    @PK val id: Int,
-    val firstName: String,
-    val lastName: String
-) : Projection<Int>
-
-// The owner with the pets, for the page of one owner
-@ProjectionOf(Owner::class)
-data class OwnerDetail(
-    @PK val id: Int,
-    val firstName: String,
-    val lastName: String,
-    val address: String,
-    val city: String,
-    val telephone: String?,
-    val pets: List<PetName>
-) : Projection<Int>
-
-@ProjectionOf(Pet::class)
-data class PetName(val name: String) : Data
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-// Full entity for writes
-record Owner(@PK Integer id,
-             String firstName,
-             String lastName,
-             String address,
-             String city,
-             @Nullable String telephone,
-             @Version int version
-) implements Entity<Integer> {}
-
-// A few columns, for a list of many owners
-@ProjectionOf(Owner.class)
-record OwnerListItem(@PK Integer id,
-                     String firstName,
-                     String lastName
-) implements Projection<Integer> {}
-
-// The owner with the pets, for the page of one owner
-@ProjectionOf(Owner.class)
-record OwnerDetail(@PK Integer id,
-                   String firstName,
-                   String lastName,
-                   String address,
-                   String city,
-                   @Nullable String telephone,
-                   List<PetName> pets
-) implements Projection<Integer> {}
-
-@ProjectionOf(Pet.class)
-record PetName(String name) implements Data {}
-```
-
-</TabItem>
-</Tabs>
-
-Use `Owner` when creating or updating owners, `OwnerListItem` for a list that shows the name only, and `OwnerDetail` for a page that shows the pets as well. The mapping of the `owner` table is in one place, on `Owner`.
-
----
-
-## Working with Refs
-
-When a projection references another entity or projection but you do not need the full related object in every query, use `Ref<T>` to store only the foreign key value. This avoids the cost of an additional JOIN when you only need the key. You can resolve the reference later by fetching the full object on demand.
-
-```kotlin
-@ProjectionOf(Pet::class)
-data class PetListItem(
-    @PK val id: Int,
-    val name: String,
-    @FK val owner: Ref<OwnerView>  // Lightweight reference
-) : Projection<Int>
-```
-
-The `Ref` contains only the foreign key value. You can resolve it later if needed:
-
-```kotlin
-val pet = orm.projection(PetListItem::class).getById(1)
-
-// Access the foreign key without loading the owner
-val ownerId = pet.owner.projectionId()  // import st.orm.template.projectionId
-
-// Load the full owner when needed
-val owner = pet.owner.fetch()
-```
-
-See [Refs](refs.md) for the full lifecycle, including detached refs and fetch semantics.
-
----
-
-## Mapping to Custom Tables
-
-A projection without `@ProjectionOf` derives the name of its view or table from the class name, so `OwnerSummary` maps to `owner_summary`. Override this with `@DbTable`, and use `@DbColumn` for a column with another name than its component:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-@DbTable("v_owner")
-data class OwnerSummary(
-    @PK val id: Int,
-    @DbColumn("full_name") val name: String
-) : Projection<Int>
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-@DbTable("v_owner")
-record OwnerSummary(@PK Integer id,
-                    @DbColumn("full_name") String name
-) implements Projection<Integer> {}
-```
-
-</TabItem>
-</Tabs>
-
-This is the mapping for a database view, and for a table without an entity. Where the table has an entity, [`@ProjectionOf`](#projection-of-an-entity) takes both names from it.
-
----
-
-## ProjectionRepository Methods
+### ProjectionRepository Methods
 
 | Method | Description |
 |--------|-------------|
@@ -927,121 +968,87 @@ This is the mapping for a database view, and for a table without an entity. Wher
 | `existsById(id)` | Check if projection exists |
 | `findAll()` | Fetch all as a list |
 | `findAllById(ids)` | Fetch multiple by IDs |
-| `select().resultFlow` | Lazy Flow of all projections (Kotlin), without [lists](#projection-with-lists) |
-| `select().getResultStream()` | Lazy Stream of all projections (Java), without [lists](#projection-with-lists) |
-| `select().whereId(ids)` | Query builder for the rows with these IDs |
+| `page(...)`, `slice(...)`, `scroll(...)` | Read a part of the rows; see [Pagination and Scrolling](pagination-and-scrolling.md) |
 | `select()` | Query builder for filtering |
+| `select().whereId(ids)` | Query builder for the rows with these IDs |
+| `select().resultFlow` | Lazy Flow of all projections (Kotlin), without [lists](#what-a-list-does-not-do) |
+| `select().getResultStream()` | Lazy Stream of all projections (Java), without [lists](#what-a-list-does-not-do) |
 | `selectCount()` | Query builder for counting |
 
-Note: Unlike `EntityRepository`, there are no `insert`, `update`, `remove`, or `upsert` methods. Projections are read-only.
+There are no `insert`, `update`, `remove` or `upsert` methods, so a write does not compile.
 
----
+## Working with Refs
 
-## Best Practices
+A projection that only needs the key of a related row holds it as `Ref<T>`, which costs no join. Fetch the row later where some code needs it:
 
-### 1. Keep Projections Focused
-
-Design projections for specific use cases rather than trying to reuse one projection everywhere:
-
-```kotlin
-// Good: Purpose-built projections
-@ProjectionQuery("""
-    SELECT id, first_name || ' ' || last_name AS display_name
-    FROM owner
-""")
-data class OwnerDropdownItem(
-    @PK val id: Int,
-    val displayName: String
-) : Projection<Int>
-
-@ProjectionOf(Owner::class)
-data class OwnerSearchResult(
-    @PK val id: Int,
-    val firstName: String,
-    val lastName: String,
-    val city: String
-) : Projection<Int>
-
-// Avoid: One projection trying to serve all purposes
-@ProjectionOf(Owner::class)
-data class OwnerProjection(
-    @PK val id: Int,
-    val firstName: String,
-    val lastName: String,
-    val address: String,
-    val city: String,
-    val telephone: String?,
-    val pets: List<PetView>    // Read by every caller, also where no pets are shown
-) : Projection<Int>
-```
-
-### 2. Use @ProjectionQuery for Complex Queries
-
-When your projection involves joins, aggregations, or subqueries, define the SQL explicitly:
-
-```kotlin
-@ProjectionQuery("""
-    SELECT
-        o.id,
-        o.first_name,
-        o.last_name,
-        COUNT(p.id) AS pet_count
-    FROM owner o
-    LEFT JOIN pet p ON p.owner_id = o.id
-    GROUP BY o.id, o.first_name, o.last_name
-""")
-data class OwnerWithPetCount(
-    @PK val id: Int,
-    val firstName: String,
-    val lastName: String,
-    val petCount: Int
-) : Projection<Int>
-```
-
-### 3. Prefer Projections for Read-Heavy Paths
-
-In read-heavy scenarios (dashboards, lists, search results), projections reduce database load:
-
-```kotlin
-// Instead of loading full entities
-val owners = orm.entity(Owner::class).findAll()  // Loads all columns
-
-// Load only what you need
-val owners = orm.projection(OwnerListItem::class).findAll()  // Loads 3 columns
-```
-
-### 4. Use Void for Keyless Results
-
-Aggregations and analytics often don't have a natural primary key:
-
-```kotlin
-@ProjectionQuery("""
-    SELECT
-        CAST(DATE_TRUNC('month', visit_date) AS DATE) AS month,
-        COUNT(*) AS visit_count,
-        COUNT(DISTINCT pet_id) AS unique_pets
-    FROM visit
-    GROUP BY DATE_TRUNC('month', visit_date)
-""")
-data class MonthlyVisitStats(
-    val month: LocalDate,
-    val visitCount: Int,
-    val uniquePets: Int
-) : Projection<Void>  // No primary key
-```
-
-### 5. Combine with Entity Graphs
-
-For complex object graphs, you can mix projections with entity relationships:
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @ProjectionOf(Pet::class)
-data class PetWithOwnerSummary(
+data class PetListItem(
     @PK val id: Int,
     val name: String,
-    val birthDate: LocalDate,
-    @FK val owner: OwnerListItem  // Projection, not full entity
+    @FK val owner: Ref<OwnerView>
 ) : Projection<Int>
+
+val pet = orm.projection(PetListItem::class).getById(1)
+
+// The key, without loading the owner
+val ownerId = pet.owner.projectionId()  // import st.orm.template.projectionId
+
+// The owner, by a query of its own
+val owner = pet.owner.fetch()
 ```
 
-This fetches pet details with a lightweight owner summary in a single query.
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Pet.class)
+record PetListItem(@PK Integer id,
+                   String name,
+                   @FK Ref<OwnerView> owner
+) implements Projection<Integer> {}
+
+PetListItem pet = orm.projection(PetListItem.class).getById(1);
+
+// The key, without loading the owner
+Integer ownerId = Ref.projectionId(pet.owner());
+
+// The owner, by a query of its own
+OwnerView owner = pet.owner().fetch();
+```
+
+</TabItem>
+</Tabs>
+
+See [Refs](refs.md) for the full lifecycle, including detached refs and fetch semantics.
+
+## Rules
+
+[Record validation](validation.md#record-validation) checks these rules at startup. The metamodel processor reports a violation earlier, as a compile error, where the declarations alone are enough to tell.
+
+### Components
+
+For a projection with `@ProjectionOf`:
+
+- Every component, a list apart, has the name of a component of the source, and reads its column. To read a column that no entity maps, name the table with [`@DbTable`](#mapping-to-custom-tables) instead.
+- The primary key keeps the type it has on the source. A projection may leave it out, unless it has a list.
+- An `@FK` component has the name of a foreign key of the source. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the source is.
+- An inline record has the type it has on the source.
+- A component may select a conversion of its own with `@Convert` or `@Json`.
+
+### Sources
+
+- A projection reads the rows of its source, so `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and the source is not a type with `@ProjectionOf` itself.
+- The source is a record or data class, not a sealed entity or one of its subtypes.
+- The source of a list's elements has a primary key, which orders them, and so has the source of the projection that holds the list. Any other source may do without.
+
+### The ID Type Parameter
+
+`Projection<ID>` declares the projection's row identity type: the type the id-based operations work with, such as `findById`, `ref(id)`, and `findAllById`. When the primary key component is a foreign key, the row identity is the referenced table's key rather than the component value. A projection with `@PK @FK val basket: Basket` is identified by the basket's `Int` key, so it declares `Projection<Int>`.
+
+Unlike entities, projections expose no `id()` accessor: a projection's row identity is not always derivable from its components. It may differ in type from the primary key component, as above, or it may not be among the mapped columns at all. Operations that need the id of a projection instance take it explicitly, as in `Ref.of(projection, id)`.
+
+Storm validates the declared type argument against the mapped primary key: a projection that maps a `@PK` component must not declare `Void`, and the declared type must match the key's row identity type. A projection without a `@PK` component may still declare a row identity type. This supports typed detached refs, while the id-based repository operations require the mapped key.

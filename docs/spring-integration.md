@@ -180,9 +180,12 @@ interface UserRepository : EntityRepository<User, Int> {
     fun findByEmail(email: String): User? =
         find(User_.email eq email)
 }
+
+// The read side: a projection of City, with a list of its users
+interface CityWithUsersRepository : ProjectionRepository<CityWithUsers, Int>
 ```
 
-Inject into services:
+Inject into services and controllers:
 
 ```kotlin
 @Service
@@ -192,7 +195,17 @@ class UserService(
     fun findUser(email: String): User? =
         userRepository.findByEmail(email)
 }
+
+@RestController
+class CityController(
+    private val cities: CityWithUsersRepository
+) {
+    @GetMapping("/cities")
+    fun findCities(): List<CityWithUsers> = cities.findAll()
+}
 ```
+
+The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping.
 
 ### Using @Transactional
 
@@ -270,9 +283,12 @@ public interface UserRepository extends EntityRepository<User, Integer> {
             .getOptionalResult();
     }
 }
+
+// The read side: a projection of City, with a list of its users
+public interface CityWithUsersRepository extends ProjectionRepository<CityWithUsers, Integer> {}
 ```
 
-Inject into services:
+Inject into services and controllers:
 
 ```java
 @Service
@@ -288,7 +304,24 @@ public class UserService {
         return userRepository.findByEmail(email);
     }
 }
+
+@RestController
+public class CityController {
+
+    private final CityWithUsersRepository cities;
+
+    public CityController(CityWithUsersRepository cities) {
+        this.cities = cities;
+    }
+
+    @GetMapping("/cities")
+    public List<CityWithUsers> findCities() {
+        return cities.findAll();
+    }
+}
 ```
+
+The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping.
 
 ### Using @Transactional
 

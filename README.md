@@ -275,8 +275,8 @@ Everything you need to build applications with Storm. Start with Getting Started
 |-------|-------------|
 | [Getting Started](docs/getting-started.md) | Installation and first steps (7 min) |
 | [Entities](docs/entities.md) | Defining entities, annotations, naming (12 min) |
-| [Projections](docs/projections.md) | Read-only views of entities, database views and queries (8 min) |
-| [Relationships](docs/relationships.md) | One-to-one, many-to-one, many-to-many (13 min) |
+| [Projections](docs/projections.md) | Read an entity in the shape a screen needs, with lists of its children (12 min) |
+| [Relationships](docs/relationships.md) | Many-to-one, one-to-many, many-to-many (13 min) |
 | [Repositories](docs/repositories.md) | Repository pattern and custom methods (5 min) |
 | [Queries](docs/queries.md) | Select, filter, aggregate, order (8 min) |
 | [Metamodel](docs/metamodel.md) | Compile-time type safety (10 min) |

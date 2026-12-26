@@ -190,16 +190,14 @@ Each rule has one home. Product rules go on the request type, invariants in the 
 
 ### When should I use Data vs Entity vs Projection vs plain records?
 
-Storm provides multiple data class types to match different use cases. `Entity<ID>` is the primary type for tables you read from and write to. `Projection<ID>` is a read-only view, most often of an entity: `@ProjectionOf(User::class)` reads the columns, relationships and lists of children that a screen needs, with the mapping of `User`. `Data` is a marker interface for ad-hoc query results that span multiple tables or include computed columns; Storm can still generate SQL fragments for `Data` types. Plain records (with no Storm interface) work when you write the entire SQL yourself and just need result mapping.
-
-| Use Case | Type | Example |
+| Use case | Type | Example |
 |----------|------|---------|
-| Reusable types for CRUD operations | `Entity<ID>` | `User`, `Order` |
-| Reusable read-only views, with lists of children | `Projection<ID>` | `UserSummary`, `OrderView` |
-| Single-use query with SQL template support | `Data` | Ad-hoc joins with SQL generation |
-| Single-use query with complete manual SQL | Plain record | Complex aggregations, CTEs |
+| Rows that you write, and read as the table has them | `Entity<ID>` | `User`, `Order` |
+| Rows that you only read, in the shape a screen needs: fewer columns, other relationships, lists of children | `Projection<ID>` | `OrderSummary`, `UserWithOrders` |
+| A type for one query, or the element of a list, for which Storm writes the columns and joins | `Data` | `OrderLine` |
+| The result of SQL that you write yourself | Plain data class or record | A count per city, a CTE |
 
-See [SQL Templates](sql-templates.md) for details on using `Data` and plain records.
+`Entity` and `Projection` have a repository, and both extend `Data`. Start with the entity, and add another type where a read needs something the entity does not give. [Which Type to Use](projections.md#which-type-to-use) has the full table.
 
 ---
 
@@ -213,7 +211,7 @@ Two properties make it a non-issue for the entity graph, and neither is somethin
 
 **The graph you declared travels with the read.** Relationships declared with `@FK` are joined into the same statement and hydrated from one result set, so for those the problem never arises. That join is cheap: it is the join you would otherwise write by hand, across indexed foreign keys, and it replaces N round trips with one.
 
-What Storm does not do is stop you writing a loop. Calling a repository once per record still issues one statement per record. The difference is that the loop is in your code, where you can read it, rather than in the framework. Batch it with `findAllById`, an `inList` predicate (`IN` in Java), or [`resultGroupedBy`](queries.md) when you want parents with their children; raising the `st.orm.sql.perf` logger shows the repetition as a row with a high execution multiplier in the [per-call summary](sql-logging.md#the-performance-log).
+What Storm does not do is stop you writing a loop. Calling a repository once per record still issues one statement per record. The difference is that the loop is in your code, where you can read it, rather than in the framework. Batch it with `findAllById` or an `inList` predicate (`IN` in Java), and read parents with their children as a [projection with a list](projections.md#projection-with-lists), which takes one statement for the children of all parents; raising the `st.orm.sql.perf` logger shows the repetition as a row with a high execution multiplier in the [per-call summary](sql-logging.md#the-performance-log).
 
 If you want a relationship that does *not* travel with the entity, declare it `Ref<T>` and resolve it deliberately: `fetch()` on the reference, or [`fetch(User_.city)`](refs.md#resolving-a-ref-as-part-of-the-query) on the query when the read already knows it needs the record, which brings it back in the same statement.
 
@@ -452,12 +450,12 @@ To read parents together with their children, declare a projection with a list. 
 
 ```kotlin
 @ProjectionOf(User::class)
-data class UserView(@PK val id: Int, val name: String, val orders: List<OrderSummary>) : Projection<Int>
+data class UserWithOrders(@PK val id: Int, val name: String, val orders: List<OrderSummary>) : Projection<Int>
 
 @ProjectionOf(Order::class)
 data class OrderSummary(@PK val id: Int, val status: String) : Projection<Int>
 
-val users = orm.projection(UserView::class).findAll()
+val users = orm.projection(UserWithOrders::class).findAll()
 ```
 
 See [Projection with Lists](projections.md#projection-with-lists).

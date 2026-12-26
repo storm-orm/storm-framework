@@ -52,13 +52,13 @@ ${navHtml('tutorials')}
     <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/projections">
-    <div class="tt">Projections: read-only views on your data<span class="arrow">→</span></div>
+    <div class="tt">Projections: your data in the shape a read needs<span class="arrow">→</span></div>
     <div class="td">A Storm projection is a read-only type over an entity, a database view or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
     <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/query-results">
     <div class="tt">Typed query results without an entity<span class="arrow">→</span></div>
-    <div class="td">Spring Data JPA shapes custom results with interface projections and constructor expressions. In Storm, any <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns is a result type, for the query builder and for full SQL.</div>
+    <div class="td">Spring Data JPA shapes custom results with interface projections and constructor expressions. In Storm, the columns of an entity are a projection of it, and any <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns takes a computed result.</div>
     <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/pagination">
