@@ -123,7 +123,7 @@ export const QUERIES = {
         "List<Pet> keyset(long cursor) {\n    return sessionFactory.fromSession(session -> session\n            .createSelectionQuery(\n                    \"from Pet p join fetch p.owner o join fetch o.city where p.id > :cursor order by p.id limit \"\n                            + Dataset.PAGE_SIZE,\n                    Pet.class)\n            .setParameter(\"cursor\", cursor)\n            .getResultList());\n}"
       ],
       "objectGraph": [
-        "List<Owner> objectGraph(long cityId) {\n    return sessionFactory.fromSession(session -> session\n            .createSelectionQuery(\n                    \"from Owner o join fetch o.pets join fetch o.city where o.city.id = :cityId\",\n                    Owner.class)\n            .setParameter(\"cityId\", cityId)\n            .getResultList());\n}"
+        "List<Owner> objectGraph(long cityId) {\n    return sessionFactory.fromSession(session -> session\n            .createSelectionQuery(\n                    \"from Owner o join fetch o.pets join fetch o.city where o.city.id = :cityId order by o.id\",\n                    Owner.class)\n            .setParameter(\"cityId\", cityId)\n            .getResultList());\n}"
       ],
       "updateById": [
         "Owner updateById(long id) {\n    return sessionFactory.fromTransaction(session -> {\n        Owner owner = session.find(Owner.class, id);\n        owner.setTelephone(Params.toggleTelephone(owner.getTelephone()));\n        return owner;\n    });\n}"
@@ -405,7 +405,7 @@ export const QUERIES = {
         "fun keyset(cursor: Long) = sessionFactory.fromSession { session ->\n    session.createSelectionQuery(\n        \"from Pet p join fetch p.owner o join fetch o.city where p.id > :cursor order by p.id limit ${Dataset.PAGE_SIZE}\",\n        Pet::class.java,\n    )\n        .setParameter(\"cursor\", cursor)\n        .resultList\n}"
       ],
       "objectGraph": [
-        "fun objectGraph(cityId: Long) = sessionFactory.fromSession { session ->\n    session.createSelectionQuery(\n        \"from Owner o join fetch o.pets join fetch o.city where o.city.id = :cityId\",\n        Owner::class.java,\n    )\n        .setParameter(\"cityId\", cityId)\n        .resultList\n}"
+        "fun objectGraph(cityId: Long) = sessionFactory.fromSession { session ->\n    session.createSelectionQuery(\n        \"from Owner o join fetch o.pets join fetch o.city where o.city.id = :cityId order by o.id\",\n        Owner::class.java,\n    )\n        .setParameter(\"cityId\", cityId)\n        .resultList\n}"
       ],
       "updateById": [
         "fun updateById(id: Long) = sessionFactory.fromTransaction { session ->\n    session.find(Owner::class.java, id).apply {\n        telephone = Params.toggleTelephone(telephone)\n    }\n}"
