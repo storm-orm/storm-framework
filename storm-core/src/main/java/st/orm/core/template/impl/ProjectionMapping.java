@@ -263,6 +263,10 @@ final class ProjectionMapping {
                     .formatted(path, target.getSimpleName(), sourcePath,
                             ProjectionSource.sourceOf(sourceTarget).getSimpleName());
         }
+        if (sourceField.nullable() && !field.nullable()) {
+            // The inner join of a foreign key that is not nullable leaves out the rows that have none.
+            return "%s is not nullable, but the foreign key %s is. Declare it nullable.".formatted(path, sourcePath);
+        }
         return "";
     }
 

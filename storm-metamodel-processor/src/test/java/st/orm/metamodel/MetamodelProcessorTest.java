@@ -1294,6 +1294,7 @@ class MetamodelProcessorTest {
 
     private static final String CLINIC = """
             import java.util.List;
+            import jakarta.annotation.Nonnull;
             import jakarta.annotation.Nullable;
             import st.orm.*;
 
@@ -1384,6 +1385,85 @@ class MetamodelProcessorTest {
                 "Keys.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.",
                 "Keys.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).",
                 "Pet.type is a foreign key, so Keys.type must be marked as @FK.");
+    }
+
+    @Test
+    void foreignKeyThatIsNullableOnTheSourceIsNullableOnTheProjection() throws Exception {
+        assertClinicError("""
+                @org.jspecify.annotations.NullUnmarked
+                record Visit(@PK Integer id, @FK Ref<Pet> pet, @Nonnull @FK Ref<Owner> payer) implements Entity<Integer> {}
+                record Tag(@PK Integer id, @FK @org.jspecify.annotations.Nullable Ref<Pet> pet) implements Entity<Integer> {}
+                @ProjectionOf(Owner.class) record OwnerName(@PK Integer id, String name) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record Inlined(@PK Integer id, @FK OwnerName owner) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record Referred(@PK Integer id, @Nonnull @FK Ref<Owner> owner) implements Projection<Integer> {}
+                @ProjectionOf(Visit.class) record Unmarked(@PK Integer id, @FK Ref<Pet> pet) implements Projection<Integer> {}
+                @ProjectionOf(Tag.class) record Typed(@PK Integer id, @FK Ref<Pet> pet) implements Projection<Integer> {}
+                """,
+                "Inlined.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+                "Referred.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+                "Unmarked.pet is not nullable, but the foreign key Visit.pet is. Declare it nullable.",
+                "Typed.pet is not nullable, but the foreign key Tag.pet is. Declare it nullable.");
+    }
+
+    @Test
+    void foreignKeyIsAsNullableAsOnTheSourceOrMore() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @org.jspecify.annotations.NullUnmarked
+                record Visit(@PK Integer id, @FK Ref<Pet> pet, @Nonnull @FK Ref<Owner> payer) implements Entity<Integer> {}
+                record Passport(@Nullable @PK(generation = GenerationStrategy.NONE) @FK Ref<Pet> pet) implements Entity<Integer> {}
+                @ProjectionOf(Pet.class)
+                record PetView(@PK Integer id, @Nullable @FK Ref<PetType> type, @FK @org.jspecify.annotations.Nullable Owner owner)
+                        implements Projection<Integer> {}
+                @org.jspecify.annotations.NullUnmarked @ProjectionOf(Visit.class)
+                record VisitView(@PK Integer id, @FK Ref<Pet> pet, @FK Ref<Owner> payer) implements Projection<Integer> {}
+                @ProjectionOf(Visit.class) record Payer(@PK Integer id, @FK Ref<Owner> payer) implements Projection<Integer> {}
+                @ProjectionOf(Passport.class)
+                record PassportView(@PK(generation = GenerationStrategy.NONE) @FK Ref<Pet> pet) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    /** The compiler does not show the annotations on the types of a class file, so a missing one tells nothing. */
+    @Test
+    void nullabilityOfACompiledProjectionIsLeftToTheRuntime() throws Exception {
+        Compilation library = compile("PetView.java", """
+                package clinic;
+
+                import st.orm.*;
+
+                @ProjectionOf(PetView.Pet.class)
+                public record PetView(@PK Integer id, @FK @org.jspecify.annotations.Nullable Ref<Owner> owner)
+                        implements Projection<Integer> {
+                    public record Owner(@PK Integer id) implements Entity<Integer> {}
+                    public record Pet(@PK Integer id, @jakarta.annotation.Nullable @FK Ref<Owner> owner)
+                            implements Entity<Integer> {}
+                }
+                """);
+        assertTrue(library.success(), library.errors());
+        Path libraryClasses = tempDir.resolve("library-classes");
+        Files.move(library.classes(), libraryClasses);
+        // A library that is built without the processor has no metamodel, so the application generates it.
+        for (Path directory : List.of(library.generatedSources(), libraryClasses.resolve("clinic"))) {
+            try (Stream<Path> files = Files.walk(directory)) {
+                for (Path file : files.filter(Files::isRegularFile).toList()) {
+                    if (directory.equals(library.generatedSources()) || file.getFileName().toString().matches(".*(_|Metamodel).*")) {
+                        Files.delete(file);
+                    }
+                }
+            }
+        }
+        Compilation application = compile("Visit.java", """
+                package visits;
+
+                import st.orm.*;
+
+                public record Visit(@PK Integer id, @FK clinic.PetView pet) implements Entity<Integer> {}
+                """,
+                jarOf(Nonnull.class) + File.pathSeparator
+                        + jarOf(Nullable.class) + File.pathSeparator + libraryClasses,
+                tempDir.resolve("sourcepath"));
+        assertTrue(application.success(), application.errors());
+        assertTrue(application.generated("clinic/PetViewMetamodel.java"));
     }
 
     @Test

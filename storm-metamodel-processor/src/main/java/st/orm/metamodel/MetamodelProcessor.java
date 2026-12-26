@@ -185,6 +185,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
     /** The records checked against those rules, so an error prints once. */
     private final Set<String> checkedProjections = new HashSet<>();
 
+    /** The top-level types of this compilation, by qualified name. */
+    private final Set<String> compiledTypes = new HashSet<>();
+
     public MetamodelProcessor() {
         this.generatedMetamodelClasses = new HashSet<>();
         this.generatedMetamodelInterfaces = new HashSet<>();
@@ -204,7 +207,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
         this.elementUtils = processingEnv.getElementUtils();
         this.typeUtils = processingEnv.getTypeUtils();
         this.jspecifyAvailable = elementUtils.getTypeElement("org.jspecify.annotations.Nullable") != null;
-        this.projectionSources = new ProjectionSources(processingEnv.getMessager(), typeUtils, this::findKeyType);
+        this.projectionSources = new ProjectionSources(processingEnv.getMessager(), typeUtils, this::findKeyType,
+                this::isCompiled);
     }
 
     /**
@@ -254,6 +258,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
         String packageName = elementUtils.getPackageOf(type).getQualifiedName().toString();
         String name = generatedName(type, packageName) + suffix;
         return elementUtils.getTypeElement(packageName.isEmpty() ? name : packageName + "." + name) != null;
+    }
+
+    /** Returns whether a type is part of this compilation, rather than read from a class file. */
+    private boolean isCompiled(TypeElement type) {
+        Element topLevel = type;
+        while (topLevel.getEnclosingElement() instanceof TypeElement enclosing) {
+            topLevel = enclosing;
+        }
+        return compiledTypes.contains(((TypeElement) topLevel).getQualifiedName().toString());
     }
 
     /** Returns whether the type, or a type it is nested in, is private. */
@@ -730,6 +743,11 @@ public final class MetamodelProcessor extends AbstractProcessor {
     public boolean process(Set<? extends TypeElement> annotations,
                            RoundEnvironment roundEnv) {
         collectDefaultConverters(roundEnv);
+        for (Element element : roundEnv.getRootElements()) {
+            if (element instanceof TypeElement type) {
+                compiledTypes.add(type.getQualifiedName().toString());
+            }
+        }
         for (Element element : roundEnv.getRootElements()) {
             try {
                 processType(element);
@@ -1260,7 +1278,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * (class, enclosing classes, package, module). Without a marker the scope is null-marked: this mirrors the
      * runtime contract, where models are null-marked by default.
      */
-    private static boolean isNullUnmarkedScope(Element element) {
+    static boolean isNullUnmarkedScope(Element element) {
         for (Element enclosing = element; enclosing != null; enclosing = enclosing.getEnclosingElement()) {
             for (AnnotationMirror am : enclosing.getAnnotationMirrors()) {
                 String name = am.getAnnotationType().toString();

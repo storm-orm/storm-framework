@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IN;
+import static st.orm.Operator.IS_NOT_NULL;
 import static st.orm.core.template.SqlInterceptor.observe;
 
 import java.util.ArrayList;
@@ -111,6 +112,16 @@ public class ProjectionShapeIntegrationTest {
         assertEquals(new PetWithOwnerName(1, "Leo", new OwnerName(1, "Betty")), pet);
         assertEquals(List.of("SELECT pwon.id, pwon.name, pwon.owner_id, \"on\".first_name FROM pet pwon "
                 + "LEFT JOIN owner \"on\" ON pwon.owner_id = \"on\".id WHERE \"on\".first_name = ?"), statements);
+    }
+
+    /** The rows without the foreign key are part of the result unless a condition leaves them out. */
+    @Test
+    void conditionSelectsTheRowsThatHaveAForeignKey() {
+        var pets = orm.projection(PetWithOwnerName.class);
+        assertEquals(orm.entity(Pet.class).count(), pets.findAll().size());
+        var withOwner = pets.select().where(PetWithOwnerName_.owner, IS_NOT_NULL);
+        assertEquals(pets.findAll().stream().filter(pet -> pet.owner() != null).toList(), withOwner.getResultList());
+        assertEquals(pets.count() - 1, pets.selectCount().where(PetWithOwnerName_.owner, IS_NOT_NULL).getSingleResult());
     }
 
     @Test

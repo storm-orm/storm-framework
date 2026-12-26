@@ -1236,6 +1236,35 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a foreign key that is nullable on the source is nullable on the projection`() {
+        assertClinicError(
+            """
+            @ProjectionOf(Owner::class) data class OwnerName(@PK val id: Int, val name: String) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Inlined(@PK val id: Int, @FK val owner: OwnerName) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Referred(@PK val id: Int, @FK val owner: Ref<Owner>) : Projection<Int>
+            """.trimIndent(),
+            "Inlined.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+            "Referred.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+        )
+    }
+
+    @Test
+    fun `a foreign key is nullable when the type its alias stands for is`() {
+        val messages = compileExpectingError(
+            clinic + """
+
+            typealias Keeper = Ref<Owner>?
+            typealias Holder = Keeper
+            data class Parcel(@PK val id: Int, @FK val sender: Holder) : Entity<Int>
+            @ProjectionOf(Parcel::class) data class Required(@PK val id: Int, @FK val sender: Ref<Owner>) : Projection<Int>
+            @ProjectionOf(Parcel::class) data class Aliased(@PK val id: Int, @FK val sender: Holder) : Projection<Int>
+            """.trimIndent(),
+        )
+        assertTrue("Required.sender is not nullable, but the foreign key Parcel.sender is. Declare it nullable." in messages, messages)
+        assertFalse("Aliased.sender is not nullable" in messages, messages)
+    }
+
+    @Test
     fun `a component that the source does not have is rejected`() {
         val messages = compileExpectingError(
             clinic + """

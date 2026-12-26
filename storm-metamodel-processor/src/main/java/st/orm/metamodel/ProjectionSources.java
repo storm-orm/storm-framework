@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
@@ -78,12 +79,26 @@ final class ProjectionSources {
             "st.orm.UK", "st.orm.Version", "st.orm.Persist");
     private static final Set<String> VALUE_MAPPINGS = Set.of(CONVERT, JSON, DB_ENUM);
 
-    /** A component of a record, with the annotations it is declared with. */
+    /** The annotations that say whether a component of a Java record is nullable. */
+    private static final Set<String> NULLABLE = Set.of("org.jspecify.annotations.Nullable",
+            "jakarta.annotation.Nullable", "javax.annotation.Nullable");
+    private static final Set<String> NON_NULL = Set.of("org.jspecify.annotations.NonNull",
+            "jakarta.annotation.Nonnull", "javax.annotation.Nonnull");
+
+    /** The annotations the Kotlin compiler adds for the type of a component, which decides there. */
+    private static final Set<String> KOTLIN_NULLABLE = Set.of("org.jetbrains.annotations.Nullable");
+    private static final Set<String> KOTLIN_NON_NULL = Set.of("org.jetbrains.annotations.NotNull");
+
+    /** A component of a record, with the annotations that it and its type are declared with. */
     private record Component(TypeElement type, String name, TypeMirror fieldType, Element element,
                              List<AnnotationMirror> annotations) {
 
         boolean has(String annotation) {
             return annotations.stream().anyMatch(mirror -> isAnnotation(mirror, annotation));
+        }
+
+        boolean hasAny(Set<String> names) {
+            return names.stream().anyMatch(this::has);
         }
 
         /** Returns whether an annotation maps the component to a column, by a JSON module or a converter. */
@@ -94,7 +109,7 @@ final class ProjectionSources {
 
         /** Returns whether the component declares how its value is read, rather than taking that from its source. */
         boolean declaresValueMapping() {
-            return VALUE_MAPPINGS.stream().anyMatch(this::has);
+            return hasAny(VALUE_MAPPINGS);
         }
 
         /** Returns whether the record a component holds is read as part of the row, which no converter can change. */
@@ -127,16 +142,20 @@ final class ProjectionSources {
     private final Messager messager;
     private final Types types;
     private final UnaryOperator<@Nullable TypeMirror> idType;
+    private final Predicate<TypeElement> isCompiled;
 
     /**
      * @param messager reports the errors.
      * @param types compares the types of components.
      * @param idType returns the id type an entity or a projection declares, or {@code null} for any other type.
+     * @param isCompiled returns whether a type is part of this compilation, rather than read from a class file.
      */
-    ProjectionSources(Messager messager, Types types, UnaryOperator<@Nullable TypeMirror> idType) {
+    ProjectionSources(Messager messager, Types types, UnaryOperator<@Nullable TypeMirror> idType,
+                      Predicate<TypeElement> isCompiled) {
         this.messager = messager;
         this.types = types;
         this.idType = idType;
+        this.isCompiled = isCompiled;
     }
 
     /**
@@ -302,7 +321,28 @@ final class ProjectionSources {
         } else if (target != null && sourceTarget != null && !sourceOf(target).equals(sourceOf(sourceTarget))) {
             error(component, "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
                     .formatted(component, target.getSimpleName(), sourceComponent, sourceOf(sourceTarget).getSimpleName()));
+        } else if (isNullable(sourceComponent).orElse(false) && !isNullable(component).orElse(true)) {
+            error(component, "%s is not nullable, but the foreign key %s is. Declare it nullable.".formatted(component,
+                    sourceComponent));
         }
+    }
+
+    /**
+     * Returns whether a component is nullable to the runtime model, or empty when that is not certain. A component of a
+     * Java record without an annotation is nullable in a {@code @NullUnmarked} scope alone. In a class file it can have an
+     * annotation on its type, which the compiler does not show.
+     */
+    private Optional<Boolean> isNullable(Component component) {
+        boolean kotlin = isKotlin(component.type());
+        if (component.hasAny(kotlin ? KOTLIN_NULLABLE : NULLABLE)) {
+            return Optional.of(!component.has(PK));
+        }
+        if (component.hasAny(kotlin ? KOTLIN_NON_NULL : NON_NULL)) {
+            return Optional.of(false);
+        }
+        return kotlin || !isCompiled.test(component.type())
+                ? Optional.empty()
+                : Optional.of(!component.has(PK) && MetamodelProcessor.isNullUnmarkedScope(component.type()));
     }
 
     /** Checks a component whose type is not the one of the source, which a primary key and an inline record keep. */
@@ -610,8 +650,9 @@ final class ProjectionSources {
     }
 
     private static Component component(TypeElement type, RecordComponentElement component) {
-        return new Component(type, component.getSimpleName().toString(), component.asType(), component,
-                List.copyOf(component.getAnnotationMirrors()));
+        var annotations = Stream.concat(component.getAnnotationMirrors().stream(),
+                component.asType().getAnnotationMirrors().stream()).<AnnotationMirror>map(annotation -> annotation).toList();
+        return new Component(type, component.getSimpleName().toString(), component.asType(), component, annotations);
     }
 
     private static boolean isPartOfHierarchy(TypeElement source) {
@@ -623,10 +664,13 @@ final class ProjectionSources {
 
     /** Returns whether a type is a record or a data class, which has a function for each of its components. */
     private static boolean isRecord(TypeElement type) {
-        return type.getKind() == ElementKind.RECORD || type.getKind() == ElementKind.CLASS
-                && type.getAnnotationMirrors().stream().anyMatch(annotation -> isAnnotation(annotation, "kotlin.Metadata"))
+        return type.getKind() == ElementKind.RECORD || type.getKind() == ElementKind.CLASS && isKotlin(type)
                 && type.getEnclosedElements().stream().anyMatch(enclosed -> enclosed.getKind() == ElementKind.METHOD
                         && enclosed.getSimpleName().toString().startsWith("component1"));
+    }
+
+    private static boolean isKotlin(TypeElement type) {
+        return type.getAnnotationMirrors().stream().anyMatch(annotation -> isAnnotation(annotation, "kotlin.Metadata"));
     }
 
     private static boolean implementsInterface(TypeElement type, String name) {

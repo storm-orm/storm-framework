@@ -252,6 +252,22 @@ public class ProjectionMappingIntegrationTest {
     @ProjectionOf(Pet.class)
     private record ScalarForeignKey(@PK Integer id, @FK Integer owner) implements Projection<Integer> {}
 
+    @ProjectionOf(Pet.class)
+    private record RequiredForeignKey(@PK Integer id, @FK OwnerName owner) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record RequiredRef(@PK Integer id, @FK Ref<Owner> owner) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record OwnerName(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    /** The rows without an owner would not be part of the result, or fail to be read. */
+    @Test
+    void foreignKeyThatIsNullableOnTheEntityIsNullableOnTheProjection() {
+        assertRefused(RequiredForeignKey.class, "RequiredForeignKey.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.");
+        assertRefused(RequiredRef.class, "RequiredRef.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.");
+    }
+
     @Test
     void foreignKeyThatDoesNotFitTheEntityIsRefused() {
         assertRefused(UnknownForeignKey.class, "UnknownForeignKey.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.");
@@ -304,13 +320,13 @@ public class ProjectionMappingIntegrationTest {
     private record CyclicOwner(@PK Integer id, List<CyclicPet> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    private record CyclicPet(@PK Integer id, @FK CyclicOwner owner) implements Projection<Integer> {}
+    private record CyclicPet(@PK Integer id, @Nullable @FK CyclicOwner owner) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
     private record OwnerWithPets(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    private record PetWithOwner(@PK Integer id, @FK OwnerWithPets owner) implements Projection<Integer> {}
+    private record PetWithOwner(@PK Integer id, @Nullable @FK OwnerWithPets owner) implements Projection<Integer> {}
 
     private record Node(@PK Integer id, @Nullable @FK Ref<Node> parent) implements Entity<Integer> {}
 

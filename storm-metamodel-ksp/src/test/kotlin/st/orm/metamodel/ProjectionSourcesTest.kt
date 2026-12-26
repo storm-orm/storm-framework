@@ -261,6 +261,24 @@ class ProjectionSourcesTest {
     }
 
     @Test
+    fun `foreign keys that are as nullable as on the entity or more`() {
+        val views = SourceFile.kotlin(
+            "Views.kt",
+            """
+            package views
+
+            import clinic.*
+            import st.orm.*
+
+            @ProjectionOf(Pet::class) data class Same(@PK val id: Int, @FK val type: Ref<PetType>, @FK val owner: Owner?) : Projection<Int>
+            @ProjectionOf(Pet::class) data class More(@PK val id: Int, @FK val type: Ref<PetType>?, @FK val owner: Ref<Owner>?) : Projection<Int>
+            """.trimIndent(),
+        )
+        compile(kotlinEntities, views)
+        compile(views, library = compile(kotlinEntities, processed = false).classesDir)
+    }
+
+    @Test
     fun `components that fit their entity`() {
         val entities = SourceFile.kotlin(
             "Named.kt",

@@ -192,6 +192,8 @@ internal class ProjectionSources(
                     "Use ${entity.name()}, or a projection with @ProjectionOf(${entity.name()}).",
                 property,
             )
+        } else if (isNullable(sourceProperty.type.resolve()) && !isNullable(property.type.resolve())) {
+            logger.error("${property.path()} is not nullable, but the foreign key ${sourceProperty.path()} is. Declare it nullable.", property)
         }
     }
 
@@ -461,6 +463,12 @@ internal class ProjectionSources(
     private tailrec fun expand(type: KSType): KSType {
         val declaration = type.declaration
         return if (declaration is KSTypeAlias) expand(declaration.type.resolve()) else type
+    }
+
+    /** Returns whether a type is marked nullable, by itself or by the type an alias stands for. */
+    private tailrec fun isNullable(type: KSType): Boolean {
+        val declaration = type.declaration
+        return type.isMarkedNullable || declaration is KSTypeAlias && isNullable(declaration.type.resolve())
     }
 
     /** Returns whether a class is a data class or a Java record. */

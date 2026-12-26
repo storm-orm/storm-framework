@@ -94,7 +94,7 @@ That is the whole declaration, and it gives you more than a subset of the column
 
 - Every component, a [list](#projection-with-lists) apart, has the name of a component of the entity. A name the entity does not have is an error, so a misspelled component is found when the code is compiled. A projection that reads a column no entity maps names the table with [`@DbTable`](#mapping-to-custom-tables) instead.
 - The primary key keeps the type it has on the entity. A projection may leave it out.
-- An `@FK` component has the name of a foreign key of the entity. Its type is the entity that key refers to, a projection of it, or a `Ref`.
+- An `@FK` component has the name of a foreign key of the entity. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the entity is.
 - An inline record has the type it has on the entity.
 - A component may select a conversion of its own with `@Convert` or `@Json`. It still reads the column of the entity.
 
@@ -171,7 +171,30 @@ FROM pet pv
 INNER JOIN owner ov ON pv.owner_id = ov.id
 ```
 
-The choice is independent of the entity. An entity that holds a foreign key as a `Ref` stays narrow for every other read, while a projection of it reads that relationship inline where it is needed. Declare the component nullable where the entity does: a foreign key that is not nullable is an `INNER JOIN`, which leaves out the rows without an owner.
+The choice is independent of the entity. An entity that holds a foreign key as a `Ref` stays narrow for every other read, while a projection of it reads that relationship inline where it is needed.
+
+Where the entity allows a pet without an owner, the projection does as well: `@FK val owner: OwnerView?` in Kotlin, `@Nullable @FK OwnerView owner` in Java. A foreign key that is not nullable is an `INNER JOIN`, which would leave out the pets without an owner, so a projection that requires what the entity does not is an error. To read only the pets with an owner, state it as a condition:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val pets = orm.projection(PetView::class).select()
+    .where(PetView_.owner.isNotNull())
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+List<PetView> pets = orm.projection(PetView.class).select()
+    .where(PetView_.owner, IS_NOT_NULL)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
 
 A projection of a view or a query declares its foreign keys in the same way, and refers to entities and projections alike.
 

@@ -46,7 +46,8 @@ import java.lang.annotation.Target;
  * {@code Data}, and leaves the primary key out where nothing uses it. Both are projections of the source.</p>
  *
  * <p>Every component, a list apart, has the name of a component of the source. An {@link FK} component takes the foreign
- * key of the same name, and refers to the type that key refers to or to a projection of it.</p>
+ * key of the same name, and refers to the type that key refers to or to a projection of it. It is nullable where that
+ * key is.</p>
  *
  * <h2>Lists</h2>
  *
