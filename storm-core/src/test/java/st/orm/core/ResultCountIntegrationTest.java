@@ -217,7 +217,8 @@ public class ResultCountIntegrationTest {
         for (var owners : List.of(pets.select(Owner.class), pets.selectRef(Owner.class),
                 pets.select(Owner.class).distinct(), pets.select(Owner.class).limit(100),
                 pets.select(Owner.class).where(13), orm.entity(Visit.class).select(Owner.class),
-                orm.entity(Owner.class).select(Pet.class).leftJoin(Pet.class).on(Owner.class))) {
+                orm.entity(Owner.class).select(Pet.class).leftJoin(Pet.class).on(Owner.class),
+                pets.select(Owner.class).innerJoin(Owner.class).on(Pet.class))) {
             assertEquals(owners.getResultList().size(), owners.getResultCount());
         }
         assertEquals(12, pets.select(Owner.class).getResultCount());

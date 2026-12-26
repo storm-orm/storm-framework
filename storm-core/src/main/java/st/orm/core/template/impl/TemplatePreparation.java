@@ -1007,7 +1007,7 @@ class TemplatePreparation {
         }
         List<Join> joins = new ArrayList<>();
         Set<Class<? extends Data>> explicitTables = explicitTables(mutableElements, customJoins);
-        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, explicitTables);
+        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, explicitTables, from.autoJoin());
         var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, explicitTables, from.autoJoin());
         // Always ensure joins exist for referenced metamodel paths (in SELECT, WHERE, ORDER BY, ...). With auto-join the
         // whole hydrated entity graph is joined eagerly; without it only the referenced foreign keys are joined on
@@ -1027,8 +1027,9 @@ class TemplatePreparation {
                             selected.getSimpleName(), fromTable.getSimpleName()));
                 }
                 if (requireSelectedRows(fromTable, held, joins)) {
-                    // The join decides which rows there are, so it is in use although no column is read from it.
-                    aliasMapper.findAlias(held, null, INNER);
+                    // The join decides which rows there are, so it is in use although no column is read from it. The
+                    // occurrence is the one a select reads its columns from.
+                    aliasMapper.findAlias(held, held, "");
                 }
             }
         }
@@ -1684,7 +1685,8 @@ class TemplatePreparation {
     private ReferencedPaths collectReferencedTablePaths(Class<? extends Data> rootTable,
                                                         List<Element> elements,
                                                         List<Join> customJoins,
-                                                        Set<Class<? extends Data>> explicitTables) throws SqlTemplateException {
+                                                        Set<Class<? extends Data>> explicitTables,
+                                                        boolean autoJoin) throws SqlTemplateException {
         Set<String> paths = new HashSet<>();
         Set<Class<? extends Data>> tables = new LinkedHashSet<>();
         Set<Class<? extends Data>> hydratedTables = new LinkedHashSet<>();
@@ -1707,8 +1709,12 @@ class TemplatePreparation {
                 }
             } else {
                 // The projection selects the foreign keys it holds, which can be fewer than its source selects, and
-                // can be a reference in the source.
-                for (String path : pathsOf(rootTable, held, explicitTables)) {
+                // can be a reference in the source. A table that is also joined explicitly is read where the root's
+                // own graph holds it, which is derived without following a reference.
+                var heldPaths = held != rootTable && explicitTables.contains(held)
+                        ? hydratedPathsOf(rootTable, held, autoJoin)
+                        : pathsOf(rootTable, held);
+                for (String path : heldPaths) {
                     if (!path.isEmpty()) {
                         paths.add(path);
                     }
@@ -1760,24 +1766,41 @@ class TemplatePreparation {
                                            Class<? extends Data> selected,
                                            Set<Class<? extends Data>> explicitTables) throws SqlTemplateException {
         var source = ProjectionSource.find(selected);
-        return source.isEmpty() || explicitTables.contains(selected) || !pathsOf(rootTable, selected, explicitTables).isEmpty()
+        return source.isEmpty() || explicitTables.contains(selected) || !pathsOf(rootTable, selected).isEmpty()
                 ? selected
                 : source.get();
     }
 
     /**
      * Returns the paths at which the graph of the query's own table holds a type, with the empty path for the table
-     * itself. A table the statement names itself is not addressed by a path.
+     * itself. References are followed, as a path beyond one joins the table on demand.
      */
     private Set<String> pathsOf(Class<? extends Data> rootTable,
-                                Class<? extends Data> table,
-                                Set<Class<? extends Data>> explicitTables) throws SqlTemplateException {
+                                Class<? extends Data> table) throws SqlTemplateException {
         if (table == rootTable) {
             return Set.of("");
         }
         Set<String> paths = new HashSet<>();
-        if (!explicitTables.contains(table)) {
-            addReferencedTypePaths(rootTable, table, paths);
+        addReferencedTypePaths(rootTable, table, paths);
+        return paths;
+    }
+
+    /**
+     * Returns the paths at which the graph of the query's own table holds a type without crossing a reference: the
+     * occurrences the query joins whether or not an element names them.
+     *
+     * @param autoJoin whether the root's foreign key graph is derived in full, without which there are none.
+     */
+    private static Set<String> hydratedPathsOf(Class<? extends Data> rootTable,
+                                               Class<? extends Data> table,
+                                               boolean autoJoin) throws SqlTemplateException {
+        Set<String> paths = new HashSet<>();
+        if (autoJoin) {
+            selectedOccurrences(rootTable).forEach((path, type) -> {
+                if (type == table) {
+                    paths.add(path);
+                }
+            });
         }
         return paths;
     }
