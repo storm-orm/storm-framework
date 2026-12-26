@@ -1272,6 +1272,36 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a component declared through a type alias is typed by the type the alias stands for`() {
+        val compilation = compile(
+            clinic + """
+
+            typealias Tags = List<String>
+            typealias MaybeLabels = Set<String>?
+            typealias Items<T> = List<T>
+            typealias Name = String
+            typealias Label = Name
+            typealias Keeper = Owner
+            typealias KeeperRef = Ref<Owner>
+            data class Tagged(
+                @PK val id: Int, val name: Name, val label: Label?, @Json val tags: Tags, @Json val labels: MaybeLabels,
+                @Json val items: Items<Int>, @FK val keeper: Keeper, @FK val former: KeeperRef?,
+            ) : Entity<Int>
+            """.trimIndent(),
+        )
+        val metamodel = compilation.generatedSource("TaggedMetamodel.kt")
+        assertTrue("val name: AbstractMetamodel<T, String, String>" in metamodel, metamodel)
+        assertTrue("val label: AbstractMetamodel<T, String, String?>" in metamodel, metamodel)
+        assertTrue("val tags: AbstractMetamodel<T, String, kotlin.collections.List<String>>" in metamodel, metamodel)
+        // The alias is nullable, and so is the component.
+        assertTrue("val labels: AbstractMetamodel<T, String, kotlin.collections.Set<String>?>" in metamodel, metamodel)
+        // An alias with parameters is written as it is declared.
+        assertTrue("val items: AbstractMetamodel<T, String, Items<Int>>" in metamodel, metamodel)
+        assertTrue("val keeper: OwnerMetamodel<T>" in metamodel, metamodel)
+        assertTrue("val former: OwnerRefMetamodel<T>" in metamodel, metamodel)
+    }
+
+    @Test
     fun `a foreign key is nullable when the type its alias stands for is`() {
         val messages = compileExpectingError(
             clinic + """
