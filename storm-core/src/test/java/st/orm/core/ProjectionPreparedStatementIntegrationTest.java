@@ -1,11 +1,14 @@
 package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN;
 import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 
 import java.time.LocalDate;
+import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,9 +16,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Pageable;
 import st.orm.core.model.Owner;
 import st.orm.core.model.OwnerView;
 import st.orm.core.model.VetView;
+import st.orm.core.model.VetView_;
 import st.orm.core.model.VisitView;
 import st.orm.core.model.VisitView_;
 import st.orm.core.template.ORMTemplate;
@@ -84,6 +89,30 @@ public class ProjectionPreparedStatementIntegrationTest {
     public void testProjectionQuery() {
         // data.sql inserts exactly 6 vets (ids 1-6).
         assertEquals(6, ORMTemplate.of(dataSource).projection(VetView.class).selectCount().getSingleResult());
+    }
+
+    @Test
+    public void testProjectionQueryCountWithCondition() {
+        // data.sql inserts exactly one vet named James.
+        var vets = ORMTemplate.of(dataSource).projection(VetView.class);
+        assertEquals(1, vets.selectCount().where(VetView_.firstName, EQUALS, "James").getSingleResult());
+        assertEquals(1, vets.select().where(VetView_.firstName, EQUALS, "James").getResultCount());
+    }
+
+    @Test
+    public void testProjectionQueryExistsById() {
+        var vets = ORMTemplate.of(dataSource).projection(VetView.class);
+        assertTrue(vets.existsById(1));
+        assertFalse(vets.existsById(7));
+    }
+
+    @Test
+    public void testProjectionQueryPage() {
+        // The page is full, so the total takes a count of the rows that match.
+        var page = ORMTemplate.of(dataSource).projection(VetView.class).select()
+                .where(VetView_.id, GREATER_THAN, 1).page(Pageable.ofSize(2).sortBy(VetView_.id));
+        assertEquals(List.of(2, 3), page.content().stream().map(VetView::id).toList());
+        assertEquals(5, page.totalCount());
     }
 
     @Test

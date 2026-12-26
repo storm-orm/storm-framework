@@ -44,8 +44,8 @@ final class FromProcessor implements ElementProcessor<From> {
      */
     @Override
     public @Nullable Object getCompilationKey(From from, Function<TemplateString, @Nullable Object> keyGenerator) {
-        if (from.source() instanceof TemplateSource(var template)) {
-            var key = keyGenerator.apply(template);
+        if (from.source() instanceof TemplateSource source) {
+            var key = keyGenerator.apply(source.template());
             return key == null ? null : List.of(key, from.alias(), from.autoJoin());
         }
         return from;
@@ -63,10 +63,14 @@ final class FromProcessor implements ElementProcessor<From> {
      * @throws SqlTemplateException if compilation fails.
      */
     public CompiledElement compile(From from, TemplateCompiler compiler) throws SqlTemplateException {
-        if (from.source() instanceof TableSource(var table)) {
+        var type = switch (from.source()) {
+            case TableSource source -> source.table();
+            case TemplateSource source -> source.type();
+        };
+        if (type != null) {
             // Observability fallback for statements without a select list, such as count queries; a preceding
             // select element takes precedence because the first recorded data type wins.
-            compiler.setDataType(table);
+            compiler.setDataType(type);
         }
         final String alias = from.alias().isEmpty() ? "" : " " + from.alias();
         return new CompiledElement(switch (from) {

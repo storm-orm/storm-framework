@@ -151,8 +151,8 @@ final class JoinProcessor implements ElementProcessor<Join> {
                 binder.bindParameter(discriminator.get().value());
             }
         }
-        if (join.source() instanceof TemplateSource(var template)) {
-            binder.bind(template, false);
+        if (join.source() instanceof TemplateSource source) {
+            binder.bind(source.template(), false);
         }
     }
 

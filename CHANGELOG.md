@@ -57,6 +57,7 @@ The Java API is now fully supported. It is feature complete, uses no preview fea
 - The statement log and the slow statement log show every value at `TRACE` when a comment or a quoted identifier holds an apostrophe. The values after it were shown as `?`.
 - A text value keeps its backslashes when a template writes its values into the statement, with `withInlineParameters(true)`. Each backslash was doubled on every database, while only MySQL and MariaDB read two as one. The new `SqlDialect.toStringLiteral(String)` writes the literal.
 - A template that holds a literal of thousands of characters no longer fails with a `StackOverflowError`.
+- A projection with `@ProjectionQuery` can be counted with a condition, checked with `existsById` and read page by page with a condition. Each failed with "No primary table specified", because the statement had lost the type its query stands for.
 - The type index lists only repository interfaces. It also listed classes that implement one, so every native image build of a Spring application warned that it could not create a proxy for a class.
 
 ## [1.16.1] - 2026-12-17
