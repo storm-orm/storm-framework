@@ -21,6 +21,8 @@ import static st.orm.core.template.impl.TemplatePreparation.toColumnMetamodel;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
@@ -73,12 +75,22 @@ final class RowCondition {
 
     private static final ORMReflection REFLECTION = Providers.getORMReflection();
 
-    /** A name that qualifies another one, such as an alias written by hand. A decimal number is none. */
-    private static final Pattern QUALIFIER = Pattern.compile("[\\p{L}_\"`\\]][\\p{L}\\p{N}_$]*\\s*\\.");
+    /** A text value, whose words name nothing. */
+    private static final Pattern TEXT_VALUE = Pattern.compile("'(?:[^']|'')*'");
+
+    /**
+     * A word of a text written by hand, with the parenthesis that makes it the name of a function. The exponent of a
+     * number is no word, and neither is a name behind a dot, which whatever stands before the dot decides.
+     */
+    private static final Pattern WORD = Pattern.compile("(?<![\\p{L}\\p{N}_$.])[\\p{L}_\"`\\[][\\p{L}\\p{N}_$\"`\\]]*(\\s*\\()?");
+
+    /** The words of a condition that name neither a table nor a column. */
+    private static final Set<String> OPERATOR_WORDS = Set.of(
+            "AND", "OR", "NOT", "IS", "NULL", "IN", "LIKE", "BETWEEN", "ESCAPE", "DISTINCT", "FROM", "TRUE", "FALSE");
 
     private final Class<? extends Data> table;
 
-    /** Whether the statement names no other table, so a name qualified by hand is one of the written table. */
+    /** Whether the statement names no other table, so a name written by hand is one of the written table. */
     private final boolean alone;
 
     private RowCondition(Class<? extends Data> table, boolean alone) {
@@ -151,7 +163,8 @@ final class RowCondition {
             case Term(var template, var ignore) -> isOnRow(template);
             case Group(var ignore, var operands) -> operands.stream().allMatch(this::isOnRow);
             case Scope(var inner, var ignore) -> isOnRow(inner);
-            case Search search -> search.fields().stream().allMatch(field -> isColumn(field.path()));
+            case Search search -> search.fields().stream().allMatch(field -> isColumn(field.path())
+                    && (field.fallback() == null || isColumn(field.fallback().path())));
         };
     }
 
@@ -160,8 +173,14 @@ final class RowCondition {
                 && template.values().stream().allMatch(this::isOnRow);
     }
 
+    /**
+     * Returns whether a text written by hand names the written table alone. Next to another table, a name in it may
+     * be a column or an alias of that table, so the text names the row only where it holds no name: nothing but
+     * operators, functions, numbers and text values.
+     */
     private boolean isOnRow(String text) {
-        return alone || !QUALIFIER.matcher(text).find();
+        return alone || WORD.matcher(TEXT_VALUE.matcher(text).replaceAll("")).results()
+                .allMatch(word -> word.group(1) != null || OPERATOR_WORDS.contains(word.group().toUpperCase(Locale.ROOT)));
     }
 
     /**

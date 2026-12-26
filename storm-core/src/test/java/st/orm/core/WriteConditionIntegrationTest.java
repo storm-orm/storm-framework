@@ -21,6 +21,7 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IN;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
+import static st.orm.core.template.Templates.table;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -191,9 +192,35 @@ public class WriteConditionIntegrationTest {
     public void matchesTheRowsAJoinReachesInASubquery() {
         assertEquals(new Written(PET_ROW + "p.name = ? AND (p.id) IN ( SELECT p.id FROM pet p INNER JOIN visit v ON v.pet_id = p.id )", 1),
                 updatePets(it -> it.innerJoin(Visit.class).on(Pet.class).where(Pet_.name, EQUALS, "Samantha")));
-        // A name written by hand may be the alias of the joined table.
-        assertEquals(new Written(PET_ROW + "(p.id) IN ( SELECT p.id FROM pet p INNER JOIN visit v ON v.pet_id = p.id WHERE v.description = 'spayed' )", 6),
-                updatePets(it -> it.innerJoin(Visit.class).on(Pet.class).where(TemplateString.of("v.description = 'spayed'"))));
+        // A name written by hand may be the alias of the joined table, or one of its columns.
+        for (var description : List.of("v.description", "description")) {
+            assertEquals(new Written(PET_ROW + "(p.id) IN ( SELECT p.id FROM pet p INNER JOIN visit v ON v.pet_id = p.id WHERE " + description + " = 'spayed' )", 6),
+                    updatePets(it -> it.innerJoin(Visit.class).on(Pet.class).where(TemplateString.of(description + " = 'spayed'"))));
+        }
+        assertEquals(new Written(PET_ROW + PET_THROUGH_OWNER + "o.last_name = ? AND (first_name = 'Betty') )", 1),
+                updatePets(it -> it.where(Pet_.owner.lastName, EQUALS, "Davis").where(TemplateString.of("first_name = 'Betty'"))));
+        // A text that holds no name is tested on the row.
+        assertEquals(new Written(PET_ROW + "(ABS(p.id) BETWEEN 7 AND 8) AND (p.id) IN ( SELECT p.id FROM pet p INNER JOIN visit v ON v.pet_id = p.id )", 2),
+                updatePets(it -> it.innerJoin(Visit.class).on(Pet.class).where(raw("ABS(\0) BETWEEN 7 AND 8", Pet_.id))));
+    }
+
+    @Test
+    public void matchesTheRowsTheFallbackOfASearchReachesInASubquery() {
+        // No word reaches the name of the pet, so the search matches the fallback of that field, the name of the owner.
+        var search = PredicateBuilderFactory.<Pet, Pet, Integer>search("da",
+                new Match.Anywhere<>(Pet_.name, 3, new Match.Prefix<>(Pet_.owner.lastName, 1, true, null)));
+        assertEquals(new Written(PET_ROW + PET_THROUGH_OWNER + "LOWER(o.last_name) LIKE LOWER(?) ESCAPE '!' )", 2),
+                updatePets(it -> it.where(ignore -> search)));
+    }
+
+    @Test
+    public void readsATableThatAnExpressionNamesItself() {
+        var lastName = raw("(SELECT MAX(\0) FROM \0)", Owner_.lastName, table(Owner.class, "o1"));
+        var pets = orm().entity(Pet.class);
+        assertEquals(new Written("UPDATE pet p SET name = (SELECT MAX(o1.last_name) FROM owner o1) WHERE p.id = ?", 1),
+                run(pets.update().set(Pet_.name, lastName).where(Pet_.id, EQUALS, 1)));
+        assertEquals(new Written("UPDATE pet p SET name = (SELECT MAX(o1.last_name) FROM owner o1) WHERE " + PET_THROUGH_OWNER + "o.last_name = ? )", 2),
+                run(pets.update().set(Pet_.name, lastName).where(Pet_.owner.lastName, EQUALS, "Davis")));
     }
 
     @Test

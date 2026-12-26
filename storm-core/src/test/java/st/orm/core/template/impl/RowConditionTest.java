@@ -133,6 +133,9 @@ public class RowConditionTest {
         assertOnRow(false, new SearchExpression(lastName, "leo"));
         assertOnRow(true, search(name));
         assertOnRow(false, search(name, lastName));
+        // A field that no word reaches is matched by its fallback, which may name another column.
+        assertOnRow(true, search(new Match.Anywhere<>(Pet_.name, 3, new Match.Prefix<>(Pet_.name, 1, true, null))));
+        assertOnRow(false, search(new Match.Anywhere<>(Pet_.name, 3, new Match.Prefix<>(Pet_.owner.lastName, 1, true, null))));
         assertOnRow(true, new TemplateExpression(TemplateString.EMPTY, new Scope(new Term(wrap(comparison(Pet_.name)), true))));
         assertOnRow(false, new TemplateExpression(TemplateString.EMPTY, new Scope(new Term(wrap(comparison(Pet_.owner.lastName)), true))));
     }
@@ -163,8 +166,9 @@ public class RowConditionTest {
     }
 
     @Test
-    public void aNameQualifiedByHandNamesTheRowWhereTheStatementNamesNoOtherTable() {
-        for (var text : List.of("p.name = 'Leo'", "\"p\".name = 'Leo'", "o1.name = 'Leo'", "[p] .name = 'Leo'")) {
+    public void aNameWrittenByHandNamesTheRowWhereTheStatementNamesNoOtherTable() {
+        for (var text : List.of("name = 'Leo'", "\"name\" = 'Leo'", "p.name = 'Leo'", "\"p\".name = 'Leo'", "o1.name = 'Leo'",
+                "[p] .name = 'Leo'", "id IN (SELECT pet_id FROM visit)", "birth_date < CURRENT_DATE")) {
             for (var template : List.of(TemplateString.of(text), wrap(unsafe(text)))) {
                 var condition = new Where(new TemplateExpression(template), null);
                 assertEquals(true, isOnRow(false, condition), text);
@@ -174,7 +178,15 @@ public class RowConditionTest {
                 assertEquals(2, split.related().size(), text);
             }
         }
-        assertOnRow(true, raw("\0 > 1.5 AND name = 'Leo'", Pet_.id));
+    }
+
+    @Test
+    public void aTextWithoutANameNamesTheRowNextToAnotherTableToo() {
+        // Operators, functions, numbers and text values name no table.
+        assertOnRow(true, raw("LOWER(\0) NOT LIKE 'Leo''s name%' ESCAPE '!' AND \0 > 1.5e3 OR \0 IS NOT NULL",
+                Pet_.name, Pet_.id, Pet_.owner));
+        assertOnRow(true, raw("\0 BETWEEN 1 AND 2 OR \0 IN (TRUE, FALSE)", Pet_.id, Pet_.name));
+        assertOnRow(true, raw("\0", unsafe("COALESCE (1, 2) = 1")));
     }
 
     @Test
