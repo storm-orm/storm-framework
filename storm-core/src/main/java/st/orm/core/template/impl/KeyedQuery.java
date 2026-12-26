@@ -61,20 +61,6 @@ interface KeyedQuery {
     <T> Rows<T> getKeyedRows(Class<T> type, @Nullable JoinedLists lists, Class<?>[] cursorTypes, int size);
 
     /**
-     * Executes the query and reads its first rows as records of the given type without constructing them, reading the
-     * cursor values alongside them.
-     *
-     * @param type the record type mapped from the leading columns.
-     * @param lists the lists the statement joins to the records, or {@code null} for a statement that joins none.
-     * @param cursorTypes the types the cursor values decode to, one per cursor field.
-     * @param size the maximum number of rows to return.
-     * @return the rows with their cursor values.
-     * @since 1.18
-     */
-    <T> Rows<PendingRecord<T>> getPendingRows(Class<T> type, @Nullable JoinedLists lists, Class<?>[] cursorTypes,
-                                              int size);
-
-    /**
      * Executes the query and maps its first rows to refs of the given type, reading the cursor values alongside them.
      *
      * @param type the referenced type.

@@ -885,8 +885,10 @@ class QueryImpl implements Query, KeyedQuery {
         return rows.size() > size ? new KeyedQuery.Rows<>(rows.subList(0, size), true) : new KeyedQuery.Rows<>(rows, false);
     }
 
-    @Override
-    public <T> KeyedQuery.Rows<PendingRecord<T>> getPendingRows(Class<T> type, @Nullable JoinedLists lists,
+    /**
+     * Executes the query and reads its first rows as records of the given type whose lists are not read yet.
+     */
+    private <T> KeyedQuery.Rows<PendingRecord<T>> getPendingRows(Class<T> type, @Nullable JoinedLists lists,
                                                                 Class<?>[] cursorTypes, int size) {
         return lists == null
                 ? firstRows(readKeyedRows(type, cursorTypes, columnCount -> pendingMapper(type, columnCount)), size)
@@ -961,15 +963,13 @@ class QueryImpl implements Query, KeyedQuery {
             var rows = new ArrayList<KeyedQuery.Row<T>>();
             // The spliterator hands the mapped value over while the result set still sits on the row, so the cursor
             // values are read from the same row.
-            while (spliterator.tryAdvance(value -> {
+            spliterator.forEachRemaining(value -> {
                 try {
                     rows.add(new KeyedQuery.Row<>(value, cursor.read(resultSet, calendarSupplier)));
                 } catch (SQLException e) {
                     throw new PersistenceException(e);
                 }
-            })) {
-                // Reading continues until the spliterator reports the end.
-            }
+            });
             rowCount.accept(rows.size());
             return rows;
         });
@@ -1000,7 +1000,15 @@ class QueryImpl implements Query, KeyedQuery {
 
     /** Returns the number of columns a statement selects for a cursor alone, after those of its select list. */
     private static int appendedColumns(List<List<Integer>> cursorColumns) {
-        return (int) cursorColumns.stream().flatMap(List::stream).filter(position -> position < 0).count();
+        int appended = 0;
+        for (var positions : cursorColumns) {
+            for (int position : positions) {
+                if (position < 0) {
+                    appended++;
+                }
+            }
+        }
+        return appended;
     }
 
     /** Reads the whole of a result, and reports how many rows it held. */

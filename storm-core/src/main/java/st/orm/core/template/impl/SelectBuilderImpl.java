@@ -313,22 +313,6 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     }
 
     /**
-     * Executes the query and reads each row as a record that is not constructed yet, with the values of the given
-     * columns alongside it.
-     *
-     * @param columns the columns to read, which the select list need not carry.
-     * @return the rows with the values of the columns.
-     * @since 1.18
-     */
-    List<KeyedQuery.Row<PendingRecord<R>>> getPendingRows(List<Metamodel<T, ?>> columns) {
-        var types = columns.stream().map(SelectBuilderImpl::cursorValueType).toArray(Class<?>[]::new);
-        var facts = new StatementFacts.Collector();
-        var lists = joinedLists(columns, facts);
-        return keyedQuery(lists, columns, List.of(), facts)
-                .getPendingRows(selectType, lists, types, Integer.MAX_VALUE).content();
-    }
-
-    /**
      * Creates the query of the statement that joins the given lists, or of the one that selects the rows of this
      * builder with the given columns and expressions alongside them.
      */
