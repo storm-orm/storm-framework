@@ -867,6 +867,24 @@ public class ProjectionListIntegrationTest {
         }
     }
 
+    /** A pet as it is read by itself, with a reference to its owner, and as the element of the list of that owner. */
+    @ProjectionOf(Pet.class)
+    public record PetOfOwner(@PK Integer id, String name, @Nullable @FK Ref<OwnerOfPets> owner)
+            implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerOfPets(@PK Integer id, String firstName, List<PetOfOwner> pets) implements Projection<Integer> {}
+
+    @Test
+    void elementRefersBackToTheProjectionThatHoldsIt() {
+        var pet = orm.projection(PetOfOwner.class).getById(7);
+        var owner = pet.owner().fetch();
+        assertEquals("Jean", owner.firstName());
+        assertEquals(List.of(7, 8), owner.pets().stream().map(PetOfOwner::id).toList());
+        assertEquals(pet, owner.pets().getFirst());
+        assertEquals(owner, orm.projection(OwnerOfPets.class).getById(6));
+    }
+
     /** An entity in a list of an element, whose foreign key leads back to the first row. */
     @ProjectionOf(Pet.class)
     public record PetWithVisitEntities(@PK Integer id, List<Visit> visits) implements Projection<Integer> {}

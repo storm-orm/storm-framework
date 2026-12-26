@@ -196,16 +196,19 @@ final class RecordValidation {
                 || type == Ref.class;
     }
 
+    /** A type that is validated, and whether the reference to it requires a primary key. */
+    private record Visited(Class<?> type, boolean requirePrimaryKey) {}
+
     /**
-     * Validates the provided record type for ORM mapping.
+     * Validates the provided record type for ORM mapping, together with the types it refers to and holds lists of.
      *
      * @param dataType the record type to validate.
      * @param requirePrimaryKey true if a primary key is required, false otherwise.
-     * @param duplicates a set to track duplicate record types to ensure no cycles.
+     * @param visited the types that are validated already, or are being validated, as references can lead back to them.
      * @return an empty string if the record type is valid, otherwise an error message.
      */
-    private static String validate(Class<? extends Data> dataType, boolean requirePrimaryKey, Set<Class<?>> duplicates) {
-        if (!duplicates.add(dataType)) {
+    private static String validate(Class<? extends Data> dataType, boolean requirePrimaryKey, Set<Visited> visited) {
+        if (!visited.add(new Visited(dataType, requirePrimaryKey))) {
             return "";
         }
         boolean pkFound = false;
@@ -226,7 +229,7 @@ final class RecordValidation {
         for (var field : type.fields()) {
             var elementType = ProjectionLists.elementType(field);
             if (elementType != null) {
-                String message = doValidateDataType(elementType, false);
+                String message = validate(elementType, false, visited);
                 if (!message.isEmpty()) {
                     return message;
                 }
@@ -302,7 +305,7 @@ final class RecordValidation {
                         return fkMessage;
                     }
                 } else {
-                    String message = validate(fkType, true, duplicates);
+                    String message = validate(fkType, true, visited);
                     if (!message.isEmpty()) {
                         return message + " Should %s.%s be marked as @FK?".formatted(field.type().getSimpleName(), field.name());
                     }

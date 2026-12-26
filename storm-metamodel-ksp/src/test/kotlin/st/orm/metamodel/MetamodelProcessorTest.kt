@@ -1222,6 +1222,10 @@ class MetamodelProcessorTest {
             data class OwnerWithPets(@PK val id: Int, val pets: List<Pet>, @Joined val latePets: List<LatePet>) : Projection<Int>
             @ProjectionOf(City::class)
             data class CityWithOwners(@PK val id: Int, val owners: List<OwnerWithPets>, val all: List<Owner>) : Projection<Int>
+            @ProjectionOf(Pet::class)
+            data class PetView(@PK val id: Int, @FK val owner: Ref<OwnerView>?) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class OwnerView(@PK val id: Int, val pets: List<PetView>) : Projection<Int>
             """.trimIndent(),
         )
         assertTrue("val id" in compilation.generatedSource("OwnerWithPets_.kt"))

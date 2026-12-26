@@ -1613,6 +1613,10 @@ class MetamodelProcessorTest {
                 record OwnerWithPets(@PK Integer id, List<Pet> pets, @Joined List<LatePet> latePets) implements Projection<Integer> {}
                 @ProjectionOf(City.class)
                 record CityWithOwners(@PK Integer id, List<OwnerWithPets> owners, List<Owner> all) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class)
+                record PetView(@PK Integer id, @Nullable @FK Ref<OwnerView> owner) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record OwnerView(@PK Integer id, List<PetView> pets) implements Projection<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
     }

@@ -79,6 +79,13 @@ internal data class OwnerWithPets(@PK val id: Int, val pets: List<Pet>) : Projec
 @ProjectionOf(Owner::class)
 internal data class OwnerWithJoinedPets(@PK val id: Int, @Joined val pets: List<Pet>) : Projection<Int>
 
+/** A view of a pet that refers to the view of its owner, which holds a list of these. */
+@ProjectionOf(Pet::class)
+internal data class PetView(@PK val id: Int, val name: String, @FK val owner: Ref<OwnerWithPetViews>?) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+internal data class OwnerWithPetViews(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+
 /** A projection reads its lists from Kotlin as it does from Java. */
 @ExtendWith(SpringExtension::class)
 @ContextConfiguration(classes = [IntegrationConfig::class])
@@ -136,6 +143,15 @@ internal open class ProjectionListTest(
         val joined = capture { orm.projection(OwnerWithJoinedPets::class).getById(6) }
         statements shouldHaveSize 1
         joined.pets shouldBe pets
+    }
+
+    @Test
+    fun `views are built from each other`() {
+        val pet = orm.projection(PetView::class).getById(7)
+        val owner = pet.owner!!.fetch()
+        owner.firstName shouldBe "Jean"
+        owner.pets shouldHaveSize 2
+        owner.pets.first() shouldBe pet
     }
 
     @Test

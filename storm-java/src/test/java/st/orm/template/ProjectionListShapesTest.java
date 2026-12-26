@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,6 +107,14 @@ public class ProjectionListShapesTest {
     @ProjectionOf(Owner.class)
     public record OwnerWithPetEntities(@PK Integer id, String firstName, List<Pet> pets) implements Projection<Integer> {}
 
+    /** A pet as it is read on its own, which refers to its owner, and in the list of that owner. */
+    @ProjectionOf(Pet.class)
+    public record PetView(@PK Integer id, String name, @Nullable @FK Ref<OwnerView> owner) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerView(@PK Integer id, String firstName, String lastName, List<PetView> pets)
+            implements Projection<Integer> {}
+
     private final ORMTemplate orm;
 
     ProjectionListShapesTest(@Autowired DataSource dataSource) {
@@ -150,6 +159,15 @@ public class ProjectionListShapesTest {
         var renamed = Pet_.builder(owner.pets().getFirst()).name("Renamed").build();
         orm.entity(Pet.class).update(renamed);
         assertEquals(renamed, orm.projection(OwnerWithPetEntities.class).getById(6).pets().getFirst());
+    }
+
+    @Test
+    void viewsAreBuiltFromEachOther() {
+        var pet = orm.projection(PetView.class).getById(7);
+        var owner = pet.owner().fetch();
+        assertEquals("Jean", owner.firstName());
+        assertEquals(2, owner.pets().size());
+        assertEquals(pet, owner.pets().getFirst());
     }
 
     @Test
