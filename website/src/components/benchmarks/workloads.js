@@ -23,9 +23,9 @@ export const WORKLOADS = [
     note: '† Transaction overhead.',
   },
   {
-    id: 'projection',
-    title: 'Projection',
-    desc: 'Three columns across three tables into a flat DTO, one hundred rows.',
+    id: 'selectedColumns',
+    title: 'Selected columns',
+    desc: 'Three columns across three tables into a flat row type, one hundred rows.',
     results: {jdbc: [961.6, 943.0, 969.3], jimmer: [978.9, 974.3, 998.8], hibernate: [980.8, 976.3, 1000.3], storm: [985.2, 983.2, 1003.1], ktorm: [997.6, 994.2, 1002.4], jooq: [1005.0, 1000.2, 1013.9], exposed: [1174.6, 1165.0, 1183.4], exposedDao: [1183.0, 1174.5, 1187.9]},
   },
   {

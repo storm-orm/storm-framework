@@ -719,7 +719,7 @@ const VS = {
     speed: ['9 of 12', 'workloads faster than Hibernate', 'Level on the other three; Storm is behind on none of the twelve, and leads by up to 1.7x.'],
   },
   jooq: {
-    speed: ['9 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the projection and the dynamic query are level; Storm leads the other nine, including all four writes.'],
+    speed: ['9 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the selected columns and the dynamic query are level; Storm leads the other nine, including all four writes.'],
   },
   exposed: {
     speed: ['10 of 12', 'workloads faster than Exposed', 'Level on the other two; Storm is behind on none of the twelve, and leads by up to 1.9x.'],

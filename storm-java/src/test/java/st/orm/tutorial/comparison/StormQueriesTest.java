@@ -89,8 +89,8 @@ class StormQueriesTest {
     }
 
     @Test
-    void projectionReadsTheThreeColumns() {
-        var rows = queries.projection(params.nextCityId());
+    void selectedColumnsReadsTheThreeColumns() {
+        var rows = queries.selectedColumns(params.nextCityId());
         assertEquals(PETS_PER_CITY, rows.size());
         assertTrue(rows.contains(new PetRow("Pet00001", "Last00001", "City 1")));
     }
@@ -103,11 +103,12 @@ class StormQueriesTest {
     }
 
     @Test
-    void objectGraphGroupsThePetsByOwner() {
+    void objectGraphReadsTheOwnersWithTheirPets() {
         var graph = queries.objectGraph(params.nextCityId());
         assertEquals(OWNERS_PER_CITY, graph.size());
-        assertTrue(graph.stream().allMatch(entry -> entry.pets().size() == Dataset.PETS / Dataset.OWNERS
-                && entry.pets().stream().allMatch(pet -> pet.owner().equals(entry.owner()))));
+        assertTrue(graph.stream().allMatch(owner -> owner.city().id() == 1L
+                && owner.pets().stream().map(OwnerPet::id).toList().equals(petIds(owner.id()))));
+        assertEquals(PETS_PER_CITY, graph.stream().mapToInt(owner -> owner.pets().size()).sum());
     }
 
     @Test
@@ -144,6 +145,10 @@ class StormQueriesTest {
 
     private static List<Long> ids(List<Pet> pets) {
         return pets.stream().map(Pet::id).toList();
+    }
+
+    private List<Long> petIds(long ownerId) {
+        return jdbc.queryForList("SELECT id FROM pet WHERE owner_id = ? ORDER BY id", Long.class, ownerId);
     }
 
     private int count(String table) {
