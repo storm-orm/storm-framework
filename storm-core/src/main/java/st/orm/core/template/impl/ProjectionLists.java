@@ -51,7 +51,8 @@ import st.orm.mapping.RecordField;
  * <p>A {@code List} component is one of these when the projection names its source with {@link ProjectionOf},
  * the elements are entities or projections, and neither {@link Json} nor {@link Convert} maps the component to a column.
  * A default converter does not, so what a component means follows from its declaration and not from the converters on
- * the class path. {@link ProjectionMapping} refuses the lists that cannot be read, such as a list of entities.</p>
+ * the class path. {@link ProjectionMapping} refuses the lists that cannot be read, such as one whose elements have no
+ * foreign key to the projection.</p>
  *
  * @since 1.18
  */
@@ -66,9 +67,9 @@ public final class ProjectionLists {
      * @param compoundKey whether the primary key spans more than one column.
      * @param name the name of the component.
      * @param key the primary key of the source of the projection.
-     * @param elementType the projection the list holds.
-     * @param foreignKey the foreign key of the source of the elements that refers to the source of the projection.
-     * @param elementKey the primary key of the source of the elements, which orders the list.
+     * @param elementType the entity or projection the list holds.
+     * @param foreignKey the foreign key of the elements, or of their source, that refers to the source of the projection.
+     * @param elementKey the primary key of the elements, or of their source, which orders the list.
      * @param joined whether the statement that reads the projection reads the list as well.
      */
     record ProjectionList(Class<? extends Data> declaringType,
@@ -254,7 +255,7 @@ public final class ProjectionLists {
                 if (elementType == null) {
                     continue;
                 }
-                var source = ProjectionSource.find(elementType).orElseThrow();
+                var source = (Class<? extends Data>) ProjectionSource.sourceOf(elementType);
                 var foreignKey = foreignKeys(source, ProjectionSource.sourceOf(type)).getFirst();
                 lists.add(new ProjectionList(declaringType, i, keyComponent, compoundKey, fields.get(i).name(), key,
                         elementType, Metamodel.of(source, foreignKey.path()), keyOf(source),

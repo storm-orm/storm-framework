@@ -55,6 +55,7 @@ import st.orm.core.model.PetType;
 import st.orm.core.model.Visit;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
+import st.orm.core.model.polymorphic.JoinedAnimal;
 import st.orm.core.model.polymorphic.JoinedCat;
 import st.orm.core.template.Column;
 import st.orm.core.template.ORMTemplate;
@@ -279,7 +280,10 @@ public class ProjectionMappingIntegrationTest {
     }
 
     @ProjectionOf(Owner.class)
-    private record EntityList(@PK Integer id, List<Pet> pets) implements Projection<Integer> {}
+    private record SealedList(@PK Integer id, List<JoinedAnimal> animals) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record SubtypeList(@PK Integer id, List<JoinedCat> cats) implements Projection<Integer> {}
 
     @DbTable("pet")
     private record PlainPet(@PK Integer id) implements Projection<Integer> {}
@@ -307,8 +311,9 @@ public class ProjectionMappingIntegrationTest {
 
     @Test
     void listThatCannotBeReadIsRefused() {
-        assertRefused(EntityList.class, "EntityList.pets is a list of the entity Pet", "@ProjectionOf(Pet)");
-        assertRefused(PlainList.class, "PlainList.pets is a list of PlainPet, which names no source.", "foreign key to Owner");
+        assertRefused(SealedList.class, "SealedList.animals is a list of JoinedAnimal.", "not a sealed entity or one of its subtypes");
+        assertRefused(SubtypeList.class, "SubtypeList.cats is a list of JoinedCat.", "not a sealed entity or one of its subtypes");
+        assertRefused(PlainList.class, "PlainList.pets cannot be read: PlainPet declares no foreign key to Owner.");
         assertRefused(ColumnList.class, "ColumnList.pets is a list of PetName", "Remove @DbColumn");
         assertRefused(WithoutKey.class, "WithoutKey declares the list WithoutKey.pets, so it must map its primary key");
         assertRefused(Unconnected.class, "Unconnected.pets cannot be read: Pet declares no foreign key to City.");
@@ -440,7 +445,7 @@ public class ProjectionMappingIntegrationTest {
     @Test
     void furtherMappingsThatCannotBeReadAreRefused() {
         assertRefused(OfJoinedSubtype.class, "OfJoinedSubtype cannot be a projection of JoinedCat");
-        assertRefused(InterfaceList.class, "InterfaceList.pets is a list of PetShape, which names no source.");
+        assertRefused(InterfaceList.class, "InterfaceList.pets is a list of PetShape. The element of a list is an entity or a projection that is a record or data class");
         assertRefused(RawReference.class, "Ref must specify a Data type");
         assertRefused(PriceAsNumber.class, "PriceAsNumber.price has type Integer, but Price.price converts its column to Cents.");
     }
@@ -463,7 +468,7 @@ public class ProjectionMappingIntegrationTest {
 
     @Test
     void listThatHoldsNoProjectionOrLacksItsConverterIsRefused() {
-        assertRefused(OwnerWithShapes.class, "PetWithShapes.visits is a list of VisitShape, which names no source.");
+        assertRefused(OwnerWithShapes.class, "PetWithShapes.visits is a list of VisitShape. The element of a list is an entity or a projection that is a record or data class");
         assertRefused(RefList.class, "RefList.pets is not a component of Owner.");
         // Without a module that converts JSON, the list is a column that cannot be read, and not a relationship.
         assertRefused(JsonList.class, "JsonList.pets", "storm-jackson");

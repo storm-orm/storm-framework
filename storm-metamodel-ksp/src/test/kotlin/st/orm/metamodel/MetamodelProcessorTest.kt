@@ -1210,6 +1210,25 @@ class MetamodelProcessorTest {
         assertFalse("val pets" in compilation.generatedSource("OwnerData_.kt"))
     }
 
+    /** An entity, and a projection that maps a table or a query by itself, bring the foreign key of the list themselves. */
+    @Test
+    fun `a list holds entities and projections without a source`() {
+        val compilation = compile(
+            clinic + """
+
+            @ProjectionQuery("SELECT id, owner_id FROM pet WHERE id > 5")
+            data class LatePet(@PK val id: Int, @FK val owner: Ref<Owner>) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class OwnerWithPets(@PK val id: Int, val pets: List<Pet>, @Joined val latePets: List<LatePet>) : Projection<Int>
+            @ProjectionOf(City::class)
+            data class CityWithOwners(@PK val id: Int, val owners: List<OwnerWithPets>, val all: List<Owner>) : Projection<Int>
+            """.trimIndent(),
+        )
+        assertTrue("val id" in compilation.generatedSource("OwnerWithPets_.kt"))
+        assertFalse("ets" in compilation.generatedSource("OwnerWithPetsMetamodel.kt").replace("OwnerWithPets", ""))
+        assertFalse("val owners" in compilation.generatedSource("CityWithOwners_.kt"))
+    }
+
     @Test
     fun `a projection that does not fit its entity is rejected`() {
         assertClinicError(
@@ -1345,7 +1364,10 @@ class MetamodelProcessorTest {
         assertClinicError(
             """
             data class Standalone(@PK val id: Int) : Projection<Int>
-            @ProjectionOf(Owner::class) data class Entities(@PK val id: Int, val pets: List<Pet>) : Projection<Int>
+            sealed interface Animal : Entity<Int>
+            data class Cat(@PK val id: Int, @FK val owner: Ref<Owner>) : Animal
+            @ProjectionOf(Owner::class) data class Sealed(@PK val id: Int, val animals: List<Animal>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Subtype(@PK val id: Int, val cats: List<Cat>) : Projection<Int>
             @ProjectionOf(Owner::class) data class Owned(@PK val id: Int, val pets: List<Standalone>) : Projection<Int>
             @ProjectionOf(Owner::class) data class Column(@DbColumn("p") val pets: List<PetName>) : Projection<Int>
             @ProjectionOf(City::class) data class Unconnected(@PK val id: Int, val pets: List<PetName>) : Projection<Int>
@@ -1355,8 +1377,10 @@ class MetamodelProcessorTest {
             @ProjectionOf(Tree::class) data class TreeView(@PK val id: Int) : Projection<Int>
             @ProjectionOf(Owner::class) data class Gardener(@PK val id: Int, val trees: List<TreeView>) : Projection<Int>
             """.trimIndent(),
-            "Entities.pets is a list of the entity Pet, and a list holds projections.",
-            "Owned.pets is a list of Standalone, which names no source.",
+            "Sealed.animals is a list of Animal. The element of a list is an entity or a projection that is a record or data class, " +
+                "and not a sealed entity or one of its subtypes.",
+            "Subtype.cats is a list of Cat. The element of a list is an entity or a projection",
+            "Owned.pets cannot be read: Standalone declares no foreign key to Owner.",
             "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
             "Column declares the list Column.pets, so it must map its primary key",
             "Unconnected.pets cannot be read: Pet declares no foreign key to City.",

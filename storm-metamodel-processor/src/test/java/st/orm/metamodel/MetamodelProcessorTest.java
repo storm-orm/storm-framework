@@ -1603,6 +1603,20 @@ class MetamodelProcessorTest {
         }
     }
 
+    /** An entity, and a projection that maps a table or a query by itself, bring the foreign key of the list themselves. */
+    @Test
+    void listHoldsEntitiesAndProjectionsWithoutASource() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @ProjectionQuery("SELECT id, owner_id FROM pet WHERE id > 5")
+                record LatePet(@PK Integer id, @FK Ref<Owner> owner) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record OwnerWithPets(@PK Integer id, List<Pet> pets, @Joined List<LatePet> latePets) implements Projection<Integer> {}
+                @ProjectionOf(City.class)
+                record CityWithOwners(@PK Integer id, List<OwnerWithPets> owners, List<Owner> all) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
     @Test
     void recordFilledByItsCallerIsLeftAlone() throws Exception {
         Compilation compilation = compile("Clinic.java", CLINIC + """
@@ -1616,7 +1630,10 @@ class MetamodelProcessorTest {
     void listThatCannotBeReadIsRejected() throws Exception {
         assertClinicError("""
                 record Standalone(@PK Integer id) implements Projection<Integer> {}
-                @ProjectionOf(Owner.class) record Entities(@PK Integer id, List<Pet> pets) implements Projection<Integer> {}
+                sealed interface Animal extends Entity<Integer> permits Cat {}
+                record Cat(@PK Integer id, @FK Ref<Owner> owner) implements Animal {}
+                @ProjectionOf(Owner.class) record Sealed(@PK Integer id, List<Animal> animals) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Subtype(@PK Integer id, List<Cat> cats) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class) record Owned(@PK Integer id, List<Standalone> pets) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class) record Column(@DbColumn("p") List<PetName> pets) implements Projection<Integer> {}
                 @ProjectionOf(City.class) record Unconnected(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
@@ -1627,8 +1644,9 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Tree.class) record TreeView(@PK Integer id) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class) record Gardener(@PK Integer id, List<TreeView> trees) implements Projection<Integer> {}
                 """,
-                "Entities.pets is a list of the entity Pet, and a list holds projections.",
-                "Owned.pets is a list of Standalone, which names no source.",
+                "Sealed.animals is a list of Animal. The element of a list is an entity or a projection that is a record or data class, and not a sealed entity or one of its subtypes.",
+                "Subtype.cats is a list of Cat. The element of a list is an entity or a projection",
+                "Owned.pets cannot be read: Standalone declares no foreign key to Owner.",
                 "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
                 "Column declares the list Column.pets, so it must map its primary key",
                 "Unconnected.pets cannot be read: Pet declares no foreign key to City.",

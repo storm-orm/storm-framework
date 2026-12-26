@@ -51,8 +51,8 @@ import java.lang.annotation.Target;
  *
  * <h2>Lists</h2>
  *
- * <p>A {@code List} of projections that carry this annotation holds the rows that refer to the projection's row. The
- * projections declare the complete shape of the read, and their sources declare the foreign key that connects them:</p>
+ * <p>A {@code List} of projections or entities holds the rows that refer to the projection's row. The foreign key that
+ * connects them is the one the entity declares, or the source of the projection:</p>
  *
  * <p>Java:
  * <pre>{@code
@@ -79,7 +79,10 @@ import java.lang.annotation.Target;
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
  * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each
  * list is read by one statement for all rows at once, or in the statement of the query when it is {@link Joined}. A
- * list that {@link Json} maps is a column. The source of the elements has a primary key.</p>
+ * list that {@link Json} maps is a column. The elements, or their source, have a primary key.</p>
+ *
+ * <p>An entity in a list is read with everything it refers to, which includes the parent when it holds the parent
+ * inline. A projection leaves out what the read does not need.</p>
  *
  * <p>The annotation cannot be combined with {@link DbTable} or {@link ProjectionQuery}, which belong to the source. The
  * source is a record or data class, not a sealed entity or one of its subtypes, and not a type with this annotation.</p>

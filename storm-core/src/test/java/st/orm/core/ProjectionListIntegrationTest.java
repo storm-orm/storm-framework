@@ -15,19 +15,25 @@
  */
 package st.orm.core;
 
+import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.transaction.annotation.Isolation.REPEATABLE_READ;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IN;
+import static st.orm.UpdateMode.ENTITY;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -44,7 +50,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.transaction.annotation.Transactional;
 import st.orm.Data;
+import st.orm.DbTable;
+import st.orm.DynamicUpdate;
+import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Joined;
 import st.orm.Metamodel;
@@ -55,6 +65,7 @@ import st.orm.Pageable;
 import st.orm.PersistenceException;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
+import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.SqlFunction;
@@ -765,6 +776,142 @@ public class ProjectionListIntegrationTest {
                 .where(raw("\0.name = \0", PetWithOwnerRef.class, "Samantha"))
                 .getResultList();
         assertEquals(List.of(1, 14), visits.stream().map(Visit::id).sorted().toList());
+    }
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithEntities(@PK Integer id, String firstName, List<Pet> pets) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithJoinedEntities(@PK Integer id, String firstName, @Joined List<Pet> pets)
+            implements Projection<Integer> {}
+
+    /** An entity is read as any query reads it, with the relationships it declares. */
+    @Test
+    void listHoldsEntities() {
+        insertOwner("Without");
+        var petsByOwner = orm.entity(Pet.class).select().orderBy(Pet_.id).getResultList().stream()
+                .filter(pet -> pet.owner() != null)
+                .collect(groupingBy(pet -> pet.owner().id()));
+        var owners = capture(() -> orm.projection(OwnerWithEntities.class).findAll());
+        assertEquals(2, statements.size(), statements.toString());
+        assertEquals(orm.entity(Owner.class).count(), owners.size());
+        for (var owner : owners) {
+            assertEquals(petsByOwner.getOrDefault(owner.id(), List.of()), owner.pets(), owner.firstName());
+        }
+        var joined = capture(() -> orm.projection(OwnerWithJoinedEntities.class).findAll());
+        assertEquals(1, statements.size(), statements.toString());
+        assertEquals(owners, joined.stream()
+                .map(owner -> new OwnerWithEntities(owner.id(), owner.firstName(), owner.pets())).toList());
+    }
+
+    @Test
+    void entityOfAListIsUpdatedAsAnyOther() {
+        var pet = orm.projection(OwnerWithEntities.class).getById(6).pets().getFirst();
+        var renamed = new Pet(pet.id(), "Renamed", pet.birthDate(), pet.type(), pet.owner());
+        orm.entity(Pet.class).update(renamed);
+        assertEquals(renamed, orm.projection(OwnerWithEntities.class).getById(6).pets().getFirst());
+    }
+
+    /** The pets of owner 6, read by a statement of their own and joined to the owner. */
+    private List<Supplier<List<Pet>>> petsOfTheOwner() {
+        return List.of(() -> orm.projection(OwnerWithEntities.class).getById(6).pets(),
+                () -> orm.projection(OwnerWithJoinedEntities.class).getById(6).pets());
+    }
+
+    /** An entity that is compared with the row it was read from, and refers to its owner without reading it. */
+    @DynamicUpdate(ENTITY)
+    @DbTable("pet")
+    public record TrackedPet(@PK Integer id, String name, @Nullable @FK Ref<Owner> owner) implements Entity<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithTrackedPets(@PK Integer id, List<TrackedPet> pets) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithJoinedTrackedPets(@PK Integer id, @Joined List<TrackedPet> pets) implements Projection<Integer> {}
+
+    @Test
+    void entityOfAListIsComparedWithItsRowWhenItIsUpdated() {
+        assertComparedWithItsRow(() -> orm.projection(OwnerWithTrackedPets.class).getById(6).pets());
+        assertComparedWithItsRow(() -> orm.projection(OwnerWithJoinedTrackedPets.class).getById(6).pets());
+    }
+
+    private void assertComparedWithItsRow(Supplier<List<TrackedPet>> pets) {
+        var pet = capture(pets).getFirst();
+        assertFalse(String.join(" ", statements).contains("last_name"), statements.toString());
+        assertEquals(List.of(), updateStatements(pet));
+        assertEquals(1, updateStatements(new TrackedPet(pet.id(), pet.name() + "!", pet.owner())).size());
+    }
+
+    private List<String> updateStatements(TrackedPet pet) {
+        capture(() -> {
+            orm.entity(TrackedPet.class).update(pet);
+            return null;
+        });
+        return statements;
+    }
+
+    @Test
+    @Transactional(isolation = REPEATABLE_READ)
+    void entityOfAListIsTheInstanceTheTransactionHolds() {
+        var pet = orm.entity(Pet.class).getById(7);
+        for (var pets : petsOfTheOwner()) {
+            assertSame(pet, pets.get().getFirst());
+        }
+    }
+
+    @Test
+    @Transactional(isolation = REPEATABLE_READ)
+    void transactionHoldsTheEntitiesOfAList() {
+        for (var pets : petsOfTheOwner()) {
+            assertSame(pets.get().getLast(), orm.entity(Pet.class).getById(8));
+        }
+    }
+
+    /** An entity in a list of an element, whose foreign key leads back to the first row. */
+    @ProjectionOf(Pet.class)
+    public record PetWithVisitEntities(@PK Integer id, List<Visit> visits) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithVisitEntities(@PK Integer id, List<PetWithVisitEntities> pets) implements Projection<Integer> {}
+
+    @Test
+    void elementHoldsAListOfEntities() {
+        var owner = orm.projection(OwnerWithVisitEntities.class).getById(6);
+        var visits = owner.pets().stream().flatMap(pet -> pet.visits().stream()).toList();
+        assertFalse(visits.isEmpty());
+        assertEquals(orm.entity(Visit.class).findAll().stream()
+                .filter(visit -> visit.pet().owner() != null && visit.pet().owner().id() == 6)
+                .collect(toSet()), Set.copyOf(visits));
+    }
+
+    @ProjectionOf(Pet.class)
+    public record PetWithJoinedVisitEntities(@PK Integer id, @Joined List<Visit> visits) implements Projection<Integer> {}
+
+    /** The pet of a visit is required, and a pet without visits is part of the result all the same. */
+    @Test
+    void joinedEntityWithARequiredForeignKeyKeepsItsParent() {
+        var pets = Set.copyOf(orm.projection(PetWithVisitEntities.class).findAll());
+        assertEquals(orm.entity(Pet.class).count(), pets.size());
+        assertTrue(pets.stream().anyMatch(pet -> pet.visits().isEmpty()));
+        assertEquals(pets, orm.projection(PetWithJoinedVisitEntities.class).findAll().stream()
+                .map(pet -> new PetWithVisitEntities(pet.id(), pet.visits())).collect(toSet()));
+    }
+
+    /** A projection that maps a query by itself, with a foreign key of its own. */
+    @ProjectionQuery("SELECT id, visit_date, pet_id FROM visit WHERE visit_date >= DATE '2023-01-04'")
+    public record LateVisit(@PK Integer id, LocalDate visitDate, @FK Ref<Pet> pet) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    public record PetWithLateVisits(@PK Integer id, List<LateVisit> visits) implements Projection<Integer> {}
+
+    @Test
+    void listHoldsAProjectionThatNamesNoSource() {
+        var pets = orm.projection(PetWithLateVisits.class).findAll();
+        assertEquals(orm.projection(LateVisit.class).findAll().stream().map(LateVisit::id).sorted().toList(),
+                pets.stream().flatMap(pet -> pet.visits().stream()).map(LateVisit::id).sorted().toList());
+        assertTrue(pets.stream().allMatch(pet -> pet.visits().stream().allMatch(visit -> pet.id().equals(visit.pet().id()))));
+        assertTrue(pets.stream().anyMatch(pet -> !pet.visits().isEmpty()));
+        assertTrue(pets.stream().anyMatch(pet -> pet.visits().isEmpty()));
     }
 
     /** A condition on a child selects the parent, whose list still holds every child. */

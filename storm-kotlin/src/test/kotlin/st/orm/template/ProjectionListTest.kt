@@ -72,6 +72,13 @@ internal data class PetName(val name: String) : Data
 @ProjectionOf(Owner::class)
 internal data class OwnerWithNames(@PK val id: Int, val firstName: String, val pets: List<PetName>) : Data
 
+/** Lists of entities, joined to the parent and read by a statement of their own. */
+@ProjectionOf(Owner::class)
+internal data class OwnerWithPets(@PK val id: Int, val pets: List<Pet>) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+internal data class OwnerWithJoinedPets(@PK val id: Int, @Joined val pets: List<Pet>) : Projection<Int>
+
 /** A projection reads its lists from Kotlin as it does from Java. */
 @ExtendWith(SpringExtension::class)
 @ContextConfiguration(classes = [IntegrationConfig::class])
@@ -118,6 +125,17 @@ internal open class ProjectionListTest(
         statements shouldHaveSize 2
         owners shouldHaveSize 10
         owners[5] shouldBe OwnerWithNames(6, "Jean", listOf(PetName("Samantha"), PetName("Max")))
+    }
+
+    @Test
+    fun `a list holds entities`() {
+        val pets = orm.entity(Pet::class).findAll().filter { it.owner?.id == 6 }.sortedBy { it.id }
+        val owner = capture { orm.projection(OwnerWithPets::class).getById(6) }
+        statements shouldHaveSize 2
+        owner.pets shouldBe pets
+        val joined = capture { orm.projection(OwnerWithJoinedPets::class).getById(6) }
+        statements shouldHaveSize 1
+        joined.pets shouldBe pets
     }
 
     @Test

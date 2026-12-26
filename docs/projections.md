@@ -133,6 +133,8 @@ A projection is not for writes. To change a few columns, use the entity of the t
 
 Give every read that differs its own projection, and name it after what it holds: `OwnerView` for the columns, `OwnerWithPets` for the owner with a list. A list is read wherever its projection is read, so with one type for all readers, every one of them reads the pets.
 
+Declare a projection next to its entity when more than one query can use it. `OwnerWithPets` says what belongs to an owner, and serves a read by id as well as a page. Declare it next to the query when it is made for that query alone.
+
 ## Projection of an Entity
 
 A projection is a data class (Kotlin) or record (Java) that implements `Projection<ID>`, where `ID` is the type of the primary key. With `@ProjectionOf` it reads the rows of an entity. The components choose what to read, by the names they have on the entity:
@@ -267,7 +269,7 @@ Everything else on this page applies to both.
 
 ## Projection with Lists
 
-A `List` of projections holds the rows that refer to the projection. A child can have a list of its own, over any number of levels. This page of twenty owners brings the pets of each owner, and the visits of each pet:
+A `List` of projections or entities holds the rows that refer to the projection. A child can have a list of its own, over any number of levels. This page of twenty owners brings the pets of each owner, and the visits of each pet:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -323,6 +325,38 @@ Page<OwnerWithVisits> owners = orm.projection(OwnerWithVisits.class)
 </Tabs>
 
 An owner without pets is part of the result, with an empty list. A page holds twenty owners however many pets they have. The lists are unmodifiable, and nothing is read later.
+
+### Entities in a List
+
+An entity can be the element of a list as it is:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerWithPets(
+    @PK val id: Int,
+    val firstName: String,
+    val pets: List<Pet>
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerWithPets(@PK Integer id,
+                     String firstName,
+                     List<Pet> pets
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+The pets are the entities any other query returns, so you can change one and pass it to `update()`. They also hold what the entity refers to: every `Pet` has its `Owner`, which the statement joins again and a JSON response repeats for every pet. Use a projection as the element where you do not want that, or where a child has a list of its own. An entity that holds its parent as a [`Ref`](refs.md) does not repeat it.
 
 ### Sorting and Filtering a List
 
@@ -394,7 +428,7 @@ List<Visit> visits = orm.entity(Visit.class).select()
 </TabItem>
 </Tabs>
 
-For many parents at once, write the selection as a query and make it the source of the list. The elements are then a projection of that query, and the foreign key it returns connects them to the parent:
+For many parents at once, write the selection as a query. A projection of that query is the element of the list, and its foreign key connects it to the parent:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -415,14 +449,11 @@ data class RecentVisit(
     @FK val pet: Ref<Pet>
 ) : Projection<Int>
 
-@ProjectionOf(RecentVisit::class)
-data class RecentVisitDate(val visitDate: LocalDate) : Data
-
 @ProjectionOf(Pet::class)
 data class PetWithRecentVisits(
     @PK val id: Int,
     val name: String,
-    val recentVisits: List<RecentVisitDate>
+    val recentVisits: List<RecentVisit>
 ) : Projection<Int>
 ```
 
@@ -444,13 +475,10 @@ record RecentVisit(@PK Integer id,
                    @FK Ref<Pet> pet
 ) implements Projection<Integer> {}
 
-@ProjectionOf(RecentVisit.class)
-record RecentVisitDate(LocalDate visitDate) implements Data {}
-
 @ProjectionOf(Pet.class)
 record PetWithRecentVisits(@PK Integer id,
                            String name,
-                           List<RecentVisitDate> recentVisits
+                           List<RecentVisit> recentVisits
 ) implements Projection<Integer> {}
 ```
 
@@ -559,7 +587,6 @@ record OwnerWithPets(@PK Integer id,
 |---|---|
 | Streaming a projection with lists: `resultFlow` and `getResultStream()` throw | `windows(size)`, where each window is complete, a page, or a projection without the list |
 | A projection with lists as the type of an `@FK` | A projection without the list, or a `Ref` |
-| A list of entities, such as `List<Pet>` | A list of projections of that entity. An entity brings every table it refers to, for every row of the list |
 | A `Set`, a `Map`, an array or a `MutableList` | A `List`, and a property or method of the class for another shape |
 | A list on an entity, on an inline record, or on a projection without `@ProjectionOf` | A projection of the entity. An entity is one row of its table, for reading and for writing |
 
@@ -1042,8 +1069,8 @@ For a projection with `@ProjectionOf`:
 ### Sources
 
 - A projection reads the rows of its source, so `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and the source is not a type with `@ProjectionOf` itself.
-- The source is a record or data class, not a sealed entity or one of its subtypes.
-- The source of a list's elements has a primary key, which orders them, and so has the source of the projection that holds the list. Any other source may do without.
+- The source is a record or data class, not a sealed entity or one of its subtypes, and so is the element of a list.
+- The elements of a list have a primary key, or their source has, which orders them. The source of the projection that holds the list has one as well. Any other source may do without.
 
 ### The ID Type Parameter
 

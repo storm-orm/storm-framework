@@ -267,23 +267,15 @@ internal class ProjectionSources(
     private fun checkList(type: KSClassDeclaration, list: KSPropertyDeclaration, element: KSClassDeclaration, source: KSClassDeclaration) {
         val path = list.path()
         val name = element.name()
-        if (element.implements(ENTITY)) {
+        if (isPartOfHierarchy(element)) {
             logger.error(
-                "$path is a list of the entity $name, and a list holds projections. Declare a projection with @ProjectionOf($name) " +
-                    "that has the components to read, and use it as the element of the list.",
+                "$path is a list of $name. The element of a list is an entity or a projection that is a record or data class, " +
+                    "and not a sealed entity or one of its subtypes.",
                 list,
             )
             return
         }
-        val elementSource = source(element)
-        if (!element.has(PROJECTION_OF)) {
-            logger.error(
-                "$path is a list of $name, which names no source. The element of a list is a record or data class with " +
-                    "@ProjectionOf, whose source declares the foreign key to ${source.name()}.",
-                list,
-            )
-        }
-        if (elementSource == null) return
+        val elementSource = (if (element.has(PROJECTION_OF)) source(element) else element) ?: return
         COLUMN_ANNOTATIONS.filter { list.has(it) }.forEach {
             logger.error(
                 "$path is a list of $name, which holds rows of ${elementSource.name()} and has no column. " +
@@ -453,8 +445,8 @@ internal class ProjectionSources(
         }
     }
 
-    private fun isPartOfHierarchy(source: KSClassDeclaration): Boolean = Modifier.SEALED in source.modifiers ||
-        source.superTypes.mapNotNull { declaration(it.resolve()) }.any { Modifier.SEALED in it.modifiers && it.implements(ENTITY) }
+    private fun isPartOfHierarchy(type: KSClassDeclaration): Boolean = Modifier.SEALED in type.modifiers ||
+        type.superTypes.mapNotNull { declaration(it.resolve()) }.any { Modifier.SEALED in it.modifiers && it.implements(ENTITY) }
 
     /** Returns the class of a type, or `null` when it is not known or not a class. */
     private fun declaration(type: KSType): KSClassDeclaration? = expand(type).takeUnless { it.isError }?.declaration as? KSClassDeclaration

@@ -128,8 +128,7 @@ final class ProjectionMapping {
                         .formatted(name, sourceName, annotation.getSimpleName());
             }
         }
-        if (!isRecord(source) || RecordReflection.findJoinedSealedParent(source).isPresent()
-                || RecordReflection.findSingleTableSealedParent(source).isPresent()) {
+        if (!isReadByItself(source)) {
             return "%s cannot be a projection of %s. @ProjectionOf names a record or data class that maps a table or a query by itself, and not a sealed entity or one of its subtypes."
                     .formatted(name, sourceName);
         }
@@ -270,19 +269,21 @@ final class ProjectionMapping {
         return "";
     }
 
+    /** Returns whether a type is a record whose rows are read without the other types of a sealed hierarchy. */
+    private static boolean isReadByItself(Class<?> type) {
+        return isRecord(type) && RecordReflection.findJoinedSealedParent(type).isEmpty()
+                && RecordReflection.findSingleTableSealedParent(type).isEmpty();
+    }
+
     private static String validateList(RecordField field, RecordType recordType) throws SqlTemplateException {
         String path = path(field);
         var elementType = requireNonNull(ProjectionLists.elementType(field));
         String elementName = elementType.getSimpleName();
-        if (Entity.class.isAssignableFrom(elementType)) {
-            return "%s is a list of the entity %s, and a list holds projections. Declare a projection with @ProjectionOf(%s) that has the components to read, and use it as the element of the list."
-                    .formatted(path, elementName, elementName);
+        if (!isReadByItself(elementType)) {
+            return "%s is a list of %s. The element of a list is an entity or a projection that is a record or data class, and not a sealed entity or one of its subtypes."
+                    .formatted(path, elementName);
         }
-        var elementSource = ProjectionSource.find(elementType).orElse(null);
-        if (elementSource == null || !isRecord(elementType)) {
-            return "%s is a list of %s, which names no source. The element of a list is a record or data class with @ProjectionOf, whose source declares the foreign key to %s."
-                    .formatted(path, elementName, ProjectionSource.sourceOf(field.declaringType()).getSimpleName());
-        }
+        var elementSource = ProjectionSource.sourceOf(elementType);
         String useMessage = validateUse(elementType);
         if (!useMessage.isEmpty()) {
             return useMessage;

@@ -150,8 +150,9 @@ final class RecordMapper {
     }
 
     /**
-     * Returns a factory that reads rows of the specified record type without constructing the records, which hold
-     * lists that other statements read.
+     * Returns a factory that reads rows of the specified record type without constructing the records that hold lists,
+     * which are complete once every row is read. A type without lists is read as {@link #getFactory} reads it, so an
+     * entity in a list takes part in the entity cache.
      *
      * @param columnCount the number of columns to use as constructor arguments.
      * @param type the record type of the records to read.
@@ -173,12 +174,16 @@ final class RecordMapper {
         if (compiled.parameterTypes().length != columnCount) {
             return empty();
         }
+        if (ProjectionLists.of(type.type()).isEmpty()) {
+            return Optional.of(constructed(wrapConstructor(type, refFactory, caches, fetchPlan)));
+        }
         var interner = new WeakInterner();
         boolean cacheReadEnabled = caches != null && caches.readEnabled();
-        // The records themselves are projections, which no entity cache holds; the entities they refer to are cached.
+        // A record with lists is a projection, which no entity cache holds; the entities it refers to are cached.
         var columnSkipper = createColumnSkipper(type, compiled, cacheReadEnabled, null, interner, caches);
         @SuppressWarnings("unchecked")
         var construction = ObjectMapperFactory.construction((Constructor<T>) type.constructor());
+        PendingRecord.Construction<T> withLists = arguments -> construction.construct(arguments, 0);
         return Optional.of(new ObjectMapper<>() {
             @Override
             public Class<?>[] getParameterTypes() {
@@ -193,9 +198,29 @@ final class RecordMapper {
             @Override
             public PendingRecord<T> newInstance(Object[] args) throws SqlTemplateException {
                 return new PendingRecord<>(compiled.plan()
-                        .adapt(args, new Step.Offset(0), false, refFactory, interner, caches), construction);
+                        .adapt(args, new Step.Offset(0), false, refFactory, interner, caches), withLists);
             }
         });
+    }
+
+    /** Returns a mapper of records without lists, which the given mapper constructs. */
+    private static <T> ObjectMapper<PendingRecord<T>> constructed(ObjectMapper<T> mapper) {
+        return new ObjectMapper<>() {
+            @Override
+            public Class<?>[] getParameterTypes() throws SqlTemplateException {
+                return mapper.getParameterTypes();
+            }
+
+            @Override
+            public @Nullable ColumnSkipper columnSkipper() {
+                return mapper.columnSkipper();
+            }
+
+            @Override
+            public PendingRecord<T> newInstance(Object[] args) throws SqlTemplateException {
+                return PendingRecord.of(mapper.newInstance(args));
+            }
+        };
     }
 
     /**

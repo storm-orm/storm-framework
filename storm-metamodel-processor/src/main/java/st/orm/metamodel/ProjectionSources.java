@@ -384,16 +384,12 @@ final class ProjectionSources {
     }
 
     private void checkList(Component list, TypeElement element, TypeElement source) {
-        if (implementsInterface(element, ENTITY)) {
-            error(list, "%s is a list of the entity %s, and a list holds projections. Declare a projection with @ProjectionOf(%2$s) that has the components to read, and use it as the element of the list."
+        if (isPartOfHierarchy(element)) {
+            error(list, "%s is a list of %s. The element of a list is an entity or a projection that is a record or data class, and not a sealed entity or one of its subtypes."
                     .formatted(list, element.getSimpleName()));
             return;
         }
-        var elementSource = source(element);
-        if (!namesSource(element)) {
-            error(list, "%s is a list of %s, which names no source. The element of a list is a record or data class with @ProjectionOf, whose source declares the foreign key to %s."
-                    .formatted(list, element.getSimpleName(), source.getSimpleName()));
-        }
+        var elementSource = namesSource(element) ? source(element) : element;
         if (elementSource == null) {
             return;
         }
@@ -655,8 +651,8 @@ final class ProjectionSources {
         return new Component(type, component.getSimpleName().toString(), component.asType(), component, annotations);
     }
 
-    private static boolean isPartOfHierarchy(TypeElement source) {
-        return source.getModifiers().contains(Modifier.SEALED) || source.getInterfaces().stream()
+    private static boolean isPartOfHierarchy(TypeElement type) {
+        return type.getModifiers().contains(Modifier.SEALED) || type.getInterfaces().stream()
                 .map(ProjectionSources::asTypeElement)
                 .anyMatch(parent -> parent != null && parent.getModifiers().contains(Modifier.SEALED)
                         && implementsInterface(parent, ENTITY));

@@ -42,6 +42,7 @@ import st.orm.template.model.City;
 import st.orm.template.model.Owner;
 import st.orm.template.model.Owner_;
 import st.orm.template.model.Pet;
+import st.orm.template.model.Pet_;
 import st.orm.template.model.Visit;
 
 /** The ways to select, order, limit and count the children that a projection holds. */
@@ -72,7 +73,7 @@ public class ProjectionListShapesTest {
     public record OwnerWithYoungPets(@PK Integer id, String firstName, List<YoungPetName> youngPets)
             implements Projection<Integer> {}
 
-    /** The last visit of each pet, as the source of a list. */
+    /** The last visit of each pet, as the element of a list. */
     @ProjectionQuery("""
             SELECT id, visit_date, pet_id
             FROM (
@@ -84,11 +85,8 @@ public class ProjectionListShapesTest {
             """)
     public record RecentVisit(@PK Integer id, LocalDate visitDate, @FK Ref<Pet> pet) implements Projection<Integer> {}
 
-    @ProjectionOf(RecentVisit.class)
-    public record RecentVisitDate(LocalDate visitDate) implements Data {}
-
     @ProjectionOf(Pet.class)
-    public record PetWithRecentVisits(@PK Integer id, String name, List<RecentVisitDate> recentVisits)
+    public record PetWithRecentVisits(@PK Integer id, String name, List<RecentVisit> recentVisits)
             implements Projection<Integer> {}
 
     @ProjectionQuery("""
@@ -104,6 +102,9 @@ public class ProjectionListShapesTest {
 
     @ProjectionOf(Owner.class)
     public record OwnerWithPets(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithPetEntities(@PK Integer id, String firstName, List<Pet> pets) implements Projection<Integer> {}
 
     private final ORMTemplate orm;
 
@@ -138,7 +139,17 @@ public class ProjectionListShapesTest {
     void queryLimitsTheRowsOfAList() {
         var pet = orm.projection(PetWithRecentVisits.class).getById(7);
         var newest = orm.projection(PetWithVisits.class).getById(7).newestFirst().getFirst();
-        assertEquals(List.of(new RecentVisitDate(newest.visitDate())), pet.recentVisits());
+        assertEquals(List.of(new RecentVisit(newest.id(), newest.visitDate(), Ref.of(Pet.class, 7))), pet.recentVisits());
+    }
+
+    @Test
+    void entityOfAListIsWrittenBack() {
+        var owner = orm.projection(OwnerWithPetEntities.class).getById(6);
+        assertEquals(orm.entity(Pet.class).findAll(where(Pet_.owner.id, EQUALS, 6)).stream()
+                .sorted(Comparator.comparing(Pet::id)).toList(), owner.pets());
+        var renamed = Pet_.builder(owner.pets().getFirst()).name("Renamed").build();
+        orm.entity(Pet.class).update(renamed);
+        assertEquals(renamed, orm.projection(OwnerWithPetEntities.class).getById(6).pets().getFirst());
     }
 
     @Test

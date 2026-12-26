@@ -19,18 +19,25 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import st.orm.SqlTemplateException;
-import st.orm.core.template.impl.ObjectMapperFactory.Construction;
 
 /**
- * A record that is read from its row and not constructed yet, because the lists it holds are not complete.
+ * A record that is read from its row, whose lists are not complete yet.
  *
- * <p>A constructor may copy or check the lists it receives, so a record is constructed once, with its lists
- * complete.</p>
+ * <p>A constructor may copy or check the lists it receives, so a record with lists is constructed once, with its lists
+ * complete. A record without lists is constructed as its row is read.</p>
  *
  * @param <T> the type of the record.
  * @since 1.18
  */
 final class PendingRecord<T> {
+
+    private static final Object[] NO_ARGUMENTS = {};
+
+    /** Constructs a record from its arguments. */
+    @FunctionalInterface
+    interface Construction<T> {
+        T construct(Object[] arguments) throws SqlTemplateException;
+    }
 
     private final Object[] arguments;
     private final Construction<T> construction;
@@ -44,6 +51,15 @@ final class PendingRecord<T> {
      */
     PendingRecord(Object[] arguments, Construction<T> construction) {
         this(arguments, construction, null);
+    }
+
+    /**
+     * Creates a record that holds no lists, and is constructed already.
+     *
+     * @param record the record.
+     */
+    static <T> PendingRecord<T> of(T record) {
+        return new PendingRecord<>(NO_ARGUMENTS, arguments -> record);
     }
 
     private PendingRecord(Object[] arguments, Construction<T> construction, @Nullable List<PendingRecord<?>> elements) {
@@ -86,12 +102,12 @@ final class PendingRecord<T> {
     }
 
     /**
-     * Constructs the record from its arguments.
+     * Returns the record, constructed from its arguments when it holds lists.
      *
      * @return the record.
      * @throws SqlTemplateException if the record could not be created.
      */
     T construct() throws SqlTemplateException {
-        return construction.construct(arguments, 0);
+        return construction.construct(arguments);
     }
 }
