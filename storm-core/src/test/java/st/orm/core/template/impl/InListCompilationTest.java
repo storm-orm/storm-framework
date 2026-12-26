@@ -170,6 +170,16 @@ class InListCompilationTest {
     }
 
     @Test
+    void refsBindAsTheKeysTheyHold() {
+        var orm = arrays("auto");
+        for (int length = 1; length <= 3; length++) {
+            var refs = ids(length).stream().map(id -> Ref.of(Region.class, id)).toList();
+            assertTrue(statement(() -> select(orm, REGION, refs)).contains("c.region_id = ANY(?)"));
+            assertEquals(ids(length), select(orm, REGION, refs));
+        }
+    }
+
+    @Test
     void aListWithAPlaceholderPerValueCompilesForItsOwnLength() {
         var orm = ORMTemplate.of(dataSource);
         select(orm, ID, ids(2));
@@ -224,7 +234,7 @@ class InListCompilationTest {
     void aFunctionIsAppliedToEveryValue() {
         var orm = arrays("auto");
         var lowerName = SqlFunction.<String>of("lower").apply(NAME);
-        for (int length : List.of(3, 5, 4)) {
+        for (int length : List.of(1, 2, 3, 5, 4)) {
             assertEquals(ids(length), orm.entity(Customer.class).select()
                     .where(lowerName, IN, ids(length).stream().map(id -> "N" + id).toList())
                     .orderBy(ID).getResultList().stream().map(Customer::id).toList());
@@ -243,14 +253,20 @@ class InListCompilationTest {
     @Test
     void valuesOfAnotherTypeCompileOnTheirOwn() {
         var orm = arrays("auto");
-        for (int length = 2; length <= 3; length++) {
+        for (int length = 1; length <= 3; length++) {
             var ids = ids(length);
             assertEquals(ids, select(orm, ID, ids));
             // No type to bind an array of, and two types at once: each value has a placeholder.
             assertEquals(List.of(), select(orm, ID, Arrays.asList(new Integer[length])));
-            assertEquals(List.of(1, 2), select(orm, ID, length == 2 ? List.of(1, 2L) : List.of(1, 2L, 2)));
             assertEquals(ids, select(orm, ID, ids));
         }
+        for (var mixed : List.of(List.of(1, 2L), List.of(1, 2L, 2))) {
+            assertEquals(ids(mixed.size()), select(orm, ID, ids(mixed.size())));
+            assertEquals(ids(2), select(orm, ID, mixed));
+            assertEquals(ids(mixed.size()), select(orm, ID, ids(mixed.size())));
+        }
+        assertEquals(List.of(3, 4, 5, 6, 7, 8, 9, 10), select(orm, ID, NOT_IN, List.of(1, 2)));
+        assertEquals(List.of(3, 4, 5, 6, 7, 8, 9, 10), select(orm, ID, NOT_IN, List.of(1, 2L)));
     }
 
     @Test
