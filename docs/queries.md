@@ -1650,7 +1650,7 @@ How it behaves:
 - **DISTINCT, LIMIT, OFFSET and locking are refused**, as is reading results, scrolling, or using the builder as a subquery.
 - **A Joined Table entity is refused**, its sealed type and each subtype: its rows span the base table and an extension table, and a DELETE removes the rows of one. `remove` and `removeById` delete from every table; see [Joined Table Inheritance](polymorphism.md#joined-table-inheritance).
 
-A condition through a path, an explicit join, a semi-join or an anti-join reaches the rows through other tables. On MySQL, MariaDB and SQL Server the statement joins those tables itself, as MySQL refuses a subquery that reads the table being changed; on PostgreSQL, Oracle, H2 and SQLite it matches the rows by primary key in a subquery. The builder reads the same on every database.
+A condition on the table's own columns is tested on the row the statement writes: `DELETE FROM visit v WHERE v.visit_date < ?`. A condition through a path, an explicit join, a semi-join or an anti-join reaches the rows through other tables. On MySQL, MariaDB and SQL Server the statement joins those tables itself, as MySQL refuses a subquery that reads the table being changed; on PostgreSQL, Oracle, H2 and SQLite it matches the rows by primary key in a subquery. The builder reads the same on every database.
 
 ---
 
@@ -1726,6 +1726,38 @@ How it behaves:
 - **A Joined Table entity is refused**, its sealed type and each subtype, as for `delete()`: an UPDATE writes the columns of one table. `update(entity)` writes each table of the hierarchy.
 
 Rows reached through other tables take the same form as for [`delete()`](#deleting-rows-by-condition): the statement joins the tables itself on MySQL, MariaDB and SQL Server, and matches the rows by primary key in a subquery elsewhere.
+
+### Claiming a Row
+
+An UPDATE whose condition names the value it changes writes a row once, also when several transactions run it at the same time. The first transaction locks the row. The others wait for it, find that the row no longer meets the condition, and update nothing. The number of rows tells which transaction got the row:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val claimed = orders.update()
+    .set(Order_.status, "processing")
+    .where((Order_.id eq orderId) and (Order_.status eq "new"))
+    .executeUpdate() == 1
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+boolean claimed = orders.update()
+    .set(Order_.status, "processing")
+    .where(Order_.id, EQUALS, orderId)
+    .where(Order_.status, EQUALS, "new")
+    .executeUpdate() == 1;
+```
+
+</TabItem>
+</Tabs>
+
+At `REPEATABLE_READ` or higher, some databases refuse the waiting transaction with a serialization failure instead; see [Deadlocks and Serialization Failures](error-handling.md#deadlocks-and-serialization-failures).
+
+State the column that decides who gets the row in a condition of its own, or join it with `and`. Where `or` combines it with a column of another table, the databases that match the rows in a subquery test it on the rows as they were when the statement started.
 
 ---
 

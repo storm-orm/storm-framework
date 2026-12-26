@@ -19,4 +19,10 @@ import st.orm.tck.AbstractDeleteBuilderConformanceTest;
 import st.orm.test.StormTest;
 
 @StormTest(url = "jdbc:sqlite:target/conformance.db", rollback = false)
-public class SQLiteDeleteBuilderConformanceTest extends AbstractDeleteBuilderConformanceTest {}
+public class SQLiteDeleteBuilderConformanceTest extends AbstractDeleteBuilderConformanceTest {
+
+    @Override
+    protected boolean singleWriter() {
+        return true;
+    }
+}

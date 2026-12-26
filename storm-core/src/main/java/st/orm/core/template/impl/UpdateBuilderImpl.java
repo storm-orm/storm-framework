@@ -20,7 +20,6 @@ import static st.orm.core.template.TemplateString.wrap;
 import static st.orm.core.template.Templates.alias;
 import static st.orm.core.template.Templates.from;
 import static st.orm.core.template.Templates.param;
-import static st.orm.core.template.Templates.subquery;
 
 import java.math.BigInteger;
 import java.sql.Timestamp;
@@ -49,6 +48,7 @@ import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.UpdateTarget;
 import st.orm.core.template.impl.Elements.Where;
+import st.orm.core.template.impl.Elements.WrittenTable;
 
 /**
  * A query builder for UPDATE queries.
@@ -57,7 +57,9 @@ import st.orm.core.template.impl.Elements.Where;
  * version column of a versioned entity alongside, so a later update of an entity read before this statement fails its
  * optimistic lock check. It reaches rows through other tables as {@link DeleteBuilderImpl} does, in the form
  * {@link st.orm.core.template.SqlDialect#writeJoinSyntax()} states: in the statement itself where the dialect joins
- * tables into an UPDATE, and through a subquery matching the primary key elsewhere.</p>
+ * tables into an UPDATE, and through a subquery matching the primary key elsewhere. A condition on the updated table
+ * itself is tested on the row the statement writes, so a row that another transaction changed while the statement
+ * waited for it is written only if it still meets the condition.</p>
  *
  * @param <T> the type of the table being updated.
  * @param <ID> the type of the primary key.
@@ -305,24 +307,10 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
         throw new PersistenceException("Cannot use FOR LOCK in an UPDATE query.");
     }
 
-    private TemplateString getPrimaryKeyTemplate(boolean alias) {
-        var model = modelSupplier.get();
-        return model.declaredColumns().stream()
-                .filter(Column::primaryKey)
-                .map(c -> {
-                    if (alias) {
-                        return TemplateString.combine(wrap(fromType), TemplateString.of("."), TemplateString.of(c.qualifiedName(queryTemplate.dialect())));
-                    }
-                    return TemplateString.of(c.qualifiedName(queryTemplate.dialect()));
-                })
-                .reduce((a, b) -> TemplateString.combine(a, TemplateString.of(", "), b))
-                .orElseThrow(() -> new PersistenceException("No primary key found for table: %s.".formatted(fromType.getSimpleName())));
-    }
-
     /**
      * Renders the assignments of the SET clause, with the version increment of a versioned entity last. The columns
-     * carry the alias of the updated table where the statement joins, and stand unqualified where it matches its rows
-     * through a subquery and names the updated table alone.
+     * carry the alias of the updated table where the statement joins, and stand unqualified where it names the updated
+     * table alone.
      */
     private TemplateString getSetTemplate(boolean qualified) {
         if (assignments.isEmpty()) {
@@ -400,17 +388,13 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
                     getSetTemplate(true),
                     TemplateString.of("\nFROM "),
                     wrap(from(fromType, true))));
-            // UPDATE pet SET name = ? WHERE (id) IN (SELECT p.id FROM pet p INNER JOIN owner o ON ... WHERE ...).
-            case SUBQUERY -> {
-                var select = appendJoinsAndWhere(TemplateString.combine(TemplateString.of("SELECT "), getPrimaryKeyTemplate(true),
-                        TemplateString.raw("\nFROM \0", from(fromType, true))));
-                yield TemplateString.combine(
-                        TemplateString.raw("UPDATE" + hintAfterKeyword() + " \0\nSET ", fromType),
-                        getSetTemplate(false),
-                        TemplateString.of("\nWHERE "), discriminatorCondition(),
-                        TemplateString.of("("), getPrimaryKeyTemplate(false), TemplateString.of(") IN ("),
-                        wrap(subquery(select, false)), TemplateString.of(")"));
-            }
+            // UPDATE pet p SET name = ? WHERE p.name = ? AND (p.id) IN (SELECT p.id FROM pet p INNER JOIN owner o ON ...
+            // WHERE o.last_name = ?), with the subquery only where a condition or a join needs another table.
+            case SUBQUERY -> appendRowMatch(TemplateString.combine(
+                    TemplateString.of("UPDATE" + hintAfterKeyword() + " "),
+                    wrap(new WrittenTable(fromType)),
+                    TemplateString.of("\nSET "),
+                    getSetTemplate(false)));
         };
         if (!hasCondition()) {
             facts.unconditional();

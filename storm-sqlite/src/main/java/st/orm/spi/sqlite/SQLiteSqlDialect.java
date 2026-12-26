@@ -51,6 +51,16 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
         return "SQLite";
     }
 
+    /**
+     * SQLite takes the alias of the table an UPDATE or DELETE writes behind the keyword {@code AS} only.
+     *
+     * @since 1.17
+     */
+    @Override
+    public String writtenTableAlias(String alias) {
+        return "AS " + alias;
+    }
+
     private static final Pattern SQLITE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
 
     /**

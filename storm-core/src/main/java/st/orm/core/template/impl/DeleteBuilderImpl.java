@@ -17,7 +17,6 @@ package st.orm.core.template.impl;
 
 import static st.orm.core.template.TemplateString.wrap;
 import static st.orm.core.template.Templates.from;
-import static st.orm.core.template.Templates.subquery;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -27,7 +26,6 @@ import st.orm.Data;
 import st.orm.Metamodel;
 import st.orm.PersistenceException;
 import st.orm.Ref;
-import st.orm.core.template.Column;
 import st.orm.core.template.Model;
 import st.orm.core.template.Query;
 import st.orm.core.template.QueryBuilder;
@@ -35,9 +33,14 @@ import st.orm.core.template.QueryPlan;
 import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.Where;
+import st.orm.core.template.impl.Elements.WrittenTable;
 
 /**
  * A query builder for DELETE queries.
+ *
+ * <p>A condition on the table itself is tested on the row the statement removes, so a row that another transaction
+ * changed while the statement waited for it is removed only if it still meets the condition. The builder reaches rows
+ * through other tables in the form {@link st.orm.core.template.SqlDialect#writeJoinSyntax()} states.</p>
  *
  * @param <T> the type of the table being queried.
  * @param <ID> the type of the primary key.
@@ -206,20 +209,6 @@ public class DeleteBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
         throw new PersistenceException("Cannot use FOR LOCK in a DELETE query.");
     }
 
-    private TemplateString getPrimaryKeyTemplate(boolean alias) {
-        var model = modelSupplier.get();
-        return model.declaredColumns().stream()
-                .filter(Column::primaryKey)
-                .map(c -> {
-                    if (alias) {
-                        return TemplateString.combine(wrap(fromType), TemplateString.of("."), TemplateString.of(c.qualifiedName(queryTemplate.dialect())));
-                    }
-                    return TemplateString.of(c.qualifiedName(queryTemplate.dialect()));
-                })
-                .reduce((a, b) -> TemplateString.combine(a, TemplateString.of(", "), b))
-                .orElseThrow(() -> new PersistenceException("No primary key found for table: %s.".formatted(fromType.getSimpleName())));
-    }
-
     private TemplateString toTemplateString(StatementFacts.Collector facts) {
         refuseJoinedInheritance("DELETE");
         TemplateString template = switch (queryTemplate.dialect().writeJoinSyntax()) {
@@ -227,14 +216,11 @@ public class DeleteBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
             case MULTI_TABLE, FROM_CLAUSE -> appendJoinsAndWhere(TemplateString.combine(
                     TemplateString.of("DELETE" + hintAfterKeyword()),
                     TemplateString.raw(" \0\nFROM \0", fromType, from(fromType, true))));
-            // DELETE FROM pet WHERE (id) IN (SELECT p.id FROM pet p INNER JOIN owner o ON ... WHERE ...).
-            case SUBQUERY -> {
-                var select = appendJoinsAndWhere(TemplateString.combine(TemplateString.of("SELECT "), getPrimaryKeyTemplate(true),
-                        TemplateString.raw("\nFROM \0", from(fromType, true))));
-                yield TemplateString.combine(TemplateString.of("DELETE" + hintAfterKeyword()),
-                        TemplateString.raw("\nFROM \0\nWHERE ", from(fromType, false)), discriminatorCondition(),
-                        TemplateString.of("("), getPrimaryKeyTemplate(false), TemplateString.of(") IN ("), wrap(subquery(select, false)), TemplateString.of(")"));
-            }
+            // DELETE FROM pet p WHERE p.name = ? AND (p.id) IN (SELECT p.id FROM pet p INNER JOIN owner o ON ... WHERE
+            // o.last_name = ?), with the subquery only where a condition or a join needs another table.
+            case SUBQUERY -> appendRowMatch(TemplateString.combine(
+                    TemplateString.of("DELETE" + hintAfterKeyword() + "\nFROM "),
+                    wrap(new WrittenTable(fromType))));
         };
         if (!hasCondition()) {
             facts.unconditional();

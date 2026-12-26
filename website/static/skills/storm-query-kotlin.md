@@ -938,6 +938,7 @@ Rules for `update()`:
 - **`@Version` is incremented** by the statement (a timestamp version is set to the current time), so an entity read before it fails its optimistic lock check.
 - **No entity callbacks fire**: `beforeUpdate`/`afterUpdate` need an entity and the statement carries none. `set` an audit column in the builder.
 - **The type's entities are evicted from the transaction's entity cache** once it runs. An entity read before it still holds its old values, so re-read the entities it touched before writing them back. `update(entity)` of a stale copy writes its full row, putting the old values back over the columns the statement set; a versioned entity fails its optimistic lock check instead.
+- **Claim a row with a condition on the column the statement changes**: `jobs.update().set(Job_.status, "running").where((Job_.id eq jobId) and (Job_.status eq "new")).executeUpdate()` returns 1 for one of several concurrent transactions and 0 for the others. Join that condition with `and`, not with `or` to a column of another table.
 - `distinct`, `limit`, `offset`, locking, result reads and use as a subquery are refused.
 
 ## Block-Based Query DSL
