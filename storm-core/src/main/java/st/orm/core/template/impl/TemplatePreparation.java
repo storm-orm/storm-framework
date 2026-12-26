@@ -907,7 +907,7 @@ class TemplatePreparation {
                     ? getRecordType(table).getAnnotation(ProjectionQuery.class)
                     : null;  // Sealed entity interfaces don't have ProjectionQuery.
             Source source = projectionQuery != null
-                    ? new TemplateSource(TemplateString.of(projectionQuery.value()))
+                    ? new TemplateSource(TemplateString.of(projectionQuery.value()), table)
                     : new TableSource(table);
             effectiveFrom = new From(source, alias, from.autoJoin());
             mutableElements.replaceAll(element -> element instanceof From ? effectiveFrom : element);
@@ -981,7 +981,7 @@ class TemplatePreparation {
                     aliasMapper.addJoinAlias(ts.table(), alias);
                     var projectionQuery = getRecordType(ts.table()).getAnnotation(ProjectionQuery.class);
                     Source source = projectionQuery != null
-                            ? new TemplateSource(TemplateString.of(projectionQuery.value()))
+                            ? new TemplateSource(TemplateString.of(projectionQuery.value()), ts.table())
                             : ts;
                     customJoins.add(new Join(source, alias, j.target(), j.type(), false));
                     tableMapper.mapPrimaryKey(
@@ -1568,7 +1568,7 @@ class TemplatePreparation {
         ProjectionQuery query = fieldType.getAnnotation(ProjectionQuery.class);
         Source source = query == null
                 ? new TableSource(fieldType.requireDataType())
-                : new TemplateSource(TemplateString.of(query.value()));
+                : new TemplateSource(TemplateString.of(query.value()), fieldType.requireDataType());
         Target target = query == null
                 ? new TableTarget(table, null, field, null)
                 : getTemplateTarget(

@@ -31,6 +31,7 @@ import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Insert;
 import st.orm.core.template.impl.Elements.Select;
 import st.orm.core.template.impl.Elements.TableSource;
+import st.orm.core.template.impl.Elements.TemplateSource;
 import st.orm.core.template.impl.Elements.Update;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 
@@ -110,11 +111,12 @@ final class QueryModelFactory {
         PrimaryTable primaryTable = elements.stream()
                 .filter(From.class::isInstance)
                 .map(From.class::cast)
-                .map(f -> {
-                    if (f.source() instanceof TableSource(var t)) {
-                        return new PrimaryTable(t, f.alias());
-                    }
-                    return null;
+                .map(from -> {
+                    var type = switch (from.source()) {
+                        case TableSource source -> source.table();
+                        case TemplateSource source -> source.type();
+                    };
+                    return type == null ? null : new PrimaryTable(type, from.alias());
                 })
                 .filter(Objects::nonNull)
                 .findAny()
