@@ -7,7 +7,7 @@ import {
   editor,
   KOTLIN_VARIANTS,
   DATABASE_VARIANTS,
-  K, T, S, C, F, N, A, P, QK, QC,
+  K, T, S, C, F, N, A, P, QK, QQ, QC,
 } from '../../components/tutorial/tutorialTheme';
 
 // End-to-end tutorial: build a small but complete REST API from an empty
