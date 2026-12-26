@@ -281,13 +281,16 @@ public class SlowStatementLogIntegrationTest {
     public void testASlowLineShowsAdviceOnAJoinedListOfManyRows() {
         var owners = ORMTemplate.of(dataSource).projection(OwnerPets.class);
         var id = Metamodel.<OwnerPets, Integer>of(OwnerPets.class, "id");
+        // The key of a city, which many owners share.
+        var city = Metamodel.<OwnerPets, Integer>of(OwnerPets.class, "address.city.id");
         String advice = "\tadvice: the statement joins OwnerPets.pets, so each row it returns repeats";
         var ids = IntStream.rangeClosed(1, 101).boxed().toList();
         for (var read : List.<Supplier<?>>of(owners::findAll,
                 () -> owners.select().orderBy(id).limit(101).getResultList(),
                 () -> owners.select().whereId(ids).getResultList(),
                 () -> owners.select().where(id, GREATER_THAN, 5).getResultList(),
-                () -> owners.select().where(Metamodel.of(OwnerPets.class, "address.city.id"), EQUALS, 2).getResultList())) {
+                () -> owners.select().where(city, EQUALS, 2).getResultList(),
+                () -> owners.select().where(Metamodel.key(city), EQUALS, 2).getResultList())) {
             String message = capture(Level.WARN, read).getFirst().getFormattedMessage();
             assertTrue(message.contains(advice), message);
             assertTrue(message.contains("remove @Joined from OwnerPets.pets"), message);

@@ -34,7 +34,7 @@ data class User(
 
 ## JSON Aggregation
 
-**Use JSON aggregation functions to load one-to-many relationships in a single query:**
+**Load parents with their children through a projection with a `List`, see /storm-query-kotlin.** Use JSON aggregation functions for values the query computes or collects through a link table:
 
 ```kotlin
 /**

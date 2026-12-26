@@ -15,7 +15,8 @@ This guide helps you transition from JPA/Hibernate to Storm. The two frameworks 
 | `@Entity`, `@Id`, `@Column` | `@PK`, `@FK`, `@DbColumn` |
 | JPQL / Criteria API | Type-safe DSL / SQL Templates |
 | EntityManager | ORMTemplate |
-| `@OneToMany`, `@ManyToOne` | `@FK` annotation |
+| `@ManyToOne` | `@FK` annotation |
+| `@OneToMany` | Query on the `@FK`, or a projection with a list |
 | Cascade types on mappings | Write sets per call site |
 
 ## Entity Migration
@@ -360,7 +361,18 @@ Storm approach (query the "many" side):
 val pets = orm.findAll(Pet_.owner eq owner)
 ```
 
-Without child collections there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.
+Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`:
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+
+@ProjectionOf(Pet::class)
+data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+
+val owners = orm.projection(OwnerView::class).findAll()
+```
+
+Without child collections on entities there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.
 
 ## Transaction Migration
 
@@ -639,7 +651,7 @@ orm update updated
 
 ### Collection Expectations
 
-Storm intentionally does not support collection fields on entities. This is a deliberate design choice. Collections on entities lead to lazy loading, N+1 queries, and unpredictable behavior. Query relationships explicitly:
+Storm intentionally does not support collection fields on entities. This is a deliberate design choice. Collections on entities lead to lazy loading, N+1 queries, and unpredictable behavior. Query the relationship, or read it with a [projection with a list](projections.md#projection-with-lists):
 
 ```kotlin
 // Wrong expectation

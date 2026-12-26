@@ -441,12 +441,26 @@ They ignore case, and accents follow the column's collation: MySQL and MariaDB i
 
 ### How do I model one-to-many relationships?
 
-Storm does not store collections on entities. This is intentional: collection fields on entities are the root cause of lazy loading, N+1 queries, and unpredictable fetch behavior in JPA. Instead, query the "many" side explicitly. This makes the database access visible in your code and gives you full control over filtering, ordering, and pagination of the related records.
+Storm does not store collections on entities. This is intentional: collection fields on entities are the root cause of lazy loading, N+1 queries, and unpredictable fetch behavior in JPA. Query the "many" side instead, which gives you full control over filtering, ordering, and pagination of the related records:
 
 ```kotlin
 // Instead of user.orders (not supported)
 val orders = orm.findAll(Order_.user eq user)
 ```
+
+To read parents together with their children, declare a projection with a list. The children of all users are read by one statement, and the result is complete when the call returns:
+
+```kotlin
+@ProjectionOf(User::class)
+data class UserView(@PK val id: Int, val name: String, val orders: List<OrderSummary>) : Projection<Int>
+
+@ProjectionOf(Order::class)
+data class OrderSummary(@PK val id: Int, val status: String) : Projection<Int>
+
+val users = orm.projection(UserView::class).findAll()
+```
+
+See [Projection with Lists](projections.md#projection-with-lists).
 
 ### Why doesn't Storm support lazy loading?
 

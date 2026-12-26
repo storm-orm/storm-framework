@@ -38,6 +38,7 @@ import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Joined;
+import st.orm.Json;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
@@ -51,9 +52,11 @@ import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetPair;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Visit;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
 import st.orm.core.model.polymorphic.JoinedCat;
+import st.orm.core.template.Column;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -217,6 +220,9 @@ public class ProjectionMappingIntegrationTest {
 
     private record Street(String address) {}
 
+    @ProjectionOf(Owner.class)
+    private record InlineOverAColumn(@PK Integer id, Street firstName) implements Projection<Integer> {}
+
     @Test
     void componentThatDoesNotFitTheEntityIsRefused() {
         assertRefused(OtherKey.class, "OtherKey.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.");
@@ -225,10 +231,14 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(OtherIdType.class, "Projection OtherIdType declares id type String, but the primary key Owner.id identifies rows by Integer.");
         assertRefused(OtherColumn.class, "OtherColumn.firstName takes its column from Owner.firstName. Remove the column name.");
         assertRefused(OtherInlineType.class, "OtherInlineType.address has type Street, but Owner.address has type Address");
+        assertRefused(InlineOverAColumn.class, "InlineOverAColumn.firstName has type Street, but Owner.firstName has type String. An inline record takes its columns from its own components");
     }
 
     @ProjectionOf(Pet.class)
     private record UnknownForeignKey(@PK Integer id, @FK Owner keeper) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record ForeignKeyOnAColumn(@PK Integer id, @FK Ref<Owner> name) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
     private record OtherTarget(@PK Integer id, @FK City owner) implements Projection<Integer> {}
@@ -245,6 +255,7 @@ public class ProjectionMappingIntegrationTest {
     @Test
     void foreignKeyThatDoesNotFitTheEntityIsRefused() {
         assertRefused(UnknownForeignKey.class, "UnknownForeignKey.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.");
+        assertRefused(ForeignKeyOnAColumn.class, "Pet declares no foreign key 'name'.");
         assertRefused(OtherTarget.class, "OtherTarget.owner refers to City, but the foreign key Pet.owner refers to Owner.", "@ProjectionOf(Owner)");
         assertRefused(OtherTargetRef.class, "OtherTargetRef.owner refers to City");
         assertRefused(UnmarkedForeignKey.class, "Pet.owner is a foreign key, so UnmarkedForeignKey.owner must be marked as @FK.");
@@ -416,6 +427,51 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(InterfaceList.class, "InterfaceList.pets is a list of PetShape, which names no source.");
         assertRefused(RawReference.class, "Ref must specify a Data type");
         assertRefused(PriceAsNumber.class, "PriceAsNumber.price has type Integer, but Price.price converts its column to Cents.");
+    }
+
+    /** A list in an element that cannot be read either. */
+    @ProjectionOf(Pet.class)
+    private record PetWithShapes(@PK Integer id, List<VisitShape> visits) implements Projection<Integer> {}
+
+    @ProjectionOf(Visit.class)
+    private interface VisitShape extends Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record OwnerWithShapes(@PK Integer id, List<PetWithShapes> pets) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record RefList(@PK Integer id, List<Ref<Pet>> pets) implements Projection<Integer> {}
+
+    @ProjectionOf(Listing.class)
+    private record JsonList(@PK Integer id, @Json List<PetName> pets) implements Projection<Integer> {}
+
+    @Test
+    void listThatHoldsNoProjectionOrLacksItsConverterIsRefused() {
+        assertRefused(OwnerWithShapes.class, "PetWithShapes.visits is a list of VisitShape, which names no source.");
+        assertRefused(RefList.class, "RefList.pets is not a component of Owner.");
+        // Without a module that converts JSON, the list is a column that cannot be read, and not a relationship.
+        assertRefused(JsonList.class, "JsonList.pets", "storm-jackson");
+    }
+
+    private record PlainPrice(@PK Integer id, @DbColumn("cents") Integer price) implements Entity<Integer> {}
+
+    @ProjectionOf(PlainPrice.class)
+    private record ConvertedPrice(@PK Integer id, @Convert(converter = CentsConverter.class) Cents price)
+            implements Projection<Integer> {}
+
+    @ProjectionOf(PlainPrice.class)
+    private record RepeatedColumn(@PK Integer id, @DbColumn("cents") Integer price) implements Projection<Integer> {}
+
+    /** The source has no key that the id type could differ from. */
+    @ProjectionOf(Reading.class)
+    private record ReadingWithIdType(double temperature) implements Projection<Integer> {}
+
+    @Test
+    void componentMayConvertTheColumnOrRepeatItsName() {
+        for (var type : List.of(ConvertedPrice.class, RepeatedColumn.class)) {
+            assertEquals(List.of("id", "cents"), orm.model(type).columns().stream().map(Column::name).toList());
+        }
+        assertEquals(1, orm.model(ReadingWithIdType.class).columns().size());
     }
 
     private record Nested(Wrapper wrapper) {}

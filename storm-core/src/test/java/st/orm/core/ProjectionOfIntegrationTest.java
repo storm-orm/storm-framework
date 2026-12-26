@@ -32,6 +32,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +51,7 @@ import st.orm.PersistenceException;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
+import st.orm.SqlFunction;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.PreparedStatementTemplate;
 
@@ -314,6 +316,20 @@ public class ProjectionOfIntegrationTest {
         var joined = observe(sql -> statements.add(sql.statement()), () -> orm.projection(RoomDesks.class).findAll());
         assertEquals(expected.stream().map(RoomView::desks).toList(), joined.stream().map(RoomDesks::desks).toList());
         assertEquals(1, statements.size());
+    }
+
+    @Test
+    void functionOnACompoundKeyIsRefused() {
+        var upper = SqlFunction.<RoomKey>of("upper");
+        for (var query : List.<Supplier<?>>of(
+                () -> orm.projection(RoomView.class).select()
+                        .orderBy(upper.apply(ProjectionOfIntegrationTest_.RoomView_.id)).getResultList(),
+                () -> orm.projection(RoomDesks.class).select()
+                        .orderBy(upper.apply(ProjectionOfIntegrationTest_.RoomDesks_.id)).getResultList())) {
+            var exception = assertThrows(PersistenceException.class, query::get);
+            assertTrue(exception.getMessage().contains("which spans 2 columns. Name one of its fields instead."),
+                    exception.getMessage());
+        }
     }
 
     @ProjectionOf(Room.class)

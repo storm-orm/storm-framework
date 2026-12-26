@@ -676,6 +676,30 @@ public class ProjectionListIntegrationTest {
         assertEquals(3, statements.size(), statements::toString);
     }
 
+    @Test
+    void queryWithASelectListOfItsOwnReadsItsListsApart() {
+        var id = ProjectionListIntegrationTest_.OwnerWithJoinedPets_.id;
+        var expected = orm.projection(OwnerWithJoinedPets.class).getById(6);
+        assertEquals(expected, capture(() -> orm
+                .selectFrom(OwnerWithJoinedPets.class, OwnerWithJoinedPets.class, raw("\0.id", OwnerWithJoinedPets.class))
+                .where(id, EQUALS, 6).getSingleResult()));
+        // The owners, the pets and the visits.
+        assertEquals(3, statements.size(), statements::toString);
+        assertEquals(List.of(expected), capture(() -> orm
+                .selectFrom(Pet.class, OwnerWithJoinedPets.class, raw("\0.owner_id", Pet.class))
+                .where(raw("\0.id = \0", Pet.class, 7)).getResultList()));
+        assertEquals(3, statements.size(), statements::toString);
+    }
+
+    @Test
+    void queryOrderedByATemplateReadsItsListsApart() {
+        var firstName = ProjectionListIntegrationTest_.OwnerJoined_.firstName;
+        var owners = orm.projection(OwnerJoined.class);
+        var expected = owners.select().orderBy(firstName).limit(3).getResultList();
+        assertEquals(expected, capture(() -> owners.select().orderBy(raw("\0", firstName)).limit(3).getResultList()));
+        assertEquals(2, statements.size(), statements::toString);
+    }
+
     @ParameterizedTest
     @EnumSource
     void offsetWithoutALimitSkipsParents(Strategy strategy) {

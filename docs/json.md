@@ -171,9 +171,9 @@ record User(@PK Integer id,
 
 ## JSON Aggregation
 
-JSON aggregation solves the problem of loading one-to-many or many-to-many relationships in a single query. Instead of issuing separate queries or relying on lazy loading, you can use SQL aggregation functions like `JSON_ARRAYAGG` to collect related rows into a JSON array within the main query result. Storm then deserializes that array back into a typed collection on the result object.
+JSON aggregation collects related rows into one value of the main query result. An SQL aggregation function like `JSON_ARRAYAGG` builds a JSON array, and Storm deserializes that array into a typed collection on the result object. It fits values that the query computes or picks from related rows, such as the names of the roles of a user. The aggregation costs serialization work in both the database and the application, so it works best when the collection is moderate in size (see the performance section below).
 
-This approach eliminates N+1 query problems for relationship loading at the cost of shifting serialization work to both the database and the application layer. It works best when the aggregated collection is moderate in size (see the performance section below).
+To load parents with their children, use a [projection with a list](projections.md#projection-with-lists) instead. It needs no SQL, no JSON library and no grouping, and reads every value with the type it has in the database.
 
 The example below reads every user with the names of their roles. It joins the `UserRole` link table and the `Role` table, aggregates the role names per user into a JSON array, and groups by the user.
 
@@ -285,7 +285,7 @@ data class Order(
 
 ### Aggregation Results
 
-Fetch one-to-many or many-to-many relationships in a single query using JSON aggregation. This is the primary alternative to issuing multiple queries or using lazy loading. The trade-off is that the aggregated data arrives as a serialized blob rather than discrete rows, so it works best when the client consumes the collection as a whole rather than filtering or paging within it.
+Collect values of related rows in the row of the main query, such as the role names of a user through a link table. The aggregated data arrives as a serialized blob rather than discrete rows, so it works best when the client consumes the collection as a whole rather than filtering or paging within it. For whole child records, prefer a [projection with a list](projections.md#projection-with-lists).
 
 ## Tips
 
