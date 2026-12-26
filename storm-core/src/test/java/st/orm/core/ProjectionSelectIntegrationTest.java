@@ -61,6 +61,7 @@ import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetOwnerRef;
 import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Specialty;
@@ -132,6 +133,11 @@ public class ProjectionSelectIntegrationTest {
     @ProjectionOf(PetOfOwnerName.class)
     public record PetOfOwner(@PK Integer id, @Nullable @FK Owner owner) implements Projection<Integer> {}
 
+    /** Holds its owner as a record, and refers to the owner as well. */
+    @DbTable("pet")
+    public record PetOfOwnerTwice(@PK Integer id, @Nullable @FK("owner_id") Owner owner,
+                                  @Nullable @FK("owner_id") Ref<Owner> former) implements Entity<Integer> {}
+
     @DbTable("pet")
     public record PetOfTwoOwners(@PK Integer id, @Nullable @FK("owner_id") Ref<Owner> first,
                                  @Nullable @FK("owner_id") Ref<Owner> second) implements Entity<Integer> {}
@@ -177,6 +183,9 @@ public class ProjectionSelectIntegrationTest {
     public record AdoptionKey(@PK Integer id) implements Projection<Integer> {}
 
     record OwnerCount(OwnerName owner, long count) {}
+
+    /** No table, and not a projection of one. */
+    public record PetHolder(Pet pet) implements Data {}
 
     @BeforeEach
     void setUp() {
@@ -250,11 +259,8 @@ public class ProjectionSelectIntegrationTest {
 
     @Test
     void aProjectionThatHoldsATableItsSourceDoesNotReachIsRefused() {
-        var query = orm.entity(PetOfOwnerName.class).select(PetOfOwner.class);
-        var exception = assertThrows(PersistenceException.class, () -> capture(query::getResultList));
-        assertTrue(exception.getMessage().contains("City is not part of this query rooted at PetOfOwnerName"),
-                exception.getMessage());
-        assertEquals(List.of(), statements);
+        assertRefused(orm.entity(PetOfOwnerName.class).select(PetOfOwner.class),
+                "City is not part of this query rooted at PetOfOwnerName");
         assertEquals(13, orm.projection(PetOfOwner.class).findAll().size());
     }
 
@@ -503,9 +509,78 @@ public class ProjectionSelectIntegrationTest {
                 + "query rooted at Vet. Join Owner or select a type the query holds.");
     }
 
-    /** Asserts that a query and its count are refused alike, before a statement is sent. */
+    @Test
+    void aClassThatIsNoTableIsRefusedWithTheFormThatFillsItByPosition() {
+        assertRefused(orm.selectFrom(Pet.class, PetHolder.class), "Cannot select PetHolder: PetHolder is not part of "
+                + "this query rooted at Pet. Join PetHolder or select a type the query holds. A class that is no table "
+                + "of the query is filled by position from a select list of its own: select(PetHolder, template) or "
+                + "selectFrom(Pet, PetHolder, template).");
+        assertEquals(13, orm.selectFrom(Pet.class, PetHolder.class, raw("\0", Pet.class)).getResultList().size());
+    }
+
+    @Test
+    void aTableOnlyAConditionReachesIsSelected() {
+        // The vets hold no city. The path of the condition joins the city of the owner, which the select then reads.
+        var cities = orm.entity(Vet.class).select(City.class).innerJoin(Owner.class).on(raw("1 = 1"));
+        assertRefused(cities, "Cannot select City: City is not part of this query rooted at Vet. Join City or select a "
+                + "type the query holds.");
+        var madison = cities.where(Owner_.address.city.name, EQUALS, "Madison");
+        var rows = capture(madison::getResultList);
+        assertEquals(List.of("SELECT c.id, c.name FROM vet v INNER JOIN owner o ON 1 = 1 INNER JOIN city c ON o.city_id = c.id "
+                + "WHERE c.name = ?"), statements);
+        assertEquals(Set.of("Madison"), rows.stream().map(City::name).collect(toSet()));
+        assertEquals(rows.size(), madison.getResultCount());
+    }
+
+    @Test
+    void aConditionThroughAReferenceLeavesTheJoinedTableInItsPlace() {
+        Metamodel<PetOwnerRef, String> lastName = Metamodel.of(PetOwnerRef.class, "owner.lastName");
+        var pets = orm.entity(PetOwnerRef.class);
+        // The pet refers to its owner, so the owner is read from the join, with or without a path through the reference.
+        var owners = pets.select(Owner.class).innerJoin(Owner.class).on(PetOwnerRef.class);
+        var addresses = pets.select(OwnerAddress.class).innerJoin(Owner.class).on(PetOwnerRef.class);
+        assertEquals(12, owners.getResultList().size());
+        assertEquals(12, addresses.getResultList().size());
+        var davis = capture(owners.where(lastName, EQUALS, "Davis")::getResultList);
+        assertEquals(List.of("SELECT o.id, o.first_name, o.last_name, o.address, o.city_id, c.name, o.telephone, o.version "
+                + "FROM pet por LEFT JOIN owner o1 ON por.owner_id = o1.id INNER JOIN owner o ON por.owner_id = o.id "
+                + "LEFT JOIN city c ON o.city_id = c.id WHERE o1.last_name = ?"), statements);
+        assertEquals(List.of("Betty", "Harold"), davis.stream().map(Owner::firstName).sorted().toList());
+        assertEquals(davis.stream().map(owner -> new OwnerAddress(owner.firstName(), owner.address())).collect(toSet()),
+                Set.copyOf(capture(addresses.where(lastName, EQUALS, "Davis")::getResultList)));
+        assertEquals(List.of("SELECT o.first_name, o.address, o.city_id, c.name FROM pet por LEFT JOIN owner o1 ON "
+                + "por.owner_id = o1.id INNER JOIN owner o ON por.owner_id = o.id LEFT JOIN city c ON o.city_id = c.id "
+                + "WHERE o1.last_name = ?"), statements);
+        // The join names its table by type, which is the join itself.
+        var named = raw("\0.id = \0.owner_id", Owner.class, PetOwnerRef.class);
+        for (var query : List.of(owners.where(lastName, EQUALS, "Davis"), addresses.where(lastName, EQUALS, "Davis"),
+                pets.select(Owner.class).innerJoin(Owner.class).on(named).where(lastName, EQUALS, "Davis"))) {
+            assertEquals(2, query.getResultList().size());
+            assertEquals(2, query.getResultCount());
+            assertTrue(query.exists());
+        }
+    }
+
+    @Test
+    void aTableHeldAsARecordIsReadThereWhenAReferenceLeadsToItToo() {
+        Metamodel<PetOfOwnerTwice, String> lastName = Metamodel.of(PetOfOwnerTwice.class, "former.lastName");
+        var pets = orm.entity(PetOfOwnerTwice.class);
+        assertEquals(12, capture(pets.select(Owner.class)::getResultList).size());
+        assertTrue(statements.getFirst().endsWith("INNER JOIN owner o ON poot.owner_id = o.id LEFT JOIN city c ON o.city_id = c.id"),
+                statements.getFirst());
+        // The reference is joined for the condition, and the owner is read where the pet holds it, as without it.
+        var davis = pets.select(Owner.class).where(lastName, EQUALS, "Davis").widen().where(Owner_.firstName, EQUALS, "Betty");
+        assertEquals(List.of(1), capture(davis::getResultList).stream().map(Owner::id).toList());
+        assertTrue(statements.getFirst().startsWith("SELECT o.id, o.first_name, "), statements.getFirst());
+        assertTrue(statements.getFirst().endsWith("LEFT JOIN owner o1 ON poot.owner_id = o1.id WHERE o1.last_name = ? AND o.first_name = ?"),
+                statements.getFirst());
+        assertEquals(1, davis.getResultCount());
+    }
+
+    /** Asserts that a query, its count and its page are refused alike, before a statement is sent. */
     private void assertRefused(QueryBuilder<?, ?, ?> query, String message) {
-        for (Supplier<?> read : List.<Supplier<?>>of(query::getResultList, query::getResultCount, query::exists)) {
+        for (Supplier<?> read : List.<Supplier<?>>of(query::getResultList, query::getResultCount, query::exists,
+                () -> query.page(Pageable.ofSize(3)), query.distinct()::getResultCount, query.limit(3)::getResultCount)) {
             var exception = assertThrows(PersistenceException.class, () -> capture(read));
             assertTrue(exception.getMessage().contains(message), exception.getMessage());
             assertEquals(List.of(), statements);

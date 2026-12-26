@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.DefaultJoinType.CROSS;
 import static st.orm.DefaultJoinType.INNER;
+import static st.orm.DefaultJoinType.LEFT;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN;
 import static st.orm.core.template.SqlInterceptor.observe;
@@ -37,6 +38,8 @@ import st.orm.core.model.Vet;
 import st.orm.core.model.polymorphic.Adoption;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
+import st.orm.core.model.polymorphic.Cat_;
+import st.orm.core.model.polymorphic.Checkup;
 import st.orm.core.model.polymorphic.Checkup_;
 import st.orm.core.model.polymorphic.JoinedCheckup_;
 import st.orm.core.model.polymorphic.JoinedSurgery;
@@ -66,6 +69,9 @@ public class SealedHierarchyJoinIntegrationTest {
 
     @DbTable("adoption")
     public record CatRefAdoption(@PK Integer id, @FK @DbColumn("animal_id") Ref<Cat> cat) implements Entity<Integer> {}
+
+    /** A join type of a caller's own that takes an ON clause. */
+    private static final JoinType PLAIN = () -> "JOIN";
 
     /** A join type of a caller's own that takes no ON clause. */
     private static final JoinType NATURAL = new JoinType() {
@@ -187,12 +193,49 @@ public class SealedHierarchyJoinIntegrationTest {
     }
 
     @Test
+    public void aSubtypeAndItsHierarchySelectedTogetherAreTheRowsOfTheSubtype() {
+        for (var selected : List.of(raw("\0, \0", Treatment.class, Surgery.class), raw("\0, \0", Surgery.class, Treatment.class))) {
+            var rows = capture(() -> orm().entity(Pet.class).select(Object[].class, selected)
+                    .innerJoin(Treatment.class).on(Pet.class).build().getResultList());
+            assertTrue(statement().contains("INNER JOIN treatment t ON t.pet_id = p.id AND t.kind = 'Surgery'"), statement());
+            assertEquals(2, rows.size());
+        }
+    }
+
+    @Test
+    public void twoSubtypesOfAJoinedHierarchySelectedTogetherAreRefused() {
+        for (var selected : List.of(raw("\0, \0", Surgery.class, Checkup.class), raw("\0, \0", Checkup.class, Surgery.class))) {
+            var both = orm().entity(Pet.class).select(Object[].class, selected).innerJoin(Treatment.class).on(Pet.class);
+            String message = message(() -> capture(() -> both.build().getResultList()));
+            assertTrue(message.contains("a row of Treatment is one of them. Select Treatment and dispatch on the subtype."), message);
+            assertTrue(message.contains("Cannot select both Surgery and Checkup") || message.contains("Cannot select both Checkup and Surgery"), message);
+            assertEquals(List.of(), statements);
+        }
+    }
+
+    @Test
+    public void aSubtypeNamesTheQueryOfItsHierarchyWhenTheSubtypeIsJoinedToo() {
+        // Surgery 4 is of the pet that checkup 1 is of.
+        var samePet = raw("\0.pet_id = \0.pet_id AND \0.id <> \0.id", Surgery.class, Treatment.class, Surgery.class, Treatment.class);
+        var treatments = orm().entity(Treatment.class).select().innerJoin(Surgery.class).on(samePet);
+        String joined = "INNER JOIN treatment s ON s.pet_id = t.pet_id AND s.id <> t.id AND s.kind = 'Surgery'";
+        capture(treatments.orderBy(Surgery_.duration)::getResultList);
+        assertTrue(statement().endsWith(joined + " ORDER BY t.duration"), statement());
+        capture(treatments.where(Surgery_.duration, GREATER_THAN, 0)::getResultList);
+        assertTrue(statement().endsWith(joined + " WHERE t.duration > ?"), statement());
+    }
+
+    @Test
     public void aFieldOfASubtypeIsAFieldOfTheJoinedHierarchy() {
         assertEquals(List.of("Rosy"), petsJoining(Pet.class, Treatment.class)
                 .where(Surgery_.duration, GREATER_THAN, 60)
                 .getResultList().stream().map(Pet::name).toList());
         assertEquals(List.of("Rosy"), petsJoining(Pet.class, Treatment.class)
                 .where(Surgery_.surgeon.lastName, EQUALS, "Leary")
+                .getResultList().stream().map(Pet::name).toList());
+        // A subtype names the table of the hierarchy by its type as well.
+        assertEquals(List.of("Rosy"), petsJoining(Pet.class, Treatment.class)
+                .where(raw("\0.duration > 60", Surgery.class))
                 .getResultList().stream().map(Pet::name).toList());
         // A field every subtype declares, named through any of them.
         assertEquals(List.of("Basil"), petsJoining(Pet.class, Treatment.class)
@@ -260,6 +303,32 @@ public class SealedHierarchyJoinIntegrationTest {
     public void aJoinThatCannotSelectTheRowsOfASubtypeIsRefused() {
         var surgeries = orm().entity(Pet.class).select().join(NATURAL, Surgery.class, "surgery").on(TemplateString.of(""));
         assertTrue(message(surgeries::getResultList).contains("NATURAL JOIN has no ON clause, so it cannot select the rows of Surgery"));
+    }
+
+    @Test
+    public void aJoinOfAHierarchyKeepsItsTypeWhenASubtypeIsSelected() {
+        var pets = orm().entity(Pet.class);
+        capture(pets.select(Surgery.class).join(PLAIN, Treatment.class, "t").on(raw("t.pet_id = \0", Pet_.id))::getResultList);
+        assertTrue(statement().contains(" JOIN treatment t ON t.pet_id = p.id AND t.kind = 'Surgery'"), statement());
+        assertFalse(statement().contains("INNER JOIN treatment"), statement());
+        // An outer join is the one type that changes, as the rows of the subtype have to exist.
+        capture(pets.select(Surgery.class).join(LEFT, Treatment.class, "t").on(raw("t.pet_id = \0", Pet_.id))::getResultList);
+        assertTrue(statement().contains("INNER JOIN treatment t ON t.pet_id = p.id AND t.kind = 'Surgery'"), statement());
+        // A cross join has no ON clause, and returns the same rows as an inner join on the discriminator alone.
+        long count = pets.count();
+        var crossed = pets.select(Surgery.class).join(CROSS, Treatment.class, "t").on(TemplateString.of(""));
+        assertEquals(2 * count, capture(crossed::getResultList).size());
+        assertTrue(statement().contains("INNER JOIN treatment t ON t.kind = 'Surgery'"), statement());
+        assertEquals(2 * count, crossed.getResultCount());
+    }
+
+    @Test
+    public void aJoinOfAHierarchyThatCannotSelectTheRowsOfASubtypeIsRefused() {
+        var surgeries = orm().entity(Pet.class).select(Surgery.class).join(NATURAL, Treatment.class, "t").on(TemplateString.of(""));
+        for (Supplier<?> read : List.<Supplier<?>>of(surgeries::getResultList, surgeries::getResultCount, surgeries::exists)) {
+            assertTrue(message(() -> capture(read)).contains("NATURAL JOIN has no ON clause, so it cannot select the rows of Surgery"));
+            assertEquals(List.of(), statements);
+        }
     }
 
     // Joined Table: the hierarchy joined.
@@ -353,6 +422,20 @@ public class SealedHierarchyJoinIntegrationTest {
     }
 
     @Test
+    public void aSemiJoinIsMatchedOnAKeyOfASubtype() {
+        // Treatment 2 is a surgery, and treatment 1 a checkup, which has no surgeon.
+        var treatments = orm().entity(JoinedTreatment.class);
+        assertEquals(List.of(2), sortedIds(treatments.select().semiJoin(Vet.class).on(JoinedTreatment.class).getResultList()));
+        assertEquals(List.of(1), sortedIds(treatments.select().antiJoin(Vet.class).on(JoinedTreatment.class).getResultList()));
+        var vets = orm().entity(Vet.class);
+        var surgeons = vets.select().semiJoin(JoinedTreatment.class).on(Vet.class).getResultList();
+        assertEquals(List.of("Leary"), surgeons.stream().map(Vet::lastName).toList());
+        var others = vets.select().antiJoin(JoinedTreatment.class).on(Vet.class).getResultList();
+        assertEquals(vets.count() - 1, others.size());
+        assertTrue(others.stream().noneMatch(surgeons::contains));
+    }
+
+    @Test
     public void aJoinedTableHierarchyWithoutADiscriminatorTellsItsRowsByTheirTables() {
         var expected = orm().entity(NodscAnimal.class).findAll();
         assertEquals(4, expected.size());
@@ -388,6 +471,31 @@ public class SealedHierarchyJoinIntegrationTest {
         var cats = orm().entity(CatAdoption.class).select(Cat.class).innerJoin(Animal.class).on(raw("\0.id = 4", Animal.class));
         assertEquals(List.of(1), sortedIds(cats.getResultList()));
         assertEquals(1, cats.getResultCount());
+    }
+
+    @Test
+    public void aFieldOfASubtypeAForeignKeyNamesIsAFieldOfTheRowOfTheKeyWhenItsHierarchyIsJoinedToo() {
+        // The joined row is a cat that lives outdoors, whichever adoption it is matched with. The adopted cat lives indoors.
+        var luna = raw("\0.id = 2", Animal.class);
+        var adoptions = orm().entity(CatAdoption.class);
+        var references = orm().entity(CatRefAdoption.class);
+        Metamodel<CatRefAdoption, Boolean> indoor = Metamodel.of(CatRefAdoption.class, "cat.indoor");
+        for (var indoors : List.of(
+                adoptions.select().innerJoin(Animal.class).on(luna).where(Cat_.indoor, EQUALS, true),
+                adoptions.select(Cat.class).innerJoin(Animal.class).on(luna).where(Cat_.indoor, EQUALS, true),
+                references.select(Cat.class).innerJoin(Animal.class).on(luna).where(Cat_.indoor, EQUALS, true),
+                references.select().innerJoin(Animal.class).on(luna).where(indoor, EQUALS, true))) {
+            assertEquals(1, indoors.getResultCount());
+            assertEquals(1, indoors.getResultList().size());
+        }
+        // A reference is joined by a path through it or by a select of its table, with or without the hierarchy.
+        for (var unjoined : List.of(references.select().widen().where(Cat_.indoor, EQUALS, true),
+                references.select().innerJoin(Animal.class).on(luna).where(Cat_.indoor, EQUALS, true))) {
+            for (Supplier<?> read : List.<Supplier<?>>of(unjoined::getResultList, unjoined::getResultCount)) {
+                assertTrue(message(() -> capture(read)).contains("Cat is not part of this query rooted at CatRefAdoption"));
+                assertEquals(List.of(), statements);
+            }
+        }
     }
 
     @Test

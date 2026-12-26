@@ -90,8 +90,12 @@ public class ProjectionSelectConsistencyTest {
     /** A projection, its entity, and the projection made in code from an instance of the entity. */
     private record View<E extends Entity<Integer>, V>(Class<E> entity, Class<V> type, Function<E, V> expected) {}
 
-    /** A query of a table, for its last pet alone, or with an inner or outer join of another table. */
-    private record Shape(Class<? extends Data> root, boolean last, @Nullable Class<? extends Data> joined, boolean outer) {}
+    /**
+     * A query of a table, for its last pet alone, or with an inner or outer join of another table. A query of the pets
+     * with a join can test the type of the pet, which the pet refers to.
+     */
+    private record Shape(Class<? extends Data> root, boolean last, @Nullable Class<? extends Data> joined, boolean outer,
+                         boolean typed) {}
 
     private static final List<Class<? extends Data>> TABLES =
             List.of(Owner.class, Pet.class, City.class, PetType.class, Visit.class, Tenant.class);
@@ -144,9 +148,12 @@ public class ProjectionSelectConsistencyTest {
     private static Stream<Shape> shapes() {
         return TABLES.stream().flatMap(root -> Stream.concat(
                 // The last pet has no owner.
-                Stream.of(new Shape(root, false, null, false), new Shape(root, true, null, false)),
-                TABLES.stream().filter(joined -> joined != root).flatMap(joined -> Stream.of(
-                        new Shape(root, false, joined, false), new Shape(root, false, joined, true)))));
+                Stream.of(new Shape(root, false, null, false, false), new Shape(root, true, null, false, false)),
+                TABLES.stream().filter(joined -> joined != root).flatMap(joined -> Stream.of(false, true)
+                        // Every pet has a type, so the condition through the reference keeps the rows.
+                        .filter(typed -> !typed || root == Pet.class)
+                        .flatMap(typed -> Stream.of(
+                                new Shape(root, false, joined, false, typed), new Shape(root, false, joined, true, typed))))));
     }
 
     private <R extends Data> QueryBuilder<?, R, ?> query(Shape shape, Class<R> selected) {
@@ -157,7 +164,8 @@ public class ProjectionSelectConsistencyTest {
         if (shape.joined() == null) {
             return query;
         }
-        return (shape.outer() ? query.leftJoin(shape.joined()) : query.innerJoin(shape.joined())).on(shape.root());
+        var joined = (shape.outer() ? query.leftJoin(shape.joined()) : query.innerJoin(shape.joined())).on(shape.root());
+        return shape.typed() ? joined.where(raw("\0 IS NOT NULL", Pet_.type.name)) : joined;
     }
 
     private <E extends Entity<Integer>, V extends Data> void test(View<E, V> view) {

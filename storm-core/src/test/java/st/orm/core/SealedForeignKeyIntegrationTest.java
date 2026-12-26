@@ -48,8 +48,13 @@ import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Vet;
+import st.orm.core.model.polymorphic.Animal;
+import st.orm.core.model.polymorphic.Animal_;
+import st.orm.core.model.polymorphic.Cat;
+import st.orm.core.model.polymorphic.Cat_;
 import st.orm.core.model.polymorphic.Checkup;
 import st.orm.core.model.polymorphic.Checkup_;
 import st.orm.core.model.polymorphic.JoinedCheckup;
@@ -447,6 +452,32 @@ public class SealedForeignKeyIntegrationTest {
         var surgeries = orm.query(raw("SELECT \0 FROM \0 WHERE \0", Surgery.class, Templates.from(Treatment.class, true),
                 Templates.where(Surgery_.duration, GREATER_THAN, 60))).getResultList(Surgery.class);
         assertEquals(List.of(3), surgeries.stream().map(Surgery::id).toList());
+    }
+
+    @Test
+    public void templateThatSelectsASubtypeOfATableNamedAsTextIsRefused() {
+        var orm = orm();
+        // Pet and animal rows share their ids, which makes a relation between tables that hold no key to each other.
+        for (var cats : List.of(
+                raw("SELECT \0 FROM \0 INNER JOIN \0 ON a.id = p.id", Templates.select(Cat.class), Templates.from(Pet.class, "p", false), Templates.table(Animal.class, "a")),
+                raw("SELECT \0 FROM \0 INNER JOIN \0 ON a.id = p.id", Templates.select(Cat.class), Templates.from(Pet.class, "p", false), Templates.table(Cat.class, "a")),
+                raw("SELECT \0 FROM \0", Templates.select(Cat.class), Templates.table(Animal.class, "a")),
+                raw("SELECT \0 FROM \0", Templates.select(Cat.class), Templates.table(Cat.class, "a")))) {
+            var exception = assertThrows(PersistenceException.class, () -> capture(() -> orm.query(cats).getResultList(Cat.class)));
+            assertTrue(exception.getMessage().contains("A statement that selects Cat, a subtype of the single-table hierarchy Animal, selects its rows by the discriminator"),
+                    exception.getMessage());
+            assertEquals(List.of(), statements);
+        }
+        // A table named as text supplies the rows of a type that is no subtype.
+        var types = orm.query(raw("SELECT \0 FROM \0 INNER JOIN \0 ON pt.id = p.type_id", Templates.select(PetType.class),
+                Templates.from(Pet.class, "p", false), Templates.table(PetType.class, "pt"))).getResultList(PetType.class);
+        assertEquals(orm.entity(Pet.class).count(), types.size());
+        // The join of the query builder carries the discriminator, as the where element of a statement on the hierarchy does.
+        var joined = orm.entity(Pet.class).select(Cat.class).innerJoin(Animal.class).on(raw("\0 = \0", Animal_.id, Pet_.id));
+        assertEquals(List.of("Luna", "Whiskers"), joined.getResultList().stream().map(Cat::name).sorted().toList());
+        var ofHierarchy = orm.query(raw("SELECT \0 FROM \0 INNER JOIN pet p ON p.id = \0 WHERE \0", Templates.select(Cat.class),
+                Templates.from(Animal.class, "a", false), Animal_.id, Templates.where(Cat_.indoor, EQUALS, true))).getResultList(Cat.class);
+        assertEquals(List.of("Whiskers"), ofHierarchy.stream().map(Cat::name).toList());
     }
 
     @Test

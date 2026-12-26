@@ -198,6 +198,20 @@ final class QueryModelImpl implements QueryModel {
     }
 
     /**
+     * Requires that the query holds every column a select of the specified table type reads, without reading one.
+     *
+     * @param table the table type whose columns the select reads.
+     * @param mode  the selection mode that controls which columns are included.
+     * @param fetchPlan the references the query resolves as part of the statement.
+     * @throws SqlTemplateException if the query does not hold a table the columns belong to, or holds it more than once.
+     */
+    @Override
+    public void requireColumns(Class<? extends Data> table, SelectMode mode, FetchPlan fetchPlan)
+            throws SqlTemplateException {
+        aliasMapper.withoutUse(() -> getColumns(table, mode, fetchPlan));
+    }
+
+    /**
      * Returns the columns with the discriminator of each relation to a subtype of a single-table entity after the
      * relation's columns, where the row mapper reads it.
      *

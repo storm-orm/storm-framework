@@ -737,14 +737,34 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     }
 
     /**
+     * Returns the select of the record type whose column set forms the select clause, which is not a custom template:
+     * the select element the clause holds, or the nested select a record type stands for.
+     */
+    private Select selectedRecord() {
+        return selectTemplate.values().getFirst() instanceof Select selected
+                ? selected
+                : new Select(requireNonNull(selectedRecordType(), "selectedRecordType"));
+    }
+
+    /**
      * Returns the select clause of a statement that counts or tests the rows of the selected record type: the given
-     * expression in place of the record's columns, over the same rows.
+     * template in place of the record's columns, over the same rows. The clause stands for the select of the record,
+     * so the statement is prepared as that select is, and refused wherever it is.
+     */
+    private TemplateString forSelectedRows(TemplateString template) {
+        var selected = selectedRecord();
+        // The query holds the columns of its own table, whose rows it reads whatever it selects of them.
+        return selected.table() == fromType
+                ? template
+                : TemplateString.combine(template, wrap(new SelectedRows(selected)));
+    }
+
+    /**
+     * Returns the select clause of a statement that counts or tests the rows of the selected record type, with the given
+     * expression in place of the record's columns.
      */
     private TemplateString forSelectedRows(String expression) {
-        var recordType = requireNonNull(selectedRecordType(), "selectedRecordType");
-        return recordType == fromType
-                ? TemplateString.of(expression)
-                : TemplateString.combine(TemplateString.of(expression), wrap(new SelectedRows(recordType)));
+        return forSelectedRows(TemplateString.of(expression));
     }
 
     /**
@@ -787,7 +807,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
                 // Without a primary key there is no reduced column set that preserves the distinct row identity.
                 return null;
             }
-            innerSelect = wrap(select(recordType, PK));
+            innerSelect = forSelectedRows(wrap(select(recordType, PK)));
         } else {
             // Named, since SQL Server refuses a derived table column without a name.
             innerSelect = forSelectedRows("1 AS one");

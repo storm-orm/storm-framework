@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import st.orm.Data;
 import st.orm.Metamodel;
+import st.orm.ResolveScope;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.impl.Elements.Correlation;
 import st.orm.core.template.impl.Elements.RelationKey;
@@ -45,7 +46,7 @@ final class RelationKeyProcessor implements ElementProcessor<RelationKey> {
 
     @Override
     public CompiledElement compile(RelationKey key, TemplateCompiler compiler) throws SqlTemplateException {
-        var alias = compiler.getAlias(Metamodel.root(key.table()), key.scope());
+        var alias = keyTableAlias(key.table(), key.foreignKey(), key.holdsKey(), key.scope(), compiler);
         var columns = keyColumns(key.table(), key.foreignKey(), key.holdsKey(), compiler);
         var rendered = new ArrayList<String>(columns.size());
         for (var column : columns) {
@@ -77,6 +78,21 @@ final class RelationKeyProcessor implements ElementProcessor<RelationKey> {
     }
 
     /**
+     * Returns the alias of the table that holds the key columns of one side of a relation: the table that holds the
+     * foreign key on the side holding it, which is the extension table of the subtype declaring the key when only some
+     * subtypes of a joined hierarchy do, and the type's own table on the side the key references.
+     */
+    private static String keyTableAlias(Class<? extends Data> table,
+                                        RecordField foreignKey,
+                                        boolean holdsKey,
+                                        ResolveScope scope,
+                                        TemplateCompiler compiler) {
+        return holdsKey
+                ? JoinProcessor.keyAlias(table, null, foreignKey, scope, compiler)
+                : compiler.getAlias(Metamodel.root(table), scope);
+    }
+
+    /**
      * Renders the condition relating the rows of a subquery's table to the rows of the enclosing query.
      */
     static final class CorrelationProcessor implements ElementProcessor<Correlation> {
@@ -88,12 +104,13 @@ final class RelationKeyProcessor implements ElementProcessor<RelationKey> {
 
         @Override
         public CompiledElement compile(Correlation correlation, TemplateCompiler compiler) throws SqlTemplateException {
-            var innerAlias = compiler.getAlias(Metamodel.root(correlation.inner()), INNER);
-            var outerAlias = compiler.getAlias(Metamodel.root(correlation.outer()), OUTER);
+            // The outer table holds a foreign key of its own to the table of the relation, or takes its side of the key.
+            var outerKey = correlation.outerForeignKey() != null ? correlation.outerForeignKey() : correlation.foreignKey();
+            boolean outerHoldsKey = correlation.outerForeignKey() != null || !correlation.innerHoldsKey();
+            var innerAlias = keyTableAlias(correlation.inner(), correlation.foreignKey(), correlation.innerHoldsKey(), INNER, compiler);
+            var outerAlias = keyTableAlias(correlation.outer(), outerKey, outerHoldsKey, OUTER, compiler);
             var innerColumns = keyColumns(correlation.inner(), correlation.foreignKey(), correlation.innerHoldsKey(), compiler);
-            var outerColumns = correlation.outerForeignKey() != null
-                    ? keyColumns(correlation.outer(), correlation.outerForeignKey(), true, compiler)
-                    : keyColumns(correlation.outer(), correlation.foreignKey(), !correlation.innerHoldsKey(), compiler);
+            var outerColumns = keyColumns(correlation.outer(), outerKey, outerHoldsKey, compiler);
             if (innerColumns.size() != outerColumns.size()) {
                 throw new SqlTemplateException("Mismatch in PK/FK column count between %s and %s: found %d and %d column(s). Ensure the foreign key definition matches the referenced primary key structure."
                         .formatted(correlation.inner().getSimpleName(), correlation.outer().getSimpleName(), innerColumns.size(), outerColumns.size()));

@@ -38,6 +38,7 @@ import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.DefaultJoinType;
 import st.orm.Metamodel;
+import st.orm.ResolveScope;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.PredicateTarget;
@@ -380,8 +381,8 @@ final class JoinProcessor implements ElementProcessor<Join> {
             RecordField toKey,
             TemplateCompiler compiler
     ) throws SqlTemplateException {
-        fromAlias = keyAlias(fromTable, fromAlias, fromKey, compiler);
-        toAlias = keyAlias(toTable, toAlias, toKey, compiler);
+        fromAlias = keyAlias(fromTable, fromAlias, fromKey, INNER, compiler);
+        toAlias = keyAlias(toTable, toAlias, toKey, INNER, compiler);
         var foreignKeyResolver = compiler.template().foreignKeyResolver();
         var columnNameResolver = compiler.template().columnNameResolver();
         var fromColumns = getForeignKeys(fromKey, foreignKeyResolver, columnNameResolver);
@@ -403,16 +404,23 @@ final class JoinProcessor implements ElementProcessor<Join> {
     /**
      * Returns the alias of the table that holds a foreign key: the extension table of the subtype declaring it when
      * only some subtypes of a joined hierarchy do, and the type's own table otherwise.
+     *
+     * @param table the type that declares the key, or the hierarchy a subtype of which does.
+     * @param alias the alias of the type's own table, or {@code null} to resolve it.
+     * @param key the foreign key.
+     * @param scope the scope the aliases resolve in.
+     * @param compiler the active compiler context.
      */
-    private static String keyAlias(Class<? extends Data> table,
-                                   @Nullable String alias,
-                                   RecordField key,
-                                   TemplateCompiler compiler) {
+    static String keyAlias(Class<? extends Data> table,
+                           @Nullable String alias,
+                           RecordField key,
+                           ResolveScope scope,
+                           TemplateCompiler compiler) {
         var owner = findExtensionOwner(table, key);
         if (owner.isPresent()) {
-            return compiler.getAlias(Metamodel.root(owner.get()), INNER);
+            return compiler.getAlias(Metamodel.root(owner.get()), scope);
         }
-        return alias == null ? compiler.getAlias(Metamodel.root(table), INNER) : alias;
+        return alias == null ? compiler.getAlias(Metamodel.root(table), scope) : alias;
     }
 
     @SuppressWarnings("DuplicatedCode")
@@ -426,7 +434,7 @@ final class JoinProcessor implements ElementProcessor<Join> {
             TemplateCompiler compiler
     ) throws SqlTemplateException {
         fromAlias = fromAlias == null ? compiler.getAlias(Metamodel.root(fromTable), INNER) : fromAlias;
-        toAlias = keyAlias(toTable, toAlias, left, compiler);
+        toAlias = keyAlias(toTable, toAlias, left, INNER, compiler);
         var foreignKeyResolver = compiler.template().foreignKeyResolver();
         var columnNameResolver = compiler.template().columnNameResolver();
         var fkColumns = getForeignKeys(left, foreignKeyResolver, columnNameResolver);

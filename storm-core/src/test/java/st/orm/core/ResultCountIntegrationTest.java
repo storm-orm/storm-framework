@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.DefaultJoinType.LEFT;
 import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
@@ -39,6 +40,7 @@ import st.orm.PersistenceException;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetPair;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Vet;
 import st.orm.core.model.Visit;
@@ -272,6 +274,42 @@ public class ResultCountIntegrationTest {
                         exception.getMessage());
             });
             assertEquals(List.of(), statements);
+        }
+    }
+
+    @Test
+    public void testCountOfATypeTheQueryHoldsTwiceIsRefused() {
+        var orm = ORMTemplate.of(dataSource);
+        // A pair holds two pets, and the query does not say which of them it selects.
+        var pets = orm.entity(PetPair.class).select(Pet.class);
+        for (var read : List.<Executable>of(pets::getResultList, pets::getResultCount, pets::exists,
+                () -> pets.page(Pageable.ofSize(2)), pets.limit(2)::getResultCount, pets.limit(2)::exists,
+                pets.distinct()::getResultCount, orm.entity(PetPair.class).selectRef(Pet.class)::getResultCount,
+                () -> orm.selectFrom(City.class).where(it -> it.exists(orm.subquery(PetPair.class, Pet.class))).getResultList())) {
+            var statements = observeStatements(() -> {
+                var exception = assertThrows(PersistenceException.class, read);
+                assertTrue(exception.getMessage().contains("Multiple paths found for Pet in table graph. Specify one "
+                        + "of the following paths to uniquely identify the table: 'first', 'second'."), exception.getMessage());
+            });
+            assertEquals(List.of(), statements);
+        }
+    }
+
+    @Test
+    public void testAnotherJoinOfTheSelectedTableKeepsItsType() {
+        var orm = ORMTemplate.of(dataSource);
+        var visits = orm.entity(Visit.class);
+        long expected = visits.count();
+        // The pets are read through the foreign key of the visit, and the other join matches no pet.
+        var pets = visits.select(Pet.class).join(LEFT, Pet.class, "other").on(raw("other.id = -1"));
+        var statements = observeStatements(() -> {
+            assertEquals(expected, pets.getResultList().size());
+            assertEquals(expected, pets.getResultCount());
+            assertTrue(pets.exists());
+        });
+        assertEquals(3, statements.size());
+        for (var statement : statements) {
+            assertTrue(statement.contains("LEFT JOIN pet other ON other.id = -1"), statement);
         }
     }
 

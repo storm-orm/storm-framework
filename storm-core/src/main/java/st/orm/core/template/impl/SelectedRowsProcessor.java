@@ -15,14 +15,16 @@
  */
 package st.orm.core.template.impl;
 
+import st.orm.SqlTemplateException;
 import st.orm.core.template.impl.Elements.SelectedRows;
 
 /**
- * Handles a {@link SelectedRows} element: renders nothing.
+ * Handles a {@link SelectedRows} element: renders nothing, and resolves the columns of the select it stands for.
  *
- * <p>The joins of a statement are planned before any element compiles, and the plan reads this element. The element
- * still participates in the template's compilation key, so statements that count the rows of different tables compile
- * separately.</p>
+ * <p>The joins of a statement are planned before any element compiles, and the plan reads this element as the select
+ * it stands for. Resolving the columns of that select refuses the statement wherever the select itself is refused. The
+ * element participates in the template's compilation key, so statements that count the rows of different selects
+ * compile separately.</p>
  *
  * @since 1.18
  */
@@ -49,9 +51,11 @@ final class SelectedRowsProcessor implements ElementProcessor<SelectedRows> {
      * @param rows the element to compile.
      * @param compiler the active compiler context.
      * @return the compiled result for this element.
+     * @throws SqlTemplateException if the query does not hold a column the select reads.
      */
     @Override
-    public CompiledElement compile(SelectedRows rows, TemplateCompiler compiler) {
+    public CompiledElement compile(SelectedRows rows, TemplateCompiler compiler) throws SqlTemplateException {
+        compiler.getQueryModel().requireColumns(rows.select().table(), rows.select().mode(), compiler.getFetchPlan());
         return new CompiledElement("");
     }
 

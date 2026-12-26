@@ -69,16 +69,19 @@ public final class Elements {
     }
 
     /**
-     * Names the table whose rows a statement counts or tests, where a select of that table would return them.
+     * Stands for the select whose rows a statement counts or tests, where that select would return them.
      *
-     * <p>Renders nothing. The rows of another table than the statement's own come with the join of that table, so the
-     * statement holds that join as the select would: a row without a record of the table is not a row of the result.</p>
+     * <p>Renders nothing. The statement is prepared as the select is: it holds the joins the select reads its rows
+     * from, so a row without a record of the selected table is not a row of the result, and it resolves the columns
+     * the select reads, so it is refused wherever the select is. No column is read, which leaves a join the rows do not
+     * depend on out of the statement.</p>
      *
+     * @param select the select the statement counts or tests the rows of.
      * @since 1.18
      */
-    public record SelectedRows(Class<? extends Data> table) implements Element {
+    public record SelectedRows(Select select) implements Element {
         public SelectedRows {
-            requireNonNull(table, "table");
+            requireNonNull(select, "select");
         }
     }
 

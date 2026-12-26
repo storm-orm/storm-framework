@@ -68,6 +68,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -293,14 +294,15 @@ class TemplatePreparation {
         assert !correlate || parentProcessor != null;
         var tableUse = new TableUse();
         var tableMapper = new TableMapper();
+        var queryTables = QueryTables.of(bindingContext.elements());
         var aliasMapper = new AliasMapper(
                 tableUse,
+                queryTables,
                 template.tableAliasResolver(),
                 template.tableNameResolver(),
                 template.schemaResolver(),
                 correlate ? parentProcessor.aliasMapper() : null
         );
-        var queryTables = QueryTables.of(bindingContext.elements());
         var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
@@ -926,7 +928,27 @@ class TemplatePreparation {
             addJoins(table, mutableElements, effectiveFrom, queryTables, aliasMapper, tableMapper);
         } else {
             addTableAliases(mutableElements, aliasMapper);
+            // The statement has no table of its own and no joins, so nothing carries the discriminator of a subtype.
+            for (var element : mutableElements) {
+                var selected = selectedType(element);
+                var held = selected == null ? null : queryTables.heldType(selected);
+                if (held != null && isSingleTableSubtype(held)) {
+                    throw discriminatorRequired(held);
+                }
+            }
         }
+    }
+
+    /**
+     * Returns the type an element selects, or the type whose rows it counts or tests, and {@code null} for any other
+     * element.
+     */
+    private static @Nullable Class<? extends Data> selectedType(Element element) {
+        return switch (element) {
+            case Select(var type, var ignore) -> type;
+            case SelectedRows(var select) -> select.table();
+            default -> null;
+        };
     }
 
     /** Returns what the rows of a type are read from: the query of a projection, and the table of any other type. */
@@ -950,21 +972,37 @@ class TemplatePreparation {
                                                  QueryTables queryTables) throws SqlTemplateException {
         Class<? extends Data> rowType = table;
         for (var element : elements) {
-            Class<? extends Data> selected = switch (element) {
-                case Select(var type, var ignore) -> type;
-                case SelectedRows(var type) -> type;
-                default -> null;
-            };
+            var selected = selectedType(element);
             if (selected == null || selected == rowType || !queryTables.ownTableHolds(selected)) {
                 continue;
             }
             if (rowType != table) {
-                throw new SqlTemplateException("Cannot select both %1$s and %2$s: a row of %3$s is one of them. Select %3$s and dispatch on the subtype."
-                        .formatted(rowType.getSimpleName(), selected.getSimpleName(), table.getSimpleName()));
+                throw selectsBoth(rowType, selected, table);
             }
             rowType = selected;
         }
         return rowType;
+    }
+
+    /**
+     * Returns the refusal of a statement that selects two subtypes from one occurrence of the table their hierarchy
+     * shares.
+     */
+    private static SqlTemplateException selectsBoth(Class<? extends Data> first,
+                                                    Class<? extends Data> second,
+                                                    Class<? extends Data> hierarchy) {
+        return new SqlTemplateException("Cannot select both %1$s and %2$s: a row of %3$s is one of them. Select %3$s and dispatch on the subtype."
+                .formatted(first.getSimpleName(), second.getSimpleName(), hierarchy.getSimpleName()));
+    }
+
+    /**
+     * Returns the refusal of a statement that selects a subtype of a single-table hierarchy from a table it names as
+     * text. Only the WHERE clause of a statement on the hierarchy and the ON clause of a join element carry the
+     * discriminator, without which the statement would read the rows of every subtype.
+     */
+    private static SqlTemplateException discriminatorRequired(Class<? extends Data> subtype) {
+        return new SqlTemplateException("A statement that selects %1$s, a subtype of the single-table hierarchy %2$s, selects its rows by the discriminator, which the WHERE clause of a statement on %2$s or the ON clause of a join carries. Query %1$s through the query builder or its repository, or select it from %2$s with a from element and pass the condition as a where element."
+                .formatted(subtype.getSimpleName(), findSingleTableSealedParent(subtype).orElseThrow().getSimpleName()));
     }
 
     /**
@@ -1055,7 +1093,7 @@ class TemplatePreparation {
             }
         }
         List<Join> joins = new ArrayList<>();
-        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, queryTables, from.autoJoin());
+        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, queryTables);
         var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, queryTables, from.autoJoin());
         // Always ensure joins exist for referenced metamodel paths (in SELECT, WHERE, ORDER BY, ...). With auto-join the
         // whole hydrated entity graph is joined eagerly; without it only the referenced foreign keys are joined on
@@ -1065,13 +1103,9 @@ class TemplatePreparation {
                 referenced.withJoined(redirectedPaths(joinedPaths)), !from.autoJoin());
         addJoinedPathJoins(fromTable, joinedPaths, aliasMapper, tableMapper, joins);
         for (var element : mutableElements) {
-            switch (element) {
-                case Select(var selected, var ignore) ->
-                        requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper);
-                case SelectedRows(var selected) ->
-                        requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper);
-                default -> {
-                }
+            var selected = selectedType(element);
+            if (selected != null) {
+                requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper);
             }
         }
         if (!joins.isEmpty()) {
@@ -1084,18 +1118,22 @@ class TemplatePreparation {
 
     /**
      * Makes the query return the rows of a selected type. The query has to hold the type, the source of a projection, or
-     * the hierarchy of a subtype. An outer join of its table is turned into an inner join: the selected rows come from
-     * this join, so the row must exist and an outer join would produce empty results. The join of a table that a
-     * single-table hierarchy shares matches the rows of the selected subtype, whether it names the subtype, the
-     * hierarchy, or is derived from a foreign key. A join onto the table the query is rooted at is a different occurrence
-     * of that table, and the selected rows come from the root occurrence instead, so it keeps its own type.
+     * the hierarchy of a subtype. The rows come from one occurrence of the table, the one a select reads the columns of
+     * the type from, and only the join of that occurrence changes. An outer join is turned into an inner join: the row
+     * must exist, and an outer join would produce empty results. The join of a table that a single-table hierarchy
+     * shares matches the rows of the selected subtype, whether it names the subtype, the hierarchy, or is derived from a
+     * foreign key. A join of two subtypes at once matches no row, and is refused. Any other join of the table is another
+     * occurrence of it, from which nothing is selected, so it keeps its type, as a join onto the table the query is
+     * rooted at does. A table the statement names as text has no join to carry the discriminator of a subtype, so the
+     * subtype is not selected from it.
      *
      * @param fromTable the root FROM table.
      * @param selected the selected type.
-     * @param joins the joins of the statement, whose join of the selected table is replaced.
+     * @param joins the joins of the statement, in which the join the rows are read from is replaced.
      * @param queryTables the tables the statement holds.
      * @param aliasMapper the alias mapper, in which the tables of the joins are registered.
-     * @throws SqlTemplateException if the query does not hold the selected type.
+     * @throws SqlTemplateException if the query does not hold the selected type, holds it more than once, or cannot
+     *                              select its rows among those of the table it shares.
      */
     private static void requireSelectedRows(Class<? extends Data> fromTable,
                                             Class<? extends Data> selected,
@@ -1106,34 +1144,51 @@ class TemplatePreparation {
         if (held == fromTable || queryTables.ownTableHolds(held)) {
             return;
         }
-        // A subtype of a joined hierarchy has an extension table, which holds a row for each row of the subtype.
         var subtype = isSingleTableSubtype(held) ? held : null;
         var hierarchy = subtype == null ? null : queryTables.hierarchyOf(subtype);
         var table = hierarchy == null ? held : hierarchy;
         if (!aliasMapper.isRegistered(table)) {
             throw new SqlTemplateException(held == selected
-                    ? "Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds."
+                    ? "Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds. A class that is no table of the query is filled by position from a select list of its own: select(%1$s, template) or selectFrom(%2$s, %1$s, template)."
                             .formatted(selected.getSimpleName(), fromTable.getSimpleName())
                     : "Cannot select %1$s: it is a projection of %2$s, and %2$s is not part of this query rooted at %3$s. Join %2$s or select a projection of %3$s."
                             .formatted(selected.getSimpleName(), held.getSimpleName(), fromTable.getSimpleName()));
         }
-        boolean replaced = false;
+        var alias = aliasMapper.withoutUse(() -> findSelectedAlias(table, aliasMapper)).orElse("");
         for (var it = joins.listIterator(); it.hasNext(); ) {
             var join = it.next();
-            if (join.source().type() == table && (join.type().isOuter() || join.subtype() != subtype)) {
+            if (join.source().type() != table || !join.sourceAlias().equals(alias)) {
+                continue;
+            }
+            if (subtype != null && join.subtype() != null && join.subtype() != subtype) {
+                throw selectsBoth(join.subtype(), subtype, table);
+            }
+            if (join.type().isOuter() || (subtype != null && join.subtype() == null)) {
                 it.set(join.selecting(subtype));
-                replaced = true;
+                // The join decides which rows there are, so it is in use whether or not a column is read from it.
+                findSelectedAlias(table, aliasMapper);
             }
+            return;
         }
-        if (replaced) {
-            // The join decides which rows there are, so it is in use whether or not a column is read from it. The
-            // occurrence is the one a select reads its columns from, or the extension table of a joined subtype.
-            if (findJoinedSealedParent(table).isPresent()) {
-                aliasMapper.findAlias(table, null, INNER);
-            } else {
-                aliasMapper.findAlias(table, table, "");
-            }
+        if (subtype != null) {
+            throw discriminatorRequired(subtype);
         }
+    }
+
+    /**
+     * Returns the alias of the occurrence the rows of a selected table are read from: the occurrence a select reads its
+     * columns from, or the extension table of a subtype in a joined hierarchy, which holds a row for each row of the
+     * subtype.
+     *
+     * @param table the table the rows are read from.
+     * @param aliasMapper the alias mapper, in which the table is registered.
+     * @throws SqlTemplateException if the query holds the table more than once.
+     */
+    private static Optional<String> findSelectedAlias(Class<? extends Data> table, AliasMapper aliasMapper)
+            throws SqlTemplateException {
+        return findJoinedSealedParent(table).isPresent()
+                ? aliasMapper.findAlias(table, null, INNER)
+                : aliasMapper.findAlias(table, table, "");
     }
 
     /**
@@ -1775,8 +1830,7 @@ class TemplatePreparation {
     private ReferencedPaths collectReferencedTablePaths(Class<? extends Data> rootTable,
                                                         List<Element> elements,
                                                         List<Join> customJoins,
-                                                        QueryTables queryTables,
-                                                        boolean autoJoin) throws SqlTemplateException {
+                                                        QueryTables queryTables) throws SqlTemplateException {
         Set<String> paths = new HashSet<>();
         Set<Class<? extends Data>> tables = new LinkedHashSet<>();
         Set<Class<? extends Data>> hydratedTables = new LinkedHashSet<>();
@@ -1794,17 +1848,13 @@ class TemplatePreparation {
         for (Class<? extends Data> table : hydratedTables) {
             var held = queryTables.heldType(table);
             if (held == table) {
-                if (table != rootTable && !queryTables.isNamed(table)) {
-                    hydrated.addAll(queryTables.pathsTo(table));
+                if (table != rootTable) {
+                    hydrated.addAll(queryTables.selectedPathsTo(table));
                 }
             } else {
                 // The projection selects the foreign keys it holds, which can be fewer than its source selects, and
-                // can be a reference in the source. A table that is also joined explicitly is read where the root's
-                // own graph holds it, which is derived without following a reference.
-                var heldPaths = held != rootTable && queryTables.isNamed(held)
-                        ? hydratedPathsOf(rootTable, held, autoJoin)
-                        : queryTables.pathsTo(held);
-                for (String path : heldPaths) {
+                // can be a reference in the source.
+                for (String path : queryTables.selectedPathsTo(held)) {
                     if (!path.isEmpty()) {
                         paths.add(path);
                     }
@@ -1815,31 +1865,11 @@ class TemplatePreparation {
         paths.addAll(hydrated);
         for (Class<? extends Data> table : tables) {
             var held = queryTables.heldType(table);
-            if (held != rootTable && !queryTables.isNamed(held)) {
-                paths.addAll(queryTables.pathsTo(held));
+            if (held != rootTable) {
+                paths.addAll(queryTables.selectedPathsTo(held));
             }
         }
         return new ReferencedPaths(paths, hydrated);
-    }
-
-    /**
-     * Returns the paths at which the graph of the query's own table holds a type without crossing a reference: the
-     * occurrences the query joins whether or not an element names them.
-     *
-     * @param autoJoin whether the root's foreign key graph is derived in full, without which there are none.
-     */
-    private static Set<String> hydratedPathsOf(Class<? extends Data> rootTable,
-                                               Class<? extends Data> table,
-                                               boolean autoJoin) throws SqlTemplateException {
-        Set<String> paths = new HashSet<>();
-        if (autoJoin) {
-            selectedOccurrences(rootTable).forEach((path, type) -> {
-                if (type == table) {
-                    paths.add(path);
-                }
-            });
-        }
-        return paths;
     }
 
     /**
@@ -1888,7 +1918,9 @@ class TemplatePreparation {
             // A nested select materializes the table's record, so its own foreign keys are part of what is selected;
             // the other modes select columns of that table alone.
             case Select(var table, var mode) -> (mode == SelectMode.NESTED ? hydratedTables : tables).add(table);
-            case SelectedRows(var table) -> tables.add(table);
+            // A statement that counts or tests the rows of a select holds the tables the select holds.
+            case SelectedRows(var select) ->
+                    collectReferencedTablePaths(rootTable, select, paths, tables, hydratedTables, hydratedPaths);
             case DerivedSelect(var table, var keys) -> {
                 hydratedTables.add(table);
                 for (var key : keys) {

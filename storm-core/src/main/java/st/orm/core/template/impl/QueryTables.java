@@ -23,6 +23,7 @@ import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
 import static st.orm.core.template.impl.RecordReflection.isSealedEntity;
+import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 import static st.orm.core.template.impl.TemplatePreparation.toPathString;
 
 import java.util.ArrayList;
@@ -56,11 +57,14 @@ import st.orm.mapping.RecordType;
 final class QueryTables {
 
     private final @Nullable Class<? extends Data> root;
+    private final boolean autoJoin;
     private final Set<Class<? extends Data>> named;
     private final Map<Class<? extends Data>, Class<? extends Data>> heldTypes = new ConcurrentHashMap<>();
+    private final Map<Class<? extends Data>, Set<String>> selectedPaths = new ConcurrentHashMap<>();
 
-    private QueryTables(@Nullable Class<? extends Data> root, Set<Class<? extends Data>> named) {
+    private QueryTables(@Nullable Class<? extends Data> root, boolean autoJoin, Set<Class<? extends Data>> named) {
         this.root = root;
+        this.autoJoin = autoJoin;
         this.named = named;
     }
 
@@ -70,7 +74,7 @@ final class QueryTables {
      * @param root the query's own table.
      */
     static QueryTables of(Class<? extends Data> root) {
-        return new QueryTables(root, Set.of());
+        return new QueryTables(root, true, Set.of());
     }
 
     /**
@@ -80,10 +84,14 @@ final class QueryTables {
      */
     static QueryTables of(List<Element> elements) {
         Class<? extends Data> root = null;
+        boolean autoJoin = false;
         Set<Class<? extends Data>> named = new HashSet<>();
         for (Element element : elements) {
             switch (element) {
-                case From from -> root = from.source().type();
+                case From from -> {
+                    root = from.source().type();
+                    autoJoin = from.autoJoin();
+                }
                 case WrittenTable(var table, var ignore) -> root = table;
                 case Table(var table, var ignore) -> named.add(table);
                 case Join join when join.source().type() != null -> named.add(join.source().type());
@@ -91,7 +99,7 @@ final class QueryTables {
                 }
             }
         }
-        return new QueryTables(root, named);
+        return new QueryTables(root, autoJoin, named);
     }
 
     /**
@@ -150,6 +158,54 @@ final class QueryTables {
             return hierarchy;
         }
         return isNamed(hierarchy) && !isNamed(type) && pathsTo(type).isEmpty() ? hierarchy : null;
+    }
+
+    /**
+     * Returns the paths at which the query reads a type from the graph of its own table, with the empty path for the
+     * table itself, or no path for a type the query reads from the join that names it, or does not hold.
+     *
+     * <p>A type has one place in a query, whatever else the query names. The graph comes first where it holds the type
+     * without being asked, which is at a foreign key held as a record. A join that names the type comes next. A
+     * reference is followed last, as a path beyond one joins the table on demand. More than one path leaves the type
+     * ambiguous, which alias resolution reports.</p>
+     *
+     * @param table the type.
+     */
+    Set<String> selectedPathsTo(Class<? extends Data> table) throws SqlTemplateException {
+        var paths = selectedPaths.get(table);
+        if (paths == null) {
+            paths = Set.copyOf(findSelectedPathsTo(table));
+            selectedPaths.put(table, paths);
+        }
+        return paths;
+    }
+
+    private Set<String> findSelectedPathsTo(Class<? extends Data> table) throws SqlTemplateException {
+        if (table == root) {
+            return Set.of("");
+        }
+        var eager = eagerPathsTo(table);
+        if (!eager.isEmpty() || isNamed(table)) {
+            return eager;
+        }
+        return pathsTo(table);
+    }
+
+    /**
+     * Returns the paths at which the graph of the query's own table holds a type without crossing a reference: the
+     * occurrences the query joins whether or not an element names them. There are none when the graph is not derived
+     * in full.
+     */
+    private Set<String> eagerPathsTo(Class<? extends Data> table) throws SqlTemplateException {
+        Set<String> paths = new HashSet<>();
+        if (root != null && autoJoin) {
+            selectedOccurrences(root).forEach((path, type) -> {
+                if (type == table) {
+                    paths.add(path);
+                }
+            });
+        }
+        return paths;
     }
 
     /**
