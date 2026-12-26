@@ -107,7 +107,7 @@ class StormQueriesTest {
         var graph = queries.objectGraph(params.nextCityId());
         assertEquals(OWNERS_PER_CITY, graph.size());
         assertTrue(graph.stream().allMatch(owner -> owner.city().id() == 1L
-                && owner.pets().stream().map(OwnerPet::id).toList().equals(petIds(owner.id()))));
+                && owner.pets().stream().map(PetView::id).toList().equals(petIds(owner.id()))));
         assertEquals(PETS_PER_CITY, graph.stream().mapToInt(owner -> owner.pets().size()).sum());
     }
 

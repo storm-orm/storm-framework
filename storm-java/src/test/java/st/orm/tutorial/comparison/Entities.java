@@ -59,11 +59,11 @@ record OwnerWithPets(
     String address,
     String telephone,
     @FK City city,
-    List<OwnerPet> pets
+    List<PetView> pets
 ) implements Projection<Long> {}
 
 @ProjectionOf(Pet.class)
-record OwnerPet(
+record PetView(
     @PK Long id,
     String name,
     LocalDate birthDate,
