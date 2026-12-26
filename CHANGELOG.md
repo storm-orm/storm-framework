@@ -59,6 +59,7 @@ The Java API is now fully supported. It is feature complete, uses no preview fea
 - A template that holds a literal of thousands of characters no longer fails with a `StackOverflowError`.
 - A projection with `@ProjectionQuery` can be counted with a condition, checked with `existsById` and read page by page with a condition. Each failed with "No primary table specified", because the statement had lost the type its query stands for.
 - The type index lists only repository interfaces. It also listed classes that implement one, so every native image build of a Spring application warned that it could not create a proxy for a class.
+- On PostgreSQL, an `IN` list of one or two values no longer fails with "Expected 1 positional parameters, but found 2 instead" because of a list the same condition had before. It failed when the values of one of the two lists were all `NULL` or of different types, while those of the other had one type.
 
 ## [1.16.1] - 2026-12-17
 

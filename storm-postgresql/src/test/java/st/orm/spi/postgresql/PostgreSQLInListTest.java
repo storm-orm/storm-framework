@@ -209,6 +209,14 @@ public class PostgreSQLInListTest {
     }
 
     @Test
+    void aListOfNothingButNullMatchesNoRowWhateverRanBeforeIt() {
+        var sql = new AtomicReference<Sql>();
+        assertEquals(new TreeSet<>(List.of(1, 2)), select(orm, ID, IN, List.of(1, 2), sql));
+        assertEquals(new TreeSet<>(), select(orm, ID, IN, Arrays.asList(null, null), sql));
+        assertTrue(sql.get().statement().contains("WHERE i.id IN (?, ?)"), sql.get().statement());
+    }
+
+    @Test
     void aListHoldingNullBindsAsAnArrayAndMatchesTheRest() {
         var sql = new AtomicReference<Sql>();
         assertEquals(new TreeSet<>(List.of(1, 3)), select(orm, ID, IN, Arrays.asList(1, null, 3), sql));
