@@ -370,7 +370,7 @@ data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetV
 @ProjectionOf(Pet::class)
 data class PetView(@PK val id: Int, val name: String) : Projection<Int>
 
-val owners = orm.projection(OwnerView::class).findAll()
+val owners = orm.entity(Owner::class).select(OwnerView::class).resultList
 ```
 
 Without child collections on entities there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.

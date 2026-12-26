@@ -455,7 +455,7 @@ data class UserWithOrders(@PK val id: Int, val name: String, val orders: List<Or
 @ProjectionOf(Order::class)
 data class OrderView(@PK val id: Int, val status: String) : Projection<Int>
 
-val users = orm.projection(UserWithOrders::class).findAll()
+val users = orm.entity(User::class).select(UserWithOrders::class).resultList
 ```
 
 See [Projection with Lists](projections.md#projection-with-lists), and [One View per Entity](projections.md#one-view-per-entity) for keeping the number of classes small.

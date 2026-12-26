@@ -130,13 +130,13 @@ const CODE_STORM_OWNERS_WITH_PETS = [
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
   K('data class '), T('PetView'), P('('), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   C('// Every owner, with the pets or with an empty list\n'),
-  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
+  K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(').'), F('select'), P('('), T('OwnerView'), P('::'), K('class'), P(').resultList'),
 ].join('');
 
 const SQL_STORM_OWNERS_WITH_PETS = [
   QC('-- one statement for the owners, one for the pets of all of them'), '\n',
-  QK('SELECT'), ' ov.id, ov.name\n',
-  QK('FROM'), ' owner ov\n\n',
+  QK('SELECT'), ' o.id, o.name\n',
+  QK('FROM'), ' owner o\n\n',
   QK('SELECT'), ' pv.id, pv.name, pv.owner_id\n',
   QK('FROM'), ' pet pv\n',
   QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
@@ -155,13 +155,13 @@ const CODE_STORM_USERS_WITH_ROLES = [
   P('}\n\n'),
   A('@ProjectionOf'), P('('), T('UserRole'), P('::'), K('class'), P(')\n'),
   K('data class '), T('UserRoleView'), P('('), A('@FK'), P(' '), K('val '), P('role: '), T('Role'), P(') : '), T('Data'), P('\n\n'),
-  K('val '), P('users = orm.'), F('projection'), P('('), T('UserWithRoles'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
+  K('val '), P('users = orm.'), F('entity'), P('('), T('User'), P('::'), K('class'), P(').'), F('select'), P('('), T('UserWithRoles'), P('::'), K('class'), P(').resultList'),
 ].join('');
 
 const SQL_STORM_USERS_WITH_ROLES = [
   QC('-- the roles are joined into the statement that reads the list'), '\n',
-  QK('SELECT'), ' uwr.id, uwr.name\n',
-  QK('FROM'), ' "user" uwr\n\n',
+  QK('SELECT'), ' u.id, u.name\n',
+  QK('FROM'), ' "user" u\n\n',
   QK('SELECT'), ' urv.role_id, r.name, urv.user_id\n',
   QK('FROM'), ' user_role urv\n',
   QK('INNER JOIN'), ' role r ', QK('ON'), ' urv.role_id = r.id\n',

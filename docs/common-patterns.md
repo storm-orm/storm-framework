@@ -83,8 +83,11 @@ data class LineItemView(
     val unitPrice: BigDecimal
 ) : Data
 
-fun findOrder(orderId: Long): OrderView? =
-    orm.projection(OrderView::class).findById(orderId)
+interface OrderRepository : EntityRepository<Order, Long> {
+
+    fun findViewById(orderId: Long): OrderView? =
+        select(OrderView::class).where(orderId).optionalResult
+}
 ```
 
 </TabItem>
@@ -105,8 +108,11 @@ public record LineItemView(
     BigDecimal unitPrice
 ) implements Data {}
 
-public Optional<OrderView> findOrder(long orderId) {
-    return orm.projection(OrderView.class).findById(orderId);
+public interface OrderRepository extends EntityRepository<Order, Long> {
+
+    default Optional<OrderView> findViewById(long orderId) {
+        return select(OrderView.class).where(orderId).getOptionalResult();
+    }
 }
 ```
 

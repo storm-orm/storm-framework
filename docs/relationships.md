@@ -194,7 +194,7 @@ data class UserView(
     val name: String
 ) : Projection<Int>
 
-val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
+val cities: List<CityWithUsers> = orm.entity(City::class).select(CityWithUsers::class).resultList
 ```
 
 </TabItem>
@@ -210,7 +210,7 @@ record CityWithUsers(@PK Integer id,
 @ProjectionOf(User.class)
 record UserView(@PK Integer id, String name) implements Projection<Integer> {}
 
-List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
+List<CityWithUsers> cities = orm.entity(City.class).select(CityWithUsers.class).getResultList();
 ```
 
 </TabItem>
@@ -367,7 +367,7 @@ data class UserWithRoles(
 @ProjectionOf(UserRole::class)
 data class UserRoleView(@FK val role: Role) : Data
 
-val users: List<UserWithRoles> = orm.projection(UserWithRoles::class).findAll()
+val users: List<UserWithRoles> = orm.entity(User::class).select(UserWithRoles::class).resultList
 ```
 
 </TabItem>
@@ -387,7 +387,7 @@ record UserWithRoles(@PK Integer id,
 @ProjectionOf(UserRole.class)
 record UserRoleView(@FK Role role) implements Data {}
 
-List<UserWithRoles> users = orm.projection(UserWithRoles.class).findAll();
+List<UserWithRoles> users = orm.entity(User.class).select(UserWithRoles.class).getResultList();
 ```
 
 </TabItem>

@@ -58,13 +58,13 @@ const CODE_ROWS = [
   C('// The diet is read as it is on Pet, from the JSON column\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
   K('data class '), T('PetView'), P('('), K('val '), P('name: '), T('String'), P(', '), K('val '), P('diet: '), T('Diet'), P(') : '), T('Data'), P('\n\n'),
-  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
+  K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(').'), F('select'), P('('), T('OwnerView'), P('::'), K('class'), P(').resultList'),
 ].join('');
 
 const SQL_ROWS = [
   QC('-- one statement for the owners, one for the pets of all of them'), '\n',
-  QK('SELECT'), ' ov.id, ov.first_name\n',
-  QK('FROM'), ' owner ov\n\n',
+  QK('SELECT'), ' o.id, o.first_name\n',
+  QK('FROM'), ' owner o\n\n',
   QK('SELECT'), ' pv.name, pv.diet, pv.owner_id\n',
   QK('FROM'), ' pet pv\n',
   QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',

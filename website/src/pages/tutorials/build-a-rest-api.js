@@ -128,8 +128,8 @@ function buildBody(version) {
     K('data class ') + T('BookmarkView') + P('(') + A('@PK') + P(' ') + K('val ') + P('id: ') + T('Int') + P(', ') + K('val ') + P('title: ') + T('String') + P(', ') + K('val ') + P('url: ') + T('String') + P(') : ') + T('Projection') + P('<') + T('Int') + P('>');
   const foldersSql =
     QC('-- one statement for the folders, one for the bookmarks of all of them\n') +
-    QK('SELECT') + ' fv.id, fv.name\n' +
-    QK('FROM') + ' folder fv\n\n' +
+    QK('SELECT') + ' f.id, f.name\n' +
+    QK('FROM') + ' folder f\n\n' +
     QK('SELECT') + ' bv.id, bv.title, bv.url, bv.folder_id\n' +
     QK('FROM') + ' bookmark bv\n' +
     QK('WHERE') + ' bv.folder_id ' + QK('IN') + ' (' + QQ('?') + ', ' + QQ('?') + ')\n' +
@@ -165,7 +165,7 @@ function buildBody(version) {
     P('        call.') + F('respond') + P('(bookmark ?: ') + T('HttpStatusCode') + P('.NotFound)\n') +
     P('    }\n\n') +
     P('    ') + F('get') + P('(') + S('"/folders"') + P(') {\n') +
-    P('        call.') + F('respond') + P('(') + F('projection') + P('(') + T('FolderView') + P('::') + K('class') + P(').') + F('findAll') + P('())\n') +
+    P('        call.') + F('respond') + P('(') + F('repository') + P('<') + T('FolderRepository') + P('>().') + F('select') + P('(') + T('FolderView') + P('::') + K('class') + P(').resultList)\n') +
     P('    }\n\n') +
     P('    ') + F('post') + P('(') + S('"/bookmarks"') + P(') {\n') +
     P('        ') + K('val ') + P('body = call.') + F('receive') + P('<') + T('NewBookmark') + P('>()\n') +

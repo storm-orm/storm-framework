@@ -26,7 +26,7 @@ class OwnerAddressView {
 const TITLE = 'Projections: Your Data in the Shape a Read Needs';
 const DESC =
   'A Storm projection is a read-only type over an entity, a database view or a ' +
-  'SQL query, with its own repository, typed predicates and lists of children. In JPA the ' +
+  'SQL query, with typed predicates and lists of children. In JPA the ' +
   'same job falls to Hibernate annotations on entities and Spring Data projections.';
 
 const CODE_JPA_IMMUTABLE = [
@@ -63,19 +63,21 @@ const CODE_STORM_VIEW = [
 ].join('');
 
 const CODE_STORM_QUERY = [
-  K('val '), P('ownerSummaries = orm.'), F('projection'), P('('), T('OwnerSummary'), P('::'), K('class'), P(')\n\n'),
-  K('val '), P('all = ownerSummaries.'), F('findAll'), P('()\n'),
-  K('val '), P('smiths = ownerSummaries.'), F('findAll'), P('('), T('OwnerSummary_'), P('.lastName '), K('eq'), P(' '), S('"Smith"'), P(')'),
+  K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(')\n\n'),
+  K('val '), P('all = owners.'), F('select'), P('('), T('OwnerSummary'), P('::'), K('class'), P(').resultList\n'),
+  K('val '), P('smiths = owners.'), F('select'), P('('), T('OwnerSummary'), P('::'), K('class'), P(')\n'),
+  P('    .'), F('where'), P('('), T('Owner_'), P('.lastName '), K('eq'), P(' '), S('"Smith"'), P(')\n'),
+  P('    .resultList'),
 ].join('');
 
 const SQL_STORM_QUERY = [
-  QC('-- findAll(): the projection\'s columns only'), '\n',
-  QK('SELECT'), ' os.id, os.first_name, os.last_name\n',
-  QK('FROM'), ' owner os\n\n',
-  QC('-- findAll(OwnerSummary_.lastName eq "Smith")'), '\n',
-  QK('SELECT'), ' os.id, os.first_name, os.last_name\n',
-  QK('FROM'), ' owner os\n',
-  QK('WHERE'), ' os.last_name = ', QQ('?'),
+  QC('-- all: the projection\'s columns only'), '\n',
+  QK('SELECT'), ' o.id, o.first_name, o.last_name\n',
+  QK('FROM'), ' owner o\n\n',
+  QC('-- smiths'), '\n',
+  QK('SELECT'), ' o.id, o.first_name, o.last_name\n',
+  QK('FROM'), ' owner o\n',
+  QK('WHERE'), ' o.last_name = ', QQ('?'),
 ].join('');
 
 const CODE_STORM_NESTED = [
@@ -85,17 +87,18 @@ const CODE_STORM_NESTED = [
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), A('@FK'), P(' '), K('val '), P('owner: '), T('OwnerSummary'), P(',   '), C('// a projection inside a projection\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
-  C('// The predicate follows the path into the nested projection\n'),
-  K('val '), P('smithsPets = orm.'), F('projection'), P('('), T('PetWithOwner'), P('::'), K('class'), P(')\n'),
-  P('    .'), F('findAll'), P('('), T('PetWithOwner_'), P('.owner.lastName '), K('eq'), P(' '), S('"Smith"'), P(')'),
+  C('// The predicate follows the path of the entity\n'),
+  K('val '), P('smithsPets = orm.'), F('entity'), P('('), T('Pet'), P('::'), K('class'), P(').'), F('select'), P('('), T('PetWithOwner'), P('::'), K('class'), P(')\n'),
+  P('    .'), F('where'), P('('), T('Pet_'), P('.owner.lastName '), K('eq'), P(' '), S('"Smith"'), P(')\n'),
+  P('    .resultList'),
 ].join('');
 
 const SQL_STORM_NESTED = [
   QC('-- the nested projection is joined into the same statement'), '\n',
-  QK('SELECT'), ' pwo.id, pwo.name, pwo.owner_id, os.first_name, os.last_name\n',
-  QK('FROM'), ' pet pwo\n',
-  QK('INNER JOIN'), ' owner os ', QK('ON'), ' pwo.owner_id = os.id\n',
-  QK('WHERE'), ' os.last_name = ', QQ('?'),
+  QK('SELECT'), ' p.id, p.name, p.owner_id, o.first_name, o.last_name\n',
+  QK('FROM'), ' pet p\n',
+  QK('INNER JOIN'), ' owner o ', QK('ON'), ' p.owner_id = o.id\n',
+  QK('WHERE'), ' o.last_name = ', QQ('?'),
 ].join('');
 
 const CODE_STORM_LIST = [
@@ -107,13 +110,13 @@ const CODE_STORM_LIST = [
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
   K('data class '), T('PetView'), P('('), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
-  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
+  K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(').'), F('select'), P('('), T('OwnerView'), P('::'), K('class'), P(').resultList'),
 ].join('');
 
 const SQL_STORM_LIST = [
   QC('-- one statement for the owners, one for the pets of all of them'), '\n',
-  QK('SELECT'), ' ov.id, ov.last_name\n',
-  QK('FROM'), ' owner ov\n\n',
+  QK('SELECT'), ' o.id, o.last_name\n',
+  QK('FROM'), ' owner o\n\n',
   QK('SELECT'), ' pv.id, pv.name, pv.owner_id\n',
   QK('FROM'), ' pet pv\n',
   QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
@@ -151,7 +154,7 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Projections</div>
   <h1>Projections: your data in <span class="grad">the shape a read needs</span></h1>
-  <p class="dek">A Storm projection is a read-only type over an entity, a database view or a SQL query. It has a repository without write methods, takes typed predicates, and holds related records and lists of children.</p>
+  <p class="dek">A Storm projection is a read-only type over an entity, a database view or a SQL query. It has no write methods, takes typed predicates, and holds related records and lists of children.</p>
   <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
@@ -169,10 +172,10 @@ ${navHtml('tutorials')}
     java: {file: 'OwnerSummary.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'subset')}})}
   <p><code>@ProjectionOf</code> names the entity, and the mapping stays there. The table, the column names, the converters and the type of the key come from <code>Owner</code>, so a renamed column is changed in one place. A component that <code>Owner</code> does not have is a compile error.</p>
   <p>A projection is still a second type for the same table. Start with the entity, and add a projection where a read needs another shape, or where the width of the entity shows in the slow statement log or the performance log.</p>
-  <p>A projection's repository has the read API: <code>findAll</code>, <code>findById</code>, counting, pages, slices, scrolling and the query builder. It has no <code>insert</code>, <code>update</code> or <code>remove</code>, so a write does not compile:</p>
+  <p>Select the projection in the repository of the entity. One repository serves every shape of an owner, and the query takes the paths of the entity, also for a column that the projection leaves out:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_QUERY, sql: SQL_STORM_QUERY,
     java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'query')}})}
-  <p>The results are immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span>, not proxies, and <code>OwnerSummary_.lastName</code> is a path in the generated metamodel.</p>
+  <p>The results are immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span>, not proxies, and <code>Owner_.lastName</code> is a path in the generated metamodel.</p>
 
   <h2><span class="hno">04</span>Relationships and lists</h2>
   <p>Each projection chooses how it reads a foreign key: as the whole entity, as a narrower projection, or as a <code>Ref</code> that holds the key alone. Here a pet brings the three columns of <code>OwnerSummary</code>. Storm joins them into the same statement, and a predicate follows the path:</p>
@@ -189,7 +192,7 @@ ${navHtml('tutorials')}
   <p>A projection without <code>@ProjectionOf</code> maps a database view by its name:</p>
   ${editor({file: 'OwnerAddressView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_VIEW,
     java: {file: 'OwnerAddressView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'view')}})}
-  <p><code>@ProjectionQuery</code> backs a projection with SQL of its own. Storm reads that SQL as a derived table, so a typed predicate applies to its columns, the aggregate included:</p>
+  <p><code>@ProjectionQuery</code> backs a projection with SQL of its own. Storm reads that SQL as a derived table, so a typed predicate applies to its columns, the aggregate included. A projection like these has no entity, so it has a repository of its own. That one has the read API of an entity's repository and no <code>insert</code>, <code>update</code> or <code>remove</code>, so a write does not compile:</p>
   ${editor({file: 'OwnerWithPetCount.kt', tag: 'Kotlin · Storm', code: CODE_STORM_PQ, sql: SQL_STORM_PQ,
     java: {file: 'OwnerWithPetCount.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'projection-query') + '\n\n' + javaSnippet(JAVA, 'projection-query-use')}})}
   <div class="note">For a computed result that serves one query, a plain <span class="only-kotlin">data class</span><span class="only-java">record</span> is enough: see <a href="/tutorials/query-results">Typed query results</a> for mapping by position, and <a href="/tutorials/sql-templates">SQL templates</a> for shapes inside full SQL.</div>
@@ -199,7 +202,7 @@ ${navHtml('tutorials')}
     <tr><th></th><th>JPA with Hibernate</th><th>Storm</th></tr>
     <tr><td>Read-only type</td><td>An entity with Hibernate's <code>@Immutable</code></td><td><code>Projection</code>: its repository has no write methods</td></tr>
     <tr><td>Database view</td><td>An entity mapped over the view</td><td>A projection named after the view</td></tr>
-    <tr><td>Subset of a table</td><td>An interface or class projection per repository method</td><td>A projection with <code>@ProjectionOf</code> and its own repository</td></tr>
+    <tr><td>Subset of a table</td><td>An interface or class projection per repository method</td><td>A projection with <code>@ProjectionOf</code>, selected in the repository of the entity</td></tr>
     <tr><td>A row with its children</td><td>The entity with its collection, or a DTO filled in code</td><td>A projection with a <code>List</code></td></tr>
     <tr><td>A type backed by SQL</td><td>Hibernate's <code>@Subselect</code></td><td><code>@ProjectionQuery</code>, filtered as a derived table</td></tr>
     <tr><td>Instances</td><td>Managed entities, or projection proxies</td><td>Immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span></td></tr>

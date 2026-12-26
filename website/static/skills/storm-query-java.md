@@ -56,17 +56,20 @@ record OwnerView(@PK Integer id, String lastName, List<PetView> pets) implements
 @ProjectionOf(Pet.class)
 record PetView(@PK Integer id, String name) implements Projection<Integer> {}
 
-Page<OwnerView> owners = orm.projection(OwnerView.class).page(Pageable.ofSize(20).sortBy(OwnerView_.lastName));
+// In the repository of Owner
+default Page<OwnerView> pageView() {
+    return select(OwnerView.class).page(Pageable.ofSize(20).sortBy(Owner_.lastName));
+}
 ```
 - Reuse the view the parent already has. There is at most one per entity, `OwnerView` for `Owner`, declared next to the entity, and views are built from each other. A long list, or one that few reads need, goes in a variation named after it, `CityWithOwners`. See **One Entity per Table, One View for Its Lists** in the Storm rules before adding a class.
 - `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
 - The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
 - The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `record UserRoleView(@FK Role role) implements Data {}`.
 - An element is a projection or an entity. Prefer a projection with `@ProjectionOf` that leaves out the parent: an entity that holds its parent inline reads and serializes it again for every child. Use the entity when the children are changed and written back, or when it holds the parent as a `Ref`. Entities do not declare lists themselves. The component is a `List`, not a `Set`, `Map` or array.
-- A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `select` or `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
+- A type with `@ProjectionOf` implements `Projection<ID>`. One that no `Ref` refers to and no `ProjectionRepository` reads, such as the element of a list, can implement `Data` and leave out a `@PK` that nothing uses.
 - A list is complete and ordered by the primary key of its elements. Sort or filter it with a method of the record. For the first few of many children, or a condition that changes per call, query the children. For a few per parent over many parents, make a `Projection` with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the source of the elements.
 - `getResultStream()` is refused; use `getResultList()`, `page`, `slice` or `windows`.
-- A list has no metamodel path. Filter parents by their children with a semi-join: `.semiJoin(Pet.class).on(OwnerView.class)` and conditions on `Pet_`.
+- A list has no metamodel path. Filter parents by their children with a semi-join: `select(OwnerView.class).semiJoin(Pet.class).on(Owner.class)` and conditions on `Pet_`.
 - A query can filter and sort by columns the projection leaves out: `owners.select(OwnerView.class).where(Owner_.telephone, IS_NOT_NULL)` in the repository of the entity takes every path of the entity. Do not add a component for a column that only a condition needs.
 - Each list is read by one statement for all parents. `@Joined List<PetView> pets` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
 

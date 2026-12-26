@@ -92,24 +92,27 @@ class Projections {
 
     void query(ORMTemplate orm) {
         // snippet: query
-        var ownerSummaries = orm.projection(OwnerSummary.class);
+        var owners = orm.entity(Owner.class);
 
-        var all = ownerSummaries.findAll();
-        var smiths = ownerSummaries.findAll(where(OwnerSummary_.lastName, EQUALS, "Smith"));
+        var all = owners.select(OwnerSummary.class).getResultList();
+        var smiths = owners.select(OwnerSummary.class)
+            .where(Owner_.lastName, EQUALS, "Smith")
+            .getResultList();
         // end
     }
 
     void nested(ORMTemplate orm) {
         // snippet: nested-query
-        // The predicate follows the path into the nested projection
-        var smithsPets = orm.projection(PetWithOwner.class)
-            .findAll(where(PetWithOwner_.owner.lastName, EQUALS, "Smith"));
+        // The predicate follows the path of the entity
+        var smithsPets = orm.entity(Pet.class).select(PetWithOwner.class)
+            .where(Pet_.owner.lastName, EQUALS, "Smith")
+            .getResultList();
         // end
     }
 
     void list(ORMTemplate orm) {
         // snippet: list-use
-        var owners = orm.projection(OwnerView.class).findAll();
+        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
         // end
     }
 

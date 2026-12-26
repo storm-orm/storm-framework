@@ -50,7 +50,7 @@ record Pet(@PK Integer id,
 </TabItem>
 </Tabs>
 
-A screen shows the owners with the names of their pets. Declare that shape, and read it:
+A screen shows the owners with the names of their pets. Declare that shape, and select it in the repository of the entity:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -70,7 +70,7 @@ data class PetView(
     val name: String
 ) : Projection<Int>
 
-val owners: List<OwnerView> = orm.projection(OwnerView::class).findAll()
+val owners: List<OwnerView> = orm.entity(Owner::class).select(OwnerView::class).resultList
 ```
 
 </TabItem>
@@ -87,7 +87,7 @@ record OwnerView(@PK Integer id,
 @ProjectionOf(Pet.class)
 record PetView(@PK Integer id, String name) implements Projection<Integer> {}
 
-List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
+List<OwnerView> owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
 ```
 
 </TabItem>
@@ -96,8 +96,8 @@ List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
 `@ProjectionOf` names the entity, and the mapping stays there. The projections name no table, no column and no join: the foreign key that connects the two is the one `Pet` declares. Storm reads the owners, and then the pets of all of them:
 
 ```sql
-SELECT ov.id, ov.first_name, ov.last_name
-FROM owner ov
+SELECT o.id, o.first_name, o.last_name
+FROM owner o
 
 SELECT pv.id, pv.name, pv.owner_id
 FROM pet pv
@@ -236,9 +236,9 @@ record PetWithOwner(@PK Integer id,
 Storm joins the owner into the same statement and reads the columns of `OwnerSummary`:
 
 ```sql
-SELECT pwo.id, pwo.name, pwo.owner_id, os.first_name, os.last_name, os.telephone
-FROM pet pwo
-INNER JOIN owner os ON pwo.owner_id = os.id
+SELECT p.id, p.name, p.owner_id, o.first_name, o.last_name, o.telephone
+FROM pet p
+INNER JOIN owner o ON p.owner_id = o.id
 ```
 
 Where the entity allows a pet without an owner, the projection does as well: `@FK val owner: OwnerSummary?` in Kotlin, `@Nullable @FK OwnerSummary owner` in Java. Requiring the owner there is an error, because it would silently leave out the pets that have none. To read only the pets with an owner, state it as a condition:
@@ -247,24 +247,26 @@ Where the entity allows a pet without an owner, the projection does as well: `@F
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val pets = orm.projection(PetWithOwner::class).findAll(PetWithOwner_.owner.isNotNull())
+val pets = orm.entity(Pet::class).select(PetWithOwner::class)
+    .where(Pet_.owner.isNotNull())
+    .resultList
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-List<PetWithOwner> pets = orm.projection(PetWithOwner.class).select()
-    .where(PetWithOwner_.owner, IS_NOT_NULL)
+List<PetWithOwner> pets = orm.entity(Pet.class).select(PetWithOwner.class)
+    .where(Pet_.owner, IS_NOT_NULL)
     .getResultList();
 ```
 
 </TabItem>
 </Tabs>
 
-### Without a Repository
+### Without a Key
 
-A projection implements `Projection<ID>` when you read it through a repository or by its key. One that you only select, or that is only the element of a list, implements [`Data`](sql-templates.md#data-interface) instead. It has no repository of its own, and leaves the primary key out if nothing uses it:
+`Projection<ID>` names the type of the key, for a row that a [`Ref`](#working-with-refs) refers to or a [`ProjectionRepository`](#projectionrepository) finds. A projection that needs neither can implement [`Data`](sql-templates.md#data-interface) instead, and leaves the primary key out if nothing uses it. That suits the element of a list, or a few columns for one query:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -273,7 +275,7 @@ A projection implements `Projection<ID>` when you read it through a repository o
 @ProjectionOf(Owner::class)
 data class OwnerName(val firstName: String, val lastName: String) : Data
 
-val names: List<OwnerName> = orm.selectFrom(OwnerName::class).resultList
+val names: List<OwnerName> = orm.entity(Owner::class).select(OwnerName::class).resultList
 ```
 
 </TabItem>
@@ -283,7 +285,7 @@ val names: List<OwnerName> = orm.selectFrom(OwnerName::class).resultList
 @ProjectionOf(Owner.class)
 record OwnerName(String firstName, String lastName) implements Data {}
 
-List<OwnerName> names = orm.selectFrom(OwnerName.class).getResultList();
+List<OwnerName> names = orm.entity(Owner.class).select(OwnerName.class).getResultList();
 ```
 
 </TabItem>
@@ -321,8 +323,8 @@ data class VisitView(
     val visitDate: LocalDate
 ) : Projection<Int>
 
-val owners: Page<OwnerView> = orm.projection(OwnerView::class)
-    .page(Pageable.ofSize(20).sortBy(OwnerView_.lastName))
+val owners: Page<OwnerView> = orm.entity(Owner::class).select(OwnerView::class)
+    .page(Pageable.ofSize(20).sortBy(Owner_.lastName))
 ```
 
 </TabItem>
@@ -346,8 +348,8 @@ record PetView(@PK Integer id,
 @ProjectionOf(Visit.class)
 record VisitView(@PK Integer id, LocalDate visitDate) implements Projection<Integer> {}
 
-Page<OwnerView> owners = orm.projection(OwnerView.class)
-    .page(Pageable.ofSize(20).sortBy(OwnerView_.lastName));
+Page<OwnerView> owners = orm.entity(Owner.class).select(OwnerView.class)
+    .page(Pageable.ofSize(20).sortBy(Owner_.lastName));
 ```
 
 </TabItem>
@@ -610,7 +612,7 @@ record OwnerView(@PK Integer id,
 
 **Which lists.** Each list decides for itself, on every level. One list of a projection can be `@Joined`, because two would multiply each other's rows. The compiler reports a second one.
 
-**Queries that cannot join.** Some queries read a joined list by a statement of its own, with the same result: a query that uses `distinct()` or `groupBy()`, joins a table explicitly, locks its rows, carries a hint, fetches a `Ref`, orders its rows by an expression instead of a column, or is written as a SQL template.
+**Queries that cannot join.** Some queries read a joined list by a statement of its own, with the same result: a query that starts at another table, uses `distinct()` or `groupBy()`, joins a table explicitly, locks its rows, carries a hint, fetches a `Ref`, orders its rows by an expression instead of a column, or is written as a SQL template.
 
 ### What a List Does Not Do
 
@@ -841,30 +843,19 @@ A service then takes one repository for its owners, and a read moves from `Owner
 
 The conditions and the order take the paths of the entity, `Owner_`, whichever shape the query returns. They reach the tables the projection leaves out as well, such as `Owner_.address.city.name`.
 
-This is not special to a repository. A query selects a projection wherever it holds the source of that projection: `orm.selectFrom(...)` does the same, and a query on `Visit` selects `PetView` as it selects `Pet`. That query returns one row per visit; see [Selecting Another Type](queries.md#selecting-another-type).
+**Choose the repository by what the query starts from, and the type by what it returns.** A query selects a projection wherever it holds the entity of that projection, so a query on `Pet` selects `OwnerView` as it selects `Owner`:
+
+| Query | Returns |
+|---|---|
+| `owners.select(OwnerView::class)` | One row per owner |
+| `pets.select(OwnerView::class)` | The owner of each pet, so an owner with two pets twice and an owner without pets not at all |
+| `owners.select(PetView::class)` | An error, before a statement is sent: an owner does not refer to its pets |
+
+A list of owners therefore belongs in the repository of the owners, also when [a pet decides which owners](queries.md#filtering-by-related-rows) are part of it. Code without a repository selects the same way with `orm.selectFrom(...)`; see [Selecting Another Type](queries.md#selecting-another-type).
 
 ### ProjectionRepository
 
-A `ProjectionRepository` is the read-only counterpart of `EntityRepository`. Get one from the ORM template for a query on the spot:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-val ownerViews = orm.projection(OwnerView::class)
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-ProjectionRepository<OwnerView, Integer> ownerViews = orm.projection(OwnerView.class);
-```
-
-</TabItem>
-</Tabs>
-
-Extend it for a projection that has no entity, which is one of a database view or of a [query](#projection-with-custom-sql), or for code that may read and not write. Spring and Ktor find and inject these interfaces as they do for an entity:
+A projection that has no entity has a repository of its own: one of a [database view](#projection-of-a-database-view) or of a [query](#projection-with-custom-sql). `ProjectionRepository` is the read-only counterpart of `EntityRepository`, and Spring and Ktor find and inject these interfaces as they do for an entity:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -891,6 +882,25 @@ interface BasketSummaryRepository extends ProjectionRepository<BasketSummary, In
 }
 
 BasketSummaryRepository basketSummaries = orm.repository(BasketSummaryRepository.class);
+```
+
+</TabItem>
+</Tabs>
+
+It also reads a projection of an entity, for code that may read the owners and not write them. The examples below use one from the ORM template:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val ownerViews = orm.projection(OwnerView::class)
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+ProjectionRepository<OwnerView, Integer> ownerViews = orm.projection(OwnerView.class);
 ```
 
 </TabItem>
@@ -1106,7 +1116,7 @@ data class PetView(
     @FK val owner: Ref<OwnerView>
 ) : Projection<Int>
 
-val pet = orm.projection(PetView::class).getById(1)
+val pet = orm.entity(Pet::class).select(PetView::class).where(1).singleResult
 
 // The key, without loading the owner
 val ownerId = pet.owner.projectionId()  // import st.orm.template.projectionId
@@ -1125,7 +1135,7 @@ record PetView(@PK Integer id,
                @FK Ref<OwnerView> owner
 ) implements Projection<Integer> {}
 
-PetView pet = orm.projection(PetView.class).getById(1);
+PetView pet = orm.entity(Pet.class).select(PetView.class).where(1).getSingleResult();
 
 // The key, without loading the owner
 Integer ownerId = Ref.projectionId(pet.owner());

@@ -100,13 +100,13 @@ class MappedCollections {
     void ownersWithPets(ORMTemplate orm) {
         // snippet: owners-with-pets-use
         // Every owner, with the pets or with an empty list
-        var owners = orm.projection(OwnerView.class).findAll();
+        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
         // end
     }
 
     void usersWithRoles(ORMTemplate orm) {
         // snippet: users-with-roles-use
-        var users = orm.projection(UserWithRoles.class).findAll();
+        var users = orm.entity(User.class).select(UserWithRoles.class).getResultList();
         // end
     }
 

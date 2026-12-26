@@ -67,7 +67,7 @@ class JsonColumns {
 
     void rows(ORMTemplate orm) {
         // snippet: rows-use
-        var owners = orm.projection(OwnerView.class).findAll();
+        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
         // end
     }
 }
