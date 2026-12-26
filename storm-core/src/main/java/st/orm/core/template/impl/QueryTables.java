@@ -41,6 +41,7 @@ import st.orm.SqlTemplateException;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Table;
+import st.orm.core.template.impl.Elements.WrittenTable;
 import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
 
@@ -83,6 +84,7 @@ final class QueryTables {
         for (Element element : elements) {
             switch (element) {
                 case From from -> root = from.source().type();
+                case WrittenTable(var table, var ignore) -> root = table;
                 case Table(var table, var ignore) -> named.add(table);
                 case Join join when join.source().type() != null -> named.add(join.source().type());
                 default -> {

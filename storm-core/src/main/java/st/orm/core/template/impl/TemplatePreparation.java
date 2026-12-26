@@ -121,6 +121,7 @@ import st.orm.core.template.impl.Elements.TemplateTarget;
 import st.orm.core.template.impl.Elements.Update;
 import st.orm.core.template.impl.Elements.UpdateTarget;
 import st.orm.core.template.impl.Elements.Where;
+import st.orm.core.template.impl.Elements.WrittenTable;
 import st.orm.core.template.impl.SqlTemplateImpl.ElementNode;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 import st.orm.mapping.RecordField;
@@ -668,6 +669,10 @@ class TemplatePreparation {
             TableMapper tableMapper
     ) throws SqlTemplateException {
         var mutableElements = new ArrayList<>(elements);
+        if (postProcessWrittenTable(mutableElements, aliasMapper, tableMapper)) {
+            resolveColumns(mutableElements, queryTables);
+            return mutableElements;
+        }
         switch (sqlOperation) {
             case SELECT -> postProcessSelect(mutableElements, queryTables, aliasMapper, tableMapper);
             case UPDATE -> postProcessUpdate(mutableElements, queryTables, aliasMapper, tableMapper);
@@ -1991,7 +1996,7 @@ class TemplatePreparation {
      * navigation-only node (one that navigates beyond a {@link Ref}) is rebuilt into a resolvable metamodel for its
      * path so it can be selected or filtered. The rebuilt metamodel is query-only and cannot extract a value.
      */
-    private static <T extends Data> Metamodel<T, ?> toColumnMetamodel(Navigable<T, ?> navigable) {
+    static <T extends Data> Metamodel<T, ?> toColumnMetamodel(Navigable<T, ?> navigable) {
         return navigable instanceof Metamodel<T, ?> metamodel
                 ? metamodel
                 : Metamodel.of(navigable.root(), navigable.fieldPath());
@@ -2055,6 +2060,35 @@ class TemplatePreparation {
      */
     static String toPathString(List<RecordField> fields) {
         return fields.stream().map(RecordField::name).collect(joining("."));
+    }
+
+    /**
+     * Registers the table of a statement that names the table it writes through a {@link WrittenTable}: its alias,
+     * which the element carries from here on, and its foreign keys, which are columns of the table. The statement
+     * joins no other table.
+     *
+     * @param mutableElements the mutable element list.
+     * @param aliasMapper     alias mapper used for alias generation.
+     * @param tableMapper     table mapper used for mapping foreign keys.
+     * @return {@code true} if the statement has such an element, {@code false} otherwise.
+     * @throws SqlTemplateException if processing fails.
+     */
+    private boolean postProcessWrittenTable(
+            List<Element> mutableElements,
+            AliasMapper aliasMapper,
+            TableMapper tableMapper
+    ) throws SqlTemplateException {
+        for (ListIterator<Element> it = mutableElements.listIterator(); it.hasNext(); ) {
+            if (it.next() instanceof WrittenTable(var table, var ignore)) {
+                validateDataType(table);
+                String alias = aliasMapper.generateAlias(table, "", template.dialect());
+                it.set(new WrittenTable(table, alias));
+                applySubtypeDiscriminator(table, mutableElements);
+                mapForeignKeys(tableMapper, alias, table, table, "");
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

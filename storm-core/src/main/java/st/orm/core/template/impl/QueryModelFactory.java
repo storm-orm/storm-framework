@@ -33,6 +33,7 @@ import st.orm.core.template.impl.Elements.Select;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TemplateSource;
 import st.orm.core.template.impl.Elements.Update;
+import st.orm.core.template.impl.Elements.WrittenTable;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 
 /**
@@ -130,6 +131,7 @@ final class QueryModelFactory {
                 .map(element -> switch(element) {
                     case Insert it -> new PrimaryTable(it.table(), "");
                     case Update it -> new PrimaryTable(it.table(), it.alias());
+                    case WrittenTable it -> new PrimaryTable(it.table(), it.alias());
                     case Delete it -> new PrimaryTable(it.table(), "");
                     default -> null;
                 })

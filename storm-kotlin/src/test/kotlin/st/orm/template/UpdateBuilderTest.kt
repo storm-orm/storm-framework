@@ -98,6 +98,18 @@ internal open class UpdateBuilderTest(
     }
 
     @Test
+    fun `a template that names the table is tested on the row`() {
+        val capture = SqlCapture()
+        capture.execute {
+            orm.entity(Pet::class).update {
+                set(petName, "Renamed")
+                where { "${t(Pet::class)}.name = ${t("Leo")}" }
+            }.executeUpdate() shouldBe 1
+        }
+        capture.statements().single().statement().replace(Regex("\\s+"), " ") shouldBe "UPDATE pet p SET name = ? WHERE p.name = ?"
+    }
+
+    @Test
     fun `block DSL sets the rows a semi-join selects`() {
         val owners = orm.entity(Owner::class)
         owners.update {
