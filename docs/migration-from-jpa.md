@@ -17,6 +17,7 @@ This guide helps you transition from JPA/Hibernate to Storm. The two frameworks 
 | EntityManager | ORMTemplate |
 | `@ManyToOne` | `@FK` annotation |
 | `@OneToMany` | Query on the `@FK`, or a projection with a list |
+| DTO and interface projections | A [projection of the entity](projections.md#projection-of-an-entity) with `@ProjectionOf` |
 | Cascade types on mappings | Write sets per call site |
 
 ## Entity Migration

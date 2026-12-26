@@ -63,6 +63,7 @@ import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
 import st.orm.core.model.Specialty;
 import st.orm.core.model.Vet;
 import st.orm.core.model.VetSpecialty;
@@ -764,6 +765,22 @@ public class ProjectionListIntegrationTest {
                 .where(raw("\0.name = \0", PetWithOwnerRef.class, "Samantha"))
                 .getResultList();
         assertEquals(List.of(1, 14), visits.stream().map(Visit::id).sorted().toList());
+    }
+
+    /** A condition on a child selects the parent, whose list still holds every child. */
+    @Test
+    void conditionOnAChildLeavesTheListComplete() {
+        assertSelectedByAChild(OwnerView.class);
+        assertSelectedByAChild(OwnerJoined.class);
+    }
+
+    private <T extends Projection<Integer>> void assertSelectedByAChild(Class<T> type) {
+        var owners = orm.projection(type);
+        var expected = List.of(owners.getById(6));
+        assertEquals(expected, owners.select()
+                .semiJoin(Pet.class).on(type).where(Pet_.name, EQUALS, "Samantha").getResultList());
+        assertEquals(expected, owners.select()
+                .innerJoin(Pet.class).on(type).where(Pet_.name, EQUALS, "Samantha").getResultList());
     }
 
     /** A constructor that refuses its list. */

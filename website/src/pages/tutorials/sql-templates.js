@@ -82,7 +82,7 @@ const SQL_STORM_TEMPLATE = [
 
 const CODE_STORM_DATA = [
   C('// Data enables template expansion for a type without a repository\n'),
-  A('@DbTable'), P('('), S('"pet"'), P(')\n'),
+  A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
   K('data class '), T('PetWithOwner'), P('(\n'),
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), K('val '), P('birthDate: '), T('LocalDate'), P('?,\n'),
@@ -127,7 +127,7 @@ ${navHtml('tutorials')}
   <p>The compiler plugin checks the SQL you write as well. A value inside quotes is a compile error, and so is a parenthesis, quote or comment that a complete query leaves open. <a class="tlink" href="/docs/string-templates#what-the-compiler-checks">What the compiler checks</a> has the details.</p>
 
   <h2><span class="hno">05</span>One-off result shapes</h2>
-  <p>A report rarely needs an entity. A type that implements <code>Data</code> gets template expansion and the joins of its <code>@FK</code> fields, without a repository:</p>
+  <p>A report rarely needs an entity. A type that implements <code>Data</code> gets template expansion and the joins of its <code>@FK</code> fields, without a repository. With <code>@ProjectionOf</code> it takes its table and columns from an entity:</p>
   ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_DATA,
     java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'data') + '\n\n' + javaSnippet(JAVA, 'data-use')}})}
   <p>That gives three steps. A plain <span class="only-kotlin">data class</span><span class="only-java">record</span> such as <code>RankedCity</code> takes a SELECT you write in full and maps by position (see <a class="tlink" href="/tutorials/query-results">Typed query results</a>). A <code>Data</code> type adds expansion and joins. A shape that the codebase reuses, with a repository, nesting and predicates, is a <code>Projection</code> (see <a class="tlink" href="/tutorials/projections">Projections</a>).</p>

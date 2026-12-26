@@ -6,10 +6,13 @@ import static st.orm.template.Predicates.where;
 
 import java.util.List;
 import java.util.Map;
+import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
 import st.orm.Persist;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.template.ORMTemplate;
 
 record Owner(@PK Integer id, String name) implements Entity<Integer> {}
@@ -38,6 +41,32 @@ record UserRole(
 ) implements Entity<UserRolePk> {}
 // end
 
+// snippet: owners-with-pets
+// The shape of the read, as projections of the entities
+@ProjectionOf(Owner.class)
+record OwnerView(
+    @PK Integer id,
+    String name,
+    List<PetView> pets
+) implements Projection<Integer> {}
+
+@ProjectionOf(Pet.class)
+record PetView(String name) implements Data {}
+// end
+
+// snippet: users-with-roles
+// The list holds the rows of the join entity, each with its role
+@ProjectionOf(User.class)
+record UserView(
+    @PK Integer id,
+    String name,
+    List<UserRoleView> roles
+) implements Projection<Integer> {}
+
+@ProjectionOf(UserRole.class)
+record UserRoleView(@FK Role role) implements Data {}
+// end
+
 /** The Java examples of the tutorial on mapped collections. */
 class MappedCollections {
 
@@ -61,6 +90,19 @@ class MappedCollections {
         Map<Owner, List<Pet>> petsByOwner = orm.entity(Pet.class).select()
             .where(Pet_.owner, IN, owners)
             .getResultGroupedBy(Pet_.owner);
+        // end
+    }
+
+    void ownersWithPets(ORMTemplate orm) {
+        // snippet: owners-with-pets-use
+        // Every owner, with the pets or with an empty list
+        var owners = orm.projection(OwnerView.class).findAll();
+        // end
+    }
+
+    void usersWithRoles(ORMTemplate orm) {
+        // snippet: users-with-roles-use
+        var users = orm.projection(UserView.class).findAll();
         // end
     }
 

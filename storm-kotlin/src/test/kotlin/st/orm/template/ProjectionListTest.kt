@@ -129,6 +129,15 @@ internal open class ProjectionListTest(
     }
 
     @Test
+    fun `a widened query reads a column that the projection leaves out`() {
+        val lastName = Metamodel.of<Owner, String>(Owner::class.java, "lastName")
+        val owners = orm.selectFrom(OwnerWithNames::class).widen()
+            .where(lastName eq "Coleman")
+            .resultList
+        owners shouldBe listOf(OwnerWithNames(6, "Jean", listOf(PetName("Samantha"), PetName("Max"))))
+    }
+
+    @Test
     fun `a flow is refused before a statement runs`() {
         val exception = capture {
             assertThrows<PersistenceException> { runBlocking { orm.projection(OwnerItem::class).select().resultFlow.toList() } }

@@ -299,7 +299,7 @@ val books = books.findAll(Book_.store.name eq "Manning")
 | **Entities** | Immutable data classes, constructed directly | Immutable interfaces, constructed and copied via generated drafts |
 | **Foreign-key id** | `book.store.id`, always available | Declare an extra `@IdView` property per association |
 | **Simple query** | `findAll(Book_.store.name eq "...")` | `createQuery { where(...); select(table.fetchBy { ... }) }.execute()` |
-| **Result shaping** | Any data class is a result type | Object fetchers and a dedicated `.dto` language |
+| **Result shaping** | Any data class is a result type; `@ProjectionOf` shapes an entity, with nested lists | Object fetchers and a dedicated `.dto` language |
 | **N+1 Problem** | Prevented via single joined query | Prevented via batched separate queries (DataLoader-style) |
 | **State** | Stateless; no persistence context | Stateless; no persistence context |
 | **Caching** | Transaction-scoped identity cache | Multi-level cache with automatic invalidation |

@@ -4,16 +4,37 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 import static st.orm.template.Predicates.where;
 
-import st.orm.DbTable;
+import java.time.LocalDate;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import st.orm.Data;
+import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
 import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.template.ORMTemplate;
 
+record Owner(
+    @PK Integer id,
+    String firstName,
+    String lastName,
+    String address,
+    String city,
+    @Nullable String telephone
+) implements Entity<Integer> {}
+
+record Pet(
+    @PK Integer id,
+    String name,
+    LocalDate birthDate,
+    @FK Owner owner
+) implements Entity<Integer> {}
+
 // snippet: subset
-// Three columns of the owner table, read-only
-@DbTable("owner")
+// Three columns of the Owner entity, read-only
+@ProjectionOf(Owner.class)
 record OwnerSummary(
     @PK Integer id,
     String firstName,
@@ -32,12 +53,24 @@ record OwnerAddressView(
 // end
 
 // snippet: nested
-@DbTable("pet")
+@ProjectionOf(Pet.class)
 record PetView(
     @PK Integer id,
     String name,
     @FK OwnerSummary owner   // a projection inside a projection
 ) implements Projection<Integer> {}
+// end
+
+// snippet: list
+@ProjectionOf(Owner.class)
+record OwnerWithPets(
+    @PK Integer id,
+    String lastName,
+    List<PetName> pets
+) implements Projection<Integer> {}
+
+@ProjectionOf(Pet.class)
+record PetName(String name) implements Data {}
 // end
 
 // snippet: projection-query
@@ -72,6 +105,12 @@ class Projections {
         // The predicate follows the path into the nested projection
         var smithsPets = orm.projection(PetView.class)
             .findAll(where(PetView_.owner.lastName, EQUALS, "Smith"));
+        // end
+    }
+
+    void list(ORMTemplate orm) {
+        // snippet: list-use
+        var owners = orm.projection(OwnerWithPets.class).findAll();
         // end
     }
 

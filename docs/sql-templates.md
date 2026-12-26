@@ -63,7 +63,7 @@ Use `Data` for query-specific result types that do not need full repository supp
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-@DbTable("pet")
+@ProjectionOf(Pet::class)
 data class PetWithOwner(
     val name: String,
     val birthDate: LocalDate?,
@@ -82,7 +82,7 @@ val pets = orm.query { """
 <TabItem value="java" label="Java">
 
 ```java
-@DbTable("pet")
+@ProjectionOf(Pet.class)
 record PetWithOwner(
     String name,
     @Nullable LocalDate birthDate,
@@ -100,7 +100,7 @@ List<PetWithOwner> pets = orm.query(sql("""
 </TabItem>
 </Tabs>
 
-As with entities and projections, the table name derives from the class name using camelCase to snake_case conversion, so `PetWithOwner` would map to `pet_with_owner`. The `@DbTable` annotation points it at the `pet` table instead. If the table has an entity, name that with `@ProjectionOf` rather than the table with `@DbTable`: the type then takes the column names and the conversions of the entity as well. See [Projection of an Entity](projections.md#projection-of-an-entity).
+`@ProjectionOf` names the entity whose table the type reads, and the type takes the column names and the conversions of that entity. See [Projection of an Entity](projections.md#projection-of-an-entity). For a table without an entity, leave the annotation out: the table name then derives from the class name using camelCase to snake_case conversion, so `PetWithOwner` would map to `pet_with_owner`, and `@DbTable` names another table.
 
 **When to use:** Single-use queries where you want Storm's SQL generation, automatic joins via `@FK`, and type-safe column references.
 

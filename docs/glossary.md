@@ -35,7 +35,7 @@ The central entry point for all Storm database operations (`ORMTemplate`). Creat
 The row a scroll request continues from, and on which side of it. A `Scrollable` states it through `after`, `before` or `from(cursor)`, and a `Window` hands it back inside `next()` and `previous()`. Like the cursor string that carries it between requests, a position is opaque: it says whether the request continues after or before the row, and the engine reads the row it names.
 
 **Projection**
-A read-only data class or record that implements the `Projection<ID>` interface. Projections represent database views or complex query results defined via `@ProjectionQuery`. Unlike entities, projections only support read operations. See [Projections](projections.md).
+A read-only data class or record that implements the `Projection<ID>` interface. A projection is a view of an entity (`@ProjectionOf`), a database view, or a query (`@ProjectionQuery`). A projection of an entity takes its mapping from the entity and can hold lists of the rows that refer to it. Unlike entities, projections only support read operations. See [Projections](projections.md).
 
 **Ref**
 A lightweight identifier (`Ref<T>`) that carries only the record type and primary key, deferring the loading of the full record until `fetch()` is called. Using `Ref<City>` instead of `City` in a foreign key field avoids the automatic JOIN, reducing query width when the related data is not always needed. See [Refs](refs.md).

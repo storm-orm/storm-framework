@@ -59,6 +59,7 @@ See [Spring Integration: Spring Boot Starter](spring-integration.md#spring-boot-
 | `ProjectionRepository<P, ID>` | Read-only repository for projections (subset of entity columns). | [Projections](projections.md) |
 | `Entity<ID>` | Marker interface for entity data classes. Implement this on your Kotlin data classes to enable repository operations. | [Entities](entities.md) |
 | `Projection<ID>` | Marker interface for projection data classes. | [Projections](projections.md) |
+| `@ProjectionOf(Owner::class)` | Declares a projection as a view of an entity: its mapping comes from the entity, and it can hold lists of related rows. | [Projection of an Entity](projections.md#projection-of-an-entity) |
 | `DataSource.orm` | Extension property that creates an `ORMTemplate` from a `DataSource`. | [Getting Started](getting-started.md) |
 | `transaction { }` | Coroutine-aware programmatic transaction block. | [Transactions](transactions.md) |
 | `transactionBlocking { }` | Blocking variant of the programmatic transaction block. | [Transactions](transactions.md) |

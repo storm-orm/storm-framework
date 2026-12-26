@@ -190,12 +190,12 @@ Each rule has one home. Product rules go on the request type, invariants in the 
 
 ### When should I use Data vs Entity vs Projection vs plain records?
 
-Storm provides multiple data class types to match different use cases. `Entity<ID>` is the primary type for tables you read from and write to. `Projection<ID>` maps to the same table but exposes a subset of columns, useful for read-heavy queries where you do not need the full row. `Data` is a marker interface for ad-hoc query results that span multiple tables or include computed columns; Storm can still generate SQL fragments for `Data` types. Plain records (with no Storm interface) work when you write the entire SQL yourself and just need result mapping.
+Storm provides multiple data class types to match different use cases. `Entity<ID>` is the primary type for tables you read from and write to. `Projection<ID>` is a read-only view, most often of an entity: `@ProjectionOf(User::class)` reads the columns, relationships and lists of children that a screen needs, with the mapping of `User`. `Data` is a marker interface for ad-hoc query results that span multiple tables or include computed columns; Storm can still generate SQL fragments for `Data` types. Plain records (with no Storm interface) work when you write the entire SQL yourself and just need result mapping.
 
 | Use Case | Type | Example |
 |----------|------|---------|
 | Reusable types for CRUD operations | `Entity<ID>` | `User`, `Order` |
-| Reusable read-only views | `Projection<ID>` | `UserSummary`, `OrderView` |
+| Reusable read-only views, with lists of children | `Projection<ID>` | `UserSummary`, `OrderView` |
 | Single-use query with SQL template support | `Data` | Ad-hoc joins with SQL generation |
 | Single-use query with complete manual SQL | Plain record | Complex aggregations, CTEs |
 

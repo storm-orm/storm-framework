@@ -260,6 +260,7 @@ When the ref target is a [Projection](projections.md) rather than an `Entity`, t
 
 ```kotlin
 @Serializable
+@ProjectionOf(Owner::class)
 data class OwnerSummary(
     @PK val id: Int = 0,
     val firstName: String,
@@ -284,6 +285,7 @@ val json = Json { serializersModule = StormSerializers }
 <TabItem value="java" label="Java">
 
 ```java
+@ProjectionOf(Owner.class)
 record OwnerSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
 
 record PetWithProjectionOwner(@PK Integer id,

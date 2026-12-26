@@ -53,8 +53,8 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/projections">
     <div class="tt">Projections: read-only views on your data<span class="arrow">→</span></div>
-    <div class="td">A Storm projection is a read-only type over a table, a database view or a SQL query, with a repository without write methods, typed predicates and nesting. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
-    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
+    <div class="td">A Storm projection is a read-only type over an entity, a database view or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/query-results">
     <div class="tt">Typed query results without an entity<span class="arrow">→</span></div>
@@ -83,8 +83,8 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/mapped-collections">
     <div class="tt">Mapped collections vs queried associations<span class="arrow">→</span></div>
-    <div class="td">owner.pets is one property access. Storm queries the association instead: one line that loads when you call it, takes filters, paging and many owners at once, and keeps working when the join table gains columns.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
+    <div class="td">owner.pets is one property access. Storm queries the association instead: one line that loads when you call it, takes filters and paging, and keeps working when the join table gains columns. Owners with their pets are a projection with a list.</div>
+    <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/object-graphs">
     <div class="tt">Persisting object graphs: cascades vs write sets<span class="arrow">→</span></div>

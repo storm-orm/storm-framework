@@ -88,7 +88,8 @@ val cities = orm.projection(CityView::class).page(Pageable.ofSize(20).sortBy(Cit
 - A list holds projections with `@ProjectionOf`, never entities. Entities do not declare lists of other entities. The component is a `List`, not a `MutableList`, `Set` or `Map`.
 - A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
 - The elements are ordered by their primary key. `resultFlow` and `resultStream` are refused; use `resultList`, `page`, `slice` or `windows`.
-- A list has no metamodel path. Filter parents by their children with `whereExists`.
+- A list has no metamodel path. Filter parents by their children with a semi-join: `.semiJoin<User>().on<CityView>()` and conditions on `User_`.
+- A query can filter and sort by columns the projection leaves out: `orm.projection(CityView::class).select().widen().where(City_.population greater 100000)`. Do not add a component for a column that only a condition needs.
 - Each list is read by one statement for all parents. `@Joined val users: List<UserName>` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
 
 **Convenience methods** execute immediately and return results directly:

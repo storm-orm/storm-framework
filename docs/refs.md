@@ -478,6 +478,16 @@ List<Order> orders = orm.entity(Order.class).select()
 Warehouse origin = orders.getFirst().origin().getOrThrow();
 ```
 
+A read that needs a relationship in its result type, for example to serialize it, declares a [projection of the entity](projections.md#projection-with-foreign-keys). There the reference is an inline record for that read alone, and `Order` stays as it is:
+
+```java
+@ProjectionOf(Order.class)
+record OrderWithOrigin(
+        @PK Integer id,
+        @FK Warehouse origin
+) implements Projection<Integer> {}
+```
+
 Two things shape the graph:
 
 - **Width and depth behave differently.** Foreign keys side by side add a join each; levels stacked on top of each other multiply by the fan-out of the level above. Depth is what determines the shape of a read, so it is the dimension worth being deliberate about.

@@ -356,7 +356,7 @@ data class Owner(
 ) : Entity<Int>
 
 // Restricted projection (for regular users): no address or telephone.
-@DbTable("owner")
+@ProjectionOf(Owner::class)
 data class OwnerPublicView(
     @PK val id: Int,
     val firstName: String,
@@ -378,7 +378,7 @@ public record Owner(
 ) implements Entity<Integer> {}
 
 // Restricted projection (for regular users): no address or telephone.
-@DbTable("owner")
+@ProjectionOf(Owner.class)
 public record OwnerPublicView(
     @PK Integer id,
     String firstName,

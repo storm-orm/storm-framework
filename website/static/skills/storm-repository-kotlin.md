@@ -969,7 +969,7 @@ fun findSummaries(): List<UserSummary> = select(UserSummary::class)
 
 **What `select(ResultType::class)` is for:** selecting a different result type from the query.
 - It works for joined entity types (e.g., `select(City::class)` from a `User` query) and for a custom SELECT with a template string (`select(Summary::class) { template }`, where the result type is explicit).
-- It does **not** work for column subsets of the root entity: `select(UserSummary::class)` where `UserSummary` has a subset of `User` fields fails with "Cannot find alias for column." For column subsets, use a `Projection<T>` with `ProjectionRepository`.
+- It does **not** work for column subsets of the root entity: `select(UserSummary::class)` where `UserSummary` has a subset of `User` fields fails with "Cannot find alias for column." For column subsets, declare a `Projection<ID>` with `@ProjectionOf(User::class)` and read it with `orm.projection(UserSummary::class)`.
 
 **Cross-entity pitfall:** selecting a different entity type from the wrong root repository can fail with "Cannot find alias for column" when both entities have columns with the same name (e.g., `id`). Put the query on the target entity's repository instead.
 

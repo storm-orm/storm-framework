@@ -136,6 +136,7 @@ Follow these guides in order to build a solid foundation:
 7. [Repositories](repositories.md) -- the repository pattern and custom query methods
 8. [Relationships](relationships.md) -- foreign keys, entity graphs, and many-to-many
 9. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref
+10. [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
 
 ### Migrating from JPA
 

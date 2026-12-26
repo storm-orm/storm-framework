@@ -139,7 +139,7 @@ record User(@PK Integer id,
 
 ## One-to-Many
 
-Storm does not store collections on the "one" side of a relationship. Instead, query the "many" side and filter by the parent entity. This keeps entities stateless and avoids the lazy-loading pitfalls found in traditional ORMs.
+An entity holds no collection on the "one" side of a relationship, which keeps entities stateless and avoids the lazy-loading pitfalls found in traditional ORMs. Query the "many" side and filter by the parent entity, or read parents together with their children as a [projection with a list](projections.md#projection-with-lists).
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

@@ -59,6 +59,7 @@ See [Spring Integration: Spring Boot Starter](spring-integration.md#spring-boot-
 | `ProjectionRepository<P, ID>` | Read-only repository for projections (subset of entity columns). | [Projections](projections.md) |
 | `Entity<ID>` | Marker interface for entity records. Implement this on your Java records to enable repository operations. | [Entities](entities.md) |
 | `Projection<ID>` | Marker interface for projection records. | [Projections](projections.md) |
+| `@ProjectionOf(Owner.class)` | Declares a projection as a view of an entity: its mapping comes from the entity, and it can hold lists of related rows. | [Projection of an Entity](projections.md#projection-of-an-entity) |
 | `StormConfig` | Immutable configuration holder. Pass to `ORMTemplate.of()` to override defaults. | [Configuration](configuration.md) |
 
 ## Metamodel Generation
