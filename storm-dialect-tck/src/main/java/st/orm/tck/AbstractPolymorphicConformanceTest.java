@@ -1,18 +1,22 @@
 package st.orm.tck;
 
+import static java.util.stream.Collectors.toSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Polymorphic.Strategy.JOINED;
+import static st.orm.core.template.TemplateString.raw;
 
 import java.util.List;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import st.orm.DbTable;
 import st.orm.Discriminator;
 import st.orm.Entity;
+import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Polymorphic;
 import st.orm.Ref;
@@ -88,6 +92,42 @@ public abstract class AbstractPolymorphicConformanceTest {
         assertEquals(2, cats.getResultCount());
         assertEquals(1, cats.limit(1).getResultList().size());
         assertTrue(cats.exists());
+    }
+
+    /**
+     * Requires that a query joining a hierarchy reads the hierarchy's rows of the selected type, and counts them. The
+     * tables hold no key to each other, so the join matches their ids.
+     */
+    private <T extends Entity<Integer>> void assertSelectsFromJoin(Class<? extends Entity<Integer>> from,
+                                                                   Class<? extends Entity<Integer>> hierarchy,
+                                                                   Class<T> selected) {
+        var orm = ORMTemplate.of(dataSource);
+        var ids = orm.entity(from).findAll().stream().map(Entity::id).toList();
+        var expected = orm.entity(hierarchy).findAll().stream()
+                .filter(selected::isInstance)
+                .filter(row -> ids.contains(row.id()))
+                .collect(toSet());
+        assertFalse(expected.isEmpty());
+        var rows = orm.entity(from).select(selected)
+                .innerJoin(hierarchy).on(raw("\0 = \0", Metamodel.of(from, "id"), Metamodel.of(hierarchy, "id")));
+        assertEquals(expected, Set.copyOf(rows.getResultList()));
+        assertEquals(expected.size(), rows.getResultCount());
+    }
+
+    @Test
+    public void testSelectFromJoinedHierarchy() {
+        assertSelectsFromJoin(JoinedAnimal.class, Animal.class, Animal.class);
+        assertSelectsFromJoin(Animal.class, JoinedAnimal.class, JoinedAnimal.class);
+        assertSelectsFromJoin(Animal.class, NodscAnimal.class, NodscAnimal.class);
+    }
+
+    @Test
+    public void testSelectSubtypeFromJoinedHierarchy() {
+        assertSelectsFromJoin(JoinedAnimal.class, Animal.class, Cat.class);
+        assertSelectsFromJoin(Animal.class, JoinedAnimal.class, JoinedCat.class);
+        assertSelectsFromJoin(Animal.class, NodscAnimal.class, NodscDog.class);
+        // A subtype without a column of its own is read through the row in its table.
+        assertSelectsFromJoin(Animal.class, NodscAnimal.class, NodscBird.class);
     }
 
     @Test

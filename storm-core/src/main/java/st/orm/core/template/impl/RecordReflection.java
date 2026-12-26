@@ -419,6 +419,23 @@ final class RecordReflection {
     }
 
     /**
+     * Returns the subtype of a joined hierarchy whose extension table holds a foreign key, or empty when the table of
+     * the given type holds it: the key is common to the subtypes, or the type is not a joined hierarchy.
+     *
+     * @param table the type a foreign key of which {@link #getFkFields(Class)} returned.
+     * @param key the foreign key.
+     */
+    static Optional<Class<? extends Data>> findExtensionOwner(Class<?> table, RecordField key) {
+        if (!isJoinedEntity(table)) {
+            return Optional.empty();
+        }
+        return getSealedFields(table).stream()
+                .filter(field -> !field.common() && getFkFields(field.field()).anyMatch(key::equals))
+                .<Class<? extends Data>>map(SealedField::owner)
+                .findFirst();
+    }
+
+    /**
      * Returns the version field for the specified table. The version field is a record field that is
      * annotated with the {@link Version} annotation.
      *
@@ -1173,6 +1190,17 @@ final class RecordReflection {
     }
 
     /**
+     * Returns whether a field of a hierarchy is a column of an extension table: a field of a joined hierarchy that only
+     * some of its subtypes declare. The table of the hierarchy holds any other field.
+     *
+     * @param hierarchy the type whose table the query holds.
+     * @param fieldPath the path from the declaring type to the field, or empty for the table itself.
+     */
+    static boolean isExtensionField(Class<?> hierarchy, String fieldPath) {
+        return !fieldPath.isEmpty() && isJoinedEntity(hierarchy) && !isCommonField(hierarchy, fieldPath);
+    }
+
+    /**
      * Returns true if the given type uses single-table inheritance.
      */
     static boolean isSingleTableEntity(Class<?> type) {
@@ -1668,8 +1696,8 @@ final class RecordReflection {
      * @param type the type to inspect.
      * @return an Optional containing the joined sealed parent, or empty if the type is not a joined subtype.
      */
-    static Optional<Class<?>> findJoinedSealedParent(Class<?> type) {
-        return findSealedParent(type, SealedPattern.JOINED);
+    static Optional<Class<? extends Data>> findJoinedSealedParent(Class<?> type) {
+        return findSealedParent(type).filter(RecordReflection::isJoinedEntity);
     }
 
     /**
@@ -1680,28 +1708,35 @@ final class RecordReflection {
      * @return the single-table sealed parent, or empty if the type is not a single-table subtype.
      */
     static Optional<Class<? extends Data>> findSingleTableSealedParent(Class<?> type) {
-        return SINGLE_TABLE_PARENT_CACHE.get(type);
+        return findSealedParent(type).filter(RecordReflection::isSingleTableEntity);
     }
 
-    private static final ClassValue<Optional<Class<? extends Data>>> SINGLE_TABLE_PARENT_CACHE = new ClassValue<>() {
+    /**
+     * Returns the sealed entity the given type is a permitted subclass of, whose table holds the rows of the type: all
+     * of their columns in a single-table hierarchy, and the ones its subtypes share in a joined hierarchy.
+     *
+     * @param type the type to inspect.
+     * @return the sealed entity, or empty if the type is not a subtype of one.
+     */
+    static Optional<Class<? extends Data>> findSealedParent(Class<?> type) {
+        return SEALED_PARENT_CACHE.get(type);
+    }
+
+    private static final ClassValue<Optional<Class<? extends Data>>> SEALED_PARENT_CACHE = new ClassValue<>() {
         @Override
         @SuppressWarnings("unchecked")
         protected Optional<Class<? extends Data>> computeValue(Class<?> type) {
-            return findSealedParent(type, SealedPattern.SINGLE_TABLE).map(parent -> (Class<? extends Data>) parent);
-        }
-    };
-
-    private static Optional<Class<?>> findSealedParent(Class<?> type, SealedPattern pattern) {
-        if (type.isSealed() || type.isInterface()) {
+            if (type.isSealed() || type.isInterface()) {
+                return Optional.empty();
+            }
+            for (Class<?> parent : type.getInterfaces()) {
+                if (isSealedEntity(parent)) {
+                    return Optional.of((Class<? extends Data>) parent);
+                }
+            }
             return Optional.empty();
         }
-        for (Class<?> iface : type.getInterfaces()) {
-            if (detectSealedPattern(iface).filter(pattern::equals).isPresent()) {
-                return Optional.of(iface);
-            }
-        }
-        return Optional.empty();
-    }
+    };
 
     /**
      * A field of a sealed entity hierarchy: the union of the subtypes' fields holds one entry per field name, in the

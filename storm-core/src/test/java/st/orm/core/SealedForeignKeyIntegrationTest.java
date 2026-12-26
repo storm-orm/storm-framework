@@ -526,7 +526,7 @@ public class SealedForeignKeyIntegrationTest {
         var pets = capture(() -> orm().entity(Pet.class).select()
                 .innerJoin(Surgery.class).on(Pet.class)
                 .getResultList());
-        assertTrue(statement().contains("JOIN treatment") && statement().contains(".kind = ?"), statement());
+        assertTrue(statement().contains("INNER JOIN treatment s ON s.pet_id = p.id AND s.kind = 'Surgery'"), statement());
         assertEquals(List.of("Leo", "Rosy"), pets.stream().map(Pet::name).sorted().toList());
         var checkedUp = orm().entity(Pet.class).select()
                 .innerJoin(Checkup.class).on(Pet.class)

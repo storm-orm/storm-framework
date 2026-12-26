@@ -17,6 +17,7 @@ package st.orm.core.template.impl;
 
 import static java.util.List.copyOf;
 import static st.orm.core.spi.Providers.getORMConverter;
+import static st.orm.core.template.impl.RecordReflection.findSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
@@ -132,6 +133,21 @@ final class QueryTables {
      */
     boolean ownTableHolds(Class<? extends Data> type) {
         return findSingleTableSealedParent(type).filter(parent -> parent == root).isPresent();
+    }
+
+    /**
+     * Returns the sealed entity whose table a query reads the rows of a subtype from, or {@code null} for a type that
+     * is no subtype or that the query holds by itself. The query's own table comes first, and then a hierarchy the
+     * query joins, unless a join or a foreign key names the subtype.
+     *
+     * @param type the type.
+     */
+    @Nullable Class<? extends Data> hierarchyOf(Class<? extends Data> type) throws SqlTemplateException {
+        var hierarchy = findSealedParent(type).orElse(null);
+        if (hierarchy == null || hierarchy == root) {
+            return hierarchy;
+        }
+        return isNamed(hierarchy) && !isNamed(type) && pathsTo(type).isEmpty() ? hierarchy : null;
     }
 
     /**

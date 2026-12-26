@@ -66,10 +66,22 @@ public record SubtypeDiscriminator(Class<? extends Data> subtype, ColumnName col
      * parameter of the compiler. The caller binds {@link #value()} in the same position.
      */
     String predicate(String alias, TemplateCompiler compiler) {
+        return predicate(alias, compiler.dialect(), compiler.mapParameter(value));
+    }
+
+    /**
+     * Renders the condition selecting the subtype's rows with the value written out. The value is a constant of the
+     * mapping, so a join the statement does not name itself, which binds nothing, can carry it.
+     */
+    String literalPredicate(String alias, SqlDialect dialect) {
+        return predicate(alias, dialect, SqlLiterals.toLiteral(value, dialect));
+    }
+
+    private String predicate(String alias, SqlDialect dialect, String operand) {
         String columnSql = alias.isEmpty()
-                ? column.qualified(compiler.dialect())
-                : "%s.%s".formatted(alias, column.qualified(compiler.dialect()));
-        return "%s = %s".formatted(columnSql, compiler.mapParameter(value));
+                ? column.qualified(dialect)
+                : "%s.%s".formatted(alias, column.qualified(dialect));
+        return "%s = %s".formatted(columnSql, operand);
     }
 
     /**

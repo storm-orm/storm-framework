@@ -55,6 +55,7 @@ import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
 import static st.orm.core.template.impl.SqlParser.removeComments;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
+import static st.orm.core.template.impl.SubtypeDiscriminator.isSingleTableSubtype;
 import static st.orm.spi.SqlOperation.DELETE;
 import static st.orm.spi.SqlOperation.INSERT;
 import static st.orm.spi.SqlOperation.SELECT;
@@ -1021,7 +1022,7 @@ class TemplatePreparation {
                 aliasMapper.setAlias(table, alias, null);
             } else if (element instanceof Join j) {
                 String path = "";
-                if (j instanceof Join(TableSource ts, var ignore1, var ignore2, var ignore3, var ignore4, boolean ignore5)) {
+                if (j.source() instanceof TableSource ts) {
                     String alias;
                     if (j.sourceAlias().isEmpty()) {
                         alias = aliasMapper.generateAlias(ts.table(), null, template.dialect());
@@ -1030,7 +1031,7 @@ class TemplatePreparation {
                         aliasMapper.setAlias(ts.table(), j.sourceAlias(), null);
                     }
                     aliasMapper.addJoinAlias(ts.table(), alias);
-                    customJoins.add(new Join(sourceOf(ts.table()), alias, j.target(), j.type(), false));
+                    customJoins.add(new Join(sourceOf(ts.table()), alias, j.target(), j.type()));
                     tableMapper.mapPrimaryKey(
                             fromTable,
                             ts.table(),
@@ -1062,14 +1063,8 @@ class TemplatePreparation {
             switch (element) {
                 case Select(var selected, var ignore) ->
                         requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper);
-                case SelectedRows(var selected) -> {
-                    if (requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper)) {
-                        // The join decides which rows there are, so it is in use although no column is read from it.
-                        // The occurrence is the one a select reads its columns from.
-                        var held = queryTables.heldType(selected);
-                        aliasMapper.findAlias(held, held, "");
-                    }
-                }
+                case SelectedRows(var selected) ->
+                        requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper);
                 default -> {
                 }
             }
@@ -1083,29 +1078,34 @@ class TemplatePreparation {
     }
 
     /**
-     * Makes the query return the rows of a selected type. The query has to hold the type, or the source of a projection.
-     * An outer join of its table is turned into an inner join: the selected rows come from this join, so the row must
-     * exist and an outer join would produce empty results. A join onto the table the query is rooted at is a different
-     * occurrence of that table, and the selected rows come from the root occurrence instead, so it keeps its own type.
+     * Makes the query return the rows of a selected type. The query has to hold the type, the source of a projection, or
+     * the hierarchy of a subtype. An outer join of its table is turned into an inner join: the selected rows come from
+     * this join, so the row must exist and an outer join would produce empty results. The join of a table that a
+     * single-table hierarchy shares matches the rows of the selected subtype, whether it names the subtype, the
+     * hierarchy, or is derived from a foreign key. A join onto the table the query is rooted at is a different occurrence
+     * of that table, and the selected rows come from the root occurrence instead, so it keeps its own type.
      *
      * @param fromTable the root FROM table.
      * @param selected the selected type.
-     * @param joins the joins of the statement, whose outer join of the selected table is replaced.
+     * @param joins the joins of the statement, whose join of the selected table is replaced.
      * @param queryTables the tables the statement holds.
      * @param aliasMapper the alias mapper, in which the tables of the joins are registered.
-     * @return whether an outer join was replaced.
      * @throws SqlTemplateException if the query does not hold the selected type.
      */
-    private static boolean requireSelectedRows(Class<? extends Data> fromTable,
-                                               Class<? extends Data> selected,
-                                               List<Join> joins,
-                                               QueryTables queryTables,
-                                               AliasMapper aliasMapper) throws SqlTemplateException {
+    private static void requireSelectedRows(Class<? extends Data> fromTable,
+                                            Class<? extends Data> selected,
+                                            List<Join> joins,
+                                            QueryTables queryTables,
+                                            AliasMapper aliasMapper) throws SqlTemplateException {
         var held = queryTables.heldType(selected);
         if (held == fromTable || queryTables.ownTableHolds(held)) {
-            return false;
+            return;
         }
-        if (!aliasMapper.isRegistered(held)) {
+        // A subtype of a joined hierarchy has an extension table, which holds a row for each row of the subtype.
+        var subtype = isSingleTableSubtype(held) ? held : null;
+        var hierarchy = subtype == null ? null : queryTables.hierarchyOf(subtype);
+        var table = hierarchy == null ? held : hierarchy;
+        if (!aliasMapper.isRegistered(table)) {
             throw new SqlTemplateException(held == selected
                     ? "Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds."
                             .formatted(selected.getSimpleName(), fromTable.getSimpleName())
@@ -1115,13 +1115,20 @@ class TemplatePreparation {
         boolean replaced = false;
         for (var it = joins.listIterator(); it.hasNext(); ) {
             var join = it.next();
-            if (join.source().type() == held && join.type().isOuter()) {
-                it.set(new Join(join.source(), join.sourceAlias(), join.target(), join.targetAlias(),
-                        DefaultJoinType.INNER, join.autoJoin()));
+            if (join.source().type() == table && (join.type().isOuter() || join.subtype() != subtype)) {
+                it.set(join.selecting(subtype));
                 replaced = true;
             }
         }
-        return replaced;
+        if (replaced) {
+            // The join decides which rows there are, so it is in use whether or not a column is read from it. The
+            // occurrence is the one a select reads its columns from, or the extension table of a joined subtype.
+            if (findJoinedSealedParent(table).isPresent()) {
+                aliasMapper.findAlias(table, null, INNER);
+            } else {
+                aliasMapper.findAlias(table, table, "");
+            }
+        }
     }
 
     /**
@@ -1165,7 +1172,7 @@ class TemplatePreparation {
         var joinedPaths = new ArrayList<JoinedPaths>();
         for (Join join : customJoins) {
             var table = join.source().type();
-            if (table == null || isSealedEntity(table)) {
+            if (table == null) {
                 continue;
             }
             Set<String> paths = new HashSet<>();
@@ -1175,11 +1182,13 @@ class TemplatePreparation {
             }
             boolean hydrated = hydratedTables.contains(table);
             for (var selected : hydratedTables) {
-                if (selected != table && table != fromTable && queryTables.heldType(selected) == table) {
+                if (selected != table && table != fromTable
+                        && (queryTables.heldType(selected) == table || queryTables.hierarchyOf(selected) == table)) {
                     addForeignKeyPaths(getRecordType(selected), "", paths);
                 }
             }
-            if (paths.isEmpty() && !hydrated) {
+            // The columns of a joined hierarchy are spread over its extension tables, so a column of its own needs a join.
+            if (paths.isEmpty() && !hydrated && !isJoinedEntity(table)) {
                 continue;
             }
             joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, autoJoin ? reusedKey(table, fromTable, join) : null));
@@ -1217,7 +1226,11 @@ class TemplatePreparation {
             }
             key = keys.getFirst();
         }
-        return getRecordType(table).fields().contains(key) ? key : null;
+        var declaredKey = key;
+        boolean declared = isSealedEntity(table)
+                ? getSealedFields(table).stream().anyMatch(it -> it.field().equals(declaredKey))
+                : getRecordType(table).fields().contains(key);
+        return declared ? key : null;
     }
 
     /**
@@ -1278,8 +1291,21 @@ class TemplatePreparation {
             }
             var context = new AutoJoinContext(fromTable, aliasMapper, tableMapper, joins,
                     new ReferencedPaths(joined.paths(), Set.of()), join.sourceAlias(), reused);
-            deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), join.type().isOuter(),
-                    !joined.hydrated(), context);
+            if (isSealedEntity(table)) {
+                // The query reads the extension tables of its own hierarchy, which another join of it leaves as they are.
+                Map<Class<?>, String> extensionAliases = Map.of();
+                if (isJoinedEntity(table) && table != fromTable) {
+                    // The extension tables follow the hierarchy's own table, so a join that follows can use them.
+                    var extensionJoins = new ArrayList<Join>();
+                    extensionAliases = addJoinedExtensionJoins(table, join.sourceAlias(), aliasMapper, extensionJoins);
+                    joins.addAll(joins.indexOf(join) + 1, extensionJoins);
+                }
+                deriveSealedAutoJoins(table, join.sourceAlias(), extensionAliases, join.type().isOuter(),
+                        !joined.hydrated(), context);
+            } else {
+                deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), join.type().isOuter(),
+                        !joined.hydrated(), context);
+            }
         }
     }
 
@@ -1349,10 +1375,13 @@ class TemplatePreparation {
             // A sealed entity has the fields of its subtypes. For JOINED inheritance, each extension table (permitted
             // subclass with its own table) is joined on the primary key first, so that the foreign keys of its fields
             // can start from it.
-            Map<Class<?>, String> extensionAliases = !requireOnly && isJoinedEntity(table)
-                    ? addJoinedExtensionJoins(table, aliasMapper, joins)
-                    : Map.of();
-            deriveSealedAutoJoins(table, extensionAliases, requireOnly, context);
+            Map<Class<?>, String> extensionAliases = Map.of();
+            if (isJoinedEntity(table)) {
+                String alias = aliasMapper.findAlias(table, "", INNER).orElseThrow(() -> new SqlTemplateException(
+                        "No alias found for base table %s.".formatted(table.getSimpleName())));
+                extensionAliases = addJoinedExtensionJoins(table, alias, aliasMapper, joins);
+            }
+            deriveSealedAutoJoins(table, null, extensionAliases, false, requireOnly, context);
         }
         joins.addAll(customJoins);
     }
@@ -1363,28 +1392,34 @@ class TemplatePreparation {
      * join is an outer join. In a joined hierarchy such a field lives in the declaring subtype's extension table,
      * from which its join starts; without the extension join the field is not reachable and derives no join.
      *
-     * @param sealedType the sealed entity, the FROM table.
+     * @param sealedType the sealed entity, the FROM table or an explicitly joined one.
+     * @param joinAlias the alias of the explicit join of the sealed entity, or {@code null} for the FROM table.
      * @param extensionAliases the aliases of the joined extension tables by subtype, empty when none were joined.
+     * @param outerJoin whether the sealed entity's row may be absent, as it may after an outer join.
      * @param beyondRef whether joins are demand-driven.
      * @param context the arguments that stay fixed across the recursion.
      */
     private void deriveSealedAutoJoins(
             Class<? extends Data> sealedType,
+            @Nullable String joinAlias,
             Map<Class<?>, String> extensionAliases,
+            boolean outerJoin,
             boolean beyondRef,
             AutoJoinContext context
     ) throws SqlTemplateException {
         boolean joined = isJoinedEntity(sealedType);
         for (var sealedField : getSealedFields(sealedType)) {
-            String fromAlias = null;
+            String fromAlias = joinAlias;
+            Class<? extends Data> fromTable = sealedType;
             if (joined && !sealedField.common() && !sealedField.field().isAnnotationPresent(PK.class)) {
+                fromTable = sealedField.owner();
                 fromAlias = extensionAliases.get(sealedField.owner());
                 if (fromAlias == null) {
                     continue;
                 }
             }
-            deriveAutoJoin(sealedField.field(), getRecordType(sealedField.owner()), sealedType, List.of(), fromAlias,
-                    !sealedField.common(), beyondRef, context);
+            deriveAutoJoin(sealedField.field(), getRecordType(sealedField.owner()), fromTable, List.of(), fromAlias,
+                    outerJoin || !sealedField.common(), beyondRef, context);
         }
     }
 
@@ -1393,14 +1428,15 @@ class TemplatePreparation {
      *
      * <p>Each permitted subclass with its own {@code @DbTable} gets a LEFT JOIN on the shared primary key, so that
      * extension columns are available in the result set. For example, for a sealed Vehicle with JoinedCar and
-     * JoinedTruck subtypes, this produces:</p>
+     * JoinedTruck subtypes, this produces the joins below. A join is pruned when no column of its table is read.</p>
      *
      * <pre>
      * LEFT JOIN joined_car jc ON jc.id = jv.id
      * LEFT JOIN joined_truck jt ON jt.id = jv.id
      * </pre>
      *
-     * @param sealedType  the sealed entity interface (the base/FROM table).
+     * @param sealedType  the sealed entity interface, the FROM table or an explicitly joined one.
+     * @param baseAlias   the alias of the hierarchy's own table.
      * @param aliasMapper alias mapper used for alias generation and registration.
      * @param joins       output list that receives the extension table joins.
      * @return the alias of each extension table by subtype.
@@ -1409,6 +1445,7 @@ class TemplatePreparation {
     @SuppressWarnings("unchecked")
     private Map<Class<?>, String> addJoinedExtensionJoins(
             Class<? extends Data> sealedType,
+            String baseAlias,
             AliasMapper aliasMapper,
             List<Join> joins
     ) throws SqlTemplateException {
@@ -1417,10 +1454,6 @@ class TemplatePreparation {
             return Map.of();
         }
         Map<Class<?>, String> extensionAliases = new HashMap<>();
-        // Get the base table alias (registered by postProcessSelect for the FROM table).
-        String baseAlias = aliasMapper.findAlias(sealedType, "", INNER)
-                .orElseThrow(() -> new SqlTemplateException(
-                        "No alias found for base table %s.".formatted(sealedType.getSimpleName())));
         // Get PK column name(s) from the sealed hierarchy.
         RecordField pkField = findPkField(sealedType).orElseThrow(
                 () -> new SqlTemplateException(
@@ -1428,7 +1461,7 @@ class TemplatePreparation {
         var pkColumnNames = getPrimaryKeys(pkField, template.foreignKeyResolver(), template.columnNameResolver());
         for (Class<?> subtype : permitted) {
             Class<? extends Data> extensionType = (Class<? extends Data>) subtype;
-            String extensionAlias = aliasMapper.generateAlias(extensionType, null, template.dialect());
+            String extensionAlias = aliasMapper.generateExtensionAlias(extensionType, sealedType, baseAlias, template.dialect());
             extensionAliases.put(subtype, extensionAlias);
             // Build ON clause: extensionAlias.pk = baseAlias.pk (supports compound PKs). The extension table's PK
             // doubles as the FK to the base table, so the FK side goes first, consistent with JoinProcessor.
@@ -1445,8 +1478,8 @@ class TemplatePreparation {
                     new TableSource(extensionType),
                     extensionAlias,
                     new TemplateTarget(TemplateString.of(onClause.toString())),
-                    DefaultJoinType.LEFT,
-                    true
+                    baseAlias,
+                    DefaultJoinType.LEFT
             ));
         }
         return extensionAliases;
@@ -1506,7 +1539,8 @@ class TemplatePreparation {
      *
      * @param field       the field.
      * @param type        the record type declaring the field.
-     * @param table       the table the field belongs to, which is the sealed entity for a field of its subtype.
+     * @param table       the table the field belongs to: the sealed entity for a field of its subtype, unless the
+     *                    subtype's extension table holds it.
      * @param path        the record field path to the field's record.
      * @param fkName      the alias to use as the join source, or {@code null} for the table's alias at {@code path}.
      * @param outerJoin   whether a join of the field must be an outer join due to a nullable ancestor, or because
@@ -1678,7 +1712,7 @@ class TemplatePreparation {
                                 .formatted(fieldType.type().getSimpleName()))
                 )
         );
-        joins.add(new Join(source, alias, target, fromAlias, joinType, true));
+        joins.add(new Join(source, alias, target, fromAlias, joinType));
         return alias;
     }
 

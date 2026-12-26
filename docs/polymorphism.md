@@ -575,7 +575,41 @@ dogs.findById(1);                     // empty when row 1 is a cat
 
 The query of the hierarchy can select a subtype as well: `orm.entity(Pet::class).select(Dog::class)` returns the dogs, and its count counts them. A query selects one subtype at most, since a row is of one kind.
 
-A join onto the subtype matches its rows only: `innerJoin(Dog::class)` adds the discriminator to its ON clause. A SQL template that reads a subtype carries the discriminator in its WHERE element, so a template whose condition is written out as text, without a `where` element, is refused with a message saying so. Use the query builder or the repository for such a statement.
+A query that joins the hierarchy selects it the same way: the sealed type for every kind, or one subtype of it. The paths of a subtype are paths of the joined table, so a condition or an order can use `Dog_.weight` in either case.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val dogs = orm.entity(Owner::class)
+    .select(Dog::class)               // or Pet::class, for the cats and the dogs
+    .innerJoin(Pet::class).on(Owner::class)
+    .where(Owner_.lastName eq "Davis")
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+var dogs = orm.entity(Owner.class)
+    .select(Dog.class)                // or Pet.class, for the cats and the dogs
+    .innerJoin(Pet.class).on(Owner.class)
+    .where(Owner_.lastName, EQUALS, "Davis")
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+```sql
+SELECT p.id, p.owner_id, ...
+FROM owner o
+INNER JOIN pet p ON p.owner_id = o.id AND p.dtype = 'Dog'
+WHERE o.last_name = ?
+```
+
+A join onto the subtype matches its rows only as well: `innerJoin(Dog::class)` adds the discriminator to its ON clause. A SQL template that reads a subtype carries the discriminator in its WHERE element, so a template whose condition is written out as text, without a `where` element, is refused with a message saying so. Use the query builder or the repository for such a statement.
 
 ### Foreign Keys to Single-Table Entities
 
@@ -615,7 +649,7 @@ record Visit(@PK Integer id,
                                    └────┴───────┴──────────┴────────┴────────┘
 ```
 
-A foreign key can also name one subtype, such as `@FK val cat: Cat`, or `@FK Ref<Cat>` that a query resolves with `fetch`. The database cannot keep the column pointing at rows of that subtype, so the join matches the referenced row whatever its subtype is. Storm selects the discriminator with the joined columns and refuses a row of another subtype: reading a visit whose `pet_id` is 3 through `@FK val cat: Cat` fails with an error naming the field, the primary key and the subtype found, rather than reading Rex as a Cat.
+A foreign key can also name one subtype, such as `@FK val cat: Cat`, or `@FK Ref<Cat>` that a query resolves with `fetch`. The database cannot keep the column pointing at rows of that subtype, so the join matches the referenced row whatever its subtype is. Storm selects the discriminator with the joined columns and refuses a row of another subtype: reading a visit whose `pet_id` is 3 through `@FK val cat: Cat` fails with an error naming the field, the primary key and the subtype found, rather than reading Rex as a Cat. A query that selects the subtype itself asks for its rows only: `select(Cat::class)` in a query of the visits returns the cats that were visited, and leaves out Rex.
 
 ### Hydration
 
@@ -965,7 +999,11 @@ The [`update()` and `delete()` query builders](queries.md#deleting-rows-by-condi
 
 A subtype declares foreign keys as it does in a Single-Table hierarchy. A foreign key every subtype declares lives in the base table and is joined from it; a foreign key only some subtypes declare lives in the declaring subtype's extension table, which Storm joins first, and is joined from that table with a LEFT JOIN. `JoinedPet_.owner` and `JoinedDog_.kennel` are the paths to filter by.
 
-A subtype of a Joined Table hierarchy is not an entity of its own: its rows span the base table and its extension table, which the sealed type reads and writes as one. `orm.entity(JoinedDog::class)` and a select from the subtype are refused with a message naming the sealed type; select the sealed type and dispatch on the subtype.
+A subtype of a Joined Table hierarchy is not an entity of its own: its rows span the base table and its extension table, which the sealed type reads and writes as one. `orm.entity(JoinedDog::class)` and a select from the subtype are refused with a message naming the sealed type.
+
+A query of the sealed type, or a query that joins it, can select the subtype: `orm.entity(JoinedPet::class).select(JoinedDog::class)` returns the dogs, with an INNER JOIN of their extension table. Select the sealed type and dispatch on the subtype to read more than one kind. An extension table is joined only when the query reads a column of it, so a count of the pets reads the base table alone.
+
+The sealed type cannot be joined by a foreign key that only some subtypes declare, since that key is in an extension table, which is joined after the base table. Start from the sealed type and join the other table: `orm.entity(JoinedPet::class).select(Kennel::class).innerJoin(Kennel::class).on(JoinedPet::class)`.
 
 ### Foreign Keys to Joined Table Entities
 

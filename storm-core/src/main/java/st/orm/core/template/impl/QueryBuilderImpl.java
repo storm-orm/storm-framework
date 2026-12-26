@@ -865,7 +865,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         requireNonNull(type, "type");
         requireNonNull(type, "template");
         requireNonNull(alias, "alias");
-        return onTemplate -> addJoin(new Join(new TemplateSource(template), alias, new TemplateTarget(onTemplate), type, false));
+        return onTemplate -> addJoin(new Join(new TemplateSource(template), alias, new TemplateTarget(onTemplate), type));
     }
 
     /**
@@ -881,7 +881,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         requireNonNull(type, "type");
         requireNonNull(type, "subquery");
         requireNonNull(alias, "alias");
-        return onTemplate -> addJoin(new Join(new TemplateSource(wrap(subquery)), alias, new TemplateTarget(onTemplate), type, false));
+        return onTemplate -> addJoin(new Join(new TemplateSource(wrap(subquery)), alias, new TemplateTarget(onTemplate), type));
     }
 
     /**
@@ -951,7 +951,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         return new TypedJoinBuilder<>() {
             @Override
             public QueryBuilder<Data, R, ID> on(Class<? extends Data> onRelation) {
-                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation), type, false));
+                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation), type));
             }
 
             @Override
@@ -961,7 +961,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                 requireNonNull(condition, "condition");
                 var node = node(condition);
                 refuseSearchInJoin(node);
-                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation, null, null, node), type, false));
+                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation, null, null, node), type));
             }
 
             @Override
@@ -975,11 +975,11 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                         throw new PersistenceException("%1$s(%2$s): the predicate equates no key of %2$s with a key of another table, so it relates %2$s to no row of the query. State the relation as a key comparison: on(%2$s_.<key>.id eq <Table>_.id), or on(%2$s_.<key> eq <Table>_.<key>) where both keys reference one table."
                                 .formatted(filterJoinType.method(), relation.getSimpleName()));
                     }
-                    return addJoin(new Join(new TableSource(relation), alias, new PredicateTarget(node), type, false));
+                    return addJoin(new Join(new TableSource(relation), alias, new PredicateTarget(node), type));
                 }
                 var keys = resolved.keys();
                 var target = new TableTarget(keys.table(), keys.sourceKey(), keys.targetKey(), resolved.condition());
-                return addJoin(new Join(new TableSource(relation), alias, target, type, false));
+                return addJoin(new Join(new TableSource(relation), alias, target, type));
             }
 
             @SuppressWarnings("unchecked")
@@ -1004,7 +1004,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                     throw new PersistenceException("%s(%s) relates the tables through their foreign key, so it takes the table to join on, on(%s.class), or a predicate equating the keys."
                             .formatted(filterJoinType.method(), relation.getSimpleName(), fromType.getSimpleName()));
                 }
-                return addJoin(new Join(new TableSource(relation), alias, new TemplateTarget(onTemplate), type, false));
+                return addJoin(new Join(new TableSource(relation), alias, new TemplateTarget(onTemplate), type));
             }
         };
     }

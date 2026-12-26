@@ -17,7 +17,9 @@ package st.orm.core.template.impl;
 
 import static java.util.Optional.empty;
 import static java.util.stream.Collectors.joining;
+import static st.orm.DefaultJoinType.CROSS;
 import static st.orm.ResolveScope.INNER;
+import static st.orm.core.template.impl.RecordReflection.findExtensionOwner;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findRecordFieldsByTable;
@@ -31,8 +33,10 @@ import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
+import st.orm.DefaultJoinType;
 import st.orm.Metamodel;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.TemplateString;
@@ -88,7 +92,7 @@ final class JoinProcessor implements ElementProcessor<Join> {
                 return null;
             }
             var withoutCondition = new Join(join.source(), join.sourceAlias(), new TableTarget(table, sourceKey, targetKey, null),
-                    join.targetAlias(), join.type(), join.autoJoin());
+                    join.targetAlias(), join.type(), join.autoJoin(), join.subtype());
             return List.of(withoutCondition, conditionKey);
         }
         if (join.source() instanceof TableSource && join.target() instanceof PredicateTarget(var predicate)) {
@@ -145,12 +149,6 @@ final class JoinProcessor implements ElementProcessor<Join> {
         if (join.target() instanceof PredicateTarget(var predicate)) {
             binder.getQueryModel().bindExpression(new TemplateExpression(predicate.toTemplate()), binder);
         }
-        if (join.source() instanceof TableSource(var table) && join.type().hasOnClause() && !join.autoJoin()) {
-            var discriminator = SubtypeDiscriminator.of(table);
-            if (discriminator.isPresent()) {
-                binder.bindParameter(discriminator.get().value());
-            }
-        }
         if (join.source() instanceof TemplateSource source) {
             binder.bind(source.template(), false);
         }
@@ -158,7 +156,14 @@ final class JoinProcessor implements ElementProcessor<Join> {
 
     private String compileJoin(Join join, TemplateCompiler compiler)
             throws SqlTemplateException {
-        String joinType = join.type().sql();
+        // The rows of a subtype are selected in the ON clause. A cross join has none, and returns the same rows as an
+        // inner join on that condition alone.
+        String joinType = join.subtype() != null && join.type() == CROSS
+                ? DefaultJoinType.INNER.sql()
+                : join.type().sql();
+        if (join.subtype() != null && !join.type().hasOnClause() && join.type() != CROSS) {
+            throw new SqlTemplateException("%s has no ON clause, so it cannot select the rows of %s in the table it shares. Use a join type with an ON clause, such as an inner or left join.".formatted(joinType, join.subtype().getSimpleName()));
+        }
         if (!join.type().hasOnClause() && hasJoinCondition(join)) {
             throw new SqlTemplateException("%s has no ON clause, so it cannot take a join condition. Use a join type with an ON clause, such as an inner or left join, to join on a condition.".formatted(joinType));
         }
@@ -178,16 +183,10 @@ final class JoinProcessor implements ElementProcessor<Join> {
             case TableSource ts -> {
                 var table = getTableName(ts.table(), compiler.template().tableNameResolver(), compiler.template().schemaResolver());
                 var alias = compiler.useAlias(ts.table(), join.sourceAlias());
-                // A join onto a subtype of a single-table hierarchy matches the subtype's rows only. A derived join
-                // matches on the primary key, which identifies the row across the hierarchy, and binds no parameter.
-                var discriminator = join.type().hasOnClause() && !join.autoJoin()
-                        ? SubtypeDiscriminator.of(ts.table()).orElse(null)
-                        : null;
-                String condition = discriminator == null
-                        ? onClause
-                        : onClause.isEmpty()
-                                ? discriminator.predicate(alias, compiler)
-                                : "%s AND %s".formatted(onClause, discriminator.predicate(alias, compiler));
+                String discriminator = join.subtype() == null
+                        ? ""
+                        : SubtypeDiscriminator.of(join.subtype()).orElseThrow().literalPredicate(alias, compiler.dialect());
+                String condition = Stream.of(onClause, discriminator).filter(it -> !it.isEmpty()).collect(joining(" AND "));
                 String clause = condition.isEmpty() ? "" : " ON " + condition;
                 yield compiler.dialectTemplate().process("\n\0 \0 \0\0", joinType, table, alias, clause);
             }
@@ -221,6 +220,7 @@ final class JoinProcessor implements ElementProcessor<Join> {
         if (sourceKey != null && targetKey != null) {
             // Both tables hold a key to one table: the joined rows are read by their key, which the key of the table
             // joined on matches.
+            requireOwnKey(fromTable, sourceKey, toTable);
             recordJoinedKeyUse(fromTable, sourceKey, compiler);
             return compileKeyCondition(fromTable, alias, toTable, toAlias, sourceKey, targetKey, compiler);
         }
@@ -234,6 +234,7 @@ final class JoinProcessor implements ElementProcessor<Join> {
         if (sourceKey != null) {
             // A key of the joined table, named by the join, references the table joined on.
             validateDataType(toTable, true);
+            requireOwnKey(fromTable, sourceKey, toTable);
             recordJoinedKeyUse(fromTable, sourceKey, compiler);
             return compileJoinCondition(toTable, toAlias, fromTable, alias, sourceKey,
                     findPkField(toTable).orElseThrow(), compiler);
@@ -248,6 +249,7 @@ final class JoinProcessor implements ElementProcessor<Join> {
         var leftComponent = findExactJoinField(fromTable, toTable);
         if (leftComponent.isPresent()) {
             validateDataType(toTable, true);
+            requireOwnKey(fromTable, leftComponent.get(), toTable);
             recordJoinedKeyUse(fromTable, leftComponent.get(), compiler);
             // Joins foreign key of left table to the primary key of right table.
             return compileJoinCondition(toTable, toAlias, fromTable, alias, leftComponent.get(),
@@ -265,12 +267,26 @@ final class JoinProcessor implements ElementProcessor<Join> {
         var leftTableComponent = findTableJoinField(fromTable, toTable, compiler);
         if (leftTableComponent.isPresent()) {
             validateDataType(toTable, true);
+            requireOwnKey(fromTable, leftTableComponent.get(), toTable);
             recordJoinedKeyUse(fromTable, leftTableComponent.get(), compiler);
             return compileJoinCondition(toTable, toAlias, fromTable, alias, leftTableComponent.get(),
                     findPkField(toTable).orElseThrow(), compiler);
         }
         throw new SqlTemplateException(
                 "Failed to join %1$s with %2$s: no matching foreign key relationship found. Ensure one of the types has an @FK-annotated field referencing the other, state the relation as a predicate, on(%1$s_.<key> eq %2$s_.<key>) for the keys both hold to one table, or use an explicit ON clause with a template-based join.".formatted(fromTable.getSimpleName(), toTable.getSimpleName()));
+    }
+
+    /**
+     * Requires that the joined table itself holds the foreign key a join matches. The key of a subtype in a joined
+     * hierarchy is in the extension table, which is joined after the hierarchy's own table.
+     */
+    private static void requireOwnKey(Class<? extends Data> joined, RecordField foreignKey, Class<? extends Data> table)
+            throws SqlTemplateException {
+        var owner = findExtensionOwner(joined, foreignKey);
+        if (owner.isPresent()) {
+            throw new SqlTemplateException("Cannot join %1$s on %2$s by %3$s.%4$s: the key is in the table of %3$s, which is joined after %1$s. Start from %1$s and join %2$s."
+                    .formatted(joined.getSimpleName(), table.getSimpleName(), owner.get().getSimpleName(), foreignKey.name()));
+        }
     }
 
     /**
@@ -364,8 +380,8 @@ final class JoinProcessor implements ElementProcessor<Join> {
             RecordField toKey,
             TemplateCompiler compiler
     ) throws SqlTemplateException {
-        fromAlias = fromAlias == null ? compiler.getAlias(Metamodel.root(fromTable), INNER) : fromAlias;
-        toAlias = toAlias == null ? compiler.getAlias(Metamodel.root(toTable), INNER) : toAlias;
+        fromAlias = keyAlias(fromTable, fromAlias, fromKey, compiler);
+        toAlias = keyAlias(toTable, toAlias, toKey, compiler);
         var foreignKeyResolver = compiler.template().foreignKeyResolver();
         var columnNameResolver = compiler.template().columnNameResolver();
         var fromColumns = getForeignKeys(fromKey, foreignKeyResolver, columnNameResolver);
@@ -384,6 +400,21 @@ final class JoinProcessor implements ElementProcessor<Join> {
         return joinCondition.toString();
     }
 
+    /**
+     * Returns the alias of the table that holds a foreign key: the extension table of the subtype declaring it when
+     * only some subtypes of a joined hierarchy do, and the type's own table otherwise.
+     */
+    private static String keyAlias(Class<? extends Data> table,
+                                   @Nullable String alias,
+                                   RecordField key,
+                                   TemplateCompiler compiler) {
+        var owner = findExtensionOwner(table, key);
+        if (owner.isPresent()) {
+            return compiler.getAlias(Metamodel.root(owner.get()), INNER);
+        }
+        return alias == null ? compiler.getAlias(Metamodel.root(table), INNER) : alias;
+    }
+
     @SuppressWarnings("DuplicatedCode")
     private String compileJoinCondition(
             Class<? extends Data> fromTable,
@@ -395,7 +426,7 @@ final class JoinProcessor implements ElementProcessor<Join> {
             TemplateCompiler compiler
     ) throws SqlTemplateException {
         fromAlias = fromAlias == null ? compiler.getAlias(Metamodel.root(fromTable), INNER) : fromAlias;
-        toAlias = toAlias == null ? compiler.getAlias(Metamodel.root(toTable), INNER) : toAlias;
+        toAlias = keyAlias(toTable, toAlias, left, compiler);
         var foreignKeyResolver = compiler.template().foreignKeyResolver();
         var columnNameResolver = compiler.template().columnNameResolver();
         var fkColumns = getForeignKeys(left, foreignKeyResolver, columnNameResolver);
