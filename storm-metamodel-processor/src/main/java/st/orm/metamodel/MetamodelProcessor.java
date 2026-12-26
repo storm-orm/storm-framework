@@ -204,7 +204,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
         this.elementUtils = processingEnv.getElementUtils();
         this.typeUtils = processingEnv.getTypeUtils();
         this.jspecifyAvailable = elementUtils.getTypeElement("org.jspecify.annotations.Nullable") != null;
-        this.projectionSources = new ProjectionSources(processingEnv.getMessager(), this::isConvertedField);
+        this.projectionSources = new ProjectionSources(processingEnv.getMessager(), typeUtils, this::findKeyType);
     }
 
     /**
@@ -300,7 +300,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * constructor parameter, with conversion not disabled, or a type a default converter maps.
      */
     private boolean isConvertedField(Element recordElement, String fieldName) {
-        if (recordElement.getKind() == RECORD && recordElement instanceof TypeElement typeElement) {
+        Element mappingElement = mappingElement(recordElement, fieldName);
+        if (mappingElement.getKind() == RECORD && mappingElement instanceof TypeElement typeElement) {
             for (RecordComponentElement component : typeElement.getRecordComponents()) {
                 if (component.getSimpleName().toString().equals(fieldName)) {
                     AnnotationMirror convert = findAnnotation(component, CONVERT);
@@ -310,6 +311,31 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 }
             }
         }
+        for (VariableElement parameter : findParameters(mappingElement, fieldName)) {
+            AnnotationMirror convert = findAnnotation(parameter, CONVERT);
+            if (convert != null) {
+                return isConversionEnabled(convert);
+            }
+        }
+        return isDefaultConverted(getDeclaredTypeElement(recordElement, fieldName));
+    }
+
+    /**
+     * Returns the type whose component of the given name says how the value is read, which is the source entity for a
+     * projection that leaves it to the entity.
+     */
+    private Element mappingElement(Element recordElement, String fieldName) {
+        return recordElement instanceof TypeElement type ? projectionSources.mappingType(type, fieldName) : recordElement;
+    }
+
+    /**
+     * Returns the constructor parameters of the given name.
+     *
+     * <p>The canonical constructor defines the component types. A convenience constructor may reuse a component name for a
+     * parameter of another type, such as a record holding a {@code Ref<City>} taking the {@code City} it refers to, so
+     * the other constructors count only for a type without a canonical one.</p>
+     */
+    private List<VariableElement> findParameters(Element recordElement, String fieldName) {
         var canonicalConstructor = findCanonicalConstructor(recordElement);
         var constructors = canonicalConstructor != null
                 ? List.<Element>of(canonicalConstructor)
@@ -317,17 +343,11 @@ public final class MetamodelProcessor extends AbstractProcessor {
                         .stream()
                         .filter(enclosed -> enclosed.getKind() == CONSTRUCTOR)
                         .toList();
-        for (var constructor : constructors) {
-            for (VariableElement parameter : ((ExecutableElement) constructor).getParameters()) {
-                if (parameter.getSimpleName().toString().equals(fieldName)) {
-                    AnnotationMirror convert = findAnnotation(parameter, CONVERT);
-                    if (convert != null) {
-                        return isConversionEnabled(convert);
-                    }
-                }
-            }
-        }
-        return isDefaultConverted(getDeclaredTypeElement(recordElement, fieldName));
+        return constructors.stream()
+                .flatMap(constructor -> ((ExecutableElement) constructor).getParameters().stream())
+                .<VariableElement>map(parameter -> parameter)
+                .filter(parameter -> parameter.getSimpleName().contentEquals(fieldName))
+                .toList();
     }
 
     private boolean isConvertedOnSubclass(TypeElement sealedInterface, String fieldName) {
@@ -377,8 +397,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
      */
     private Optional<TypeMirror> getRecordComponentType(Element element) {
         // Using FIELD here instead of RECORD_COMPONENT to support both Java and Kotlin classes.
-        if (element.getKind() != FIELD || projectionSources.isList((TypeElement) element.getEnclosingElement(),
-                element.getSimpleName().toString(), element.asType())) {
+        if (element.getKind() != FIELD
+                || projectionSources.isList((TypeElement) element.getEnclosingElement(), element.getSimpleName().toString())) {
             return empty();
         }
         return ofNullable(element.asType());
@@ -1066,26 +1086,16 @@ public final class MetamodelProcessor extends AbstractProcessor {
     @Nullable
     private TypeMirror getTypeElement(Element recordElement, String fieldName,
                                       boolean applyMetamodelType) {
-        // The canonical constructor defines the component types. A convenience constructor may reuse a component name
-        // for a parameter of another type — a record holding a Ref<City> taking the City it refers to, say — so
-        // scanning every constructor would resolve the field to whichever one is enclosed first.
-        var canonicalConstructor = findCanonicalConstructor(recordElement);
-        var constructors = canonicalConstructor != null
-                ? List.<Element>of(canonicalConstructor)
-                : recordElement.getEnclosedElements()
-                        .stream()
-                        .filter(enclosed -> enclosed.getKind() == CONSTRUCTOR)
-                        .toList();
-        for (var constructor : constructors) {
-            var parameters = ((ExecutableElement) constructor).getParameters();
-            for (var parameter : parameters) {
-                if (parameter.getSimpleName().toString().equals(fieldName)) {
-                    TypeMirror type = parameter.asType();
-                    return applyMetamodelType ? getMetamodelType(parameter).orElse(type) : type;
-                }
-            }
+        var parameters = findParameters(recordElement, fieldName);
+        if (parameters.isEmpty()) {
+            return null;
         }
-        return null;
+        TypeMirror type = parameters.getFirst().asType();
+        return applyMetamodelType
+                ? findParameters(mappingElement(recordElement, fieldName), fieldName).stream()
+                        .flatMap(parameter -> getMetamodelType(parameter).stream())
+                        .findFirst().orElse(type)
+                : type;
     }
 
     private boolean isDataType(Element recordElement, String fieldName) {

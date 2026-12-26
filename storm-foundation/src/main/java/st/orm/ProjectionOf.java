@@ -76,7 +76,7 @@ import java.lang.annotation.Target;
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
  * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each
  * list is read by one statement for all rows at once, or in the statement of the query when it is {@link Joined}. A
- * list that a converter maps, such as a {@link Json} list, is a column.</p>
+ * list that {@link Json} or {@link Convert} maps is a column.</p>
  *
  * <p>The annotation cannot be combined with {@link DbTable} or {@link ProjectionQuery}. The source is a record or data
  * class that maps a table by itself, not a sealed entity or one of its subtypes.</p>

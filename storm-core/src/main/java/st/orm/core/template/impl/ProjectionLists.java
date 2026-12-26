@@ -30,10 +30,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import st.orm.Convert;
 import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Joined;
+import st.orm.Json;
 import st.orm.Metamodel;
 import st.orm.PersistenceException;
 import st.orm.Projection;
@@ -47,8 +49,9 @@ import st.orm.mapping.RecordField;
  * The lists of a projection: the components that hold the rows that refer to the projection's row.
  *
  * <p>A {@code List} component is one of these when the projection names its source entity with {@link ProjectionOf},
- * no converter maps the component to a column, and the elements are entities or projections. {@link ProjectionMapping}
- * refuses the ones that cannot be read, such as a list of entities.</p>
+ * the elements are entities or projections, and neither {@link Json} nor {@link Convert} maps the component to a column.
+ * A default converter does not, so what a component means follows from its declaration and not from the converters on
+ * the class path. {@link ProjectionMapping} refuses the lists that cannot be read, such as a list of entities.</p>
  *
  * @since 1.18
  */
@@ -171,7 +174,8 @@ public final class ProjectionLists {
 
     /**
      * Returns the entity or projection that a field holds rows of, in a collection, a map or an array and whatever the
-     * type that declares it, or {@code null} for any other field and for one that a converter maps to a column.
+     * type that declares it, or {@code null} for any other field and for one that {@link Json} or {@link Convert} maps to
+     * a column.
      */
     @SuppressWarnings("unchecked")
     static @Nullable Class<? extends Data> rowType(RecordField field) {
@@ -185,10 +189,15 @@ public final class ProjectionLists {
         for (var argument : held) {
             var bound = argument instanceof WildcardType wildcard ? wildcard.getUpperBounds()[0] : argument;
             if (bound instanceof Class<?> row && isEntityOrProjection(row)) {
-                return getORMConverter(field).isPresent() ? null : (Class<? extends Data>) row;
+                return isColumn(field) ? null : (Class<? extends Data>) row;
             }
         }
         return null;
+    }
+
+    private static boolean isColumn(RecordField field) {
+        return (field.isAnnotationPresent(Json.class) || field.isAnnotationPresent(Convert.class))
+                && getORMConverter(field).isPresent();
     }
 
     /**

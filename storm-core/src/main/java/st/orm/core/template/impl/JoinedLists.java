@@ -119,76 +119,117 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
                           BiFunction<Class<? extends Data>, TemplateString, TemplateString> query,
                           List<SortKey> order,
                           List<? extends Metamodel<?, ?>> columns) throws SqlTemplateException {
-        var levels = new ArrayList<Level>();
-        var select = new ArrayList<String>();
-        var orderBy = new ArrayList<String>();
-
-        var root = level(type, 0);
-        levels.add(root);
-        int keySize = root.keyTypes().size();
-        select(select, "r", root, 0);
-        var keys = new ArrayList<Metamodel<?, ?>>();
-        keys.add(lists.getFirst().key());
-        int exported = keySize;
-        for (var key : order) {
-            int size = columnCount(template, key.path());
-            keys.add(key.path());
-            rangeClosed(exported + 1, exported + size)
-                    .forEach(column -> orderBy.add("r.k%d%s".formatted(column, key.descending() ? " DESC" : "")));
-            exported += size;
-        }
-        // The rows of one record follow each other, also where the order of the query leaves records equal.
-        keyColumns("r", 0, keySize).forEach(orderBy::add);
-        var cursor = new ArrayList<List<Integer>>();
-        for (var column : columns) {
-            int size = columnCount(template, column);
-            keys.add(column);
-            cursor.add(range(0, size).mapToObj(i -> select.size() + i + 1).toList());
-            select.addAll(keyColumns("r", exported, size));
-            exported += size;
-        }
-        var from = TemplateString.combine(TemplateString.of("("), derived(type, keys, query), TemplateString.of(") r"));
-
-        String parent = "r";
-        int parentKeyOffset = 0;
+        var builder = new Builder(template, query);
+        builder.addRows(type, lists.getFirst().key(), order, columns);
         for (var list : lists) {
-            String alias = "l" + levels.size();
-            var level = level(list.elementType(), select.size());
-            levels.add(level);
-            // An element selects its foreign key, which has the columns of the parent's key, before its primary key.
-            var foreignKey = keyColumns(alias, 0, keySize);
-            var parentKey = keyColumns(parent, parentKeyOffset, keySize);
-            from = TemplateString.combine(from, TemplateString.of("\nLEFT JOIN ("),
-                    derived(list.elementType(), List.of(list.foreignKey(), list.elementKey()), query),
-                    TemplateString.of(") %s ON %s".formatted(alias, range(0, keySize)
-                            .mapToObj(column -> foreignKey.get(column) + " = " + parentKey.get(column))
-                            .collect(joining(" AND ")))));
-            select(select, alias, level, keySize);
-            parent = alias;
-            parentKeyOffset = keySize;
-            keySize = level.keyTypes().size();
-            orderBy.addAll(keyColumns(alias, parentKeyOffset, keySize));
+            builder.addElements(list);
         }
-        var statement = TemplateString.combine(
-                TemplateString.of("SELECT %s\nFROM ".formatted(String.join(", ", select))), from,
-                TemplateString.of("\nORDER BY %s".formatted(String.join(", ", orderBy))));
-        return new JoinedLists(statement, List.copyOf(levels), List.copyOf(cursor));
+        return builder.build();
+    }
+
+    /** Builds the statement level by level, each joined to the one before it. */
+    private static final class Builder {
+        private final QueryTemplate template;
+        private final BiFunction<Class<? extends Data>, TemplateString, TemplateString> query;
+        private final List<Level> levels = new ArrayList<>();
+        private final List<List<Integer>> cursor = new ArrayList<>();
+        private final List<String> select = new ArrayList<>();
+        private final List<String> orderBy = new ArrayList<>();
+        private TemplateString from = TemplateString.EMPTY;
+
+        /** The primary key columns of the last level, which the next one refers to. */
+        private List<String> key = List.of();
+
+        Builder(QueryTemplate template, BiFunction<Class<? extends Data>, TemplateString, TemplateString> query) {
+            this.template = template;
+            this.query = query;
+        }
+
+        /** Adds the rows of the query, in its order and with the columns to read alongside each. */
+        void addRows(Class<? extends Data> type, Metamodel<?, ?> primaryKey, List<SortKey> order,
+                     List<? extends Metamodel<?, ?>> columns) throws SqlTemplateException {
+            var rows = new DerivedTable("r", type);
+            var level = level(type, select.size());
+            key = rows.addKey(primaryKey, level.keyTypes().size());
+            addLevel(rows, level);
+            for (var sortKey : order) {
+                for (var column : rows.addKey(sortKey.path(), columnCount(template, sortKey.path()))) {
+                    orderBy.add(sortKey.descending() ? column + " DESC" : column);
+                }
+            }
+            // The rows of one record follow each other, also where the order of the query leaves records equal.
+            orderBy.addAll(key);
+            for (var column : columns) {
+                var values = rows.addKey(column, columnCount(template, column));
+                cursor.add(rangeClosed(select.size() + 1, select.size() + values.size()).boxed().toList());
+                select.addAll(values);
+            }
+            from = rows.toTemplateString(query);
+        }
+
+        /** Joins the elements of a list to the level that holds it. */
+        void addElements(ProjectionList list) throws SqlTemplateException {
+            var elements = new DerivedTable("l" + levels.size(), list.elementType());
+            var level = level(list.elementType(), select.size());
+            // The foreign key has the columns of the primary key it refers to.
+            var parentKey = key;
+            var foreignKey = elements.addKey(list.foreignKey(), parentKey.size());
+            key = elements.addKey(list.elementKey(), level.keyTypes().size());
+            addLevel(elements, level);
+            orderBy.addAll(key);
+            from = TemplateString.combine(from, TemplateString.of("\nLEFT JOIN "), elements.toTemplateString(query),
+                    TemplateString.of(" ON %s".formatted(range(0, parentKey.size())
+                            .mapToObj(i -> "%s = %s".formatted(foreignKey.get(i), parentKey.get(i)))
+                            .collect(joining(" AND ")))));
+        }
+
+        /** Selects the columns of a level and then its primary key. */
+        private void addLevel(DerivedTable table, Level level) {
+            levels.add(level);
+            rangeClosed(1, level.columnCount()).forEach(column -> select.add("%s.c%d".formatted(table.alias, column)));
+            select.addAll(key);
+        }
+
+        JoinedLists build() {
+            var statement = TemplateString.combine(
+                    TemplateString.of("SELECT %s\nFROM ".formatted(String.join(", ", select))), from,
+                    TemplateString.of("\nORDER BY %s".formatted(String.join(", ", orderBy))));
+            return new JoinedLists(statement, List.copyOf(levels), List.copyOf(cursor));
+        }
+    }
+
+    /** The derived table of a level, which selects the columns of its projection and then the keys added to it. */
+    private static final class DerivedTable {
+        private final String alias;
+        private final Class<? extends Data> type;
+        private final List<Metamodel<?, ?>> keys = new ArrayList<>();
+        private int keyColumnCount;
+
+        DerivedTable(String alias, Class<? extends Data> type) {
+            this.alias = alias;
+            this.type = type;
+        }
+
+        /** Selects a path that spans the given number of columns, and returns the names of those columns. */
+        List<String> addKey(Metamodel<?, ?> path, int columnCount) {
+            keys.add(path);
+            int first = keyColumnCount + 1;
+            keyColumnCount += columnCount;
+            return rangeClosed(first, keyColumnCount).mapToObj(column -> "%s.k%d".formatted(alias, column)).toList();
+        }
+
+        TemplateString toTemplateString(BiFunction<Class<? extends Data>, TemplateString, TemplateString> query) {
+            var select = wrap((Element) new DerivedSelect(type, keys));
+            return TemplateString.combine(TemplateString.of("("),
+                    wrap((Element) new Subquery(query.apply(type, select), false)),
+                    TemplateString.of(") %s".formatted(alias)));
+        }
     }
 
     private static Level level(Class<? extends Data> type, int offset) throws SqlTemplateException {
         return new Level(type, offset, RecordMapper.getColumnCount(type),
                 RecordReflection.getPkLeaves(ProjectionSource.entityOf(type)).stream()
                         .<Class<?>>map(leaf -> leaf.field().type()).toList());
-    }
-
-    /** Selects the columns of a level and then its primary key, which its derived table has after other keys. */
-    private static void select(List<String> select, String alias, Level level, int keyOffset) {
-        rangeClosed(1, level.columnCount()).forEach(column -> select.add("%s.c%d".formatted(alias, column)));
-        select.addAll(keyColumns(alias, keyOffset, level.keyTypes().size()));
-    }
-
-    private static List<String> keyColumns(String alias, int offset, int size) {
-        return rangeClosed(offset + 1, offset + size).mapToObj(column -> "%s.k%d".formatted(alias, column)).toList();
     }
 
     /** Returns the number of columns a path selects: those of a compound key, or the one a function computes. */
@@ -198,10 +239,5 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
         }
         var column = MetamodelFactory.canonical(path);
         return template.model(column.tableType(), false).getColumns(column).size();
-    }
-
-    private static TemplateString derived(Class<? extends Data> type, List<Metamodel<?, ?>> keys,
-                                          BiFunction<Class<? extends Data>, TemplateString, TemplateString> query) {
-        return wrap((Element) new Subquery(query.apply(type, wrap((Element) new DerivedSelect(type, keys))), false));
     }
 }

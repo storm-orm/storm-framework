@@ -141,7 +141,7 @@ public final class Providers {
         return providers.get().stream().filter(Provider::isEnabled);
     }
 
-    private static final AtomicReference<ORMReflection> ORM_REFLECTION = new AtomicReference<>();
+    private static final AtomicReference<ProjectionReflection> ORM_REFLECTION = new AtomicReference<>();
 
     /**
      * Resolved converters per declaring record class, keyed by field name. {@link ClassValue} ties each entry to
@@ -155,10 +155,15 @@ public final class Providers {
     };
 
     public static ORMReflection getORMReflection() {
+        return projectionReflection();
+    }
+
+    /** Returns the reflection as the one that also knows what a projection takes from its source entity. */
+    static ProjectionReflection projectionReflection() {
         return ORM_REFLECTION.updateAndGet(value -> requireNonNullElseGet(value, () -> enabled(ORM_REFLECTION_PROVIDERS)
                 .map(ORMReflectionProvider::getReflection)
                 .findFirst()
-                .<ORMReflection>map(ProjectionReflection::new)
+                .map(ProjectionReflection::new)
                 .orElseThrow()));
     }
 

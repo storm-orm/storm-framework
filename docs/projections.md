@@ -225,7 +225,7 @@ record OwnerName(@PK Integer id,
 - A component the entity does not have keeps its own mapping, such as `@DbColumn("stock") val copies: Int` for a column the entity leaves out.
 - A component may select a conversion of its own with `@Convert` or `@Json`. It still reads the column of the entity.
 
-The compiler reports a component that does not fit the entity. `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and it names an entity that maps a table by itself, not a sealed entity or one of its subtypes.
+[Record validation](validation.md#record-validation) checks every one of these rules, at startup. The metamodel processor reports a component that does not fit the entity earlier, as a compile error, where the declarations alone are enough to tell. It leaves the rest to the validation, such as a record that a converter of another module may map to a column. `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and it names an entity that maps a table by itself, not a sealed entity or one of its subtypes.
 
 A projection of an entity that you only select needs no repository. It implements [`Data`](sql-templates.md#data-interface) instead of `Projection<ID>`, and leaves the primary key out if nothing uses it:
 
@@ -317,13 +317,13 @@ An owner without pets is part of the result, with an empty list. A page holds tw
 
 **Snapshot.** Several statements at `READ COMMITTED` each see the data as it is when they run, so a pet that is added in between can show up under an owner that was read before it. Read in a `REPEATABLE_READ` transaction where all lists have to come from one snapshot.
 
-**Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, or with more than one, the compiler reports the list and names the candidates.
+**Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, or with more than one, the list is refused with a message that names the candidates.
 
-**What a list holds.** The elements are projections with `@ProjectionOf`, which implement `Projection<ID>` or `Data`. An element needs its primary key only if it has a list itself, so `VisitDate` has none. A list of entities is refused: an entity brings every table it refers to, for every row of the list. A list that `@Json` or a converter maps is a column, as everywhere else.
+**What a list holds.** The elements are projections with `@ProjectionOf`, which implement `Projection<ID>` or `Data`. An element needs its primary key only if it has a list itself, so `VisitDate` has none. A list of entities is refused: an entity brings every table it refers to, for every row of the list. A list that `@Json` or `@Convert` maps is a column, as everywhere else.
 
-**Which type.** The component is a `List`, as every result with more than one row is in Storm: its elements have an order, and two equal elements are two rows. The compiler reports a `Set`, a `Map`, an array or another collection of entities or projections. Derive another shape from the list where you need it, for example with a computed property or a method of the class.
+**Which type.** The component is a `List`, as every result with more than one row is in Storm: its elements have an order, and two equal elements are two rows. A `Set`, a `Map`, an array or another collection of entities or projections is refused. Derive another shape from the list where you need it, for example with a computed property or a method of the class.
 
-**What can have a list.** Only a projection with `@ProjectionOf` can. An entity is one row of its table, for reading and for writing, so the compiler reports a collection of entities or projections on an entity, on an inline record, and on a projection that names no entity. A class that your own code fills holds any list you like.
+**What can have a list.** Only a projection with `@ProjectionOf` can. An entity is one row of its table, for reading and for writing, so a collection of entities or projections is refused on an entity, on an inline record, and on a projection that names no entity. A class that your own code fills holds any list you like.
 
 `getResultStream()` and `resultFlow` are refused for a projection with lists, since a row is complete only when its lists are. Use a list, a page, or `windows(size)`, where each window is complete. Counts, existence checks and ref reads never read the lists.
 

@@ -1236,6 +1236,43 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a component that differs from its entity is rejected`() {
+        assertClinicError(
+            """
+            data class CatId(val number: Int, val breed: String)
+            data class Named(
+                @PK("named_id") val id: Int, @DbColumn("full_name") val name: String, @FK("home") val city: Ref<City>,
+                @DbColumns(DbColumn("a"), DbColumn("b", escape = true)) val pair: CatId,
+                @Convert(disableConversion = true) val address: Address,
+            ) : Entity<Int>
+            @ProjectionOf(Named::class) data class Renamed(
+                @PK("id") val id: Int, @DbColumn(name = "name") val name: String, @FK("town") val city: Ref<City>,
+                @DbColumns(DbColumn("a"), DbColumn("b")) val pair: CatId, val address: Street,
+            ) : Projection<Int>
+            data class Passport(@PK(generation = GenerationStrategy.NONE) @FK val owner: Ref<Owner>) : Entity<Owner>
+            @ProjectionOf(Owner::class) data class Key(@PK val id: Long) : Projection<Long>
+            @ProjectionOf(Owner::class) data class KeyRecord(@PK val id: CatId) : Data
+            @ProjectionOf(Owner::class) data class Id(val name: String) : Projection<Long>
+            @ProjectionOf(Passport::class) data class PassportView(@PK @FK val owner: Ref<Owner>) : Projection<Owner>
+            data class Street(val street: String)
+            @ProjectionOf(Owner::class) data class Narrowed(@PK val id: Int, val address: Street) : Projection<Int>
+            """.trimIndent(),
+            "Renamed.id takes its column from Named.id. Remove the column name.",
+            "Renamed.name takes its column from Named.name. Remove the column name.",
+            "Renamed.city takes its column from Named.city. Remove the column name.",
+            "Renamed.pair takes its column from Named.pair. Remove the column name.",
+            "Renamed.address has type Street, but Named.address has type Address.",
+            "Key.id has type Long, but the primary key Owner.id has type Int.",
+            "KeyRecord.id has type CatId, but the primary key Owner.id has type Int.",
+            "Projection Key declares id type Long, but the primary key Owner.id identifies rows by Int.",
+            "Projection Id declares id type Long, but the primary key Owner.id identifies rows by Int.",
+            "Projection PassportView declares id type Owner, but the primary key Passport.owner identifies rows by Int.",
+            "Narrowed.address has type Street, but Owner.address has type Address. " +
+                "An inline record takes its columns from its own components, so both must have the same type.",
+        )
+    }
+
+    @Test
     fun `a list that cannot be read is rejected`() {
         assertClinicError(
             """
@@ -1245,6 +1282,10 @@ class MetamodelProcessorTest {
             @ProjectionOf(Owner::class) data class Column(@DbColumn("p") val pets: List<PetName>) : Projection<Int>
             @ProjectionOf(City::class) data class Unconnected(@PK val id: Int, val pets: List<PetName>) : Projection<Int>
             @ProjectionOf(Owner::class) data class Ambiguous(@PK val id: Int, val transfers: List<TransferView>) : Projection<Int>
+            data class Node(val text: String, val next: Node?)
+            data class Tree(@PK val id: Int, val root: Node) : Entity<Int>
+            @ProjectionOf(Tree::class) data class TreeView(@PK val id: Int) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Gardener(@PK val id: Int, val trees: List<TreeView>) : Projection<Int>
             """.trimIndent(),
             "Entities.pets is a list of the entity Pet, and a list holds projections.",
             "Owned.pets is a list of Standalone, which names no source entity.",
@@ -1252,6 +1293,7 @@ class MetamodelProcessorTest {
             "Column declares the list Column.pets, so it must map its primary key",
             "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
             "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer.",
+            "Gardener.trees cannot be read: Tree declares no foreign key to Owner.",
         )
     }
 
@@ -1265,9 +1307,9 @@ class MetamodelProcessorTest {
             data class Joining(@PK val id: Int, @Joined val pets: List<PetName>) : Entity<Int>
             data class Sourceless(@PK val id: Int, val pets: List<PetName>) : Projection<Int>
             data class Details(val text: String, val pets: List<Pet>)
-            data class Inlining(@PK val id: Int, val details: Details) : Entity<Int>
-            data class Node(val text: String, val next: Node?, val pets: List<Pet>)
-            data class Cyclic(@PK val id: Int, val node: Node) : Entity<Int>
+            data class Inlining(@PK val id: Int, @Inline val details: Details) : Entity<Int>
+            data class Node(val text: String, @Inline val next: Node?, val pets: List<Pet>)
+            data class Cyclic(@PK val id: Int, @Inline val node: Node) : Entity<Int>
             """.trimIndent(),
             "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have. " +
                 "Declare a List on such a projection, or map it to a column with @Json or @Convert.",

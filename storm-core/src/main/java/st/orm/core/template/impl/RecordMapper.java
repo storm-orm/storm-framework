@@ -502,28 +502,7 @@ final class RecordMapper {
     private static int getParameterCount(RecordType type, FetchPlan fetchPlan) throws SqlTemplateException {
         int count = 0;
         for (RecordField field : type.fields()) {
-            if (ProjectionLists.isList(field)) {
-                continue;
-            }
-            var converter = getORMConverter(field);
-            if (converter.isPresent()) {
-                count += converter.get().getParameterCount();
-            } else {
-                if (isRecord(field.type())) {
-                    // Recursion for nested records.
-                    count += getParameterCount(getRecordType(field.type()), fetchPlan.descend(field.name()))
-                            + discriminatorColumnCount(field, field.type());
-                } else if (Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name())) {
-                    // A resolved reference consumes the referenced record's columns, exactly as an entity foreign key.
-                    count += getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()))
-                            + discriminatorColumnCount(field, getRefDataType(field));
-                } else if (Ref.class.isAssignableFrom(field.type()) && isPolymorphicData(getRefDataType(field))) {
-                    // Polymorphic FK: discriminator + PK columns.
-                    count += 2;
-                } else {
-                    count += 1; // Component of the record, count as one.
-                }
-            }
+            count += getFieldColumnCount(field, fetchPlan);
         }
         return count;
     }
@@ -1617,37 +1596,24 @@ final class RecordMapper {
                                            FetchPlan fetchPlan) throws SqlTemplateException {
         int cursor = base;
         for (RecordField field : type.fields()) {
-            if (ProjectionLists.isList(field)) {
-                continue;
-            }
-            var converter = getORMConverter(field);
-            if (converter.isPresent()) {
-                cursor += converter.get().getParameterCount();
-                continue;
-            }
+            int columnCount = getFieldColumnCount(field, fetchPlan);
             boolean fetchedRef = Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name());
-            if (isRecord(field.type()) || fetchedRef) {
+            if ((isRecord(field.type()) || fetchedRef) && getORMConverter(field).isEmpty()) {
                 RecordType sub = getRecordType(fetchedRef ? getRefDataType(field) : field.type());
                 FetchPlan subPlan = fetchPlan.descend(field.name());
-                int totalColumnCount = getParameterCount(sub, subPlan) + discriminatorColumnCount(field, sub.type());
                 if (Entity.class.isAssignableFrom(sub.type())) {
                     PkInfo pkInfo = calculatePkInfo(sub, subPlan);
                     if (pkInfo.offset() >= 0 && (pkInfo.columnCount() == 1 || pkInfo.constructor() != null)) {
                         //noinspection unchecked
-                        out.add(new ColumnSkipper.SkipRegion(cursor, cursor + totalColumnCount,
+                        out.add(new ColumnSkipper.SkipRegion(cursor, cursor + columnCount,
                                 cursor + pkInfo.offset(), pkInfo.columnCount(), pkInfo.constructor(),
                                 (Class<? extends Entity<?>>) sub.type(),
                                 RowIdentity.isSealedSubtype(sub.type()), false));
                     }
                 }
                 collectSkipRegions(sub, cursor, out, subPlan);
-                cursor += totalColumnCount;
-            } else if (Ref.class.isAssignableFrom(field.type()) && isPolymorphicData(getRefDataType(field))) {
-                // Polymorphic FK: discriminator + PK columns.
-                cursor += 2;
-            } else {
-                cursor += 1;
             }
+            cursor += columnCount;
         }
     }
 
@@ -1658,6 +1624,7 @@ final class RecordMapper {
      * <ul>
      *   <li>Custom converters that may consume multiple columns</li>
      *   <li>Nested records that expand to multiple columns recursively</li>
+     *   <li>Lists of a projection, which hold rows of another table and consume none</li>
      *   <li>Simple fields that consume exactly one column</li>
      * </ul>
      *
@@ -1666,6 +1633,9 @@ final class RecordMapper {
      * @throws SqlTemplateException if the field type cannot be analyzed.
      */
     private static int getFieldColumnCount(RecordField field, FetchPlan fetchPlan) throws SqlTemplateException {
+        if (ProjectionLists.isList(field)) {
+            return 0;
+        }
         var converter = getORMConverter(field);
         if (converter.isPresent()) {
             return converter.get().getParameterCount();
@@ -1675,6 +1645,7 @@ final class RecordMapper {
                     + discriminatorColumnCount(field, field.type());
         }
         if (Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name())) {
+            // A resolved reference consumes the referenced record's columns, exactly as an entity foreign key.
             return getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()))
                     + discriminatorColumnCount(field, getRefDataType(field));
         }

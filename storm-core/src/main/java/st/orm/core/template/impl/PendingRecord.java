@@ -27,16 +27,29 @@ import st.orm.core.template.impl.ObjectMapperFactory.Construction;
  * <p>A constructor may copy or check the lists it receives, so a record is constructed once, with its lists
  * complete.</p>
  *
- * @param arguments the constructor arguments, one per component; the ones of lists are set before construction.
- * @param construction constructs the record.
- * @param elements the elements of its joined list, or {@code null} when the statement that read the record joins none.
  * @param <T> the type of the record.
  * @since 1.18
  */
-record PendingRecord<T>(Object[] arguments, Construction<T> construction, @Nullable List<PendingRecord<?>> elements) {
+final class PendingRecord<T> {
 
+    private final Object[] arguments;
+    private final Construction<T> construction;
+    private final @Nullable List<PendingRecord<?>> elements;
+
+    /**
+     * Creates a record whose lists are read by other statements.
+     *
+     * @param arguments the constructor arguments, one per component.
+     * @param construction constructs the record.
+     */
     PendingRecord(Object[] arguments, Construction<T> construction) {
         this(arguments, construction, null);
+    }
+
+    private PendingRecord(Object[] arguments, Construction<T> construction, @Nullable List<PendingRecord<?>> elements) {
+        this.arguments = arguments;
+        this.construction = construction;
+        this.elements = elements;
     }
 
     /**
@@ -44,6 +57,32 @@ record PendingRecord<T>(Object[] arguments, Construction<T> construction, @Nulla
      */
     PendingRecord<T> withElements() {
         return new PendingRecord<>(arguments, construction, new ArrayList<>());
+    }
+
+    /**
+     * Returns the elements of its joined list, or {@code null} when the statement that read the record joins none.
+     */
+    @Nullable List<PendingRecord<?>> elements() {
+        return elements;
+    }
+
+    /**
+     * Returns the value of a component.
+     *
+     * @param component the position of the component.
+     */
+    Object value(int component) {
+        return arguments[component];
+    }
+
+    /**
+     * Sets a list of the record.
+     *
+     * @param component the position of the list among the components.
+     * @param list the elements of the list.
+     */
+    void setList(int component, List<?> list) {
+        arguments[component] = list;
     }
 
     /**

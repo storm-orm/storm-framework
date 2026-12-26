@@ -302,14 +302,14 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         for (int i = columns.size(); i < types.length; i++) {
             types[i] = Integer.class;
         }
-        if (refType != null) {
-            assert pkType != null : "Primary key type must be specified for ref queries.";
-            return (KeyedQuery.Rows<R>) (KeyedQuery.Rows<?>) keyedQuery(columns, expressions)
-                    .getKeyedRefRows(refType, pkType, types, size);
-        }
         var facts = new StatementFacts.Collector();
         var lists = joinedLists(columns, facts);
-        return keyedQuery(lists, facts, columns, expressions).getKeyedRows(selectType, lists, types, size);
+        var query = keyedQuery(lists, columns, expressions, facts);
+        if (refType != null) {
+            assert pkType != null : "Primary key type must be specified for ref queries.";
+            return (KeyedQuery.Rows<R>) (KeyedQuery.Rows<?>) query.getKeyedRefRows(refType, pkType, types, size);
+        }
+        return query.getKeyedRows(selectType, lists, types, size);
     }
 
     /**
@@ -324,25 +324,25 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         var types = columns.stream().map(SelectBuilderImpl::cursorValueType).toArray(Class<?>[]::new);
         var facts = new StatementFacts.Collector();
         var lists = joinedLists(columns, facts);
-        return keyedQuery(lists, facts, columns, List.of())
+        return keyedQuery(lists, columns, List.of(), facts)
                 .getPendingRows(selectType, lists, types, Integer.MAX_VALUE).content();
     }
 
-    /** Creates the query of the statement that joins the given lists, or of this builder when it joins none. */
-    private KeyedQuery keyedQuery(@Nullable JoinedLists lists, StatementFacts.Collector facts,
-                                  List<Metamodel<T, ?>> columns, List<TemplateString> expressions) {
-        return lists == null ? keyedQuery(columns, expressions) : keyedQuery(lists.statement(), facts);
-    }
-
-    private KeyedQuery keyedQuery(List<Metamodel<T, ?>> columns, List<TemplateString> expressions) {
-        var select = columns.isEmpty() && expressions.isEmpty()
-                ? selectClause()
-                : TemplateString.combine(selectClause(), wrap(new Cursor(List.copyOf(columns), expressions)));
-        var facts = new StatementFacts.Collector();
-        return keyedQuery(toTemplateString(select, true, facts), facts);
-    }
-
-    private KeyedQuery keyedQuery(TemplateString template, StatementFacts.Collector facts) {
+    /**
+     * Creates the query of the statement that joins the given lists, or of the one that selects the rows of this
+     * builder with the given columns and expressions alongside them.
+     */
+    private KeyedQuery keyedQuery(@Nullable JoinedLists lists, List<Metamodel<T, ?>> columns,
+                                  List<TemplateString> expressions, StatementFacts.Collector facts) {
+        TemplateString template;
+        if (lists != null) {
+            template = lists.statement();
+        } else {
+            var select = columns.isEmpty() && expressions.isEmpty()
+                    ? selectClause()
+                    : TemplateString.combine(selectClause(), wrap(new Cursor(List.copyOf(columns), expressions)));
+            template = toTemplateString(select, true, facts);
+        }
         // The rows are read within the call, which gains nothing from fetching them in parts.
         var query = QueryTemplateImpl.query(queryTemplate, statement(template), facts.build()).withoutFetchSize();
         if (!(query instanceof KeyedQuery keyed)) {
@@ -835,7 +835,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             throw new PersistenceException("Cannot build a query from a subquery.");
         }
         if (hasLockHint()) {
-            try (var rows = getLockedRows()) {
+            try (var rows = getRowsWithoutLists()) {
                 return rows.findAny().isPresent();
             }
         }
@@ -887,7 +887,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         var facts = new StatementFacts.Collector();
         TemplateString countTemplate = hasLockHint() ? null : toCountTemplateString(advisory, facts);
         if (countTemplate == null) {
-            try (var rows = getLockedRows()) {
+            try (var rows = getRowsWithoutLists()) {
                 return rows.count();
             }
         }
@@ -958,10 +958,10 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     }
 
     /**
-     * Returns the rows of a query that locks them, read without the lists of a projection, which locking and counting
-     * the rows does not need.
+     * Returns the rows of the query without the lists of a projection, which locking and counting the rows does not
+     * need.
      */
-    private Stream<?> getLockedRows() {
+    private Stream<?> getRowsWithoutLists() {
         return selectsLists() ? build().withoutFetchSize().getResultStream() : getResultStream();
     }
 

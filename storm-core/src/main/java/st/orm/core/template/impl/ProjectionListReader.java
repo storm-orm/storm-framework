@@ -102,7 +102,7 @@ final class ProjectionListReader {
         int from = 0;
         for (var record : records) {
             int to = from + requireNonNull(record.elements()).size();
-            record.arguments()[list.component()] = List.copyOf(elements.subList(from, to));
+            record.setList(list.component(), List.copyOf(elements.subList(from, to)));
             from = to;
         }
     }
@@ -136,7 +136,7 @@ final class ProjectionListReader {
         var lists = new LinkedHashMap<Object, List<E>>();
         elementsByKey.forEach((key, siblings) -> lists.put(key, List.copyOf(siblings)));
         for (var record : records) {
-            record.arguments()[list.component()] = lists.get(key(list, record));
+            record.setList(list.component(), lists.get(key(list, record)));
         }
     }
 
@@ -156,6 +156,6 @@ final class ProjectionListReader {
     }
 
     private static Object key(ProjectionList list, PendingRecord<?> record) {
-        return RowIdentity.normalize(record.arguments()[list.keyComponent()]);
+        return RowIdentity.normalize(record.value(list.keyComponent()));
     }
 }

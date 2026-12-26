@@ -100,6 +100,6 @@ public final class ProjectionSource {
      * @return {@code true} if the type that declares the field also declares its value mapping.
      */
     public static boolean declaresValueMapping(RecordField field) {
-        return ((ProjectionReflection) Providers.getORMReflection()).declaresValueMapping(field);
+        return Providers.projectionReflection().declaresValueMapping(field);
     }
 }

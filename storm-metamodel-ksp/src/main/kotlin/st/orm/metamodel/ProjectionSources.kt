@@ -22,30 +22,52 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.Modifier
 
 /**
  * Checks the projections that name their source entity with `@ProjectionOf`, and tells their lists apart from their
  * columns.
  *
- * The checks are the ones the runtime model applies, reported at the property that is wrong. What depends on a
- * converter that is only known at run time is left to the runtime model.
+ * An error is one the runtime model reports as well, at the property that is wrong. Not every error of the runtime model is
+ * reported here: the converters of other modules are not known, and one of them can map a record to a column unless `@FK`
+ * or `@Inline` makes it part of the row. The components of a Java record are not known either. What does not follow from
+ * the declarations alone is left to the runtime model. Only a `MutableList` of rows is reported here alone: at run time it
+ * is a `List` like any other, and the rows it is given are read-only.
  *
  * @param logger reports the errors.
- * @param properties returns the properties a data class maps, its lists included.
- * @param isConverted tells whether a converter maps a property.
+ * @param properties returns the properties a data class maps, its lists included, and none for a class of another kind.
  */
 internal class ProjectionSources(
     private val logger: KSPLogger,
     private val properties: (KSClassDeclaration) -> Sequence<KSPropertyDeclaration>,
-    private val isConverted: (KSPropertyDeclaration) -> Boolean,
 ) {
 
     /** A property a read follows to another type, and whether it is a list. */
     private data class Step(val type: String, val path: String, val property: KSPropertyDeclaration, val list: Boolean)
 
+    /** A column an annotation names. */
+    private data class ColumnName(val name: String, val escape: Boolean)
+
+    /**
+     * A foreign key, by its path from the entity.
+     *
+     * @param certain whether the runtime model has it as well. It is not certain inside a record that a converter can map to
+     * a column, or when the type it refers to is not known.
+     */
+    private data class ForeignKey(val path: String, val certain: Boolean)
+
     /** Returns whether a property holds rows of another table, and so is no column of its own. */
     fun isList(property: KSPropertyDeclaration): Boolean = elementType(property) != null
+
+    /**
+     * Returns the property that says how the value of a property is read: the one of the source entity for a property of a
+     * projection that does not say so itself, and the property itself otherwise.
+     */
+    fun mappingProperty(property: KSPropertyDeclaration): KSPropertyDeclaration {
+        val source = property.declaringClass()?.let(::source)
+        return if (source == null || property.declaresValueMapping()) property else property(source, property.name()) ?: property
+    }
 
     /**
      * Reports a class that names a source entity and is no projection. An entity maps a table by itself, and a class
@@ -60,9 +82,12 @@ internal class ProjectionSources(
         }
     }
 
-    /** Reports what is wrong with a class that names its source entity, or that refers to a projection with lists. */
+    /**
+     * Reports what is wrong with a class that names its source entity, or that refers to a projection with lists. A class
+     * that is not `Data` is filled by its caller, as the caller sees fit.
+     */
     fun check(type: KSClassDeclaration) {
-        // Any other type is filled by its caller, with rows as the caller sees fit.
+        if (!isReadable(type) || !type.implements(DATA)) return
         if (type.isEntityOrProjection()) checkMisplacedRows(type, mutableSetOf())
         properties(type).forEach { property ->
             if (property.has(JOINED) && !isList(property)) {
@@ -72,7 +97,7 @@ internal class ProjectionSources(
                 )
             }
             val target = declaration(property.type.resolve())
-            if (target != null && hasLists(target) && !isConverted(property)) {
+            if (target != null && property.isPartOfRow() && hasLists(target)) {
                 val name = target.name()
                 logger.error(
                     "${property.path()} refers to $name, which has a list. A projection with lists is read by itself or as the element of a list. " +
@@ -95,13 +120,13 @@ internal class ProjectionSources(
             )
             return
         }
-        val sourceProperties = properties(source).associateBy { it.name() }
+        if (!isReadable(source)) return
         properties(type).forEach { property ->
             val element = elementType(property)
             if (element != null) {
                 checkList(type, property, element, source)
             } else {
-                checkProperty(property, source, sourceProperties)
+                checkProperty(property, source)
             }
         }
         val joined = properties(type).filter { it.has(JOINED) }.toList()
@@ -112,48 +137,95 @@ internal class ProjectionSources(
                 joined.last(),
             )
         }
+        checkIdType(type, source)
         checkCycle(type, listOf())
     }
 
-    private fun checkProperty(
-        property: KSPropertyDeclaration,
-        source: KSClassDeclaration,
-        sourceProperties: Map<String, KSPropertyDeclaration>,
-    ) {
-        val sourceProperty = sourceProperties[property.name()]
+    private fun checkProperty(property: KSPropertyDeclaration, source: KSClassDeclaration) {
+        val sourceProperty = property(source, property.name())
         val path = property.path()
         if (property.has(PK) && sourceProperty?.has(PK) != true) {
-            val key = sourceProperties.values.firstOrNull { it.has(PK) }?.name() ?: "id"
+            val key = primaryKey(source)?.name() ?: "id"
             logger.error("$path is not the primary key of ${source.name()}. Name the component '$key', as the entity does.", property)
         } else if (property.has(FK) && sourceProperty?.has(FK) != true) {
             logger.error(
                 "$path takes its column from the foreign key of the same name, and ${source.name()} declares no foreign key '${property.name()}'.",
                 property,
             )
-        } else if (sourceProperty?.has(FK) == true) {
-            val target = target(property)
-            val entity = target(sourceProperty)?.let(::entityOf)
-            if (!property.has(FK)) {
-                logger.error("${sourceProperty.path()} is a foreign key, so $path must be marked as @FK.", property)
-            } else if (target != null && entity != null && entityOf(target).qualified() != entity.qualified()) {
-                logger.error(
-                    "$path refers to ${target.name()}, but the foreign key ${sourceProperty.path()} refers to ${entity.name()}. " +
-                        "Use ${entity.name()}, or a projection with @ProjectionOf(${entity.name()}).",
-                    property,
-                )
-            }
+        } else if (sourceProperty == null) {
+            return // A column the entity does not map keeps the mapping the projection declares.
+        } else if (columnNames(property).let { it.isNotEmpty() && it != columnNames(sourceProperty) }) {
+            logger.error("$path takes its column from ${sourceProperty.path()}. Remove the column name.", property)
+        } else if (sourceProperty.has(FK)) {
+            checkForeignKey(property, sourceProperty)
+        } else if (isOtherType(property.type.resolve(), sourceProperty.type.resolve())) {
+            checkOtherType(property, sourceProperty)
+        }
+    }
+
+    private fun checkForeignKey(property: KSPropertyDeclaration, sourceProperty: KSPropertyDeclaration) {
+        val target = target(property)
+        val entity = target(sourceProperty)?.let(::entityOf)
+        if (!property.has(FK)) {
+            logger.error("${sourceProperty.path()} is a foreign key, so ${property.path()} must be marked as @FK.", property)
+        } else if (target != null && entity != null && entityOf(target).qualified() != entity.qualified()) {
+            logger.error(
+                "${property.path()} refers to ${target.name()}, but the foreign key ${sourceProperty.path()} refers to ${entity.name()}. " +
+                    "Use ${entity.name()}, or a projection with @ProjectionOf(${entity.name()}).",
+                property,
+            )
+        }
+    }
+
+    /** Checks a property whose type is not the one of the entity, which a primary key and an inline record keep. */
+    private fun checkOtherType(property: KSPropertyDeclaration, sourceProperty: KSPropertyDeclaration) {
+        val path = property.path()
+        val type = declaration(property.type.resolve())?.name()
+        val sourceType = declaration(sourceProperty.type.resolve()) ?: return
+        if (property.has(PK)) {
+            logger.error("$path has type $type, but the primary key ${sourceProperty.path()} has type ${sourceType.name()}.", property)
+        } else if (sourceType.isRecord() && !sourceProperty.isColumn() && !property.declaresValueMapping()) {
+            logger.error(
+                "$path has type $type, but ${sourceProperty.path()} has type ${sourceType.name()}. " +
+                    "An inline record takes its columns from its own components, so both must have the same type.",
+                property,
+            )
+        }
+    }
+
+    /** Checks the id type of a projection against the primary key of its source entity, which identifies its rows. */
+    private fun checkIdType(type: KSClassDeclaration, source: KSClassDeclaration) {
+        val declared = type.getAllSuperTypes().firstOrNull { it.declaration.qualifiedName?.asString() == PROJECTION }
+            ?.arguments?.firstOrNull()?.type?.resolve() ?: return
+        val identity = rowIdentityType(source, setOf()) ?: return
+        val name = declaration(declared)?.takeUnless { it.qualified() in NO_ID }?.name() ?: return
+        if (isOtherType(declared, identity)) {
+            logger.error(
+                "Projection ${type.name()} declares id type $name, but the primary key ${primaryKey(source)?.path()} " +
+                    "identifies rows by ${declaration(identity)?.name()}.",
+                type,
+            )
         }
     }
 
     /**
-     * Reports the properties among the columns of a class, its inline records included, that hold rows of an entity or
+     * Returns the type that identifies the rows of a class: the one of its primary key, or of the key that a primary key
+     * refers to when it is a foreign key. Returns `null` when the key is not known.
+     */
+    private fun rowIdentityType(type: KSClassDeclaration, visited: Set<String>): KSType? {
+        val key = if (isReadable(type) && type.qualified() !in visited) primaryKey(type) else null
+        return if (key?.has(FK) == true) target(key)?.let { rowIdentityType(it, visited + type.qualified()) } else key?.type?.resolve()
+    }
+
+    /**
+     * Reports the properties among the columns of a class, its `@Inline` records included, that hold rows of an entity or
      * projection without being a list of a projection. Such a property is not a column and cannot be read.
      *
      * @param type the class to check.
      * @param checked the classes checked so far, since a cycle of inline records is reported by a check of its own.
      */
     private fun checkMisplacedRows(type: KSClassDeclaration, checked: MutableSet<String>) {
-        if (!checked.add(type.qualified())) return
+        if (!checked.add(type.qualified()) || !hasKnownMappings(type)) return
         properties(type).forEach { property ->
             val rows = rowType(property)?.name()
             val target = declaration(property.type.resolve())
@@ -166,7 +238,7 @@ internal class ProjectionSources(
                     }
                     logger.error("${property.path()} holds rows of $rows, ${remedy}or map it to a column with @Json or @Convert.", property)
                 }
-            } else if (target != null && target.isDataClass() && !property.has(FK) && !isConverted(property)) {
+            } else if (target != null && property.has(INLINE)) {
                 checkMisplacedRows(target, checked)
             }
         }
@@ -184,14 +256,14 @@ internal class ProjectionSources(
             return
         }
         val elementSource = source(element)
-        if (elementSource == null) {
+        if (!element.has(PROJECTION_OF)) {
             logger.error(
                 "$path is a list of $name, which names no source entity. The element of a list is a record or data class with " +
                     "@ProjectionOf, whose source entity declares the foreign key to ${source.name()}.",
                 list,
             )
-            return
         }
+        if (elementSource == null) return
         COLUMN_ANNOTATIONS.filter { list.has(it) }.forEach {
             logger.error(
                 "$path is a list of $name, which is read from the table of ${elementSource.name()} and has no column. " +
@@ -199,33 +271,58 @@ internal class ProjectionSources(
                 list,
             )
         }
-        if (properties(type).none { it.has(PK) }) {
+        if (primaryKey(type) == null) {
             logger.error(
                 "${type.name()} declares the list $path, so it must map its primary key: the elements of the list are read by it.",
                 list,
             )
         }
-        val foreignKeys = foreignKeys(elementSource, source, "").toList()
+        if (!isReadable(elementSource)) return
+        val foreignKeys = foreignKeys(elementSource, source).toList()
+        val certain = foreignKeys.filter { it.certain }
         if (foreignKeys.isEmpty()) {
             logger.error("$path cannot be read: ${elementSource.name()} declares no foreign key to ${source.name()}.", list)
-        } else if (foreignKeys.size > 1) {
+        } else if (certain.size > 1) {
             logger.error(
                 "$path is ambiguous: ${elementSource.name()} refers to ${source.name()} by more than one foreign key: " +
-                    "${foreignKeys.joinToString(", ") { "${elementSource.name()}.$it" }}.",
+                    "${certain.joinToString(", ") { "${elementSource.name()}.${it.path}" }}.",
                 list,
             )
         }
     }
 
-    /** Returns the paths of the foreign keys of an entity that refer to another entity or to a projection of it. */
-    private fun foreignKeys(type: KSClassDeclaration, entity: KSClassDeclaration, prefix: String): Sequence<String> = properties(type).flatMap { property ->
-        val target = target(property)
-        when {
-            target == null -> emptySequence()
-            property.has(FK) ->
-                if (entityOf(target).qualified() == entity.qualified()) sequenceOf(prefix + property.name()) else emptySequence()
-            target.isDataClass() && !isConverted(property) -> foreignKeys(target, entity, "$prefix${property.name()}.")
-            else -> emptySequence()
+    /**
+     * Returns the foreign keys of an entity that refer to another entity or to a projection of it.
+     *
+     * @param type the entity, or a record that is part of it.
+     * @param entity the entity they refer to.
+     * @param prefix the path of the record, empty for the entity itself.
+     * @param certain whether the record is part of the row for certain.
+     * @param path the classes from the entity to the record, since a cycle of records is reported by a check of its own.
+     */
+    private fun foreignKeys(
+        type: KSClassDeclaration,
+        entity: KSClassDeclaration,
+        prefix: String = "",
+        certain: Boolean = true,
+        path: Set<String> = setOf(),
+    ): Sequence<ForeignKey> = if (type.qualified() in path) {
+        emptySequence()
+    } else {
+        properties(type).flatMap { property ->
+            val target = target(property)
+            val name = prefix + property.name()
+            when {
+                property.has(FK) ->
+                    if (target == null || entityOf(target).qualified() == entity.qualified()) {
+                        sequenceOf(ForeignKey(name, certain && target != null))
+                    } else {
+                        emptySequence()
+                    }
+                target == null || !target.isRecord() || property.isColumn() -> emptySequence()
+                isReadable(target) -> foreignKeys(target, entity, "$name.", certain && property.has(INLINE), path + type.qualified())
+                else -> sequenceOf(ForeignKey(name, false))
+            }
         }
     }
 
@@ -245,21 +342,20 @@ internal class ProjectionSources(
             )
             return true
         }
-        return properties(type).any { property ->
-            val element = elementType(property)
-            val next = element ?: declaration(property.type.resolve())?.takeUnless { isConverted(property) }
-            next != null &&
-                next.isDataClass() &&
-                checkCycle(next, path + Step(type.qualified(), property.path(), property, element != null))
-        }
+        return hasKnownMappings(type) &&
+            properties(type).any { property ->
+                val element = elementType(property)
+                val next = element ?: declaration(property.type.resolve())?.takeIf { property.isPartOfRow() }
+                next != null && checkCycle(next, path + Step(type.qualified(), property.path(), property, element != null))
+            }
     }
 
-    private fun hasLists(type: KSClassDeclaration): Boolean = source(type) != null && type.isDataClass() && properties(type).any { isList(it) }
+    private fun hasLists(type: KSClassDeclaration): Boolean = hasKnownMappings(type) && properties(type).any { isList(it) }
 
     /** Returns the entity or projection a list of a projection holds, or `null` for a property that is not such a list. */
     private fun elementType(property: KSPropertyDeclaration): KSClassDeclaration? {
-        val source = (property.parentDeclaration as? KSClassDeclaration)?.let(::source)
-        return if (source != null && property.type.resolve().declaration.qualifiedName?.asString() in LISTS) rowType(property) else null
+        val source = property.declaringClass()?.let(::source)
+        return if (source != null && declaration(property.type.resolve())?.qualified() in LISTS) rowType(property) else null
     }
 
     /**
@@ -267,27 +363,66 @@ internal class ProjectionSources(
      * the class that declares it, or `null` for any other property and for one that is mapped to a column.
      */
     private fun rowType(property: KSPropertyDeclaration): KSClassDeclaration? {
-        val type = property.type.resolve()
+        val type = expand(property.type.resolve())
         if (declaration(type)?.let { container -> CONTAINERS.any { container.implements(it) } } != true) return null
-        val held = type.arguments.mapNotNull { argument -> argument.type?.resolve()?.let(::declaration) }
+        return type.arguments.mapNotNull { argument -> argument.type?.resolve()?.let(::declaration) }
             .firstOrNull { it.isEntityOrProjection() }
-        val source = (property.parentDeclaration as? KSClassDeclaration)?.let(::source)
-        val sourceProperty = source?.let(properties)?.firstOrNull { it.name() == property.name() }
-        return held?.takeUnless { listOfNotNull(property, sourceProperty).any(::isColumn) }
+            ?.takeUnless { mappingProperty(property).isColumn() }
     }
 
-    /** Returns whether a converter or a JSON module maps a property to a column. */
-    private fun isColumn(property: KSPropertyDeclaration): Boolean = property.has(JSON) || isConverted(property)
+    /**
+     * Returns whether a class is a data class whose properties are known. Those of a Java record are not, and a type that
+     * another processor generates is not there yet.
+     */
+    private fun isReadable(type: KSClassDeclaration): Boolean = type.isRecord() &&
+        properties(type).toList().let { properties -> properties.isNotEmpty() && properties.all { isResolved(it.type.resolve()) } }
 
-    private fun source(type: KSClassDeclaration): KSClassDeclaration? = type.annotation(PROJECTION_OF)
-        ?.arguments?.firstOrNull { it.name?.asString() == "value" }
-        ?.let { (it.value as? KSType)?.let(::declaration) }
+    /** Returns whether it is known which properties of a class are columns, which a projection leaves to its source entity. */
+    private fun hasKnownMappings(type: KSClassDeclaration): Boolean = isReadable(type) &&
+        (source(type)?.let(::isReadable) ?: !type.has(PROJECTION_OF))
+
+    private fun isResolved(type: KSType): Boolean = !type.isError && type.arguments.all { argument -> argument.type?.resolve()?.let(::isResolved) != false }
+
+    private fun property(type: KSClassDeclaration, name: String): KSPropertyDeclaration? = properties(type).firstOrNull { it.name() == name }
+
+    private fun primaryKey(type: KSClassDeclaration): KSPropertyDeclaration? = properties(type).firstOrNull { it.has(PK) }
+
+    /** Returns whether two types are different classes at run time, and `false` where that is not certain. */
+    private fun isOtherType(type: KSType, other: KSType): Boolean {
+        val name = runtimeName(type)
+        val otherName = runtimeName(other)
+        return name != null && otherName != null && name != otherName
+    }
+
+    /**
+     * Returns the name of the class a type has at run time, or `null` where that depends on more than the declaration: a value
+     * class can be the type it wraps, and a Java class can be the one a Kotlin class stands for.
+     */
+    private fun runtimeName(type: KSType): String? = declaration(type)
+        ?.takeUnless { Modifier.VALUE in it.modifiers || Modifier.INLINE in it.modifiers }
+        ?.qualified()?.replace("kotlin.collections.Mutable", "kotlin.collections.")
+        ?.takeUnless { it.startsWith("java.lang.") || it in JAVA_COLLECTIONS }
+
+    /** Returns the columns the key and column annotations of a property name. */
+    private fun columnNames(property: KSPropertyDeclaration): List<ColumnName> = property.annotated().flatMap { it.annotations }.flatMap(::columnNames).distinct().toList()
+
+    private fun columnNames(annotation: KSAnnotation): Sequence<ColumnName> {
+        val value = annotation.argument("value")
+        return when (declaration(annotation.annotationType.resolve())?.qualified()) {
+            DB_COLUMNS -> (value as? List<*>).orEmpty().asSequence().filterIsInstance<KSAnnotation>().flatMap(::columnNames)
+            PK, FK, DB_COLUMN -> sequenceOf(value, annotation.argument("name")).filterIsInstance<String>().filter { it.isNotEmpty() }
+                .map { ColumnName(it, annotation.argument("escape") == true) }
+            else -> emptySequence()
+        }
+    }
+
+    private fun source(type: KSClassDeclaration): KSClassDeclaration? = (type.annotation(PROJECTION_OF)?.argument("value") as? KSType)?.let(::declaration)
 
     private fun entityOf(type: KSClassDeclaration): KSClassDeclaration = source(type) ?: type
 
     /** Returns the type a property refers to, which is the type argument of a reference. */
     private fun target(property: KSPropertyDeclaration): KSClassDeclaration? {
-        val type = property.type.resolve()
+        val type = expand(property.type.resolve())
         return if (type.declaration.qualifiedName?.asString() == REF) {
             type.arguments.firstOrNull()?.type?.resolve()?.let(::declaration)
         } else {
@@ -295,12 +430,20 @@ internal class ProjectionSources(
         }
     }
 
-    private fun isPartOfHierarchy(entity: KSClassDeclaration): Boolean = !entity.isDataClass() ||
+    private fun isPartOfHierarchy(entity: KSClassDeclaration): Boolean = Modifier.SEALED in entity.modifiers ||
         entity.superTypes.mapNotNull { declaration(it.resolve()) }.any { Modifier.SEALED in it.modifiers && it.implements(ENTITY) }
 
-    private fun declaration(type: KSType): KSClassDeclaration? = type.declaration as? KSClassDeclaration
+    /** Returns the class of a type, or `null` when it is not known or not a class. */
+    private fun declaration(type: KSType): KSClassDeclaration? = expand(type).takeUnless { it.isError }?.declaration as? KSClassDeclaration
 
-    private fun KSClassDeclaration.isDataClass(): Boolean = Modifier.DATA in modifiers
+    /** Returns the type an alias stands for, and any other type itself. */
+    private tailrec fun expand(type: KSType): KSType {
+        val declaration = type.declaration
+        return if (declaration is KSTypeAlias) expand(declaration.type.resolve()) else type
+    }
+
+    /** Returns whether a class is a data class or a Java record. */
+    private fun KSClassDeclaration.isRecord(): Boolean = Modifier.DATA in modifiers || implements("java.lang.Record")
 
     private fun KSClassDeclaration.name(): String = simpleName.asString()
 
@@ -312,22 +455,38 @@ internal class ProjectionSources(
      * Returns whether a class is an entity or a projection. A class that names its source entity is a projection,
      * whether it implements `Projection` or `Data` alone.
      */
-    private fun KSClassDeclaration.isEntityOrProjection(): Boolean = implements(ENTITY) || implements(PROJECTION) || source(this) != null
+    private fun KSClassDeclaration.isEntityOrProjection(): Boolean = implements(ENTITY) || implements(PROJECTION) || has(PROJECTION_OF)
 
     private fun KSClassDeclaration.implements(name: String): Boolean = qualified() == name || getAllSuperTypes().any { it.declaration.qualifiedName?.asString() == name }
 
     private fun KSPropertyDeclaration.name(): String = simpleName.asString()
 
-    private fun KSPropertyDeclaration.path(): String = "${(parentDeclaration as? KSClassDeclaration)?.name()}.${name()}"
+    private fun KSPropertyDeclaration.path(): String = "${declaringClass()?.name()}.${name()}"
 
-    /** Returns whether a property carries an annotation, on itself or on its constructor parameter. */
-    private fun KSPropertyDeclaration.has(annotation: String): Boolean = annotation(annotation) != null ||
-        (parentDeclaration as? KSClassDeclaration)?.primaryConstructor?.parameters
-            ?.firstOrNull { it.name?.asString() == name() }?.annotation(annotation) != null
+    private fun KSPropertyDeclaration.declaringClass(): KSClassDeclaration? = parentDeclaration as? KSClassDeclaration
+
+    /** Returns what carries the annotations of a property: the property itself and its constructor parameter. */
+    private fun KSPropertyDeclaration.annotated(): Sequence<KSAnnotated> = sequenceOf(this) +
+        declaringClass()?.primaryConstructor?.parameters.orEmpty().filter { it.name?.asString() == name() }
+
+    private fun KSPropertyDeclaration.has(annotation: String): Boolean = annotated().any { it.annotation(annotation) != null }
+
+    /** Returns whether an annotation maps a property to a column, by a JSON module or a converter. */
+    private fun KSPropertyDeclaration.isColumn(): Boolean = has(JSON) ||
+        annotated().any { it.annotation(CONVERT)?.argument("disableConversion") == false }
+
+    /** Returns whether a property declares how its value is read, rather than taking that from its source entity. */
+    private fun KSPropertyDeclaration.declaresValueMapping(): Boolean = VALUE_MAPPINGS.any { has(it) }
+
+    /** Returns whether the record a property holds is read as part of the row, which no converter can change. */
+    private fun KSPropertyDeclaration.isPartOfRow(): Boolean = has(FK) || has(INLINE)
 
     private fun KSClassDeclaration.has(annotation: String): Boolean = annotation(annotation) != null
 
-    private fun KSAnnotated.annotation(name: String): KSAnnotation? = annotations.firstOrNull { it.annotationType.resolve().declaration.qualifiedName?.asString() == name }
+    private fun KSAnnotated.annotation(name: String): KSAnnotation? = annotations.firstOrNull { declaration(it.annotationType.resolve())?.qualified() == name }
+
+    /** Returns the value of an attribute, which is its default when the annotation leaves it out. */
+    private fun KSAnnotation.argument(name: String): Any? = (arguments + defaultArguments).firstOrNull { it.name?.asString() == name }?.value
 
     private companion object {
         const val PROJECTION_OF = "st.orm.ProjectionOf"
@@ -337,15 +496,25 @@ internal class ProjectionSources(
         const val REF = "st.orm.Ref"
         const val PK = "st.orm.PK"
         const val FK = "st.orm.FK"
+        const val INLINE = "st.orm.Inline"
+        const val DB_COLUMN = "st.orm.DbColumn"
+        const val DB_COLUMNS = "st.orm.DbColumns"
+        const val DB_ENUM = "st.orm.DbEnum"
         const val JSON = "st.orm.Json"
+        const val CONVERT = "st.orm.Convert"
         const val JOINED = "st.orm.Joined"
 
         /** The type of a list, which is read-only. */
         val LISTS = setOf("kotlin.collections.List", "java.util.List")
         val CONTAINERS = setOf("kotlin.collections.Iterable", "java.lang.Iterable", "kotlin.collections.Map", "java.util.Map", "kotlin.Array")
+
+        /** The Java collections that a Kotlin collection is at run time. */
+        val JAVA_COLLECTIONS = setOf("Iterator", "ListIterator", "Collection", "List", "Set", "Map").map { "java.util.$it" }
+
+        /** The id types of a projection without an id. */
+        val NO_ID = setOf("java.lang.Void", "kotlin.Nothing")
+        val VALUE_MAPPINGS = listOf(CONVERT, JSON, DB_ENUM)
         val TABLE_ANNOTATIONS = listOf("st.orm.DbTable", "st.orm.ProjectionQuery")
-        val COLUMN_ANNOTATIONS = listOf(
-            PK, FK, "st.orm.UK", "st.orm.DbColumn", "st.orm.DbColumns", "st.orm.DbEnum", "st.orm.Version", "st.orm.Persist", "st.orm.Inline",
-        )
+        val COLUMN_ANNOTATIONS = listOf(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM, "st.orm.UK", "st.orm.Version", "st.orm.Persist")
     }
 }

@@ -276,7 +276,7 @@ class MetamodelProcessor(
     private val defaultConvertedTypes = mutableSetOf<String>()
 
     /** The rules of the projections that name their source entity. */
-    private val projectionSources = ProjectionSources(logger, ::getDeclaredProperties, ::isConverted)
+    private val projectionSources = ProjectionSources(logger, ::getDeclaredProperties)
 
     /** The classes checked against those rules, so an error prints once. */
     private val checkedProjections = mutableSetOf<String>()
@@ -529,12 +529,10 @@ class MetamodelProcessor(
      * the answer of its first subclass.
      */
     private fun isConverted(prop: KSPropertyDeclaration): Boolean {
-        findAnnotation(prop, CONVERT)?.let { return isConversionEnabled(it) }
+        val mapping = projectionSources.mappingProperty(prop)
+        findAnnotation(mapping, CONVERT)?.let { return isConversionEnabled(it) }
+        findParameter(mapping)?.let { findAnnotation(it, CONVERT) }?.let { return isConversionEnabled(it) }
         val parent = prop.parentDeclaration as? KSClassDeclaration ?: return false
-        val param = parent.primaryConstructor?.parameters?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-        if (param != null) {
-            findAnnotation(param, CONVERT)?.let { return isConversionEnabled(it) }
-        }
         if (prop.type.resolve().declaration.qualifiedName?.asString() in defaultConvertedTypes) return true
         if (isSealedInterface(parent)) {
             return parent.getSealedSubclasses().firstOrNull()?.getAllProperties()
@@ -619,13 +617,13 @@ class MetamodelProcessor(
             }
             return null
         }
-        read(prop)?.let { return it }
-        // Data class properties carry their annotations on the constructor parameter.
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return null
-        val param = parent.primaryConstructor?.parameters
-            ?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-        return param?.let { read(it) }
+        val mapping = projectionSources.mappingProperty(prop)
+        return read(mapping) ?: findParameter(mapping)?.let { read(it) }
     }
+
+    /** Returns the constructor parameter of a data class property, which carries its annotations. */
+    private fun findParameter(prop: KSPropertyDeclaration): KSValueParameter? = (prop.parentDeclaration as? KSClassDeclaration)
+        ?.primaryConstructor?.parameters?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
 
     /**
      * Renders the Kotlin name of an addressed type, which carries no type arguments of its own.

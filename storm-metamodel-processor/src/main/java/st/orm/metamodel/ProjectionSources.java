@@ -23,11 +23,14 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.function.BiPredicate;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -36,16 +39,21 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.PrimitiveType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
+import javax.lang.model.util.Types;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Checks the projections that name their source entity with {@code @ProjectionOf}, and tells their lists apart from
  * their columns.
  *
- * <p>The checks are the ones the runtime model applies, reported at the component that is wrong. What depends on a
- * converter that is only known at run time is left to the runtime model.</p>
+ * <p>An error is one the runtime model reports as well, at the component that is wrong. Not every error of the runtime
+ * model is reported here: the converters of other modules are not known, and one of them can map a record to a column
+ * unless {@code @FK} or {@code @Inline} makes it part of the row. What does not follow from the declarations alone is
+ * left to the runtime model.</p>
  *
  * @since 1.18
  */
@@ -58,11 +66,17 @@ final class ProjectionSources {
     private static final String REF = "st.orm.Ref";
     private static final String PK = "st.orm.PK";
     private static final String FK = "st.orm.FK";
+    private static final String INLINE = "st.orm.Inline";
+    private static final String DB_COLUMN = "st.orm.DbColumn";
+    private static final String DB_COLUMNS = "st.orm.DbColumns";
+    private static final String DB_ENUM = "st.orm.DbEnum";
     private static final String JSON = "st.orm.Json";
+    private static final String CONVERT = "st.orm.Convert";
     private static final String JOINED = "st.orm.Joined";
     private static final Set<String> TABLE_ANNOTATIONS = Set.of("st.orm.DbTable", "st.orm.ProjectionQuery");
-    private static final Set<String> COLUMN_ANNOTATIONS = Set.of(PK, FK, "st.orm.UK", "st.orm.DbColumn",
-            "st.orm.DbColumns", "st.orm.DbEnum", "st.orm.Version", "st.orm.Persist", "st.orm.Inline");
+    private static final Set<String> COLUMN_ANNOTATIONS = Set.of(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM,
+            "st.orm.UK", "st.orm.Version", "st.orm.Persist");
+    private static final Set<String> VALUE_MAPPINGS = Set.of(CONVERT, JSON, DB_ENUM);
 
     /** A component of a record, with the annotations it is declared with. */
     private record Component(TypeElement type, String name, TypeMirror fieldType, Element element,
@@ -72,22 +86,57 @@ final class ProjectionSources {
             return annotations.stream().anyMatch(mirror -> isAnnotation(mirror, annotation));
         }
 
+        /** Returns whether an annotation maps the component to a column, by a JSON module or a converter. */
+        boolean isColumn() {
+            return has(JSON) || annotations.stream().anyMatch(mirror -> isAnnotation(mirror, CONVERT)
+                    && !Boolean.TRUE.equals(attribute(mirror, "disableConversion")));
+        }
+
+        /** Returns whether the component declares how its value is read, rather than taking that from its source entity. */
+        boolean declaresValueMapping() {
+            return VALUE_MAPPINGS.stream().anyMatch(this::has);
+        }
+
+        /** Returns whether the record a component holds is read as part of the row, which no converter can change. */
+        boolean isPartOfRow() {
+            return has(FK) || has(INLINE);
+        }
+
+        /** Returns the columns the annotations of the component name. */
+        List<ColumnName> columnNames() {
+            return annotations.stream().flatMap(ProjectionSources::columnNames).distinct().toList();
+        }
+
         @Override
         public String toString() {
             return "%s.%s".formatted(type.getSimpleName(), name);
         }
     }
 
+    /** A column an annotation names. */
+    private record ColumnName(String name, boolean escape) {}
+
+    /**
+     * A foreign key, by its path from the entity.
+     *
+     * @param certain whether the runtime model has it as well. It is not certain inside a record that a converter can map
+     *                to a column, or when the type it refers to is not known.
+     */
+    private record ForeignKey(String path, boolean certain) {}
+
     private final Messager messager;
-    private final BiPredicate<Element, String> converted;
+    private final Types types;
+    private final UnaryOperator<@Nullable TypeMirror> idType;
 
     /**
      * @param messager reports the errors.
-     * @param converted tells whether a converter maps the component of a record, by its name.
+     * @param types compares the types of components.
+     * @param idType returns the id type an entity or a projection declares, or {@code null} for any other type.
      */
-    ProjectionSources(Messager messager, BiPredicate<Element, String> converted) {
+    ProjectionSources(Messager messager, Types types, UnaryOperator<@Nullable TypeMirror> idType) {
         this.messager = messager;
-        this.converted = converted;
+        this.types = types;
+        this.idType = idType;
     }
 
     /**
@@ -95,10 +144,26 @@ final class ProjectionSources {
      *
      * @param type the record.
      * @param name the name of the component.
-     * @param fieldType the type of the component.
      */
-    boolean isList(TypeElement type, String name, TypeMirror fieldType) {
-        return elementType(type, name, fieldType) != null;
+    boolean isList(TypeElement type, String name) {
+        return component(type, name).filter(this::isList).isPresent();
+    }
+
+    private boolean isList(Component component) {
+        return elementType(component) != null;
+    }
+
+    /**
+     * Returns the type whose component of the given name says how the value is read: the source entity for a component of
+     * a projection that does not say so itself, and the type that declares the component otherwise.
+     *
+     * @param type the record.
+     * @param name the name of the component.
+     */
+    TypeElement mappingType(TypeElement type, String name) {
+        var source = source(type);
+        return source == null || component(source, name).isEmpty()
+                || component(type, name).filter(Component::declaresValueMapping).isPresent() ? type : source;
     }
 
     /**
@@ -115,21 +180,25 @@ final class ProjectionSources {
     }
 
     /**
-     * Reports what is wrong with a record that names its source entity, or that refers to a projection with lists.
+     * Reports what is wrong with a record that names its source entity, or that refers to a projection with lists. A
+     * record that is not {@code Data} is filled by its caller, as the caller sees fit.
      *
      * @param type the record.
      */
     void check(TypeElement type) {
-        if (isEntityOrProjection(type)) {    // Any other type is filled by its caller, with rows as the caller sees fit.
+        if (!isReadable(type) || !implementsInterface(type, DATA)) {
+            return;
+        }
+        if (isEntityOrProjection(type)) {
             checkMisplacedRows(type, new HashSet<>());
         }
         for (var component : components(type)) {
-            if (component.has(JOINED) && !isList(type, component.name(), component.fieldType())) {
+            if (component.has(JOINED) && !isList(component)) {
                 error(component, "%s is not a list of a projection with @ProjectionOf, so @Joined does not apply to it. Remove @Joined."
                         .formatted(component));
             }
             var target = asTypeElement(component.fieldType());
-            if (target != null && !converted.test(type, component.name()) && hasLists(target)) {
+            if (target != null && component.isPartOfRow() && hasLists(target)) {
                 error(component, "%1$s refers to %2$s, which has a list. A projection with lists is read by itself or as the element of a list. Refer to it as Ref<%2$s>, or to a type without lists."
                         .formatted(component, target.getSimpleName()));
             }
@@ -149,10 +218,13 @@ final class ProjectionSources {
                     .formatted(type.getSimpleName(), source.getSimpleName()));
             return;
         }
+        if (!isReadable(source)) {
+            return;
+        }
         var sourceComponents = new LinkedHashMap<String, Component>();
         components(source).forEach(component -> sourceComponents.put(component.name(), component));
         for (var component : components(type)) {
-            var element = elementType(type, component.name(), component.fieldType());
+            var element = elementType(component);
             if (element != null) {
                 checkList(component, element, source);
             } else {
@@ -164,31 +236,32 @@ final class ProjectionSources {
             error(joined.getLast(), "%s are joined to the same rows of %s, and would multiply each other's rows. Keep @Joined on one of them."
                     .formatted(joined.stream().map(Component::toString).collect(joining(" and ")), type.getSimpleName()));
         }
+        checkIdType(type, source);
         findCycle(type, new LinkedHashMap<>());
     }
 
     /**
-     * Reports the components among the columns of a type, its inline records included, that hold rows of an entity or
-     * projection without being a list of a projection. Such a component is not a column and cannot be read.
+     * Reports the components among the columns of a type, its {@code @Inline} records included, that hold rows of an
+     * entity or projection without being a list of a projection. Such a component is not a column and cannot be read.
      *
      * @param type the type to check.
      * @param checked the types checked so far, since a cycle of inline records is reported by a check of its own.
      */
     private void checkMisplacedRows(TypeElement type, Set<TypeElement> checked) {
-        if (!checked.add(type)) {
+        if (!checked.add(type) || !hasKnownMappings(type)) {
             return;
         }
         for (var component : components(type)) {
-            var rowType = rowType(type, component.name(), component.fieldType());
+            var rowType = rowType(component);
             var target = asTypeElement(component.fieldType());
             if (rowType != null) {
-                if (!isList(type, component.name(), component.fieldType())) {
+                if (!isList(component)) {
                     error(component, (source(type) != null
                             ? "%s holds rows of %s, which are read as a List. Declare it as List<%2$s>, or map it to a column with @Json or @Convert."
                             : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json or @Convert.")
                             .formatted(component, rowType.getSimpleName()));
                 }
-            } else if (target != null && isRecord(target) && !component.has(FK) && !converted.test(type, component.name())) {
+            } else if (target != null && component.has(INLINE)) {
                 checkMisplacedRows(target, checked);
             }
         }
@@ -203,16 +276,64 @@ final class ProjectionSources {
         } else if (component.has(FK) && (sourceComponent == null || !sourceComponent.has(FK))) {
             error(component, "%s takes its column from the foreign key of the same name, and %s declares no foreign key '%s'."
                     .formatted(component, source.getSimpleName(), component.name()));
-        } else if (sourceComponent != null && sourceComponent.has(FK)) {
-            var target = target(component);
-            var sourceTarget = target(sourceComponent);
-            if (!component.has(FK)) {
-                error(component, "%s is a foreign key, so %s must be marked as @FK.".formatted(sourceComponent, component));
-            } else if (target != null && sourceTarget != null && !entityOf(target).equals(entityOf(sourceTarget))) {
-                error(component, "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
-                        .formatted(component, target.getSimpleName(), sourceComponent, entityOf(sourceTarget).getSimpleName()));
-            }
+        } else if (sourceComponent == null) {
+            return;     // A column the entity does not map keeps the mapping the projection declares.
+        } else if (!component.columnNames().isEmpty() && !component.columnNames().equals(sourceComponent.columnNames())) {
+            error(component, "%s takes its column from %s. Remove the column name.".formatted(component, sourceComponent));
+        } else if (sourceComponent.has(FK)) {
+            checkForeignKey(component, sourceComponent);
+        } else if (!isSameType(component.fieldType(), sourceComponent.fieldType())) {
+            checkOtherType(component, sourceComponent);
         }
+    }
+
+    private void checkForeignKey(Component component, Component sourceComponent) {
+        var target = target(component);
+        var sourceTarget = target(sourceComponent);
+        if (!component.has(FK)) {
+            error(component, "%s is a foreign key, so %s must be marked as @FK.".formatted(sourceComponent, component));
+        } else if (target != null && sourceTarget != null && !entityOf(target).equals(entityOf(sourceTarget))) {
+            error(component, "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
+                    .formatted(component, target.getSimpleName(), sourceComponent, entityOf(sourceTarget).getSimpleName()));
+        }
+    }
+
+    /** Checks a component whose type is not the one of the entity, which a primary key and an inline record keep. */
+    private void checkOtherType(Component component, Component sourceComponent) {
+        var sourceTarget = asTypeElement(sourceComponent.fieldType());
+        if (component.has(PK)) {
+            error(component, "%s has type %s, but the primary key %s has type %s.".formatted(component,
+                    simpleName(component.fieldType()), sourceComponent, simpleName(sourceComponent.fieldType())));
+        } else if (sourceTarget != null && isRecord(sourceTarget)
+                && !sourceComponent.isColumn() && !component.declaresValueMapping()) {
+            error(component, "%s has type %s, but %s has type %s. An inline record takes its columns from its own components, so both must have the same type."
+                    .formatted(component, simpleName(component.fieldType()), sourceComponent, sourceTarget.getSimpleName()));
+        }
+    }
+
+    /** Checks the id type of a projection against the primary key of its source entity, which identifies its rows. */
+    private void checkIdType(TypeElement type, TypeElement source) {
+        var key = primaryKey(source).orElse(null);
+        var declared = asTypeElement(idType.apply(type.asType()));
+        var identity = rowIdentityType(source, new HashSet<>());
+        if (key != null && declared != null && identity != null && !hasName(declared, "java.lang.Void")
+                && !isSameType(declared.asType(), identity)) {
+            error(type, "Projection %s declares id type %s, but the primary key %s identifies rows by %s.".formatted(
+                    type.getSimpleName(), declared.getSimpleName(), key, simpleName(identity)));
+        }
+    }
+
+    /**
+     * Returns the type that identifies the rows of a type: the one of its primary key, or of the key that a primary key
+     * refers to when it is a foreign key. Returns {@code null} when the key is not known.
+     */
+    private @Nullable TypeMirror rowIdentityType(TypeElement type, Set<TypeElement> visited) {
+        var key = isReadable(type) && visited.add(type) ? primaryKey(type).orElse(null) : null;
+        if (key == null || !key.has(FK)) {
+            return key == null ? null : key.fieldType();
+        }
+        var target = target(key);
+        return target == null ? null : rowIdentityType(target, visited);
     }
 
     private void checkList(Component list, TypeElement element, TypeElement source) {
@@ -222,9 +343,11 @@ final class ProjectionSources {
             return;
         }
         var elementSource = source(element);
-        if (elementSource == null) {
+        if (!namesSource(element)) {
             error(list, "%s is a list of %s, which names no source entity. The element of a list is a record or data class with @ProjectionOf, whose source entity declares the foreign key to %s."
                     .formatted(list, element.getSimpleName(), source.getSimpleName()));
+        }
+        if (elementSource == null) {
             return;
         }
         for (var annotation : COLUMN_ANNOTATIONS) {
@@ -234,35 +357,57 @@ final class ProjectionSources {
                                 annotation.substring(annotation.lastIndexOf('.') + 1)));
             }
         }
-        if (components(list.type()).stream().noneMatch(component -> component.has(PK))) {
+        if (primaryKey(list.type()).isEmpty()) {
             error(list, "%s declares the list %s, so it must map its primary key: the elements of the list are read by it."
                     .formatted(list.type().getSimpleName(), list));
         }
-        var foreignKeys = foreignKeys(elementSource, source, "").toList();
+        if (!isReadable(elementSource)) {
+            return;
+        }
+        var foreignKeys = new ArrayList<ForeignKey>();
+        collectForeignKeys(elementSource, source, "", true, new HashSet<>(), foreignKeys);
+        var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
         if (foreignKeys.isEmpty()) {
             error(list, "%s cannot be read: %s declares no foreign key to %s.".formatted(list,
                     elementSource.getSimpleName(), source.getSimpleName()));
-        } else if (foreignKeys.size() > 1) {
+        } else if (certain.size() > 1) {
             error(list, "%s is ambiguous: %s refers to %s by more than one foreign key: %s.".formatted(list,
-                    elementSource.getSimpleName(), source.getSimpleName(), foreignKeys.stream()
-                            .map(path -> "%s.%s".formatted(elementSource.getSimpleName(), path)).collect(joining(", "))));
+                    elementSource.getSimpleName(), source.getSimpleName(), certain.stream()
+                            .map(key -> "%s.%s".formatted(elementSource.getSimpleName(), key.path())).collect(joining(", "))));
         }
     }
 
-    /** Returns the paths of the foreign keys of an entity that refer to another entity or to a projection of it. */
-    private Stream<String> foreignKeys(TypeElement type, TypeElement entity, String prefix) {
-        return components(type).stream().flatMap(component -> {
+    /**
+     * Collects the foreign keys of an entity that refer to another entity or to a projection of it.
+     *
+     * @param type the entity, or a record that is part of it.
+     * @param entity the entity they refer to.
+     * @param prefix the path of the record, empty for the entity itself.
+     * @param certain whether the record is part of the row for certain.
+     * @param path the types from the entity to the record, since a cycle of records is reported by a check of its own.
+     * @param foreignKeys the foreign keys found so far.
+     */
+    private void collectForeignKeys(TypeElement type, TypeElement entity, String prefix, boolean certain,
+                                    Set<TypeElement> path, List<ForeignKey> foreignKeys) {
+        if (!path.add(type)) {
+            return;
+        }
+        for (var component : components(type)) {
             var target = target(component);
-            if (target == null) {
-                return Stream.empty();
-            }
+            var name = prefix + component.name();
             if (component.has(FK)) {
-                return entityOf(target).equals(entity) ? Stream.of(prefix + component.name()) : Stream.empty();
+                if (target == null || entityOf(target).equals(entity)) {
+                    foreignKeys.add(new ForeignKey(name, certain && target != null));
+                }
+            } else if (target != null && isRecord(target) && !component.isColumn()) {
+                if (isReadable(target)) {
+                    collectForeignKeys(target, entity, name + ".", certain && component.has(INLINE), path, foreignKeys);
+                } else {
+                    foreignKeys.add(new ForeignKey(name, false));
+                }
             }
-            return isRecord(target) && !converted.test(type, component.name())
-                    ? foreignKeys(target, entity, prefix + component.name() + ".")
-                    : Stream.empty();
-        });
+        }
+        path.remove(type);
     }
 
     /**
@@ -277,7 +422,7 @@ final class ProjectionSources {
             // A cycle of foreign keys alone is reported as one, and one that does not lead back to the checked
             // projection is reported at the projection it does lead back to.
             if (path.keySet().iterator().next().equals(type)
-                    && cycle.stream().anyMatch(step -> isList(step.type(), step.name(), step.fieldType()))) {
+                    && cycle.stream().anyMatch(this::isList)) {
                 error(cycle.getFirst(), "%s reads itself without end: %s -> %s. Leave one of them out, or declare a foreign key as Ref."
                         .formatted(type.getSimpleName(), cycle.stream().map(Component::toString).collect(joining(" -> ")),
                                 type.getSimpleName()));
@@ -285,10 +430,13 @@ final class ProjectionSources {
             }
             return false;
         }
+        if (!hasKnownMappings(type)) {
+            return false;
+        }
         for (var component : components(type)) {
-            var element = elementType(type, component.name(), component.fieldType());
-            var next = element != null ? element : asTypeElement(component.fieldType());
-            if (next == null || !isRecord(next) || element == null && converted.test(type, component.name())) {
+            var element = elementType(component);
+            var next = element == null && component.isPartOfRow() ? asTypeElement(component.fieldType()) : element;
+            if (next == null) {
                 continue;
             }
             path.put(type, component);
@@ -302,8 +450,7 @@ final class ProjectionSources {
     }
 
     private boolean hasLists(TypeElement type) {
-        return source(type) != null && isRecord(type) && components(type).stream()
-                .anyMatch(component -> isList(type, component.name(), component.fieldType()));
+        return hasKnownMappings(type) && components(type).stream().anyMatch(this::isList);
     }
 
     private static boolean canNameSource(TypeElement type) {
@@ -314,17 +461,17 @@ final class ProjectionSources {
      * Returns whether a type is an entity or a projection. A type that names its source entity is a projection, whether
      * it implements {@code Projection} or {@code Data} alone.
      */
-    private boolean isEntityOrProjection(TypeElement type) {
-        return implementsInterface(type, ENTITY) || implementsInterface(type, PROJECTION) || source(type) != null;
+    private static boolean isEntityOrProjection(TypeElement type) {
+        return implementsInterface(type, ENTITY) || implementsInterface(type, PROJECTION) || namesSource(type);
     }
 
     /**
      * Returns the entity or projection a list of a projection holds, or {@code null} for a component that is not such a
      * list.
      */
-    private @Nullable TypeElement elementType(TypeElement type, String name, TypeMirror fieldType) {
-        return source(type) != null && hasName(asTypeElement(fieldType), "java.util.List")
-                ? rowType(type, name, fieldType)
+    private @Nullable TypeElement elementType(Component component) {
+        return source(component.type()) != null && hasName(asTypeElement(component.fieldType()), "java.util.List")
+                ? rowType(component)
                 : null;
     }
 
@@ -332,15 +479,15 @@ final class ProjectionSources {
      * Returns the entity or projection that a component holds rows of, in a collection, a map or an array and whatever
      * the type that declares it, or {@code null} for any other component and for one that is mapped to a column.
      */
-    private @Nullable TypeElement rowType(TypeElement type, String name, TypeMirror fieldType) {
-        var source = source(type);
-        return heldTypes(fieldType)
+    private @Nullable TypeElement rowType(Component component) {
+        return heldTypes(component.fieldType())
                 .map(held -> asTypeElement(held instanceof WildcardType wildcard && wildcard.getExtendsBound() != null
                         ? wildcard.getExtendsBound()
                         : held))
                 .filter(held -> held != null && isEntityOrProjection(held))
                 .findFirst()
-                .filter(held -> !isColumn(type, name) && (source == null || !isColumn(source, name)))
+                .filter(held -> component(mappingType(component.type(), component.name()), component.name())
+                        .filter(Component::isColumn).isEmpty())
                 .orElse(null);
     }
 
@@ -355,24 +502,66 @@ final class ProjectionSources {
                 : Stream.empty();
     }
 
-    /** Returns whether a converter or a JSON module maps the component of the given name to a column. */
-    private boolean isColumn(TypeElement type, String name) {
-        return components(type).stream().anyMatch(component -> component.name().equals(name)
-                && (component.has(JSON) || converted.test(type, name)));
+    private static Optional<Component> component(TypeElement type, String name) {
+        return components(type).stream().filter(component -> component.name().equals(name)).findFirst();
     }
 
-    private @Nullable TypeElement source(TypeElement type) {
-        for (var annotation : type.getAnnotationMirrors()) {
-            if (isAnnotation(annotation, PROJECTION_OF)) {
-                return annotation.getElementValues().values().stream()
-                        .map(value -> value.getValue() instanceof TypeMirror mirror ? asTypeElement(mirror) : null)
-                        .findFirst().orElse(null);
-            }
-        }
-        return null;
+    private static Optional<Component> primaryKey(TypeElement type) {
+        return components(type).stream().filter(component -> component.has(PK)).findFirst();
     }
 
-    private TypeElement entityOf(TypeElement type) {
+    /**
+     * Returns whether a type is a record or a data class whose components are known. The compiled class of another
+     * language can lack the names of its constructor parameters, and a type that another processor generates is not there
+     * yet.
+     */
+    private static boolean isReadable(TypeElement type) {
+        var components = components(type);
+        return isRecord(type) && !components.isEmpty()
+                && components.stream().allMatch(component -> isResolved(component.fieldType()));
+    }
+
+    /**
+     * Returns whether it is known which components of a record are columns, which a projection leaves to its source entity.
+     */
+    private boolean hasKnownMappings(TypeElement type) {
+        var source = source(type);
+        return isReadable(type) && (source != null ? isReadable(source) : !namesSource(type));
+    }
+
+    private static boolean isResolved(TypeMirror type) {
+        return type.getKind() != TypeKind.ERROR && (!(type instanceof DeclaredType declared)
+                || declared.getTypeArguments().stream().allMatch(ProjectionSources::isResolved));
+    }
+
+    /** Returns whether two types are the same class at run time, where a primitive is its boxed type. */
+    private boolean isSameType(TypeMirror type, TypeMirror other) {
+        return types.isSameType(types.erasure(boxed(type)), types.erasure(boxed(other)));
+    }
+
+    private TypeMirror boxed(TypeMirror type) {
+        return type instanceof PrimitiveType primitive ? types.boxedClass(primitive).asType() : type;
+    }
+
+    private String simpleName(TypeMirror type) {
+        var element = asTypeElement(type);
+        return element != null ? element.getSimpleName().toString() : types.erasure(type).toString();
+    }
+
+    private static boolean namesSource(TypeElement type) {
+        return type.getAnnotationMirrors().stream().anyMatch(annotation -> isAnnotation(annotation, PROJECTION_OF));
+    }
+
+    /** Returns the source entity a type names, or {@code null} when it names none and when the entity does not exist. */
+    private static @Nullable TypeElement source(TypeElement type) {
+        return type.getAnnotationMirrors().stream()
+                .filter(annotation -> isAnnotation(annotation, PROJECTION_OF))
+                .map(annotation -> attribute(annotation, "value") instanceof TypeMirror entity ? asTypeElement(entity) : null)
+                .filter(Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
+    private static TypeElement entityOf(TypeElement type) {
         var source = source(type);
         return source != null ? source : type;
     }
@@ -391,13 +580,14 @@ final class ProjectionSources {
                     .map(component -> component(type, component))
                     .toList();
         }
-        // A data class of another language is a class whose fields its constructor takes by the same name.
+        // A component of a data class of another language is a field that its constructor takes by the same name.
         var parameters = type.getEnclosedElements().stream()
                 .filter(enclosed -> enclosed.getKind() == ElementKind.CONSTRUCTOR)
                 .flatMap(constructor -> ((ExecutableElement) constructor).getParameters().stream())
                 .toList();
         return type.getEnclosedElements().stream()
-                .filter(enclosed -> enclosed.getKind() == ElementKind.FIELD && !enclosed.getModifiers().contains(Modifier.STATIC))
+                .filter(enclosed -> enclosed.getKind() == ElementKind.FIELD && parameters.stream()
+                        .anyMatch(parameter -> parameter.getSimpleName().equals(enclosed.getSimpleName())))
                 .map(field -> {
                     var annotations = new ArrayList<AnnotationMirror>(field.getAnnotationMirrors());
                     parameters.stream()
@@ -414,15 +604,18 @@ final class ProjectionSources {
     }
 
     private static boolean isPartOfHierarchy(TypeElement entity) {
-        return !isRecord(entity) || entity.getInterfaces().stream()
+        return entity.getModifiers().contains(Modifier.SEALED) || entity.getInterfaces().stream()
                 .map(ProjectionSources::asTypeElement)
                 .anyMatch(parent -> parent != null && parent.getModifiers().contains(Modifier.SEALED)
                         && implementsInterface(parent, ENTITY));
     }
 
+    /** Returns whether a type is a record or a data class, which has a function for each of its components. */
     private static boolean isRecord(TypeElement type) {
         return type.getKind() == ElementKind.RECORD || type.getKind() == ElementKind.CLASS
-                && type.getAnnotationMirrors().stream().anyMatch(annotation -> isAnnotation(annotation, "kotlin.Metadata"));
+                && type.getAnnotationMirrors().stream().anyMatch(annotation -> isAnnotation(annotation, "kotlin.Metadata"))
+                && type.getEnclosedElements().stream().anyMatch(enclosed -> enclosed.getKind() == ElementKind.METHOD
+                        && enclosed.getSimpleName().toString().startsWith("component1"));
     }
 
     private static boolean implementsInterface(TypeElement type, String name) {
@@ -439,8 +632,34 @@ final class ProjectionSources {
         return hasName((TypeElement) annotation.getAnnotationType().asElement(), name);
     }
 
-    private static @Nullable TypeElement asTypeElement(TypeMirror type) {
-        return type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement element ? element : null;
+    /** Returns the value an annotation is given for an attribute, or {@code null} when it leaves out the attribute. */
+    private static @Nullable Object attribute(AnnotationMirror annotation, String name) {
+        return annotation.getElementValues().entrySet().stream()
+                .filter(entry -> entry.getKey().getSimpleName().contentEquals(name))
+                .<Object>map(entry -> entry.getValue().getValue())
+                .findFirst().orElse(null);
+    }
+
+    /** Returns the columns a key or column annotation names, and none for any other annotation. */
+    private static Stream<ColumnName> columnNames(AnnotationMirror annotation) {
+        if (isAnnotation(annotation, DB_COLUMNS)) {
+            return attribute(annotation, "value") instanceof List<?> columns
+                    ? columns.stream()
+                            .flatMap(column -> ((AnnotationValue) column).getValue() instanceof AnnotationMirror mirror
+                                    ? columnNames(mirror)
+                                    : Stream.empty())
+                    : Stream.empty();
+        }
+        return Stream.of(PK, FK, DB_COLUMN).anyMatch(name -> isAnnotation(annotation, name))
+                ? Stream.of("value", "name").map(name -> attribute(annotation, name))
+                        .filter(name -> name instanceof String text && !text.isEmpty())
+                        .map(name -> new ColumnName((String) name, Boolean.TRUE.equals(attribute(annotation, "escape"))))
+                : Stream.empty();
+    }
+
+    private static @Nullable TypeElement asTypeElement(@Nullable TypeMirror type) {
+        return type instanceof DeclaredType declared && type.getKind() != TypeKind.ERROR
+                && declared.asElement() instanceof TypeElement element ? element : null;
     }
 
     private void error(Component component, String message) {

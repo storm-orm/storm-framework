@@ -147,7 +147,7 @@ final class ProjectionMapping {
             return "%s are joined to the same rows of %s, and would multiply each other's rows. Keep @Joined on one of them."
                     .formatted(String.join(" and ", joined), name);
         }
-        String idMessage = validateIdType(type, recordType, source);
+        String idMessage = validateIdType(type, source);
         if (!idMessage.isEmpty()) {
             return idMessage;
         }
@@ -178,14 +178,13 @@ final class ProjectionMapping {
     }
 
     /**
-     * Validates the id type of a projection that leaves out its primary key, which is still the key of the source
-     * entity. The id type of a projection that maps the key is validated against the key itself.
+     * Validates the id type of a projection against the primary key of the source entity, which identifies its rows
+     * whether the projection maps the key or leaves it out.
      */
-    private static String validateIdType(Class<? extends Data> type, RecordType recordType, Class<?> source) {
+    private static String validateIdType(Class<? extends Data> type, Class<?> source) {
         var declared = RecordReflection.findTypeArgument(type, Projection.class).orElse(null);
         var key = findPkField(source).orElse(null);
-        if (declared == null || declared == Void.class || key == null
-                || recordType.fields().stream().anyMatch(field -> field.isAnnotationPresent(PK.class))) {
+        if (declared == null || declared == Void.class || key == null) {
             return "";
         }
         var identity = rowIdentityType(key, new HashSet<>());
