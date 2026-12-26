@@ -13,7 +13,7 @@ jobs:
   # for the verdict instead of failing.
   verify-ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 90   # CI itself may take up to an hour; leave room to wait for it.
+    timeout-minutes: 120   # CI itself may take up to 90 minutes; leave room to wait for it.
     permissions:
       contents: read
       actions: read   # Reading workflow runs requires it.
