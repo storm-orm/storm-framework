@@ -140,10 +140,10 @@ const JAVA_NOTE = 'The suite runs Storm from Kotlin. The Java shown here is the 
 const QUERY_ORDER = [
   ['singleRowById', 'One row', 'One visit by its id.'],
   ['joinWithMapping', 'Join', 'The pets in a range of ids, each with its owner and the city of that owner.'],
-  ['projection', 'Projection', 'Three columns from three tables, for the pets of one city.'],
+  ['selectedColumns', 'Selected columns', 'Three columns from three tables, for the pets of one city.'],
   ['dynamic', 'Optional filters', 'The pets of one city, filtered by birth date and by type only when those are given.'],
   ['keyset', 'Next page', 'The twenty pets after a given one, with owner and city.'],
-  ['objectGraph', 'Owners with pets', 'The owners of one city, each with a list of pets.'],
+  ['objectGraph', 'Owners with pets', 'The owners of one city, ordered by id, each with a list of pets. In Storm the result is a projection of the owner, listed with the entities above.'],
   ['updateById', 'Update', 'Read an owner and write a new telephone number, and only that column. Owner in Storm always loads its city, so Storm uses a second type here that holds the city as a Ref. The other libraries can leave the city out with the type they already have.'],
   ['batchInsert', 'Batch insert', 'A hundred visits, returning the generated ids.'],
   ['multiStatement', 'Insert and update', 'Insert a visit, then update it, in one transaction.'],

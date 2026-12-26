@@ -4,10 +4,18 @@ import static st.orm.Operator.LIKE;
 import static st.orm.template.Templates.sql;
 
 import java.time.LocalDate;
+import st.orm.Data;
+import st.orm.PK;
+import st.orm.ProjectionOf;
 import st.orm.template.ORMTemplate;
 import st.orm.template.model.City;
 import st.orm.template.model.Owner;
 import st.orm.template.model.Owner_;
+
+// snippet: result
+@ProjectionOf(Owner.class)
+record OwnerListItem(@PK Integer id, String firstName, String lastName) implements Data {}
+// end
 
 /** The Java examples of the tutorial on typed query results. */
 class QueryResults {
@@ -26,16 +34,11 @@ class QueryResults {
         // end
     }
 
-    // snippet: result
-    record OwnerListItem(int id, String firstName, String lastName) {}
-    // end
-
     void result(ORMTemplate orm) {
         // snippet: result-use
-        var owners = orm.query(sql("""
-                SELECT id, first_name, last_name
-                FROM owner"""))
-            .getResultList(OwnerListItem.class);
+        var owners = orm.selectFrom(OwnerListItem.class)
+            .orderBy(OwnerListItem_.lastName)
+            .getResultList();
         // end
     }
 

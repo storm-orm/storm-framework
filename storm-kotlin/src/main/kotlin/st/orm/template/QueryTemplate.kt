@@ -115,19 +115,20 @@ public interface QueryTemplate : SubqueryTemplate {
     /**
      * Creates a query builder for the specified table and select type.
      *
-     * The select list is rendered from the FROM table, so `selectType` may be any record shape over those
-     * columns, such as a wrapper record nesting the from-entity; it need not be a `Data` type itself.
+     * The query selects the columns of `selectType`, which is the type it selects from or a type it joins, by a
+     * foreign key or by an explicit join. A projection of either, declared with `@ProjectionOf`, is selected in its
+     * place. A result of any other shape names its columns in a template.
      *
      * @param fromType the table to select from.
-     * @param selectType the result type of the query.
+     * @param selectType the type to select.
      * @return the query builder.
      * @param <T> the table type to select from.
      * @param <R> the result type.
      */
-    public fun <T : Data, R : Any> selectFrom(
+    public fun <T : Data, R : Data> selectFrom(
         fromType: KClass<T>,
         selectType: KClass<R>,
-    ): QueryBuilder<T, R, *> = selectFrom(fromType, selectType, wrap(fromType))
+    ): QueryBuilder<T, R, *> = selectFrom(fromType, selectType, wrap(selectType))
 
     /**
      * Creates a query builder for the specified table and select type using the given `template`.
@@ -224,11 +225,12 @@ public inline fun <reified T : Data> QueryTemplate.selectFrom(): QueryBuilder<T,
 /**
  * Creates a query builder for table [T] producing results of type [R].
  *
- * The select list is rendered from the FROM table, so [R] may be any record shape over those columns, such as a
- * wrapper record nesting the from-entity; it need not be a `Data` type itself.
+ * The query selects the columns of [R], which is [T] or a type the query joins, by a foreign key or by an explicit
+ * join. A projection of either, declared with `@ProjectionOf`, is selected in its place. A result of any other shape
+ * names its columns in a template.
  *
  * ```kotlin
- * orm.selectFrom<Pet, PetSummary>().resultList
+ * orm.selectFrom<Pet, Owner>().distinct().resultList
  * ```
  *
  * @param T the table type to select from.
@@ -237,7 +239,7 @@ public inline fun <reified T : Data> QueryTemplate.selectFrom(): QueryBuilder<T,
  * @since 1.16
  */
 @JvmName("selectFromTyped")
-public inline fun <reified T : Data, reified R : Any> QueryTemplate.selectFrom(): QueryBuilder<T, R, *> = selectFrom(T::class, R::class)
+public inline fun <reified T : Data, reified R : Data> QueryTemplate.selectFrom(): QueryBuilder<T, R, *> = selectFrom(T::class, R::class)
 
 /**
  * Creates a query builder for table [T] producing results of type [R] using the given select clause `template`.

@@ -35,7 +35,22 @@ package st.orm;
  * data class BasketSummary(@PK @FK val basket: Basket, val itemCount: Int, val totalPrice: BigDecimal) : Projection<Int>
  * }</pre>
  *
- * <p>Then, you can use the projection in a query like this:
+ * <p>A projection of an entity names the entity with {@link ProjectionOf}. It takes its mapping from the entity, and can
+ * hold lists of the rows that refer to it.</p>
+ *
+ * <p>Java:
+ * <pre>{@code
+ * @ProjectionOf(Owner.class)
+ * record OwnerView(@PK Integer id, String firstName, List<Pet> pets) implements Projection<Integer> {}
+ * }</pre>
+ *
+ * <p>Kotlin:
+ * <pre>{@code
+ * @ProjectionOf(Owner::class)
+ * data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<Pet>) : Projection<Int>
+ * }</pre>
+ *
+ * <p>Then, you can use a projection in a query like this:
  * <pre>{@code
  * var baskets = ...
  * List<BasketSummary> summaries = ORM(dataSource).projection(BasketSummary.class)

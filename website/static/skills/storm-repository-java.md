@@ -37,6 +37,27 @@ Ask: which entity, what custom queries?
 
 Absent a clear stance (new code, greenfield), promote controller → service → repository: controllers never inject repositories, and services own the transaction boundaries (e.g. `@Transactional` on service methods) and return view-model types. Never mix styles: layer-skipping controllers undermine the service layer's cross-cutting concerns (transactions, caching, authorization).
 
+**One repository per entity, whatever its methods return.** A method returns the entity, a projection of it, or a result class. Do not add a `ProjectionRepository` for a projection with `@ProjectionOf` an entity: select it in the repository of that entity.
+
+```java
+interface OwnerRepository extends EntityRepository<Owner, Integer> {
+    default Optional<OwnerView> findViewById(int id) {
+        return select(OwnerView.class).where(id).getOptionalResult();
+    }
+
+    default List<OwnerView> findAllViewByCity(City city) {
+        return select(OwnerView.class)
+                .where(Owner_.address.city, EQUALS, city)
+                .orderBy(Owner_.lastName)
+                .getResultList();
+    }
+}
+```
+
+- Conditions and order take the paths of the entity (`Owner_`), also for tables the projection leaves out.
+- Name the shape before `By`, where `Ref` goes: `findAllByCity` returns owners, `findAllViewByCity` returns views.
+- Extend `ProjectionRepository` only for a projection without an entity (a database view, a `@ProjectionQuery`) or for code that must not write.
+
 **Result types are plain records, never `Data`.** Custom query result types (aggregation DTOs, computed shapes) do NOT implement `Data`, which is reserved for table-backed types. Define them in or beside the repository whose queries return them, not in the entity package, and document each one as a query result shape:
 
 ```java
@@ -246,7 +267,7 @@ List<UsersPerCity> perCity = users.select(UsersPerCity.class, sql("${User_.city}
 ```
 
 - `orderBy`, `orderByDescending` and `orderFirst` each append a sort key, so they apply in the order they are called. `orderFirst` takes any predicate `where` takes; keyset `scroll` follows it (see /storm-query-java under **Search**).
-- A parent with its children in one row, an owner with their pets, is JSON aggregation (/storm-json-java), not a read of the parents and a `groupingBy` over a read of the children.
+- A parent with its children, an owner with their pets, is the view of the parent, `OwnerView`: a projection with `@ProjectionOf` and a `List` (/storm-query-java) that every such read reuses. It is not JSON aggregation, and not a read of the parents and a `groupingBy` over a read of the children.
 - A count or another aggregate per group is `groupBy` with a plain result record (/storm-query-java under **Aggregation**).
 - Leave it in code only for a good reason, and state it in a comment: an order or grouping no column, `SqlFunction` or template can express, a result already in memory for another reason, or a shape one statement cannot give without a worse plan.
 
@@ -805,7 +826,7 @@ To escalate, add `database = ...` to `@StormTest`, using the constant for the pr
 
 **Finding what a call costs:** statement logging answers what ran; the SQL log summary answers what a unit of work cost. Raise `st.orm.sql.perf` to `INFO`, and each web controller request, scheduled task or listener invocation reports one line: how many statements it took, the summed database time against how long the call took, and a row per distinct statement ranked by total time. Read it for the usual wins:
 
-- A row with a high execution multiplier (`7x`) is one statement issued once per record. Storm hides no query, so the repetition is a loop in application code: batch it with `findAllById`, an `IN` predicate, or `resultGroupedBy` instead of a query per parent.
+- A row with a high execution multiplier (`7x`) is one statement issued once per record. Storm hides no query, so the repetition is a loop in application code: batch it with `findAllById` or an `IN` predicate, and read parents with their children as a projection with a `List`.
 - A row marked `fetch` is a reference resolved on demand. Naming it in the query's fetch plan (`select().fetch(path)`) folds the load into the parent statement, and `getOrThrow()` then reads it without querying.
 - A read that joins many tables and maps many columns for a call that uses few of them says the type materializes more graph than the read needs. Declare a `Ref` on the branches that read does not need, or use a projection.
 - Database time far below total time says the bottleneck is not the database, so stop optimizing queries.

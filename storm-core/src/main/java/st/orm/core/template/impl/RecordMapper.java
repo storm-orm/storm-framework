@@ -150,6 +150,80 @@ final class RecordMapper {
     }
 
     /**
+     * Returns a factory that reads rows of the specified record type without constructing the records that hold lists,
+     * which are complete once every row is read. A type without lists is read as {@link #getFactory} reads it, so an
+     * entity in a list takes part in the entity cache.
+     *
+     * @param columnCount the number of columns to use as constructor arguments.
+     * @param type the record type of the records to read.
+     * @param refFactory the factory for creating ref instances for entities and projections.
+     * @param caches the entity caches of the transaction the rows are read in, or null if not in a transaction.
+     * @param fetchPlan the references the statement resolved as part of its select list.
+     * @return a factory for reading records of the specified type.
+     * @param <T> the type of the records.
+     * @throws SqlTemplateException if an error occurred while creating the factory.
+     * @since 1.18
+     */
+    static <T> Optional<ObjectMapper<PendingRecord<T>>> getPendingFactory(int columnCount,
+                                                                          RecordType type,
+                                                                          RefFactory refFactory,
+                                                                          @Nullable QueryEntityCaches caches,
+                                                                          FetchPlan fetchPlan)
+            throws SqlTemplateException {
+        Compiled compiled = compiledFor(type, refFactory, fetchPlan);
+        if (compiled.parameterTypes().length != columnCount) {
+            return empty();
+        }
+        if (ProjectionLists.of(type.type()).isEmpty()) {
+            return Optional.of(constructed(wrapConstructor(type, refFactory, caches, fetchPlan)));
+        }
+        var interner = new WeakInterner();
+        boolean cacheReadEnabled = caches != null && caches.readEnabled();
+        // A record with lists is a projection, which no entity cache holds; the entities it refers to are cached.
+        var columnSkipper = createColumnSkipper(type, compiled, cacheReadEnabled, null, interner, caches);
+        @SuppressWarnings("unchecked")
+        var construction = ObjectMapperFactory.construction((Constructor<T>) type.constructor());
+        PendingRecord.Construction<T> withLists = arguments -> construction.construct(arguments, 0);
+        return Optional.of(new ObjectMapper<>() {
+            @Override
+            public Class<?>[] getParameterTypes() {
+                return compiled.parameterTypes();
+            }
+
+            @Override
+            public @Nullable ColumnSkipper columnSkipper() {
+                return columnSkipper;
+            }
+
+            @Override
+            public PendingRecord<T> newInstance(Object[] args) throws SqlTemplateException {
+                return new PendingRecord<>(compiled.plan()
+                        .adapt(args, new Step.Offset(0), false, refFactory, interner, caches), withLists);
+            }
+        });
+    }
+
+    /** Returns a mapper of records without lists, which the given mapper constructs. */
+    private static <T> ObjectMapper<PendingRecord<T>> constructed(ObjectMapper<T> mapper) {
+        return new ObjectMapper<>() {
+            @Override
+            public Class<?>[] getParameterTypes() throws SqlTemplateException {
+                return mapper.getParameterTypes();
+            }
+
+            @Override
+            public @Nullable ColumnSkipper columnSkipper() {
+                return mapper.columnSkipper();
+            }
+
+            @Override
+            public PendingRecord<T> newInstance(Object[] args) throws SqlTemplateException {
+                return PendingRecord.of(mapper.newInstance(args));
+            }
+        };
+    }
+
+    /**
      * Returns a factory for creating instances from a sealed entity type (single-table or joined).
      * The factory reads a discriminator column to determine which concrete subtype to instantiate.
      *
@@ -433,6 +507,17 @@ final class RecordMapper {
     }
 
     /**
+     * Returns the number of columns a row of the given type has, without references that are resolved with it.
+     *
+     * @param type the record type.
+     * @return the number of columns.
+     * @throws SqlTemplateException if a component cannot be analyzed.
+     */
+    static int getColumnCount(Class<?> type) throws SqlTemplateException {
+        return getParameterCount(getRecordType(type), FetchPlan.NONE);
+    }
+
+    /**
      * Returns the number of parameters for the specified record type. This method takes into account its components
      * recursively.
      *
@@ -442,25 +527,7 @@ final class RecordMapper {
     private static int getParameterCount(RecordType type, FetchPlan fetchPlan) throws SqlTemplateException {
         int count = 0;
         for (RecordField field : type.fields()) {
-            var converter = getORMConverter(field);
-            if (converter.isPresent()) {
-                count += converter.get().getParameterCount();
-            } else {
-                if (isRecord(field.type())) {
-                    // Recursion for nested records.
-                    count += getParameterCount(getRecordType(field.type()), fetchPlan.descend(field.name()))
-                            + discriminatorColumnCount(field, field.type());
-                } else if (Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name())) {
-                    // A resolved reference consumes the referenced record's columns, exactly as an entity foreign key.
-                    count += getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()))
-                            + discriminatorColumnCount(field, getRefDataType(field));
-                } else if (Ref.class.isAssignableFrom(field.type()) && isPolymorphicData(getRefDataType(field))) {
-                    // Polymorphic FK: discriminator + PK columns.
-                    count += 2;
-                } else {
-                    count += 1; // Component of the record, count as one.
-                }
-            }
+            count += getFieldColumnCount(field, fetchPlan);
         }
         return count;
     }
@@ -657,6 +724,9 @@ final class RecordMapper {
         var parameterTypes = type.constructor().getParameterTypes();
         for (int i = 0; i < parameterTypes.length; i++) {
             var field = fields.get(i);
+            if (ProjectionLists.isList(field)) {
+                continue;
+            }
             var converter = getORMConverter(field);
             if (converter.isPresent()) {
                 expandedTypes.addAll(converter.get().getParameterTypes());
@@ -855,6 +925,22 @@ final class RecordMapper {
                             WeakInterner interner,
                             @Nullable QueryEntityCaches caches) {
             return flatArgs[offset.i++];
+        }
+    }
+
+    /**
+     * Step for a list of a projection, which has no column. The elements take the place of the empty list before the
+     * record is constructed.
+     */
+    private static final class ListStep implements Step {
+        @Override
+        public Object apply(Object[] flatArgs,
+                            Offset offset,
+                            boolean parentNullable,
+                            RefFactory refFactory,
+                            WeakInterner interner,
+                            @Nullable QueryEntityCaches caches) {
+            return List.of();
         }
     }
 
@@ -1215,6 +1301,10 @@ final class RecordMapper {
         Step[] steps = new Step[paramTypes.length];
         for (int i = 0; i < paramTypes.length; i++) {
             RecordField field = type.fields().get(i);
+            if (ProjectionLists.isList(field)) {
+                steps[i] = new ListStep();
+                continue;
+            }
             var converterOpt = getORMConverter(field);
             if (converterOpt.isPresent()) {
                 var converter = converterOpt.get();
@@ -1531,34 +1621,24 @@ final class RecordMapper {
                                            FetchPlan fetchPlan) throws SqlTemplateException {
         int cursor = base;
         for (RecordField field : type.fields()) {
-            var converter = getORMConverter(field);
-            if (converter.isPresent()) {
-                cursor += converter.get().getParameterCount();
-                continue;
-            }
+            int columnCount = getFieldColumnCount(field, fetchPlan);
             boolean fetchedRef = Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name());
-            if (isRecord(field.type()) || fetchedRef) {
+            if ((isRecord(field.type()) || fetchedRef) && getORMConverter(field).isEmpty()) {
                 RecordType sub = getRecordType(fetchedRef ? getRefDataType(field) : field.type());
                 FetchPlan subPlan = fetchPlan.descend(field.name());
-                int totalColumnCount = getParameterCount(sub, subPlan) + discriminatorColumnCount(field, sub.type());
                 if (Entity.class.isAssignableFrom(sub.type())) {
                     PkInfo pkInfo = calculatePkInfo(sub, subPlan);
                     if (pkInfo.offset() >= 0 && (pkInfo.columnCount() == 1 || pkInfo.constructor() != null)) {
                         //noinspection unchecked
-                        out.add(new ColumnSkipper.SkipRegion(cursor, cursor + totalColumnCount,
+                        out.add(new ColumnSkipper.SkipRegion(cursor, cursor + columnCount,
                                 cursor + pkInfo.offset(), pkInfo.columnCount(), pkInfo.constructor(),
                                 (Class<? extends Entity<?>>) sub.type(),
                                 RowIdentity.isSealedSubtype(sub.type()), false));
                     }
                 }
                 collectSkipRegions(sub, cursor, out, subPlan);
-                cursor += totalColumnCount;
-            } else if (Ref.class.isAssignableFrom(field.type()) && isPolymorphicData(getRefDataType(field))) {
-                // Polymorphic FK: discriminator + PK columns.
-                cursor += 2;
-            } else {
-                cursor += 1;
             }
+            cursor += columnCount;
         }
     }
 
@@ -1569,6 +1649,7 @@ final class RecordMapper {
      * <ul>
      *   <li>Custom converters that may consume multiple columns</li>
      *   <li>Nested records that expand to multiple columns recursively</li>
+     *   <li>Lists of a projection, which hold rows of another table and consume none</li>
      *   <li>Simple fields that consume exactly one column</li>
      * </ul>
      *
@@ -1577,6 +1658,9 @@ final class RecordMapper {
      * @throws SqlTemplateException if the field type cannot be analyzed.
      */
     private static int getFieldColumnCount(RecordField field, FetchPlan fetchPlan) throws SqlTemplateException {
+        if (ProjectionLists.isList(field)) {
+            return 0;
+        }
         var converter = getORMConverter(field);
         if (converter.isPresent()) {
             return converter.get().getParameterCount();
@@ -1586,6 +1670,7 @@ final class RecordMapper {
                     + discriminatorColumnCount(field, field.type());
         }
         if (Ref.class.isAssignableFrom(field.type()) && fetchPlan.fetches(field.name())) {
+            // A resolved reference consumes the referenced record's columns, exactly as an entity foreign key.
             return getParameterCount(getRecordType(getRefDataType(field)), fetchPlan.descend(field.name()))
                     + discriminatorColumnCount(field, getRefDataType(field));
         }

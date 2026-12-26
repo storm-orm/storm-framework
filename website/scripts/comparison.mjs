@@ -85,7 +85,7 @@ const MODELS = Object.fromEntries(Object.entries(MODEL_FILES).map(([library, fil
 MODELS.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/Entities.java`), source: snippet(javaForm('Entities.java'), 'model')};
 
 // ---- the queries ----
-const WORKLOADS = ['singleRowById', 'joinWithMapping', 'projection', 'dynamic', 'keyset', 'objectGraph',
+const WORKLOADS = ['singleRowById', 'joinWithMapping', 'selectedColumns', 'dynamic', 'keyset', 'objectGraph',
   'updateById', 'batchInsert', 'multiStatement', 'graphInsert'];
 const query = (library, language, name) => {
   const module = {exposedDao: 'exposed-dao'}[library] ?? library;

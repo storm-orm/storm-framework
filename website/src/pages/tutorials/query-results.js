@@ -6,9 +6,9 @@ import {
 import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/results/QueryResults.java?raw';
 
 // Tutorial: typed query results (what Spring Data calls DTO projections),
-// JPA vs Storm. Storm's answer to the per-query result shape is a plain data
-// class mapped by position. The reusable read-model concept (Projection) has
-// its own tutorial: projections.js.
+// JPA vs Storm. The columns of an entity are a projection of it; a computed
+// result is a plain data class mapped by position. Projections with related
+// records and lists have their own tutorial: projections.js.
 
 // Examples of other libraries in Java. They are not compiled with the Storm examples.
 const JAVA_JPA_INTERFACE = `// Interface-based projection: Spring Data implements it with a proxy
@@ -35,8 +35,8 @@ interface OwnerRepository extends JpaRepository<Owner, Integer> {
 const TITLE = 'Typed Query Results: JPA vs Storm';
 const DESC =
   'Spring Data JPA shapes custom results with interface projections and ' +
-  'constructor expressions. In Storm, any data class whose constructor matches ' +
-  'the selected columns is a result type, for the query builder and for full SQL.';
+  'constructor expressions. In Storm, the columns of an entity are a projection of ' +
+  'it, and any data class whose constructor matches the selected columns takes the rest.';
 
 const CODE_JPA_INTERFACE = [
   C('// Interface-based projection: Spring Data implements it with a proxy\n'),
@@ -78,11 +78,18 @@ const SQL_STORM_BUILDER = [
 ].join('');
 
 const CODE_STORM_RESULT = [
-  K('data class '), T('OwnerListItem'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('firstName: '), T('String'), P(', '), K('val '), P('lastName: '), T('String'), P(')\n\n'),
-  K('val '), P('owners = orm.'), F('query'), P(' { '), S('"""'), P('\n'),
-  P('    '), K('SELECT'), P(' id, first_name, last_name\n'),
-  P('    '), K('FROM'), P(' owner\n'),
-  S('"""'), P(' }.'), F('resultList'), P('<'), T('OwnerListItem'), P('>()'),
+  A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
+  K('data class '), T('OwnerListItem'), P('('), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('firstName: '), T('String'), P(', '), K('val '), P('lastName: '), T('String'), P(') : '), T('Data'), P('\n\n'),
+  K('val '), P('owners = orm.'), F('selectFrom'), P('('), T('OwnerListItem'), P('::'), K('class'), P(')\n'),
+  P('    .'), F('orderBy'), P('('), T('OwnerListItem_'), P('.lastName)\n'),
+  P('    .resultList'),
+].join('');
+
+const SQL_STORM_RESULT = [
+  QC('-- the table and the columns come from Owner'), '\n',
+  QK('SELECT'), ' oli.id, oli.first_name, oli.last_name\n',
+  QK('FROM'), ' owner oli\n',
+  QK('ORDER BY'), ' oli.last_name',
 ].join('');
 
 const CODE_STORM_AGGREGATE = [
@@ -111,7 +118,7 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Query results</div>
   <h1>Typed query results <span class="grad">without an entity</span></h1>
-  <p class="dek">A list screen needs three columns and a report needs an aggregate. Neither needs an entity. Spring Data JPA shapes such results with interface projections and constructor expressions; in Storm, any <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor is a result type.</p>
+  <p class="dek">A list screen needs three columns and a report needs an aggregate. Neither needs an entity of its own. Spring Data JPA shapes such results with interface projections and constructor expressions; in Storm the columns of an entity are a projection of it, and any <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor takes the rest.</p>
   <div class="meta"><span>Series · JPA to Storm</span><span>5 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
@@ -126,31 +133,33 @@ ${navHtml('tutorials')}
     java: {file: 'OwnerRepository.java', tag: 'Java · JPA', source: JAVA_JPA_CONSTRUCTOR}})}
   <p>Both work. Either way the query is written in JPQL against the entities, or as a native query whose rows map onto the projection by column alias.</p>
 
-  <h2><span class="hno">03</span>The Storm way</h2>
-  <p>In Storm a result type is a <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns by position. The query builder takes it with a select clause of your own, and the filter and grouping stay metamodel paths:</p>
-  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_BUILDER, sql: SQL_STORM_BUILDER,
-    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'builder') + '\n\n' + javaSnippet(JAVA, 'builder-use')}})}
-  <p>The result is a list of immutable <code>CityCount</code> values, ready to serialize. <code>groupBy</code> takes the relationship and groups by the city's key, in the form each database accepts: <code>GROUP BY c.id</code> here, the full column list on SQL Server and Oracle.</p>
-
-  <h2><span class="hno">04</span>Full SQL maps the same way</h2>
-  <p>A SQL template maps its rows by position too, onto a class defined next to the query:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_RESULT,
+  <h2><span class="hno">03</span>The Storm way: the columns of an entity</h2>
+  <p>The owners list is a part of <code>Owner</code>, so it is a <a class="tlink" href="/docs/projections#projection-of-an-entity">projection of the entity</a>. It names the entity and lists the columns, and there is no query to write:</p>
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_RESULT, sql: SQL_STORM_RESULT,
     java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'result') + '\n\n' + javaSnippet(JAVA, 'result-use')}})}
-  <p>Interpolated values become bind parameters, so a filter value never ends up in the SQL text:</p>
+  <p>The mapping comes from <code>Owner</code>, and a component that <code>Owner</code> does not have is a compile error. A projection can also hold related records and lists of children; the <a class="tlink" href="/tutorials/projections">projections tutorial</a> shows both.</p>
+
+  <h2><span class="hno">04</span>The Storm way: computed results</h2>
+  <p>A count per city is not a part of an entity. Its result type is a plain <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns by position. The query builder takes it with a select clause of your own, and the filter and grouping stay metamodel paths:</p>
+  ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_BUILDER, sql: SQL_STORM_BUILDER,
+    java: {file: 'ReportService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'builder') + '\n\n' + javaSnippet(JAVA, 'builder-use')}})}
+  <p>The result is a list of immutable <code>CityCount</code> values, ready to serialize. <code>groupBy</code> takes the relationship and groups by the city's key, in the form each database accepts: <code>GROUP BY c.id</code> here, the full column list on SQL Server and Oracle.</p>
+  <p>Full SQL maps the same way. A SQL template maps its rows by position too, onto a class defined next to the query. Interpolated values become bind parameters, so a filter value never ends up in the SQL text:</p>
   ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_AGGREGATE, sql: SQL_STORM_AGGREGATE,
     java: {file: 'VisitService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'aggregate') + '\n\n' + javaSnippet(JAVA, 'aggregate-use')}})}
   <p>The class and the query live and go together. Templates can also expand an entity into its columns and joins; the <a class="tlink" href="/tutorials/sql-templates">SQL templates tutorial</a> shows how.</p>
 
   <h2><span class="hno">05</span>When the shape is reused</h2>
-  <div class="note">A result class serves one query. A shape that several places read, that nests in other types or takes typed predicates, is a read model, and Storm models it as a <code>Projection</code> with a repository of its own. See <a href="/tutorials/projections">Projections</a>.</div>
+  <div class="note">A type that implements <code>Data</code> is selected where you need it. When several places read the same shape, implement <code>Projection</code> instead, and it has a repository of its own. SQL that several places read is a projection too, with <code>@ProjectionQuery</code>. See <a href="/tutorials/projections">Projections</a>.</div>
 
   <h2><span class="hno">06</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>Spring Data JPA</th><th>Storm</th></tr>
-    <tr><td>Result type</td><td>An interface backed by a proxy, or a class with a matching constructor</td><td>A <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor</td></tr>
-    <tr><td>Mapping</td><td>By property name or column alias, or by constructor arguments in JPQL</td><td>By column position</td></tr>
+    <tr><td>Columns of an entity</td><td>An interface backed by a proxy, or a class with a matching constructor</td><td>A <span class="only-kotlin">data class</span><span class="only-java">record</span> with <code>@ProjectionOf</code></td></tr>
+    <tr><td>Computed result</td><td>A JPQL constructor expression, or a projection over a native query</td><td>A <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor</td></tr>
+    <tr><td>Mapping</td><td>By property name or column alias, or by constructor arguments in JPQL</td><td>From the entity, or by column position</td></tr>
     <tr><td>Query language</td><td>JPQL against the entities, or native SQL</td><td>The query builder with your select clause, or SQL templates</td></tr>
-    <tr><td>Reused read model</td><td>An entity over the table or a view</td><td>A <code>Projection</code></td></tr>
+    <tr><td>A shape that several places read</td><td>An entity over the table or a view</td><td>A <code>Projection</code></td></tr>
   </table>
 
   <h2><span class="hno">07</span>Keep going</h2>

@@ -103,6 +103,7 @@ Storm draws inspiration from established ORMs such as Hibernate, but is built fr
 | Traditional ORM Pain | Storm Solution |
 |----------------------|----------------|
 | N+1 queries from lazy loading | Entity graphs load in a single query |
+| Lazy collections, fetch joins and DTO mapping | Projections read a parent with lists of its children, for all parents at once |
 | Hidden magic (proxies, implicit flush, cascades) | Stateless records; explicit, predictable behavior |
 | Entity state confusion (managed/detached/transient) | Immutable records; no state to manage |
 | Entities tied to session/context | Stateless records easily cached and shared across layers |
@@ -136,6 +137,7 @@ Follow these guides in order to build a solid foundation:
 7. [Repositories](repositories.md) -- the repository pattern and custom query methods
 8. [Relationships](relationships.md) -- foreign keys, entity graphs, and many-to-many
 9. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref
+10. [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
 
 ### Migrating from JPA
 
@@ -144,9 +146,11 @@ If you are coming from JPA or Hibernate, these pages explain the key differences
 1. [Migration from JPA](migration-from-jpa.md) -- annotation mapping, concept translation, coexistence strategy
 2. [Storm vs Other Frameworks](comparison.md) -- feature comparison with JPA, jOOQ, MyBatis, and others
 3. [Entities](entities.md) -- how Storm entities differ from JPA entities
-4. [Repositories](repositories.md) -- Storm repositories vs. Spring Data repositories
-5. [Transactions](transactions.md) -- transaction management without an EntityManager
-6. [Spring Integration](spring-integration.md) -- Spring Boot Starter and auto-configuration
+4. [Relationships](relationships.md) -- what takes the place of `@OneToMany` and `@ManyToMany`
+5. [Projections](projections.md) -- DTOs, a few columns of an entity, and parents with lists of their children
+6. [Repositories](repositories.md) -- Storm repositories vs. Spring Data repositories
+7. [Transactions](transactions.md) -- transaction management without an EntityManager
+8. [Spring Integration](spring-integration.md) -- Spring Boot Starter and auto-configuration
 
 ### Evaluating for Production
 

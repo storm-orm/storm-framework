@@ -1289,4 +1289,551 @@ class MetamodelProcessorTest {
         assertFalse(compilation.generated("MoneyMetamodel.java"),
                 "a default-converted record gets no metamodel of its own");
     }
+
+    // Projections that name their source.
+
+    private static final String CLINIC = """
+            import java.util.List;
+            import jakarta.annotation.Nonnull;
+            import jakarta.annotation.Nullable;
+            import st.orm.*;
+
+            record City(@PK Integer id, String name) implements Entity<Integer> {}
+            record Address(String street, @FK City city) {}
+            record Owner(@PK Integer id, String name, Address address) implements Entity<Integer> {}
+            record PetType(@PK Integer id, String name) implements Entity<Integer> {}
+            record Pet(@PK Integer id, String name, @FK Ref<PetType> type, @Nullable @FK Owner owner,
+                       @Json List<String> tags) implements Entity<Integer> {}
+            record Transfer(@PK Integer id, @FK Ref<Owner> seller, @FK Ref<Owner> buyer) implements Entity<Integer> {}
+
+            @ProjectionOf(Pet.class)
+            record PetName(@PK Integer id, String name) implements Projection<Integer> {}
+            @ProjectionOf(Transfer.class)
+            record TransferView(@PK Integer id) implements Projection<Integer> {}
+            """;
+
+    @Test
+    void listOfAProjectionHasNoPath() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @ProjectionOf(Pet.class)
+                record PetView(@PK Integer id, @FK PetType type, List<String> tags) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record OwnerView(@PK Integer id, String name, List<PetView> pets) implements Projection<Integer> {}
+                @ProjectionOf(City.class)
+                record CityView(@PK Integer id, @Joined List<OwnerView> owners) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record PetData(String name) implements Data {}
+                @ProjectionOf(Owner.class)
+                record OwnerData(@PK Integer id, String name, List<PetData> pets) implements Data {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        assertTrue(compilation.generatedSource("OwnerView_.java").contains(" name = "));
+        assertFalse(compilation.generatedSource("OwnerView_.java").contains(" pets = "));
+        assertFalse(compilation.generatedSource("OwnerViewMetamodel.java").contains("pets"));
+        assertFalse(compilation.generatedSource("CityView_.java").contains(" owners = "));
+        assertTrue(compilation.generatedSource("OwnerData_.java").contains(" name = "));
+        assertFalse(compilation.generatedSource("OwnerData_.java").contains(" pets = "));
+    }
+
+    @Test
+    void componentIsTypedByTheValueMappingOfTheEntity() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                record Money(int cents) {}
+                class MoneyConverter implements Converter<Integer, Money> {
+                    public Integer toDatabase(Money value) { return null; }
+                    public Money fromDatabase(Integer value) { return null; }
+                }
+                record Invoice(@PK Integer id, @Json List<String> lines, @Convert(converter = MoneyConverter.class) Money total)
+                        implements Entity<Integer> {}
+                @ProjectionOf(Invoice.class)
+                record InvoiceView(@PK Integer id, List<String> lines, Money total) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String entity = compilation.generatedSource("InvoiceMetamodel.java");
+        String projection = compilation.generatedSource("InvoiceViewMetamodel.java");
+        for (String field : List.of(" lines;", " total;")) {
+            String declaration = entity.lines().filter(line -> line.endsWith(field)).findFirst().orElseThrow();
+            assertTrue(projection.contains(declaration), () -> "Expected '" + declaration + "' in: " + projection);
+        }
+    }
+
+    private void assertClinicError(String projections, String... expected) throws Exception {
+        String errors = compile("Clinic.java", CLINIC + projections).errors();
+        for (String message : expected) {
+            assertTrue(errors.contains(message), () -> "Expected '" + message + "' in: " + errors);
+        }
+    }
+
+    @Test
+    void projectionThatDoesNotFitItsEntityIsRejected() throws Exception {
+        assertClinicError("""
+                @ProjectionOf(Owner.class) record Plain(Integer id) {}
+                @ProjectionOf(Owner.class) record Own(@PK Integer id) implements Entity<Integer> {}
+                @ProjectionOf(Owner.class) @DbTable("o") record Table(@PK Integer id) implements Projection<Integer> {}
+                sealed interface Animal extends Entity<Integer> permits Cat {}
+                record Cat(@PK Integer id) implements Animal {}
+                @ProjectionOf(Cat.class) record CatView(@PK Integer id) implements Projection<Integer> {}
+                @ProjectionOf(Animal.class) record AnimalView(@PK Integer id) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Key(@PK Integer ownerId) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class)
+                record Keys(@PK Integer id, @FK Owner keeper, @FK City owner, Integer type) implements Projection<Integer> {}
+                """,
+                "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Plain.",
+                "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Own.",
+                "Table reads the rows of Owner, so @ProjectionOf cannot be combined with @DbTable.",
+                "CatView cannot be a projection of Cat", "AnimalView cannot be a projection of Animal",
+                "Key.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.",
+                "Keys.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.",
+                "Keys.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).",
+                "Pet.type is a foreign key, so Keys.type must be marked as @FK.");
+    }
+
+    @Test
+    void foreignKeyThatIsNullableOnTheSourceIsNullableOnTheProjection() throws Exception {
+        assertClinicError("""
+                @org.jspecify.annotations.NullUnmarked
+                record Visit(@PK Integer id, @FK Ref<Pet> pet, @Nonnull @FK Ref<Owner> payer) implements Entity<Integer> {}
+                record Tag(@PK Integer id, @FK @org.jspecify.annotations.Nullable Ref<Pet> pet) implements Entity<Integer> {}
+                @ProjectionOf(Owner.class) record OwnerName(@PK Integer id, String name) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record Inlined(@PK Integer id, @FK OwnerName owner) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record Referred(@PK Integer id, @Nonnull @FK Ref<Owner> owner) implements Projection<Integer> {}
+                @ProjectionOf(Visit.class) record Unmarked(@PK Integer id, @FK Ref<Pet> pet) implements Projection<Integer> {}
+                @ProjectionOf(Tag.class) record Typed(@PK Integer id, @FK Ref<Pet> pet) implements Projection<Integer> {}
+                """,
+                "Inlined.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+                "Referred.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+                "Unmarked.pet is not nullable, but the foreign key Visit.pet is. Declare it nullable.",
+                "Typed.pet is not nullable, but the foreign key Tag.pet is. Declare it nullable.");
+    }
+
+    @Test
+    void foreignKeyIsAsNullableAsOnTheSourceOrMore() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @org.jspecify.annotations.NullUnmarked
+                record Visit(@PK Integer id, @FK Ref<Pet> pet, @Nonnull @FK Ref<Owner> payer) implements Entity<Integer> {}
+                record Passport(@Nullable @PK(generation = GenerationStrategy.NONE) @FK Ref<Pet> pet) implements Entity<Integer> {}
+                @ProjectionOf(Pet.class)
+                record PetView(@PK Integer id, @Nullable @FK Ref<PetType> type, @FK @org.jspecify.annotations.Nullable Owner owner)
+                        implements Projection<Integer> {}
+                @org.jspecify.annotations.NullUnmarked @ProjectionOf(Visit.class)
+                record VisitView(@PK Integer id, @FK Ref<Pet> pet, @FK Ref<Owner> payer) implements Projection<Integer> {}
+                @ProjectionOf(Visit.class) record Payer(@PK Integer id, @FK Ref<Owner> payer) implements Projection<Integer> {}
+                @ProjectionOf(Passport.class)
+                record PassportView(@PK(generation = GenerationStrategy.NONE) @FK Ref<Pet> pet) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    /** The compiler does not show the annotations on the types of a class file, so a missing one tells nothing. */
+    @Test
+    void nullabilityOfACompiledProjectionIsLeftToTheRuntime() throws Exception {
+        Compilation library = compile("PetView.java", """
+                package clinic;
+
+                import st.orm.*;
+
+                @ProjectionOf(PetView.Pet.class)
+                public record PetView(@PK Integer id, @FK @org.jspecify.annotations.Nullable Ref<Owner> owner)
+                        implements Projection<Integer> {
+                    public record Owner(@PK Integer id) implements Entity<Integer> {}
+                    public record Pet(@PK Integer id, @jakarta.annotation.Nullable @FK Ref<Owner> owner)
+                            implements Entity<Integer> {}
+                }
+                """);
+        assertTrue(library.success(), library.errors());
+        Path libraryClasses = tempDir.resolve("library-classes");
+        Files.move(library.classes(), libraryClasses);
+        // A library that is built without the processor has no metamodel, so the application generates it.
+        for (Path directory : List.of(library.generatedSources(), libraryClasses.resolve("clinic"))) {
+            try (Stream<Path> files = Files.walk(directory)) {
+                for (Path file : files.filter(Files::isRegularFile).toList()) {
+                    if (directory.equals(library.generatedSources()) || file.getFileName().toString().matches(".*(_|Metamodel).*")) {
+                        Files.delete(file);
+                    }
+                }
+            }
+        }
+        Compilation application = compile("Visit.java", """
+                package visits;
+
+                import st.orm.*;
+
+                public record Visit(@PK Integer id, @FK clinic.PetView pet) implements Entity<Integer> {}
+                """,
+                jarOf(Nonnull.class) + File.pathSeparator
+                        + jarOf(Nullable.class) + File.pathSeparator + libraryClasses,
+                tempDir.resolve("sourcepath"));
+        assertTrue(application.success(), application.errors());
+        assertTrue(application.generated("clinic/PetViewMetamodel.java"));
+    }
+
+    @Test
+    void componentThatTheSourceDoesNotHaveIsRejected() throws Exception {
+        String errors = compile("Clinic.java", CLINIC + """
+                @ProjectionOf(Owner.class) record Misspelled(@PK Integer id, String nmae) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Extra(@PK Integer id, @DbColumn("n") String nick) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Pets(@PK Integer id, @Json List<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Rows(@PK Integer id, java.util.Set<PetName> pets) implements Projection<Integer> {}
+                """).errors();
+        for (String path : List.of("Misspelled.nmae", "Extra.nick", "Pets.pets")) {
+            assertTrue(errors.contains(path + " is not a component of Owner. Use the name of a component of Owner, or map the column on Owner."), errors);
+        }
+        assertFalse(errors.contains("Rows.pets is not a component"), errors);
+    }
+
+    @Test
+    void sourceIsAnyTypeThatMapsATableOrAQuery() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @DbTable("pet") record PetRow(@PK Integer id, String name, @FK Ref<Owner> owner) implements Data {}
+                @ProjectionQuery("SELECT id, name, owner_id FROM pet")
+                record PetQuery(@PK Integer id, String name, @FK Ref<Owner> owner) implements Projection<Integer> {}
+                record Reading(double temperature, int humidity) implements Data {}
+                @ProjectionOf(PetRow.class) record RowName(String name) implements Data {}
+                @ProjectionOf(PetQuery.class) record QueryName(String name) implements Data {}
+                @ProjectionOf(Reading.class) record Temperature(double temperature) implements Data {}
+                @ProjectionOf(Owner.class)
+                record OwnerView(@PK Integer id, List<RowName> rows, List<QueryName> queried) implements Data {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    @Test
+    void sourceWithoutAPrimaryKeyOrWithASourceOfItsOwnIsRejected() throws Exception {
+        assertClinicError("""
+                record Reading(double temperature, @FK Ref<Owner> owner) implements Data {}
+                @ProjectionOf(Reading.class) record Temperature(double temperature) implements Data {}
+                @ProjectionOf(Reading.class) record Keyed(@PK double temperature) implements Data {}
+                @ProjectionOf(Owner.class) record OwnerView(@PK Integer id, List<Temperature> readings) implements Data {}
+                @ProjectionOf(PetName.class) record Chained(String name) implements Data {}
+                """,
+                "Keyed.temperature is marked as @PK, but Reading has no primary key. Remove @PK.",
+                "OwnerView.readings cannot be read: Reading has no primary key, which orders the elements of a list.",
+                "Chained cannot be a projection of PetName, which is a projection of Pet itself. Use @ProjectionOf(Pet).");
+    }
+
+    @Test
+    void componentThatDiffersFromItsEntityIsRejected() throws Exception {
+        assertClinicError("""
+                record Named(@PK("named_id") Integer id, @DbColumn("full_name") String name, @FK("home") Ref<City> city,
+                             @DbColumns({@DbColumn("a"), @DbColumn(value = "b", escape = true)}) CatId pair,
+                             @Convert(disableConversion = true) Address address) implements Entity<Integer> {}
+                @ProjectionOf(Named.class)
+                record Renamed(@PK("id") Integer id, @DbColumn(name = "name") String name, @FK("town") Ref<City> city,
+                               @DbColumns({@DbColumn("a"), @DbColumn("b")}) CatId pair, Street address) implements Projection<Integer> {}
+                record CatId(int number, String breed) {}
+                record Passport(@PK(generation = GenerationStrategy.NONE) @FK Ref<Owner> owner) implements Entity<Owner> {}
+                @ProjectionOf(Owner.class) record Key(@PK Long id) implements Projection<Long> {}
+                @ProjectionOf(Owner.class) record KeyRecord(@PK CatId id) implements Data {}
+                @ProjectionOf(Owner.class) record Id(String name) implements Projection<Long> {}
+                @ProjectionOf(Passport.class) record PassportView(@PK @FK Ref<Owner> owner) implements Projection<Owner> {}
+                record Street(String street) {}
+                @ProjectionOf(Owner.class) record Narrowed(@PK Integer id, Street address) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Numbers(@PK Integer id, int[] address) implements Projection<Integer> {}
+                """,
+                "Renamed.id takes its column from Named.id. Remove the column name.",
+                "Renamed.name takes its column from Named.name. Remove the column name.",
+                "Renamed.city takes its column from Named.city. Remove the column name.",
+                "Renamed.pair takes its column from Named.pair. Remove the column name.",
+                "Renamed.address has type Street, but Named.address has type Address.",
+                "Key.id has type Long, but the primary key Owner.id has type Integer.",
+                "KeyRecord.id has type CatId, but the primary key Owner.id has type Integer.",
+                "Projection Key declares id type Long, but the primary key Owner.id identifies rows by Integer.",
+                "Projection Id declares id type Long, but the primary key Owner.id identifies rows by Integer.",
+                "Projection PassportView declares id type Owner, but the primary key Passport.owner identifies rows by Integer.",
+                "Narrowed.address has type Street, but Owner.address has type Address. An inline record takes its columns from its own components, so both must have the same type.",
+                "Numbers.address has type int[], but Owner.address has type Address.");
+    }
+
+    @Test
+    void componentThatFitsItsEntityIsAccepted() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                enum Size { SMALL, LARGE }
+                record CatId(int number, String breed) {}
+                record Named(@PK("named_id") Integer id, @DbColumn("full_name") String name, @FK("home") Ref<City> city,
+                             @DbColumns({@DbColumn("a"), @DbColumn("b")}) CatId pair, @DbEnum(EnumType.ORDINAL) Size size,
+                             @Json Address address, @Convert(disableConversion = true) Address other) implements Entity<Integer> {}
+                record Passport(@PK(generation = GenerationStrategy.NONE) @FK Ref<Named> owner) implements Entity<Integer> {}
+                record Summary(String street) {}
+                @ProjectionOf(Named.class)
+                record Same(@PK(name = "named_id") Integer id, @DbColumn(name = "full_name") String name, @FK("home") City city,
+                            @DbColumns({@DbColumn("a"), @DbColumn("b")}) CatId pair, Size size, @Json Summary address, Address other)
+                        implements Projection<Integer> {}
+                @ProjectionOf(Named.class) record WithoutId(String name) implements Projection<Void> {}
+                @ProjectionOf(Passport.class)
+                record PassportView(@PK(generation = GenerationStrategy.NONE) @FK Ref<Named> owner) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    @Test
+    void entityThatDoesNotExistIsReportedByTheCompiler() throws Exception {
+        String errors = compile("Clinic.java", CLINIC + """
+                @ProjectionOf(Missing.class) record MissingView(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record OwnerView(@PK Integer id, List<MissingView> all) implements Projection<Integer> {}
+                record Pets(@PK Integer id, @FK Missing missing) implements Entity<Integer> {}
+                @ProjectionOf(Pets.class) record PetsView(@PK Integer id) implements Projection<Integer> {}
+                @ProjectionOf(City.class) record CityView(@PK Integer id, List<PetsView> pets) implements Projection<Integer> {}
+                """).errors();
+        assertTrue(errors.contains("Missing"), errors);
+        assertFalse(errors.contains("holds rows of"), errors);
+        assertFalse(errors.contains("is a list of"), errors);
+        assertFalse(errors.contains("cannot be read"), errors);
+    }
+
+    /**
+     * The processor sees less than the runtime does, such as a converter of a module that is not on its class path, so what
+     * it cannot be sure of it leaves to the validation at run time.
+     */
+    @Test
+    void whatDependsOnAConverterIsLeftToTheRuntime() throws Exception {
+        String errors = compile("Clinic.java", CLINIC + """
+                record Litter(List<Pet> pets) {}
+                record Origin(@FK Ref<Owner> breeder) {}
+                record Kennel(@PK Integer id, Litter litter) implements Entity<Integer> {}
+                record Puppy(@PK Integer id, String mail, @FK Ref<Owner> owner, Origin origin) implements Entity<Integer> {}
+                record Email(String value) {}
+                @ProjectionOf(Puppy.class) record PuppyView(Email mail) implements Data {}
+                @ProjectionOf(Owner.class) record OwnerView(@PK Integer id, List<PuppyView> puppies) implements Projection<Integer> {}
+                record Rescued(@PK Integer id, Origin origin) implements Entity<Integer> {}
+                @ProjectionOf(Rescued.class) record RescuedView(@PK Integer id) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Rescuer(@PK Integer id, List<RescuedView> pets) implements Projection<Integer> {}
+                record Holder(@PK Integer id, OwnerView owner) implements Entity<Integer> {}
+                """).errors();
+        for (String rule : List.of("holds rows of", "is ambiguous", "cannot be read", "which has a list", "has type")) {
+            assertFalse(errors.contains(rule), errors);
+        }
+    }
+
+    /** An entity, and a projection that maps a table or a query by itself, bring the foreign key of the list themselves. */
+    @Test
+    void listHoldsEntitiesAndProjectionsWithoutASource() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @ProjectionQuery("SELECT id, owner_id FROM pet WHERE id > 5")
+                record LatePet(@PK Integer id, @FK Ref<Owner> owner) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record OwnerWithPets(@PK Integer id, List<Pet> pets, @Joined List<LatePet> latePets) implements Projection<Integer> {}
+                @ProjectionOf(City.class)
+                record CityWithOwners(@PK Integer id, List<OwnerWithPets> owners, List<Owner> all) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class)
+                record PetView(@PK Integer id, @Nullable @FK Ref<OwnerView> owner) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record OwnerView(@PK Integer id, List<PetView> pets) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    @Test
+    void recordFilledByItsCallerIsLeftAlone() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @ProjectionOf(Owner.class) record OwnerView(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
+                @GenerateMetamodel record OwnerWithScore(@FK OwnerView owner, @Joined int score) {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    @Test
+    void listThatCannotBeReadIsRejected() throws Exception {
+        assertClinicError("""
+                record Standalone(@PK Integer id) implements Projection<Integer> {}
+                sealed interface Animal extends Entity<Integer> permits Cat {}
+                record Cat(@PK Integer id, @FK Ref<Owner> owner) implements Animal {}
+                @ProjectionOf(Owner.class) record Sealed(@PK Integer id, List<Animal> animals) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Subtype(@PK Integer id, List<Cat> cats) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Owned(@PK Integer id, List<Standalone> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Column(@DbColumn("p") List<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(City.class) record Unconnected(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record Ambiguous(@PK Integer id, List<TransferView> transfers) implements Projection<Integer> {}
+                record Node(String text, Node next) {}
+                record Tree(@PK Integer id, Node root) implements Entity<Integer> {}
+                @ProjectionOf(Tree.class) record TreeView(@PK Integer id) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record Gardener(@PK Integer id, List<TreeView> trees) implements Projection<Integer> {}
+                """,
+                "Sealed.animals is a list of Animal. The element of a list is an entity or a projection that is a record or data class, and not a sealed entity or one of its subtypes.",
+                "Subtype.cats is a list of Cat. The element of a list is an entity or a projection",
+                "Owned.pets cannot be read: Standalone declares no foreign key to Owner.",
+                "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
+                "Column declares the list Column.pets, so it must map its primary key",
+                "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
+                "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer.",
+                "Gardener.trees cannot be read: Tree declares no foreign key to Owner.");
+    }
+
+    @Test
+    void listOutsideAProjectionWithASourceIsRejected() throws Exception {
+        assertClinicError("""
+                record Holder(@PK Integer id, List<Pet> pets) implements Entity<Integer> {}
+                @ProjectionOf(Pet.class) record PetData(String name) implements Data {}
+                record Holding(@PK Integer id, List<PetData> pets) implements Entity<Integer> {}
+                record Joining(@PK Integer id, @Joined List<PetName> pets) implements Entity<Integer> {}
+                record Sourceless(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
+                record Details(String text, List<Pet> pets) {}
+                record Inlining(@PK Integer id, @Inline Details details) implements Entity<Integer> {}
+                record Node(String text, @Inline Node next, List<Pet> pets) {}
+                record Cyclic(@PK Integer id, @Inline Node node) implements Entity<Integer> {}
+                """,
+                "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json.",
+                "Holding.pets holds rows of PetData, which only a projection with @ProjectionOf can have.",
+                "Joining.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
+                "Sourceless.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
+                "Details.pets holds rows of Pet, which only a projection with @ProjectionOf can have.",
+                "Node.pets holds rows of Pet, which only a projection with @ProjectionOf can have.");
+    }
+
+    @Test
+    void rowsAreReadAsAListOnly() throws Exception {
+        assertClinicError("""
+                @ProjectionOf(Owner.class)
+                record Unique(@PK Integer id, java.util.Set<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record Any(@PK Integer id, @Joined java.util.Collection<? extends PetName> pets) implements Data {}
+                @ProjectionOf(Owner.class) record Keyed(@PK Integer id, java.util.Map<Integer, PetName> pets) implements Data {}
+                @ProjectionOf(Owner.class) record Fixed(@PK Integer id, PetName[] pets) implements Data {}
+                record Holder(@PK Integer id, java.util.Set<Pet> pets) implements Entity<Integer> {}
+                """,
+                "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>.",
+                "Any.pets holds rows of PetName, which are read as a List.",
+                "Keyed.pets holds rows of PetName, which are read as a List.",
+                "Fixed.pets holds rows of PetName, which are read as a List.",
+                "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have.");
+    }
+
+    @Test
+    void listThatIsAColumnOrIsFilledByTheCallerIsLeftAlone() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                class PetsConverter implements Converter<String, List<Pet>> {
+                    public String toDatabase(List<Pet> value) { return null; }
+                    public List<Pet> fromDatabase(String value) { return null; }
+                }
+                record Litter(List<Pet> pets) {}
+                class LitterConverter implements Converter<String, Litter> {
+                    public String toDatabase(Litter value) { return null; }
+                    public Litter fromDatabase(String value) { return null; }
+                }
+                record Columns(@PK Integer id, @Json List<Pet> json, @Convert(converter = PetsConverter.class) List<Pet> converted,
+                               @Convert(converter = LitterConverter.class) Litter litter) implements Entity<Integer> {}
+                @ProjectionOf(Columns.class)
+                record ColumnsView(@PK Integer id, List<Pet> json) implements Projection<Integer> {}
+                record Values(@PK Integer id, @Json java.util.Set<String> tags, @Json java.util.Map<String, Pet> pets, byte[] image)
+                        implements Entity<Integer> {}
+                record Filled(@FK Owner owner, List<Pet> pets) implements Data {}
+                """);
+        assertFalse(compilation.errors().contains("is a list of"), compilation.errors());
+        assertFalse(compilation.errors().contains("holds rows of"), compilation.errors());
+    }
+
+    @Test
+    void joinedIsRejectedWhereItCannotApply() throws Exception {
+        assertClinicError("""
+                record Plain(@PK Integer id, @Joined String name) implements Entity<Integer> {}
+                @ProjectionOf(Owner.class)
+                record Column(@PK Integer id, @Joined @Json List<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record Twice(@PK Integer id, @Joined List<PetName> pets, @Joined List<PetName> others)
+                        implements Projection<Integer> {}
+                """,
+                "Plain.name is not a list of a projection with @ProjectionOf, so @Joined does not apply to it. Remove @Joined.",
+                "Column.pets is not a list of a projection with @ProjectionOf",
+                "Twice.pets and Twice.others are joined to the same rows of Twice, and would multiply each other's rows.");
+    }
+
+    /** A data class reaches the processor as a class whose constructor carries the annotations of its properties. */
+    private void writeKotlinAnnotations() throws Exception {
+        Path kotlin = Files.createDirectories(tempDir.resolve("sourcepath").resolve("kotlin"));
+        Files.writeString(kotlin.resolve("Metadata.java"), "package kotlin; public @interface Metadata {}");
+        Files.writeString(Files.createDirectories(kotlin.resolve("jvm")).resolve("JvmRecord.java"),
+                "package kotlin.jvm; public @interface JvmRecord {}");
+    }
+
+    @Test
+    void kotlinClassIsCheckedByItsConstructor() throws Exception {
+        writeKotlinAnnotations();
+        assertClinicError("""
+                @kotlin.Metadata @kotlin.jvm.JvmRecord @ProjectionOf(Owner.class)
+                final class Twice implements Projection<Integer> {
+                    private final int id;
+                    private final List<? extends PetName> pets;
+                    private final List<? extends PetName> others;
+                    Twice(@PK int id, @Joined List<? extends PetName> pets, @Joined List<? extends PetName> others) {
+                        this.id = id;
+                        this.pets = pets;
+                        this.others = others;
+                    }
+                    int component1() { return id; }
+                }
+                @kotlin.Metadata @kotlin.jvm.JvmRecord @ProjectionOf(Owner.class)
+                final class Keyless implements Projection<Integer> {
+                    private final List<? extends PetName> pets;
+                    Keyless(List<? extends PetName> pets) {
+                        this.pets = pets;
+                    }
+                    List<? extends PetName> component1() { return pets; }
+                }
+                """,
+                "Twice.pets and Twice.others are joined to the same rows of Twice, and would multiply each other's rows.",
+                "Keyless declares the list Keyless.pets, so it must map its primary key");
+    }
+
+    @Test
+    void fieldOfAKotlinClassThatItsConstructorDoesNotTakeIsNoComponent() throws Exception {
+        writeKotlinAnnotations();
+        String errors = compile("Clinic.java", CLINIC + """
+                @kotlin.Metadata @kotlin.jvm.JvmRecord
+                final class Holder implements Entity<Integer> {
+                    static final List<Pet> NONE = List.of();
+                    private final int id;
+                    private final List<Pet> cached = List.of();
+                    Holder(@PK int id) {
+                        this.id = id;
+                    }
+                    int component1() { return id; }
+                }
+                @ProjectionOf(Holder.class) record HolderView(@PK Integer id) implements Projection<Integer> {}
+                """).errors();
+        assertFalse(errors.contains("which only a projection"), errors);
+        assertFalse(errors.contains("HolderView"), errors);
+    }
+
+    /** A class compiled without the names of its constructor parameters. */
+    @Test
+    void kotlinClassWhoseComponentsAreNotKnownIsLeftToTheRuntime() throws Exception {
+        writeKotlinAnnotations();
+        String errors = compile("Clinic.java", CLINIC + """
+                @kotlin.Metadata
+                final class Puppy implements Entity<Integer> {
+                    private final int id;
+                    private final Owner owner;
+                    Puppy(int p0, Owner p1) {
+                        this.id = p0;
+                        this.owner = p1;
+                    }
+                    int component1() { return id; }
+                }
+                @ProjectionOf(Puppy.class) record PuppyView(@PK Integer id) implements Projection<Integer> {}
+                @kotlin.Metadata
+                final class Origin {
+                    private final Owner breeder;
+                    Origin(Owner p0) {
+                        this.breeder = p0;
+                    }
+                    Owner component1() { return breeder; }
+                }
+                record Kitten(@PK Integer id, Origin origin) implements Entity<Integer> {}
+                @ProjectionOf(Kitten.class) record KittenView(@PK Integer id) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record OwnerView(@PK Integer id, List<PuppyView> puppies, List<KittenView> kittens) implements Projection<Integer> {}
+                """).errors();
+        assertFalse(errors.contains("PuppyView.id"), errors);
+        assertFalse(errors.contains("OwnerView."), errors);
+    }
+
+    @Test
+    void listThatReadsItselfOrIsPartOfAnotherRowIsRejected() throws Exception {
+        assertClinicError("""
+                @ProjectionOf(Owner.class) record Keeper(@PK Integer id, List<Kept> pets) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record Kept(@PK Integer id, @FK Keeper owner) implements Projection<Integer> {}
+                @ProjectionOf(City.class) record Town(@PK Integer id, List<Keeper> owners) implements Projection<Integer> {}
+                """,
+                "Keeper reads itself without end: Keeper.pets -> Kept.owner -> Keeper.",
+                "Kept.owner refers to Keeper, which has a list.");
+    }
 }

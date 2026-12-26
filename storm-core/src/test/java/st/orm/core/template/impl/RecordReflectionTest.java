@@ -776,14 +776,14 @@ class RecordReflectionTest {
     @Test
     void testFindJoinedSealedParentForSealedType() {
         // SealedAnimal is a sealed interface, should return empty.
-        Optional<Class<?>> parent = RecordReflection.findJoinedSealedParent(SealedAnimal.class);
+        Optional<Class<? extends Data>> parent = RecordReflection.findJoinedSealedParent(SealedAnimal.class);
         assertFalse(parent.isPresent());
     }
 
     @Test
     void testFindJoinedSealedParentForNonSealedInterface() {
         // Entity is a non-sealed interface, should return empty.
-        Optional<Class<?>> parent = RecordReflection.findJoinedSealedParent(Entity.class);
+        Optional<Class<? extends Data>> parent = RecordReflection.findJoinedSealedParent(Entity.class);
         assertFalse(parent.isPresent());
     }
 
@@ -798,7 +798,7 @@ class RecordReflectionTest {
 
     @Test
     void testFindJoinedSealedParentForJoinedSubtype() {
-        Optional<Class<?>> parent = RecordReflection.findJoinedSealedParent(JoinedCatLocal.class);
+        Optional<Class<? extends Data>> parent = RecordReflection.findJoinedSealedParent(JoinedCatLocal.class);
         assertTrue(parent.isPresent());
         assertEquals(JoinedAnimalLocal.class, parent.get());
     }
@@ -806,7 +806,7 @@ class RecordReflectionTest {
     @Test
     void testFindJoinedSealedParentForNonJoinedSubtype() {
         // SealedCat is a permitted subclass of a SINGLE_TABLE sealed entity, not JOINED.
-        Optional<Class<?>> parent = RecordReflection.findJoinedSealedParent(SealedCat.class);
+        Optional<Class<? extends Data>> parent = RecordReflection.findJoinedSealedParent(SealedCat.class);
         assertFalse(parent.isPresent());
     }
 

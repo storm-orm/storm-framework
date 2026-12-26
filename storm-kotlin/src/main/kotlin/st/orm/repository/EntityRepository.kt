@@ -269,13 +269,17 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
     public fun selectCount(): QueryBuilder<E, Long, ID>
 
     /**
-     * Creates a new query builder for the specialized `selectType`.
+     * Creates a new query builder for the specified `selectType`.
      *
-     * @param selectType the result type of the query.
-     * @return a new query builder for the specialized `selectType`.
+     * The query selects the columns of `selectType`, which is the type of this repository or a type the query joins,
+     * by a foreign key or by an explicit join. A projection of either, declared with `@ProjectionOf`, is selected in
+     * its place. A result of any other shape names its columns in a template.
+     *
+     * @param selectType the type to select.
+     * @return a new query builder for the specified `selectType`.
      * @param <R> the result type of the query.
      */
-    public fun <R : Any> select(selectType: KClass<R>): QueryBuilder<E, R, ID>
+    public fun <R : Data> select(selectType: KClass<R>): QueryBuilder<E, R, ID>
 
     /**
      * Creates a new query builder for selecting refs to entities of the type managed by this repository.
@@ -2009,7 +2013,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
  * @return a query builder producing results of type [R].
  * @since 1.16
  */
-public inline fun <reified R : Any, E : Entity<ID>, ID : Any> EntityRepository<E, ID>.select(): QueryBuilder<E, R, ID> = select(R::class)
+public inline fun <reified R : Data, E : Entity<ID>, ID : Any> EntityRepository<E, ID>.select(): QueryBuilder<E, R, ID> = select(R::class)
 
 /**
  * Constructs a SELECT query producing refs to records of type [R], such as an entity the entity references.

@@ -47,7 +47,7 @@ internal class ProjectionRepositoryImpl<P, ID : Any>(
 
     override fun selectCount(): QueryBuilder<P, Long, ID> = QueryBuilderImpl(core.selectCount())
 
-    override fun <R : Any> select(selectType: KClass<R>): QueryBuilder<P, R, ID> = QueryBuilderImpl(core.select(selectType.java))
+    override fun <R : Data> select(selectType: KClass<R>): QueryBuilder<P, R, ID> = QueryBuilderImpl(core.select(selectType.java))
 
     override fun selectRef(): QueryBuilder<P, Ref<P>, ID> = QueryBuilderImpl<P, Ref<P>, ID>(core.selectRef())
 

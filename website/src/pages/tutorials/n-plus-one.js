@@ -228,6 +228,8 @@ ${navHtml('tutorials')}
     java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA_REF, 'fetch-plan')}})}
   <p>Read a resolved ref with <code>getOrThrow()</code>. It never queries, so if someone removes the <code>fetch(...)</code>, the code fails at that line instead of turning into one query per row. In development, Storm also reports the loop itself: a transaction that fetches ten or more references of one type one at a time, for 50 ms or more in total, draws <code>repeated-fetch</code> advice in the log, with the call site and the time the fetches took. See <a class="tlink" href="/tutorials/advice">Statement advice</a>.</p>
 
+  <p>The other direction, a list of owners with the pets of each, is where JPA code meets the N+1 through <code>owner.pets</code>. A Storm entity holds no collection to loop over. A <a class="tlink" href="/docs/projections#projection-with-lists">projection with a list</a> declares that read, and takes one statement for the owners and one for the pets of all of them. The <a class="tlink" href="/tutorials/mapped-collections">tutorial on collections</a> shows it.</p>
+
   <h2><span class="hno">06</span>Prove it in a test</h2>
   <p>A query count is something a test can assert. Storm's test module captures the SQL a block runs, so a change that adds a query fails the build:</p>
   ${editor({file: 'PetQueryTest.kt', tag: 'Kotlin · storm-test', code: CODE_TEST,
@@ -239,6 +241,7 @@ ${navHtml('tutorials')}
     <tr><th></th><th>JPA with Hibernate</th><th>Storm</th></tr>
     <tr><td>Where loading is decided</td><td>On the mapping, overridden per query (JOIN FETCH, entity graphs), or at access time through proxies</td><td>In the entity model: an <code>Owner</code> field joins, a <code>Ref&lt;Owner&gt;</code> field does not; <code>fetch(...)</code> resolves a ref in one query</td></tr>
     <tr><td>Lazy relation in a loop</td><td>1&nbsp;+&nbsp;N selects, fewer with batch fetching</td><td>Extra queries only where <code>fetch()</code> is written</td></tr>
+    <tr><td>Owners with their pets</td><td>A collection, with a fetch join or batch fetching per query</td><td>A projection with a <code>List</code>, read by one statement for all owners</td></tr>
     <tr><td>Outside a transaction</td><td><code>LazyInitializationException</code> when an untouched proxy outlives its session</td><td>Results are plain values; a ref fetches over its template's connection</td></tr>
     <tr><td>Finding an N+1</td><td>Query log, Hibernate statistics, or a statement-count check in tests</td><td><code>repeated-fetch</code> advice in development; <code>SqlCapture</code> counts in tests</td></tr>
   </table>
@@ -248,6 +251,7 @@ ${navHtml('tutorials')}
   <div class="refs">
     <a href="/docs/refs">Refs</a>
     <a href="/docs/relationships">Relationships</a>
+    <a href="/docs/projections">Projections</a>
     <a href="/docs/entity-design">Entity Design</a>
     <a href="/docs/advice">Statement Advice</a>
     <a href="/docs/hydration">Hydration</a>

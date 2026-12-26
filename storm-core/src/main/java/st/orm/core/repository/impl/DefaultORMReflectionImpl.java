@@ -25,6 +25,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -331,8 +332,14 @@ public final class DefaultORMReflectionImpl implements ORMReflection {
 
     @Override
     public Object execute(Object proxy, Method method, Object... args) throws Throwable {
-        // Handle default methods using MethodHandles.
         final Class<?> declaringClass = method.getDeclaringClass();
+        var module = DefaultORMReflectionImpl.class.getModule();
+        if (!declaringClass.getModule().isOpen(declaringClass.getPackageName(), module)) {
+            // A public interface of an exported package is called without private access to its package.
+            return InvocationHandler.invokeDefault(proxy, method, args);
+        }
+        // An application module requires Storm and not the other way around, and a private lookup reads the module.
+        module.addReads(declaringClass.getModule());
         MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(declaringClass, MethodHandles.lookup());
         MethodHandle methodHandle = lookup.findSpecial(declaringClass, method.getName(), MethodType.methodType(method.getReturnType(), method.getParameterTypes()), declaringClass);
         return methodHandle.bindTo(proxy).invokeWithArguments(args);

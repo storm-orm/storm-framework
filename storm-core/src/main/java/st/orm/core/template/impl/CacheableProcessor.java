@@ -36,7 +36,7 @@ import st.orm.core.template.impl.Elements.TemplateExpression;
 final class CacheableProcessor implements ElementProcessor<Cacheable> {
 
     /** The largest collection whose size is part of the key. */
-    private static final int MAX_ARITY = 2;
+    static final int MAX_ARITY = 2;
     private static final Class<?> CONSTANT_SHAPE = Object.class;
 
     /**
@@ -138,10 +138,12 @@ final class CacheableProcessor implements ElementProcessor<Cacheable> {
 
     /**
      * Returns the shape of a collection: its size and the shape of its elements. Only sizes up to {@link #MAX_ARITY}
-     * have a shape, to prevent the cache from growing too large.
+     * have a shape of their own, to prevent the cache from growing too large.
      *
-     * <p>An {@code IN} list also has the type of its values in its shape, which decides whether it binds as one
-     * array.</p>
+     * <p>An {@code IN} list also has the type of its values in its shape, which decides whether it binds as one array.
+     * Where it does, every length compiles the same, so the longer lists of a type share one shape. A statement that
+     * renders such a list with a placeholder per value is
+     * {@link TemplateCompiler#setLengthDependent() length dependent} and is not kept under it.</p>
      */
     private static @Nullable Object getCollectionShape(Operator operator, Collection<?> elements, boolean ignoreArity)
             throws SqlTemplateException {
@@ -152,14 +154,15 @@ final class CacheableProcessor implements ElementProcessor<Cacheable> {
         if (ignoreArity) {
             return List.of(ARITY_ERASED, elementShape);
         }
-        if (elements.size() > MAX_ARITY) {
-            return null;
-        }
+        boolean keyedBySize = elements.size() <= MAX_ARITY;
         if (!InListShape.applies(operator)) {
-            return List.of(elements.size(), elementShape);
+            return keyedBySize ? List.of(elements.size(), elementShape) : null;
         }
         var valueType = getValueType(elements);
-        return List.of(elements.size(), elementShape, valueType == null ? CONSTANT_SHAPE : valueType);
+        if (keyedBySize) {
+            return List.of(elements.size(), elementShape, valueType == null ? CONSTANT_SHAPE : valueType);
+        }
+        return valueType == null ? null : List.of(ARITY_ERASED, elementShape, valueType);
     }
 
     /**

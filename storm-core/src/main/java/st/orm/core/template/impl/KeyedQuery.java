@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Ref;
 
@@ -38,21 +39,35 @@ interface KeyedQuery {
     record Row<R>(R value, Object[] cursor) {}
 
     /**
-     * Executes the query and maps every row to the given type, reading the cursor values alongside it.
+     * The first rows of a result.
      *
-     * @param type the result type mapped from the leading columns.
-     * @param cursorTypes the types the cursor values decode to, one per cursor field.
-     * @return the rows with their cursor values.
+     * @param content the rows.
+     * @param more whether the result holds rows after them.
+     * @param <R> the result type.
+     * @since 1.18
      */
-    <T> List<Row<T>> getKeyedResultList(Class<T> type, Class<?>[] cursorTypes);
+    record Rows<R>(List<Row<R>> content, boolean more) {}
 
     /**
-     * Executes the query and maps every row to a ref of the given type, reading the cursor values alongside it.
+     * Executes the query and maps its first rows to the given type, reading the cursor values alongside them.
+     *
+     * @param type the result type mapped from the leading columns.
+     * @param lists the lists the statement joins to a projection, or {@code null} for a statement that joins none.
+     * @param cursorTypes the types the cursor values decode to, one per cursor field.
+     * @param size the maximum number of rows to return. A result with more rows is read to say so; the lists of a
+     *             projection are read for the rows that are returned.
+     * @return the rows with their cursor values.
+     */
+    <T> Rows<T> getKeyedRows(Class<T> type, @Nullable JoinedLists lists, Class<?>[] cursorTypes, int size);
+
+    /**
+     * Executes the query and maps its first rows to refs of the given type, reading the cursor values alongside them.
      *
      * @param type the referenced type.
      * @param pkType the primary key type mapped from the leading columns.
      * @param cursorTypes the types the cursor values decode to, one per cursor field.
+     * @param size the maximum number of rows to return.
      * @return the rows with their cursor values.
      */
-    <T extends Data> List<Row<Ref<T>>> getKeyedRefList(Class<T> type, Class<?> pkType, Class<?>[] cursorTypes);
+    <T extends Data> Rows<Ref<T>> getKeyedRefRows(Class<T> type, Class<?> pkType, Class<?>[] cursorTypes, int size);
 }

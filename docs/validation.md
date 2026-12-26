@@ -35,6 +35,14 @@ Storm finds the types to check at startup in the type index the metamodel proces
 - Fields annotated with `@Inline` must be record types. Scalars cannot be inlined.
 - Inline records must not declare their own `@PK`, since they are embedded within a parent entity.
 
+**[Projections of an entity](projections.md#projection-of-an-entity):**
+
+- Every component of a type with `@ProjectionOf` has the name of a component of its source, with the type it has there. A `List` of projections or entities is the exception: it holds the rows that refer to the projection.
+- A foreign key refers to the type the source refers to, or to a projection of it, and is nullable where the one of the source is.
+- The elements of a list have exactly one foreign key to the projection that holds the list.
+
+The metamodel processor reports a violation of these rules as a compile error wherever the declarations alone show it.
+
 **Version fields:**
 
 - At most one field per entity can be annotated with `@Version`. Multiple version fields are rejected.

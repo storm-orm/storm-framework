@@ -793,6 +793,8 @@ List<CityCount> counts = orm.query(sql("""
 </TabItem>
 </Tabs>
 
+These queries start from the users, so a city without users has no row. To count for every city, zero included, define a projection by a query with a `LEFT JOIN`; see [Counting the Children](projections.md#counting-the-children).
+
 ### Grouping by an entity
 
 A grouping states what one row stands for. `groupBy` accepts the entity you want one row of, and Storm emits whichever columns express that on the database in hand:
@@ -982,6 +984,40 @@ var next = users.scroll(window.next());
 </TabItem>
 </Tabs>
 
+## Selecting Another Type
+
+A query returns the type it selects from, unless you name another result. There are two forms, and a repository and `orm.selectFrom(...)` have both:
+
+- **A type of the query.** `select(City::class)` returns an entity or projection that the query joins, by a foreign key or by an explicit join, and Storm selects its columns. A [projection](projections.md#in-the-repository-of-the-entity) of the type the query selects from, or of one it joins, takes the place of that type: `users.select(UserView::class)`. A type that is not part of the query is refused before the statement is sent. The query returns one row per row it reads, so a city shows up once for each of its users; see [Distinct Results](#distinct-results).
+- **Any other class.** `select(CityCount::class) { ... }` names the columns in a template, which fill the components of the class by position, as in [Aggregation](#aggregation). Two columns of the same type in the wrong order are not noticed, so prefer the first form where it fits.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val cities: List<City> = users.select(City::class).distinct().resultList
+val sameCities: List<City> = orm.selectFrom<User, City>().distinct().resultList
+
+val counts: List<CityCount> = users.select(CityCount::class) { "${City::class}, COUNT(*)" }
+    .groupBy(User_.city)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+List<City> cities = users.select(City.class).distinct().getResultList();
+List<City> sameCities = orm.selectFrom(User.class, City.class).distinct().getResultList();
+
+List<CityCount> counts = users.select(CityCount.class, sql("${City.class}, COUNT(*)"))
+    .groupBy(User_.city)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
 ## Distinct Results
 
 Add `.distinct()` to eliminate duplicate rows from the result set. This is useful when selecting a related entity type from a query that could produce duplicates due to one-to-many relationships.
@@ -1014,13 +1050,15 @@ List<City> cities = orm.entity(User.class)
 ## Grouped Results
 
 Group results by a related record, typically the parent entity of a foreign key. The metamodel path names the
-group key; the result is a map from parent to its children:
+group key; the result is a map from parent to its children. The query reads the children, so a parent without
+children is not part of the map. To read parents with their children, including the ones that have none, use a
+[projection with a list](projections.md#projection-with-lists):
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-// Load cities with their users in one query
+// The users of a domain, by city
 val usersByCity: Map<City, List<User>> = orm.entity(User::class)
     .select()
     .where(User_.email like "%@example.com")
@@ -1031,7 +1069,7 @@ val usersByCity: Map<City, List<User>> = orm.entity(User::class)
 <TabItem value="java" label="Java">
 
 ```java
-// Load cities with their users in one query
+// The users of a domain, by city
 Map<City, List<User>> usersByCity = orm.entity(User.class)
     .select()
     .where(User_.email, LIKE, "%@example.com")
@@ -1153,7 +1191,7 @@ val roles = orm.entity(Role::class)
     .resultList
 ```
 
-The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `resultGroupedBy` needs the root back: `narrow<Role>()` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join, admitting short-form references to the entities already in the query's graph.
+The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `resultGroupedBy` needs the root back: `narrow<Role>()` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join. The clauses then take paths that start at another type: short-form references to the entities already in the query's graph, and on a projection of an entity the [columns the projection leaves out](projections.md#columns-the-projection-leaves-out).
 
 The infix `and`/`or` combinators follow the same discipline: a combination roots at its operands' least common root, and written directly in a `where(...)` call the builder's root drives the inference. On the widened query above, `.where((UserRole_.user eq user) and (Role_.name eq name))` composes predicates across the joined entities in one clause, while the same expression on a narrow, join-less builder is rejected at the call site.
 
@@ -1172,7 +1210,7 @@ List<Role> roles = orm.entity(Role.class)
     .getResultList();
 ```
 
-The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `getResultGroupedBy` needs the root back: `narrow(Role.class)` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join, admitting short-form references to the entities already in the query's graph.
+The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `getResultGroupedBy` needs the root back: `narrow(Role.class)` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join. The clauses then take paths that start at another type: short-form references to the entities already in the query's graph, and on a projection of an entity the [columns the projection leaves out](projections.md#columns-the-projection-leaves-out).
 
 ### Joins (SQL Templates)
 
@@ -1734,9 +1772,10 @@ Rows reached through other tables take the same form as for [`delete()`](#deleti
 Query result classes can be:
 - **Plain records** -- Storm maps columns to fields (you write all SQL)
 - **`Data` implementations** -- enable SQL template helpers like `${Class::class}`
-- **`Entity`/`Projection`** -- full repository support with CRUD operations
+- **`Projection`** -- a read-only type with a repository, such as a [projection of an entity](projections.md#projection-of-an-entity) with fewer columns or with lists of children
+- **`Entity`** -- a type with a repository that also writes
 
-Choose the simplest option that meets your needs. See [SQL Templates](sql-templates.md) for details.
+Choose the simplest option that meets your needs. [Which Type to Use](projections.md#which-type-to-use) lists the cases, and [SQL Templates](sql-templates.md) covers plain records and `Data`.
 
 ---
 

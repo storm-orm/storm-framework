@@ -15,10 +15,7 @@
  */
 package st.orm;
 
-import static java.util.Optional.ofNullable;
-
 import java.util.Objects;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,8 +35,9 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     private final String path;
     private final String field;
     private final boolean inline;
-    private final Navigable<T, ?> parent;
+    private final @Nullable Navigable<T, ?> parent;
     private final boolean isColumn;
+    private @Nullable String fieldPath;
     private int hash;
 
     public AbstractNavigableMetamodel(Class<E> fieldType,
@@ -62,10 +60,6 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
         this.inline = inline;
         this.parent = parent;
         this.isColumn = isColumn;
-    }
-
-    private Optional<Navigable<T, ?>> parent() {
-        return ofNullable(parent);
     }
 
     /**
@@ -100,15 +94,12 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     @Override
     @SuppressWarnings("unchecked")
     public Class<T> root() {
-        return parent()
-                .map(Navigable::root)
-                .orElseGet(() -> (Class<T>) fieldType());
+        return parent == null ? (Class<T>) fieldType() : parent.root();
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public Navigable<T, ? extends Data> table() {
-        var parent = parent().orElse(null);
         if (parent == null) {
             return (Navigable<T, ? extends Data>) this;
         }
@@ -136,6 +127,19 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     @Override
     public String field() {
         return field;
+    }
+
+    /**
+     * The path is cached, as {@link AbstractMetamodel#fieldPath()} caches it.
+     */
+    @Override
+    public String fieldPath() {
+        String cached = fieldPath;
+        if (cached == null) {
+            cached = Navigable.super.fieldPath();
+            fieldPath = cached;
+        }
+        return cached;
     }
 
     @Override

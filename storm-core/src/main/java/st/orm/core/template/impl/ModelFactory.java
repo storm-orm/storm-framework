@@ -141,6 +141,9 @@ final class ModelFactory {
         try {
             BuildContext ctx = new BuildContext(builder, columns, fields, queryColumns, subtypeRelations, Metamodel.root(type), new AtomicInteger(1), fetchPlan);
             for (var field : recordType.fields()) {
+                if (ProjectionLists.isList(field)) {
+                    continue;   // Rows of another table, which the statement on this one does not select.
+                }
                 createColumns(ctx, ctx.rootMetamodel(), field, false, null, KeyScope.none(), PkContext.none(), null, false);
             }
             createQueryColumns(ctx, ctx.rootMetamodel(), type, false);

@@ -3,6 +3,8 @@ package st.orm.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.GREATER_THAN;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
@@ -12,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +25,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Joined;
+import st.orm.Metamodel;
+import st.orm.PK;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
+import st.orm.core.model.Address;
 import st.orm.core.model.City;
+import st.orm.core.model.Owner;
+import st.orm.core.model.Pet;
 import st.orm.core.spi.JdbcConnectionProviderImpl;
 import st.orm.core.spi.JdbcTransactionTemplateProviderImpl;
 import st.orm.core.template.ORMTemplate;
@@ -257,6 +268,41 @@ public class SlowStatementLogIntegrationTest {
             assertTrue(message.contains("\tadvice: the statement ran on a connection of its own"), message);
         } finally {
             AdviceLogTestSupport.reset();
+        }
+    }
+
+    @ProjectionOf(Pet.class)
+    public record PetName(String name) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerPets(@PK Integer id, Address address, @Joined List<PetName> pets) implements Projection<Integer> {}
+
+    @Test
+    public void testASlowLineShowsAdviceOnAJoinedListOfManyRows() {
+        var owners = ORMTemplate.of(dataSource).projection(OwnerPets.class);
+        var id = Metamodel.<OwnerPets, Integer>of(OwnerPets.class, "id");
+        // The key of a city, which many owners share.
+        var city = Metamodel.<OwnerPets, Integer>of(OwnerPets.class, "address.city.id");
+        String advice = "\tadvice: the statement joins OwnerPets.pets, so each row it returns repeats";
+        var ids = IntStream.rangeClosed(1, 101).boxed().toList();
+        for (var read : List.<Supplier<?>>of(owners::findAll,
+                () -> owners.select().orderBy(id).limit(101).getResultList(),
+                () -> owners.select().whereId(ids).getResultList(),
+                () -> owners.select().where(id, GREATER_THAN, 5).getResultList(),
+                () -> owners.select().where(city, EQUALS, 2).getResultList(),
+                () -> owners.select().where(Metamodel.key(city), EQUALS, 2).getResultList())) {
+            String message = capture(Level.WARN, read).getFirst().getFormattedMessage();
+            assertTrue(message.contains(advice), message);
+            assertTrue(message.contains("remove @Joined from OwnerPets.pets"), message);
+        }
+        // A page, or rows read by their keys, are the few rows the annotation is for.
+        for (var read : List.<Supplier<?>>of(() -> owners.select().orderBy(id).limit(100).getResultList(),
+                () -> owners.getById(1),
+                () -> owners.select().where(owners.getById(1)).getResultList(),
+                () -> owners.select().where(id, EQUALS, 1).getResultList(),
+                () -> owners.select().whereId(ids.subList(0, 100)).getResultList())) {
+            String message = capture(Level.WARN, read).getFirst().getFormattedMessage();
+            assertFalse(message.contains("OwnerPets.pets"), message);
         }
     }
 }

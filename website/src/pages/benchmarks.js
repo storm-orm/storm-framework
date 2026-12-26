@@ -365,7 +365,7 @@ const SQL_JOIN_KTORM = [
   `${QK('WHERE')} (pet.id > ${QQ('?')}) ${QK('AND')} (pet.id &lt;= ${QQ('?')})`,
 ].join('\n');
 
-const CODE_PROJECTION_KTORM = [
+const CODE_COLUMNS_KTORM = [
   `database.${F('from')}(${T('Pets')})`,
   `    .${F('innerJoin')}(${T('Owners')}, on = ${T('Pets')}.ownerId ${F('eq')} ${T('Owners')}.id)`,
   `    .${F('innerJoin')}(${T('Cities')}, on = ${T('Owners')}.cityId ${F('eq')} ${T('Cities')}.id)`,
@@ -537,21 +537,21 @@ const SQL_JOIN_JIMMER = [
   `${QK('WHERE')} p.id > ${QQ('?')} ${QK('AND')} p.id &lt;= ${QQ('?')}`,
 ].join('\n');
 
-const CODE_PROJECTION = [
+const CODE_COLUMNS = [
   `${K('data class')} ${T('PetRow')}(${K('val')} petName: ${T('String')}, ${K('val')} ownerLastName: ${T('String')}, ${K('val')} cityName: ${T('String')})`,
   ``,
   `${K('val')} rows = pets.${F('select')}(${T('PetRow')}::${K('class')}) { ${S('"${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"')} }`,
   `    .${F('where')}(${T('Pet_')}.owner.city.id ${F('eq')} cityId)`,
   `    .resultList`,
 ].join('\n');
-const SQL_PROJECTION = [
+const SQL_COLUMNS = [
   `${QK('SELECT')} p.name, o.last_name, c.name`,
   `${QK('FROM')} pet p`,
   `${QK('INNER JOIN')} owner o ${QK('ON')} p.owner_id = o.id`,
   `${QK('INNER JOIN')} city c ${QK('ON')} o.city_id = c.id`,
   `${QK('WHERE')} o.city_id = ${QQ('?')}`,
 ].join('\n');
-const CODE_PROJECTION_JDBC = [
+const CODE_COLUMNS_JDBC = [
   `${K('try')} (${K('var')} ps = connection.${F('prepareStatement')}(`,
   `        ${S('"SELECT p.name, o.last_name, c.name FROM pet p"')}`,
   `        + ${S('" JOIN owner o ON p.owner_id = o.id JOIN city c ON o.city_id = c.id"')}`,
@@ -564,7 +564,7 @@ const CODE_PROJECTION_JDBC = [
   `    }`,
   `}`,
 ].join('\n');
-const CODE_PROJECTION_HIBERNATE = [
+const CODE_COLUMNS_HIBERNATE = [
   `${K('return')} sessionFactory.${F('fromSession')}(session -> session`,
   `    .${F('createSelectionQuery')}(`,
   `        ${S('"select p.name, o.lastName, c.name from Pet p join p.owner o join o.city c where c.id = :cityId"')},`,
@@ -572,7 +572,7 @@ const CODE_PROJECTION_HIBERNATE = [
   `    .${F('setParameter')}(${S('"cityId"')}, cityId)`,
   `    .${F('getResultList')}());`,
 ].join('\n');
-const CODE_PROJECTION_JOOQ = [
+const CODE_COLUMNS_JOOQ = [
   `${K('return')} ctx.${F('select')}(${T('PET')}.NAME, ${T('OWNER')}.LAST_NAME, ${T('CITY')}.NAME)`,
   `    .${F('from')}(${T('PET')})`,
   `    .${F('join')}(${T('OWNER')}).${F('on')}(${T('PET')}.OWNER_ID.${F('eq')}(${T('OWNER')}.ID))`,
@@ -580,7 +580,7 @@ const CODE_PROJECTION_JOOQ = [
   `    .${F('where')}(${T('OWNER')}.CITY_ID.${F('eq')}(cityId))`,
   `    .${F('fetch')}(${T('Records')}.${F('mapping')}(${T('PetRow')}::new));`,
 ].join('\n');
-const CODE_PROJECTION_EXPOSED = [
+const CODE_COLUMNS_EXPOSED = [
   `${F('transaction')}(database) {`,
   `    (${T('Pets')} ${F('innerJoin')} ${T('Owners')} ${F('innerJoin')} ${T('Cities')})`,
   `        .${F('select')}(${T('Pets')}.name, ${T('Owners')}.lastName, ${T('Cities')}.name)`,
@@ -588,8 +588,8 @@ const CODE_PROJECTION_EXPOSED = [
   `        .${F('map')} { ${T('PetRow')}(it[${T('Pets')}.name], it[${T('Owners')}.lastName], it[${T('Cities')}.name]) }`,
   `}`,
 ].join('\n');
-const CODE_PROJECTION_EXPOSED_DAO = [
-  `${C('// Exposed DAO drops to the same DSL query for projections')}`,
+const CODE_COLUMNS_EXPOSED_DAO = [
+  `${C('// Exposed DAO drops to the same DSL query for selected columns')}`,
   `${F('transaction')}(database) {`,
   `    (${T('Pets')} ${F('innerJoin')} ${T('Owners')} ${F('innerJoin')} ${T('Cities')})`,
   `        .${F('select')}(${T('Pets')}.name, ${T('Owners')}.lastName, ${T('Cities')}.name)`,
@@ -597,7 +597,7 @@ const CODE_PROJECTION_EXPOSED_DAO = [
   `        .${F('map')} { ${T('PetRow')}(it[${T('Pets')}.name], it[${T('Owners')}.lastName], it[${T('Cities')}.name]) }`,
   `}`,
 ].join('\n');
-const CODE_PROJECTION_JIMMER = [
+const CODE_COLUMNS_JIMMER = [
   `${T('PetTable')} table = ${T('PetTable')}.$;`,
   `${K('return')} sqlClient.${F('createQuery')}(table)`,
   `    .${F('where')}(table.${F('owner')}().${F('city')}().${F('id')}().${F('eq')}(cityId))`,
@@ -1101,7 +1101,7 @@ const CODE_DYNAMIC_EXPOSED = [
   `query.${F('map')} { ${T('PetRow')}(it[${T('Pets')}.name], it[${T('Owners')}.lastName], it[${T('Cities')}.name]) }`,
 ].join('\n');
 const CODE_DYNAMIC_EXPOSED_DAO = [
-  `${C('// The DAO layer drops to the DSL for flat projections, as DAO applications do;')}`,
+  `${C('// The DAO layer drops to the DSL for flat rows, as DAO applications do;')}`,
   `${C('// the implementation is the one of Exposed.')}`,
 ].join('\n');
 const CODE_DYNAMIC_KTORM = [
@@ -1317,7 +1317,7 @@ const CHART_GRAYS = {
 };
 const CHART_LABELS = {
   singleRowById: 'PK lookup', joinWithMapping10: 'join·10', joinWithMapping100: 'join·100',
-  joinWithMapping1000: 'join·1k', projection: 'projection', keyset: 'keyset', dynamic: 'dynamic',
+  joinWithMapping1000: 'join·1k', selectedColumns: 'columns', keyset: 'keyset', dynamic: 'dynamic',
   objectGraph: 'object graph', batchInsert: 'batch insert', updateById: 'update',
   multiStatement: 'multi-stmt', graphInsert: 'graph insert',
 };
@@ -1613,7 +1613,7 @@ ${navHtml('benchmarks')}
 
 <div class="art art-wide">
   <h2>Performance results</h2>
-  <p>The workloads cover common data-access paths: point reads, joined entity hydration, projections, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates and one-to-many object graphs.</p>
+  <p>The workloads cover common data-access paths: point reads, joined entity hydration, selected columns, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates and one-to-many object graphs.</p>
   <p>Eight implementations, one database, one discipline: same schema, same data, same transaction boundaries, every score a real network round trip away from PostgreSQL. The chart plots every workload as a multiple of the hand-written JDBC baseline, so each line traces a framework's overhead across the twelve workloads. The chart opens with the primary key lookup and then orders the workloads by how far the field spreads from JDBC, keeping the three join sizes together, so overhead grows to the right and a flat line means the framework does not follow. Lower is faster; the dashed line is JDBC itself.</p>
   ${lineChartHtml()}
   <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on eleven of the twelve workloads. No other framework is there on more than five. On three of them Storm is in front alone: the primary-key lookup, keyset pagination and the ten-row join. One workload clearly goes elsewhere: jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, and Storm needs 30% more time there. Inside a leading group the frameworks are a few percent apart, and their order can change from one run to the next.</p>
@@ -1710,19 +1710,19 @@ ${charts}
   })}
 
   ${codeBlock({
-    title: 'Projection',
-    file: 'projection',
+    title: 'Selected columns',
+    file: 'selectedColumns',
     desc: 'A template picks three columns across the graph; the metamodel keeps every path compile-checked.',
-    storm: CODE_PROJECTION,
-    sql: SQL_PROJECTION,
+    storm: CODE_COLUMNS,
+    sql: SQL_COLUMNS,
     others: [
-      {label: 'JDBC', tag: 'Java', code: CODE_PROJECTION_JDBC, selected: true},
-      {label: 'Hibernate', tag: 'Java', code: CODE_PROJECTION_HIBERNATE},
-      {label: 'jOOQ', tag: 'Java', code: CODE_PROJECTION_JOOQ},
-      {label: 'Exposed', tag: 'Kotlin', code: CODE_PROJECTION_EXPOSED},
-      {label: 'Exposed DAO', tag: 'Kotlin', code: CODE_PROJECTION_EXPOSED_DAO},
-      {label: 'Ktorm', tag: 'Kotlin', code: CODE_PROJECTION_KTORM},
-      {label: 'Jimmer', tag: 'Java', code: CODE_PROJECTION_JIMMER},
+      {label: 'JDBC', tag: 'Java', code: CODE_COLUMNS_JDBC, selected: true},
+      {label: 'Hibernate', tag: 'Java', code: CODE_COLUMNS_HIBERNATE},
+      {label: 'jOOQ', tag: 'Java', code: CODE_COLUMNS_JOOQ},
+      {label: 'Exposed', tag: 'Kotlin', code: CODE_COLUMNS_EXPOSED},
+      {label: 'Exposed DAO', tag: 'Kotlin', code: CODE_COLUMNS_EXPOSED_DAO},
+      {label: 'Ktorm', tag: 'Kotlin', code: CODE_COLUMNS_KTORM},
+      {label: 'Jimmer', tag: 'Java', code: CODE_COLUMNS_JIMMER},
     ],
   })}
 
@@ -1764,7 +1764,7 @@ ${charts}
   ${codeBlock({
     title: 'Dynamic query',
     file: 'dynamic',
-    desc: `A filtered search assembled at runtime from optional predicates. Storm adds a type-safe <code>where</code> per filter and keeps the projection a flat row type. JDBC and Hibernate grow the query string; jOOQ, Exposed, Ktorm and Jimmer compose typed conditions of their own. The SQL carries only the predicates that are active.`,
+    desc: `A filtered search assembled at runtime from optional predicates. Storm adds a type-safe <code>where</code> per filter and keeps the result a flat row type. JDBC and Hibernate grow the query string; jOOQ, Exposed, Ktorm and Jimmer compose typed conditions of their own. The SQL carries only the predicates that are active.`,
     storm: CODE_DYNAMIC,
     sql: SQL_DYNAMIC,
     others: [

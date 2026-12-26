@@ -49,6 +49,7 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.UK;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
@@ -286,9 +287,10 @@ public final class SchemaValidator {
             // Type cannot be modeled (e.g., invalid record structure). Skip; RecordValidation handles this.
             return null;
         }
-        // Skip types annotated with @DbIgnore or @ProjectionQuery.
+        // A projection has no table to check where the source it names has none.
         if (model.recordType().isAnnotationPresent(DbIgnore.class)
-                || model.recordType().isAnnotationPresent(ProjectionQuery.class)) {
+                || ProjectionSource.find(type).filter(source -> source.isAnnotationPresent(DbIgnore.class)).isPresent()
+                || RecordReflection.findProjectionQuery(type).isPresent()) {
             return null;
         }
         return model;

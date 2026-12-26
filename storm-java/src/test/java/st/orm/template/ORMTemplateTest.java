@@ -38,7 +38,9 @@ import st.orm.Ref;
 import st.orm.repository.EntityRepository;
 import st.orm.repository.ProjectionRepository;
 import st.orm.template.model.City;
+import st.orm.template.model.Owner;
 import st.orm.template.model.OwnerView;
+import st.orm.template.model.Pet;
 import st.orm.template.model.PetType;
 import st.orm.template.model.SequencedCity;
 import st.orm.template.model.Visit;
@@ -1010,6 +1012,13 @@ public class ORMTemplateTest {
         List<City> cities = orm.selectFrom(City.class, City.class)
                 .getResultList();
         assertEquals(6, cities.size());
+    }
+
+    @Test
+    public void testSelectFromWithJoinedType() {
+        List<Owner> owners = orm.selectFrom(Pet.class, Owner.class).getResultList();
+        assertFalse(owners.isEmpty());
+        assertEquals(orm.entity(Pet.class).select(Owner.class).getResultList(), owners);
     }
 
     @Test

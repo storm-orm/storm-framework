@@ -196,9 +196,11 @@ Generation rules:
 16. **Write hooks belong on the entity, in a callback class.** A field the database does not fill, such as `createdAt`, is set by an `EntityCallback` the entity declares with `@EntityCallbacks(PostAuditCallback.class)`. Storm creates the callback and applies it wherever the entity is written, so nothing is registered in Spring Boot. The hooks live in the callback class, never as methods on the entity. A callback that needs collaborators is registered as a bean instead (see the repository skill).
 
 17. **Reuse the entity before creating a projection.** Read with the existing entity, even where a caller uses only a few of its columns. Entities are checked against the design budget, so their reads are already bounded, and one type per table keeps queries, repositories and `Ref`s on the same type.
-   - Create a summary projection, such as `record OwnerSummary(@PK Integer id, String lastName) implements Projection<Integer> {}`, only when performance counts or customization is required.
-   - Customization is a read that needs a shape the entity cannot give, such as a foreign key inlined that the entity holds as a `Ref`, or a column mapped through another converter.
+   - The lists that belong to an entity go in one view next to it, a projection named `OwnerView` for `Owner` with a `List<PetView>`, and every read that needs the children uses that class. Add a list only when almost every reader needs it and it stays short.
+   - Create a summary projection, such as `@ProjectionOf(Owner.class) record OwnerSummary(@PK Integer id, String lastName) implements Projection<Integer> {}`, only when performance counts or customization is required.
+   - Customization is a read that needs a shape neither the entity nor its view gives, such as a foreign key inlined that the entity holds as a `Ref`, or a column mapped through another converter. Name such a projection after what it adds, as in `PetWithOwner`.
    - Performance is evidence the entity's width is the cost: `wide-entity-read` advice under a slow statement, a performance log summary showing many columns mapped for a call that uses few, a hot path or large result set the user names, or the user asking. Consider a `Ref` on the branch the read does not need first.
+   - A projection of a table that has an entity always names it with `@ProjectionOf(Owner.class)`. It takes the table, the columns, the converters and the key type from the entity by component name, so it has no `@DbTable` and no column names, and every component has the name of a component of the entity. An `@FK` component is the entity it refers to, a projection of that entity, or a `Ref`, whichever the read needs, and nullable where the entity's is. A column the entity does not map is added to the entity, or read by a projection with `@DbTable`. It can hold a `List` of projections or entities, and its queries can use columns it leaves out; see /storm-query-java.
    - Projections over views, `@ProjectionQuery` types and aggregation result types are not summaries and keep their purpose.
 
 18. **One entity per table, for writes too.** A second entity, or a partial entity over some of a table's columns, is discouraged for a table that already has one, whether to read it or to write it. Generate one only for a good reason, and state it.
@@ -231,7 +233,8 @@ After generating, remind the user to rebuild for metamodel generation.
 
 **Query the sealed type for every kind, the subtype for one kind:**
 - `orm.entity(Treatment.class)` returns `Checkup` and `Surgery` instances; `Treatment_.pet` and `Treatment_.pet.name` filter through the shared foreign key.
-- `orm.entity(Surgery.class)`, or an `EntityRepository<Surgery, Integer>`, reads and writes the surgeries in the shared table: every statement carries the discriminator, `removeAll` keeps the checkups, and `Surgery_.surgeon` filters by a field only surgeries have. A Joined Table subtype has no repository of its own; query the sealed type and dispatch.
+- `orm.entity(Surgery.class)`, or an `EntityRepository<Surgery, Integer>`, reads and writes the surgeries in the shared table: every statement carries the discriminator, `removeAll` keeps the checkups, and `Surgery_.surgeon` filters by a field only surgeries have. A Joined Table subtype has no repository of its own.
+- `select(Surgery.class)` returns the surgeries in any query that holds the hierarchy, of either strategy: `orm.entity(Treatment.class)`, or a query with `innerJoin(Treatment.class)`. `select(Treatment.class)` returns every kind; dispatch on the result to read more than one.
 
 ## Verification
 

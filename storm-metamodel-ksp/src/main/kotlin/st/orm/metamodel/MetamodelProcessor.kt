@@ -275,9 +275,16 @@ class MetamodelProcessor(
      */
     private val defaultConvertedTypes = mutableSetOf<String>()
 
+    /** The rules of the projections that name their source. */
+    private val projectionSources = ProjectionSources(logger, ::getDeclaredProperties)
+
+    /** The classes checked against those rules, so an error prints once. */
+    private val checkedProjections = mutableSetOf<String>()
+
     override fun process(resolver: Resolver): List<KSAnnotated> {
         collectDefaultConverters(resolver)
         val deferred = mutableListOf<KSAnnotated>()
+        allClassDeclarations(resolver).filterNot { isInaccessible(it) }.forEach(projectionSources::checkUse)
         val symbols = resolver.getSymbolsWithAnnotation(GENERATE_METAMODEL)
             .plus(allClassDeclarations(resolver).filter { it.implementsInterface(DATA) })
             .filterIsInstance<KSClassDeclaration>()
@@ -477,9 +484,12 @@ class MetamodelProcessor(
      * Returns the properties to include in the metamodel for the given class declaration.
      * For sealed interfaces, only abstract declared properties are included: a defaulted property has no column.
      * For data classes, the primary constructor defines the components: a body-declared or inherited property has
-     * no column, so it carries no metamodel field.
+     * no column, so it carries no metamodel field. Neither does a list of a projection, which holds rows of another table.
      */
-    private fun getModelProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration)) {
+    private fun getModelProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = getDeclaredProperties(classDeclaration).filterNot(projectionSources::isList)
+
+    /** Returns the properties a class declares as its components: columns, and the lists of a projection. */
+    private fun getDeclaredProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration)) {
         classDeclaration.getDeclaredProperties().filter { it.isAbstract() }
     } else {
         val properties = classDeclaration.getAllProperties().associateBy { it.simpleName.asString() }
@@ -519,12 +529,10 @@ class MetamodelProcessor(
      * the answer of its first subclass.
      */
     private fun isConverted(prop: KSPropertyDeclaration): Boolean {
-        findAnnotation(prop, CONVERT)?.let { return isConversionEnabled(it) }
+        val mapping = projectionSources.mappingProperty(prop)
+        findAnnotation(mapping, CONVERT)?.let { return isConversionEnabled(it) }
+        findParameter(mapping)?.let { findAnnotation(it, CONVERT) }?.let { return isConversionEnabled(it) }
         val parent = prop.parentDeclaration as? KSClassDeclaration ?: return false
-        val param = parent.primaryConstructor?.parameters?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-        if (param != null) {
-            findAnnotation(param, CONVERT)?.let { return isConversionEnabled(it) }
-        }
         if (prop.type.resolve().declaration.qualifiedName?.asString() in defaultConvertedTypes) return true
         if (isSealedInterface(parent)) {
             return parent.getSealedSubclasses().firstOrNull()?.getAllProperties()
@@ -609,13 +617,13 @@ class MetamodelProcessor(
             }
             return null
         }
-        read(prop)?.let { return it }
-        // Data class properties carry their annotations on the constructor parameter.
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return null
-        val param = parent.primaryConstructor?.parameters
-            ?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-        return param?.let { read(it) }
+        val mapping = projectionSources.mappingProperty(prop)
+        return read(mapping) ?: findParameter(mapping)?.let { read(it) }
     }
+
+    /** Returns the constructor parameter of a data class property, which carries its annotations. */
+    private fun findParameter(prop: KSPropertyDeclaration): KSValueParameter? = (prop.parentDeclaration as? KSClassDeclaration)
+        ?.primaryConstructor?.parameters?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
 
     /**
      * Renders the Kotlin name of an addressed type, which carries no type arguments of its own.
@@ -1653,6 +1661,9 @@ class MetamodelProcessor(
     private fun generateMetamodelArtifacts(classDeclaration: KSClassDeclaration, resolver: Resolver) {
         val qualifiedName = classDeclaration.qualifiedName?.asString() ?: return
         checkRecordCycles(classDeclaration)
+        if (checkedProjections.add(qualifiedName)) {
+            projectionSources.check(classDeclaration)
+        }
 
         // Always generate classes (both variants) once.
         if (processedClasses.add(qualifiedName)) {

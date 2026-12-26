@@ -7,6 +7,8 @@ import st.orm.DynamicUpdate;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.Ref;
 import st.orm.UpdateMode;
 
@@ -49,7 +51,24 @@ record Visit(
 
 record PetRow(String petName, String ownerLastName, String cityName) {}
 
-record OwnerWithPets(Owner owner, List<Pet> pets) {}
+@ProjectionOf(Owner.class)
+record OwnerWithPets(
+    @PK Long id,
+    String firstName,
+    String lastName,
+    String address,
+    String telephone,
+    @FK City city,
+    List<PetView> pets
+) implements Projection<Long> {}
+
+@ProjectionOf(Pet.class)
+record PetView(
+    @PK Long id,
+    String name,
+    LocalDate birthDate,
+    @FK Ref<PetType> type
+) implements Projection<Long> {}
 // end
 
 // snippet: ownerCityRef

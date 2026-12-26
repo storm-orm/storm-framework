@@ -56,7 +56,7 @@ internal class EntityRepositoryImpl<E, ID : Any>(
 
     override fun selectCount(): QueryBuilder<E, Long, ID> = QueryBuilderImpl(core.selectCount())
 
-    override fun <R : Any> select(selectType: KClass<R>): QueryBuilder<E, R, ID> = QueryBuilderImpl(core.select(selectType.java))
+    override fun <R : Data> select(selectType: KClass<R>): QueryBuilder<E, R, ID> = QueryBuilderImpl(core.select(selectType.java))
 
     override fun selectRef(): QueryBuilder<E, Ref<E>, ID> = QueryBuilderImpl(core.selectRef())
 

@@ -180,9 +180,16 @@ interface UserRepository : EntityRepository<User, Int> {
     fun findByEmail(email: String): User? =
         find(User_.email eq email)
 }
+
+interface CityRepository : EntityRepository<City, Int> {
+
+    // A projection of City, with a list of its users
+    fun findWithUsersById(id: Int): CityWithUsers? =
+        select(CityWithUsers::class).where(id).optionalResult
+}
 ```
 
-Inject into services:
+Inject into services and controllers:
 
 ```kotlin
 @Service
@@ -192,7 +199,18 @@ class UserService(
     fun findUser(email: String): User? =
         userRepository.findByEmail(email)
 }
+
+@RestController
+class CityController(
+    private val cityRepository: CityRepository
+) {
+    @GetMapping("/cities/{id}")
+    fun findCity(@PathVariable id: Int): CityWithUsers? =
+        cityRepository.findWithUsersById(id)
+}
 ```
+
+The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping.
 
 ### Using @Transactional
 
@@ -270,9 +288,17 @@ public interface UserRepository extends EntityRepository<User, Integer> {
             .getOptionalResult();
     }
 }
+
+public interface CityRepository extends EntityRepository<City, Integer> {
+
+    // A projection of City, with a list of its users
+    default Optional<CityWithUsers> findWithUsersById(int id) {
+        return select(CityWithUsers.class).where(id).getOptionalResult();
+    }
+}
 ```
 
-Inject into services:
+Inject into services and controllers:
 
 ```java
 @Service
@@ -288,7 +314,24 @@ public class UserService {
         return userRepository.findByEmail(email);
     }
 }
+
+@RestController
+public class CityController {
+
+    private final CityRepository cityRepository;
+
+    public CityController(CityRepository cityRepository) {
+        this.cityRepository = cityRepository;
+    }
+
+    @GetMapping("/cities/{id}")
+    public Optional<CityWithUsers> findCity(@PathVariable int id) {
+        return cityRepository.findWithUsersById(id);
+    }
+}
 ```
+
+The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping.
 
 ### Using @Transactional
 

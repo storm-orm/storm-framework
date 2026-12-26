@@ -40,6 +40,7 @@ _All comparisons on this page last reviewed 2026-07-15 against: Hibernate ORM 7.
 | Type-safe queries | Yes | Criteria | No | No | Yes | No | Yes | Yes | Yes |
 | SQL / SQL templates | Yes | Native queries | Via JPA | XML/Ann | Yes | Yes | Native<sup>9</sup> | exec() | Raw JDBC |
 | N+1 prevention | Yes | No | No | No | Manual | Manual | Yes | No | No |
+| Parents with lists of children | `@ProjectionOf` | Fetch join, batch fetching | Via JPA | Nested result maps | `MULTISET` | Row reducers | Fetchers | Eager loading (DAO) | Manual |
 | Query across relations | One line | JPQL/Criteria | Derived/JPQL | Manual SQL | Path joins | Manual SQL | Implicit joins | Manual joins | Manual joins |
 | Lazy loading | Refs | Yes | Yes | No | No | No | Fetchers | Yes | Yes |
 | Scrolling | Yes | No | Yes | No | Yes | No | No | No | No |
@@ -299,8 +300,8 @@ val books = books.findAll(Book_.store.name eq "Manning")
 | **Entities** | Immutable data classes, constructed directly | Immutable interfaces, constructed and copied via generated drafts |
 | **Foreign-key id** | `book.store.id`, always available | Declare an extra `@IdView` property per association |
 | **Simple query** | `findAll(Book_.store.name eq "...")` | `createQuery { where(...); select(table.fetchBy { ... }) }.execute()` |
-| **Result shaping** | Any data class is a result type | Object fetchers and a dedicated `.dto` language |
-| **N+1 Problem** | Prevented via single joined query | Prevented via batched separate queries (DataLoader-style) |
+| **Result shaping** | Any data class is a result type; `@ProjectionOf` shapes an entity, with nested lists | Object fetchers and a dedicated `.dto` language |
+| **N+1 Problem** | Prevented via a single joined query, and one statement per list of a projection | Prevented via batched separate queries (DataLoader-style) |
 | **State** | Stateless; no persistence context | Stateless; no persistence context |
 | **Caching** | Transaction-scoped identity cache | Multi-level cache with automatic invalidation |
 | **Languages** | Kotlin + Java | Kotlin + Java |

@@ -3,6 +3,7 @@ package st.orm.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.template.JpaTemplate.ORM;
 import static st.orm.core.template.TemplateString.raw;
 
@@ -17,11 +18,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Metamodel;
+import st.orm.Scrollable;
 import st.orm.StormConfig;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetTypeEnum;
 import st.orm.core.model.Vet;
+import st.orm.core.model.Vet_;
 import st.orm.core.spi.JsonString;
 import st.orm.core.template.JpaTemplate;
 import st.orm.core.template.ORMTemplate;
@@ -543,5 +547,22 @@ public class JpaIntegrationTest {
         public st.orm.mapping.TemplateDecorator withForeignKeyResolver(st.orm.mapping.ForeignKeyResolver r) {
             return this;
         }
+    }
+
+    @Test
+    public void projectionWithListsIsRefused() {
+        // The entity manager maps the rows of a JPA query, so Storm cannot read lists with them.
+        var orm = ORM(entityManager);
+        var projection = ProjectionListIntegrationTest.OwnerView.class;
+        var exception = assertThrows(st.orm.PersistenceException.class, () -> orm.selectFrom(projection).getResultList());
+        assertTrue(exception.getMessage().contains("does not support reading OwnerView.pets"), exception.getMessage());
+    }
+
+    @Test
+    public void scrollIsRefused() {
+        var vets = ORM(entityManager).entity(Vet.class).select();
+        var exception = assertThrows(st.orm.PersistenceException.class,
+                () -> vets.scroll(Scrollable.of(Metamodel.key(Vet_.id), 2)));
+        assertTrue(exception.getMessage().contains("does not support reading cursor columns"), exception.getMessage());
     }
 }

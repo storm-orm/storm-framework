@@ -9,9 +9,10 @@ This page collects practical patterns for recurring requirements that are not co
 
 ## Loading One-to-Many Relationships
 
-Storm does not support collection fields on entities. This is by design: embedding collections inside entities leads to lazy loading, N+1 queries, and unpredictable fetch behavior. Instead, you load the "many" side with an explicit query and assemble the result in your application code.
+An entity is one row of its table, so it has no collection fields. That keeps lazy loading and N+1 queries out of the model. There are two ways to load the "many" side:
 
-Unlike JPA's `@OneToMany` collection, Storm loads relationships via explicit queries. This gives you full control over when and how children are loaded, preventing N+1 problems and making the data flow visible in the source code.
+- **A [projection with a list](projections.md#projection-with-lists)** reads the parents together with their children. Use it to show parents with what belongs to them: one parent, a page, or more than one level.
+- **A query for the children** gives you the children as entities. Use it to page them, to filter them by a condition that changes per call, or to change them. A list that a projection holds can be [sorted and filtered](projections.md#sorting-and-filtering-a-list) in the class.
 
 ### Entity Definitions
 
@@ -60,7 +61,67 @@ public record LineItem(
 </TabItem>
 </Tabs>
 
-### Fetching and Assembling
+### Reading a Projection with a List
+
+Declare an order with its lines as the [view](projections.md#one-view-per-entity) of the order, and use it for every read that shows an order. The foreign key from `LineItem` to `Order` connects the two:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Order::class)
+data class OrderView(
+    @PK val id: Long,
+    val status: String,
+    val lineItems: List<LineItemView>
+) : Projection<Long>
+
+@ProjectionOf(LineItem::class)
+data class LineItemView(
+    val productName: String,
+    val quantity: Int,
+    val unitPrice: BigDecimal
+) : Data
+
+interface OrderRepository : EntityRepository<Order, Long> {
+
+    fun findViewById(orderId: Long): OrderView? =
+        select(OrderView::class).where(orderId).optionalResult
+}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Order.class)
+public record OrderView(
+    @PK Long id,
+    String status,
+    List<LineItemView> lineItems
+) implements Projection<Long> {}
+
+@ProjectionOf(LineItem.class)
+public record LineItemView(
+    String productName,
+    int quantity,
+    BigDecimal unitPrice
+) implements Data {}
+
+public interface OrderRepository extends EntityRepository<Order, Long> {
+
+    default Optional<OrderView> findViewById(long orderId) {
+        return select(OrderView.class).where(orderId).getOptionalResult();
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+The orders are read by one statement and their line items by one more, however many orders there are. An order without line items has an empty list. See [Projection with Lists](projections.md#projection-with-lists) for the rules, and for reading both in one statement.
+
+### Querying the Children
 
 Fetch the parent entity, then query its children using the foreign key. Assemble the result into a response object that your service or controller returns.
 
@@ -101,7 +162,7 @@ public Optional<OrderWithItems> findOrderWithItems(long orderId) {
 </TabItem>
 </Tabs>
 
-This pattern generalizes to any one-to-many relationship. Both queries are explicit and visible in the source code, so you can easily add filtering, sorting, or pagination to the child query without affecting the parent fetch.
+Both queries are visible in the source code, so you can add filtering, sorting, or pagination to the child query without affecting the parent fetch. For the children of many parents, query them once for all parents and [group them by parent](relationships.md#one-to-many), rather than once per parent.
 
 ---
 

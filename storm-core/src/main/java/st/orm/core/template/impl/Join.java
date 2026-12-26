@@ -18,6 +18,8 @@ package st.orm.core.template.impl;
 import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
+import st.orm.Data;
+import st.orm.DefaultJoinType;
 import st.orm.Element;
 import st.orm.JoinType;
 import st.orm.core.template.impl.Elements.Source;
@@ -33,6 +35,8 @@ import st.orm.core.template.impl.Elements.TemplateTarget;
  * @param target the target of the join.
  * @param type the type of the join.
  * @param autoJoin whether the join must be automatically generated.
+ * @param subtype the subtype of a single-table hierarchy whose rows the join matches among those of the shared table, or
+ *                {@code null} for every row of the source.
  */
 record Join(
         Source source,
@@ -40,7 +44,8 @@ record Join(
         Target target,
         @Nullable String targetAlias,
         JoinType type,
-        boolean autoJoin
+        boolean autoJoin,
+        @Nullable Class<? extends Data> subtype
 ) implements Element {
     Join {
         requireNonNull(source, "source");
@@ -52,13 +57,39 @@ record Join(
         }
     }
 
+    /**
+     * A join the query names itself. A join onto a subtype matches the subtype's rows only.
+     */
     Join (
             Source source,
             String sourceAlias,
             Target target,
-            JoinType type,
-            boolean autoJoin
+            JoinType type
     ) {
-        this(source, sourceAlias, target, null, type, autoJoin);
+        this(source, sourceAlias, target, null, type, false,
+                source.type() != null && SubtypeDiscriminator.isSingleTableSubtype(source.type()) ? source.type() : null);
+    }
+
+    /**
+     * A join derived from a foreign key. It matches on the primary key, which identifies the row across a hierarchy.
+     */
+    Join (
+            Source source,
+            String sourceAlias,
+            Target target,
+            @Nullable String targetAlias,
+            JoinType type
+    ) {
+        this(source, sourceAlias, target, targetAlias, type, true, null);
+    }
+
+    /**
+     * Returns the join a query reads the rows of a selected type from. The row must exist, so an outer join becomes an
+     * inner join.
+     *
+     * @param subtype the selected type when it is a subtype of a single-table hierarchy, or {@code null}.
+     */
+    Join selecting(@Nullable Class<? extends Data> subtype) {
+        return new Join(source, sourceAlias, target, targetAlias, DefaultJoinType.INNER, autoJoin, subtype);
     }
 }

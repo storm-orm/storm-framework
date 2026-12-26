@@ -57,6 +57,7 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.Version;
 import st.orm.core.spi.ORMReflection;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.mapping.ColumnNameResolver;
 import st.orm.mapping.ForeignKeyResolver;
@@ -418,6 +419,23 @@ final class RecordReflection {
     }
 
     /**
+     * Returns the subtype of a joined hierarchy whose extension table holds a foreign key, or empty when the table of
+     * the given type holds it: the key is common to the subtypes, or the type is not a joined hierarchy.
+     *
+     * @param table the type a foreign key of which {@link #getFkFields(Class)} returned.
+     * @param key the foreign key.
+     */
+    static Optional<Class<? extends Data>> findExtensionOwner(Class<?> table, RecordField key) {
+        if (!isJoinedEntity(table)) {
+            return Optional.empty();
+        }
+        return getSealedFields(table).stream()
+                .filter(field -> !field.common() && getFkFields(field.field()).anyMatch(key::equals))
+                .<Class<? extends Data>>map(SealedField::owner)
+                .findFirst();
+    }
+
+    /**
      * Returns the version field for the specified table. The version field is a record field that is
      * annotated with the {@link Version} annotation.
      *
@@ -534,7 +552,8 @@ final class RecordReflection {
 
     private static boolean isTypeSelected(Class<?> source, Class<?> target, Set<Class<?>> visited)
             throws SqlTemplateException {
-        if (target.equals(source)) {
+        // A projection selects the columns of the table its source maps.
+        if (ProjectionSource.sourceOf(target) == ProjectionSource.sourceOf(source)) {
             return true;
         }
         if (!visited.add(source)) {
@@ -591,10 +610,20 @@ final class RecordReflection {
         if (findPkField(type).isEmpty()) {
             return false;
         }
-        if (type.isSealed() && isSealedEntity(type)) {
-            return true;    // Sealed entity interfaces are not records and carry no ProjectionQuery.
-        }
-        return !getRecordType(type).isAnnotationPresent(ProjectionQuery.class);
+        return findProjectionQuery(type).isEmpty();
+    }
+
+    /**
+     * Returns the query a type is read from in place of a table: its own, or the one of the source it names.
+     *
+     * @param type the type to inspect.
+     * @return the query, or empty for a type that is read from a table.
+     */
+    static Optional<ProjectionQuery> findProjectionQuery(Class<? extends Data> type) {
+        var source = ProjectionSource.sourceOf(type);
+        return isRecord(source)     // A sealed entity is not a record and has no query.
+                ? Optional.ofNullable(getRecordType(source).getAnnotation(ProjectionQuery.class))
+                : Optional.empty();
     }
 
     /**
@@ -748,6 +777,10 @@ final class RecordReflection {
         if (singleTableParent.isPresent()) {
             return getTableName(singleTableParent.get(), tableNameResolver, schemaResolver);
         }
+        var source = ProjectionSource.find(table);
+        if (source.isPresent()) {
+            return getTableName(source.get(), tableNameResolver, schemaResolver);
+        }
         var tableName = getTableName(table, tableNameResolver);
         var schema = schemaResolver.resolveSchema(table, tableName.schema());
         if (schema == null) {
@@ -771,6 +804,10 @@ final class RecordReflection {
         var singleTableParent = findSingleTableSealedParent(table);
         if (singleTableParent.isPresent()) {
             return getTableName(singleTableParent.get(), tableNameResolver);
+        }
+        var source = ProjectionSource.find(table);
+        if (source.isPresent()) {
+            return getTableName(source.get(), tableNameResolver);
         }
         RecordType type = getTableType(table);
         String tableName = null;
@@ -890,12 +927,13 @@ final class RecordReflection {
      * Returns the column name for the specified record field taking the column name resolver into account,
      * if present.
      *
-     * @param field the record field to obtain the column name for.
+     * @param declaredField the record field to obtain the column name for.
      * @param columnNameResolver the column name resolver.
      * @return the column name for the specified record field.
      */
-    static ColumnName getColumnName(RecordField field,
+    static ColumnName getColumnName(RecordField declaredField,
                                     ColumnNameResolver columnNameResolver) throws SqlTemplateException {
+        var field = ProjectionSource.columnField(declaredField);
         List<ColumnName> names = getColumnNames(field, COLUMN_ANNOTATIONS);
         if (names.size() == 1) {
             return names.getFirst();
@@ -955,17 +993,29 @@ final class RecordReflection {
         };
     }
 
+    /**
+     * Returns the column name(s) a field declares itself, through a key or column annotation.
+     *
+     * @param field the record field.
+     * @return the declared name(s), empty when the field leaves its column to be resolved.
+     * @throws SqlTemplateException if the annotations of the field name different columns.
+     */
+    static List<ColumnName> getDeclaredColumnNames(RecordField field) throws SqlTemplateException {
+        return getColumnNames(field, List.of(PK.class, FK.class, DbColumn.class, DbColumns.class));
+    }
+
     private static final List<Class<? extends Annotation>> PK_COLUMN_ANNOTATIONS = List.of(PK.class, DbColumn.class, DbColumns.class);
 
     /**
      * Returns the column name(s) for the specified primary key field.
      *
-     * @param field the record field to obtain the primary key column name(s) for.
+     * @param declaredField the record field to obtain the primary key column name(s) for.
      * @return the column name for the specified record component(s).
      */
-    static List<ColumnName> getPrimaryKeys(RecordField field,
+    static List<ColumnName> getPrimaryKeys(RecordField declaredField,
                                            ForeignKeyResolver foreignKeyResolver,
                                            ColumnNameResolver columnNameResolver) throws SqlTemplateException {
+        var field = ProjectionSource.columnField(declaredField);
         var columnNames = getColumnNames(field, PK_COLUMN_ANNOTATIONS);
         if (!columnNames.isEmpty()) {
             return columnNames;
@@ -1002,14 +1052,15 @@ final class RecordReflection {
      * Returns the column name(s) for the specified foreign key field taking the column name resolver into account,
      * if present.
      *
-     * @param field the record field to obtain the foreign key column name(s) for.
+     * @param declaredField the record field to obtain the foreign key column name(s) for.
      * @param foreignKeyResolver the foreign key resolver.
      * @return the column name for the specified record component(s).
      */
     @SuppressWarnings("unchecked")
-    static List<ColumnName> getForeignKeys(RecordField field,
+    static List<ColumnName> getForeignKeys(RecordField declaredField,
                                            ForeignKeyResolver foreignKeyResolver,
                                            ColumnNameResolver columnNameResolver) throws SqlTemplateException {
+        var field = ProjectionSource.columnField(declaredField);
         var columnNames = getColumnNames(field, FK_COLUMN_ANNOTATIONS);
         if (!columnNames.isEmpty()) {
             return columnNames;
@@ -1136,6 +1187,17 @@ final class RecordReflection {
      */
     static boolean isRootedAt(Class<?> table, Class<?> root) {
         return table == root || (isSealedEntity(table) && table.isAssignableFrom(root));
+    }
+
+    /**
+     * Returns whether a field of a hierarchy is a column of an extension table: a field of a joined hierarchy that only
+     * some of its subtypes declare. The table of the hierarchy holds any other field.
+     *
+     * @param hierarchy the type whose table the query holds.
+     * @param fieldPath the path from the declaring type to the field, or empty for the table itself.
+     */
+    static boolean isExtensionField(Class<?> hierarchy, String fieldPath) {
+        return !fieldPath.isEmpty() && isJoinedEntity(hierarchy) && !isCommonField(hierarchy, fieldPath);
     }
 
     /**
@@ -1634,8 +1696,8 @@ final class RecordReflection {
      * @param type the type to inspect.
      * @return an Optional containing the joined sealed parent, or empty if the type is not a joined subtype.
      */
-    static Optional<Class<?>> findJoinedSealedParent(Class<?> type) {
-        return findSealedParent(type, SealedPattern.JOINED);
+    static Optional<Class<? extends Data>> findJoinedSealedParent(Class<?> type) {
+        return findSealedParent(type).filter(RecordReflection::isJoinedEntity);
     }
 
     /**
@@ -1646,28 +1708,35 @@ final class RecordReflection {
      * @return the single-table sealed parent, or empty if the type is not a single-table subtype.
      */
     static Optional<Class<? extends Data>> findSingleTableSealedParent(Class<?> type) {
-        return SINGLE_TABLE_PARENT_CACHE.get(type);
+        return findSealedParent(type).filter(RecordReflection::isSingleTableEntity);
     }
 
-    private static final ClassValue<Optional<Class<? extends Data>>> SINGLE_TABLE_PARENT_CACHE = new ClassValue<>() {
+    /**
+     * Returns the sealed entity the given type is a permitted subclass of, whose table holds the rows of the type: all
+     * of their columns in a single-table hierarchy, and the ones its subtypes share in a joined hierarchy.
+     *
+     * @param type the type to inspect.
+     * @return the sealed entity, or empty if the type is not a subtype of one.
+     */
+    static Optional<Class<? extends Data>> findSealedParent(Class<?> type) {
+        return SEALED_PARENT_CACHE.get(type);
+    }
+
+    private static final ClassValue<Optional<Class<? extends Data>>> SEALED_PARENT_CACHE = new ClassValue<>() {
         @Override
         @SuppressWarnings("unchecked")
         protected Optional<Class<? extends Data>> computeValue(Class<?> type) {
-            return findSealedParent(type, SealedPattern.SINGLE_TABLE).map(parent -> (Class<? extends Data>) parent);
-        }
-    };
-
-    private static Optional<Class<?>> findSealedParent(Class<?> type, SealedPattern pattern) {
-        if (type.isSealed() || type.isInterface()) {
+            if (type.isSealed() || type.isInterface()) {
+                return Optional.empty();
+            }
+            for (Class<?> parent : type.getInterfaces()) {
+                if (isSealedEntity(parent)) {
+                    return Optional.of((Class<? extends Data>) parent);
+                }
+            }
             return Optional.empty();
         }
-        for (Class<?> iface : type.getInterfaces()) {
-            if (detectSealedPattern(iface).filter(pattern::equals).isPresent()) {
-                return Optional.of(iface);
-            }
-        }
-        return Optional.empty();
-    }
+    };
 
     /**
      * A field of a sealed entity hierarchy: the union of the subtypes' fields holds one entry per field name, in the

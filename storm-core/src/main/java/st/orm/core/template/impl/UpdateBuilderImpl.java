@@ -482,7 +482,7 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
     }
 
     @Override
-    List<KeyedQuery.Row<Object>> getKeyedResultList(List<Metamodel<T, ?>> columns, List<TemplateString> expressions) {
+    KeyedQuery.Rows<Object> getKeyedRows(List<Metamodel<T, ?>> columns, List<TemplateString> expressions, int size) {
         throw new PersistenceException("An update query cannot be scrolled.");
     }
 

@@ -186,15 +186,16 @@ Use `getOrThrow()` wherever the code runs against a query you control and expect
 
 ### Resolving Up Front or On Demand
 
-Both produce the same record; they differ in when the work happens.
+`fetch(...)` on the query and `Ref.fetch()` produce the same record; they differ in when the work happens. A [projection of the entity](projections.md#projection-with-foreign-keys) has no `Ref` at all: it declares the relationship inline, for the reads that need it.
 
-| | Query-time `fetch(...)` | On-demand `Ref.fetch()` |
-|---|---|---|
-| Statements | One | One per distinct reference |
-| Row width | Referenced columns repeat per row | Foreign key column only |
-| Known up front | Yes, named at the call site | No, decided where the record is used |
+| | Query-time `fetch(...)` | On-demand `Ref.fetch()` | Projection of the entity |
+|---|---|---|---|
+| Statements | One | One per distinct reference | One |
+| Result | The entity, with a loaded `Ref` | The entity, with a loaded `Ref` | A type of its own, with the record inline |
+| Row width | Referenced columns repeat per row | Foreign key column only | The columns the projection declares |
+| Known up front | Yes, named at the call site | No, decided where the record is used | Yes, declared by the type |
 
-Resolve the reference when the code that runs the query already knows the referenced record is needed, especially when reading many rows. Leave it deferred when only some code paths need it, or when the referenced record is large relative to how often it is read.
+Resolve the reference when the code that runs the query already knows the referenced record is needed, especially when reading many rows. Leave it deferred when only some code paths need it, or when the referenced record is large relative to how often it is read. Declare a projection when the result leaves your code, such as the response of an endpoint, or when several reads need the same shape.
 
 ---
 
@@ -459,16 +460,48 @@ That gives a clear line to draw:
 
 A `Ref` is complete on its own: call `fetch()` on it and the record is loaded. Naming it with [`fetch(...)`](#resolving-a-ref-as-part-of-the-query) on the query is an optimization for when you already know the read will need it, folding the load into the same statement rather than a query of its own. Reach for it when it helps; nothing about a `Ref` depends on it.
 
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class Order(
+    @PK val id: Int = 0,
+    @FK val customer: Customer,      // part of an order: every screen shows it
+    @FK val origin: Ref<Warehouse>,  // belongs to the fulfilment screens
+    @FK val campaign: Ref<Campaign>  // belongs to reporting
+) : Entity<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
 ```java
 record Order(
         @PK Integer id,
-        @FK Customer customer,      // part of an order: every view of one shows it
-        @FK Ref<Warehouse> origin,  // belongs to the fulfilment views
+        @FK Customer customer,      // part of an order: every screen shows it
+        @FK Ref<Warehouse> origin,  // belongs to the fulfilment screens
         @FK Ref<Campaign> campaign  // belongs to reporting
 ) implements Entity<Integer> {}
 ```
 
-The fulfilment view already knows it works with the warehouse, so it says so and reads it without a second query:
+</TabItem>
+</Tabs>
+
+The fulfilment code already knows it works with the warehouse, so it says so and reads it without a second query:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val orders = orm.entity(Order::class).select()
+    .fetch(Order_.origin)
+    .resultList
+
+val origin = orders.first().origin.getOrThrow()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
 List<Order> orders = orm.entity(Order.class).select()
@@ -477,6 +510,36 @@ List<Order> orders = orm.entity(Order.class).select()
 
 Warehouse origin = orders.getFirst().origin().getOrThrow();
 ```
+
+</TabItem>
+</Tabs>
+
+A read that needs a relationship in its result type, for example to serialize it, declares a [projection of the entity](projections.md#projection-with-foreign-keys). There the reference is an inline record for that read alone, and `Order` stays as it is:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Order::class)
+data class OrderWithOrigin(
+    @PK val id: Int,
+    @FK val origin: Warehouse
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Order.class)
+record OrderWithOrigin(
+        @PK Integer id,
+        @FK Warehouse origin
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
 
 Two things shape the graph:
 
@@ -710,4 +773,5 @@ Understanding how `fetch()` resolves its target helps you predict performance an
 4. **Refs are reliable map keys.** They provide lightweight, identity-based comparison.
 5. **Refs stay queryable.** Filter, order, and select through a Ref with the metamodel; the join is added only when a query navigates beyond the foreign key.
 6. **Resolve the Ref when the query already knows you need it.** `fetch(User_.city)` on the query builder brings the referenced record back in the same statement, so reading it costs nothing.
-7. **Read a resolved Ref with `getOrThrow()`.** It never queries, so a query that stopped resolving the reference fails where the assumption was made instead of turning into one query per row.
+7. **Declare a projection for a result that needs the record inline.** A response that shows the city of a user is a [projection](projections.md#projection-with-foreign-keys) with `@FK val city: City`, and the entity keeps its `Ref`.
+8. **Read a resolved Ref with `getOrThrow()`.** It never queries, so a query that stopped resolving the reference fails where the assumption was made instead of turning into one query per row.

@@ -5,16 +5,25 @@ import static st.orm.template.Templates.sql;
 import java.time.LocalDate;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
-import st.orm.DbTable;
+import st.orm.Entity;
 import st.orm.FK;
+import st.orm.PK;
+import st.orm.ProjectionOf;
 import st.orm.template.ORMTemplate;
 import st.orm.template.model.City;
 import st.orm.template.model.Owner;
 import st.orm.template.model.Owner_;
 
+record Pet(
+    @PK Integer id,
+    String name,
+    @Nullable LocalDate birthDate,
+    @FK Owner owner
+) implements Entity<Integer> {}
+
 // snippet: data
 // Data enables template expansion for a type without a repository
-@DbTable("pet")
+@ProjectionOf(Pet.class)
 record PetWithOwner(
     String name,
     @Nullable LocalDate birthDate,

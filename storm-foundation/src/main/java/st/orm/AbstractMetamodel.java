@@ -15,10 +15,7 @@
  */
 package st.orm;
 
-import static java.util.Optional.ofNullable;
-
 import java.util.Objects;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,8 +32,9 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     private final String path;
     private final String field;
     private final boolean inline;
-    private final Metamodel<T, ?> parent;
+    private final @Nullable Metamodel<T, ?> parent;
     private final boolean isColumn;
+    private @Nullable String fieldPath;
 
     public AbstractMetamodel(Class<E> fieldType) {
         this(fieldType, "", "", false, null, false);
@@ -122,9 +120,7 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     @Override
     public Class<T> root() {
         //noinspection unchecked
-        return parent()
-                .map(Metamodel::root)
-                .orElseGet(() -> (Class<T>) fieldType());
+        return parent == null ? (Class<T>) fieldType() : parent.root();
     }
 
     /**
@@ -136,7 +132,6 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
      */
     @Override
     public Metamodel<T, ? extends Data> table() {
-        var parent = parent().orElse(null);
         if (parent == null) {
             //noinspection unchecked
             return (Metamodel<T, ? extends Data>) this;
@@ -146,10 +141,6 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
         }
         //noinspection unchecked
         return (Metamodel<T, ? extends Data>) parent;
-    }
-
-    private Optional<Metamodel<T, ?>> parent() {
-        return ofNullable(parent);
     }
 
     /**
@@ -190,6 +181,24 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     @Override
     public String field() {
         return field;
+    }
+
+    /**
+     * Returns the field path.
+     *
+     * <p>The path is cached: metamodel instances are immutable and every query that names the field asks for it. The
+     * benign race is the one of {@link #hashCode()}.</p>
+     *
+     * @return field path.
+     */
+    @Override
+    public String fieldPath() {
+        String cached = fieldPath;
+        if (cached == null) {
+            cached = TypedMetamodel.super.fieldPath();
+            fieldPath = cached;
+        }
+        return cached;
     }
 
     @Override

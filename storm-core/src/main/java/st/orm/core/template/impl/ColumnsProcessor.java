@@ -20,6 +20,7 @@ import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
 
 import java.util.List;
 import st.orm.Metamodel;
+import st.orm.ResolveScope;
 import st.orm.SqlFunction;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.Column;
@@ -84,15 +85,7 @@ final class ColumnsProcessor implements ElementProcessor<Columns> {
             throws SqlTemplateException {
         String suffix = columns.clause().isDescending() ? " DESC" : "";
         if (metamodel instanceof SqlFunction.Call<?, ?>) {
-            // A function call renders around the single column it is applied to.
-            var column = FunctionCalls.column(metamodel);
-            var resolved = resolve(column, compiler);
-            if (resolved.size() != 1) {
-                throw new SqlTemplateException("%s applies a SQL function to %s, which spans %d columns. Name one of its fields instead."
-                        .formatted(metamodel, column.fieldPath(), resolved.size()));
-            }
-            String prefix = ColumnProcessor.aliasPrefix(column, columns.scope(), compiler);
-            return FunctionCalls.render(metamodel, prefix + resolved.getFirst().qualifiedName(compiler.dialect())) + suffix;
+            return select(metamodel, columns.scope(), compiler).getFirst() + suffix;
         }
         var resolved = resolve(metamodel, compiler);
         if (columns.clause() == GROUP_BY
@@ -110,6 +103,24 @@ final class ColumnsProcessor implements ElementProcessor<Columns> {
         return resolved.stream()
                 .map(column -> prefix + column.qualifiedName(compiler.dialect()) + suffix)
                 .collect(joining(", "));
+    }
+
+    /**
+     * Renders the values a path names: every column it resolves to, in model column order, or the one value of a
+     * function call, which renders around the single column it is applied to.
+     */
+    static List<String> select(Metamodel<?, ?> metamodel, ResolveScope scope, TemplateCompiler compiler)
+            throws SqlTemplateException {
+        var column = FunctionCalls.column(metamodel);
+        var resolved = resolve(column, compiler);
+        if (column != metamodel && resolved.size() != 1) {
+            throw new SqlTemplateException("%s applies a SQL function to %s, which spans %d columns. Name one of its fields instead."
+                    .formatted(metamodel, column.fieldPath(), resolved.size()));
+        }
+        String prefix = ColumnProcessor.aliasPrefix(column, scope, compiler);
+        return resolved.stream()
+                .map(it -> FunctionCalls.render(metamodel, prefix + it.qualifiedName(compiler.dialect())))
+                .toList();
     }
 
     /**

@@ -91,6 +91,17 @@ public final class MetamodelFactory {
     };
 
     /**
+     * The foreign key a path through it to the referenced primary key stands for, per root table and path, since every
+     * statement resolves its paths by it. An empty optional records a path that is its own canonical form.
+     */
+    private static final ClassValue<ConcurrentMap<String, Optional<Metamodel<?, ?>>>> FOREIGN_KEY_CACHE = new ClassValue<>() {
+        @Override
+        protected ConcurrentMap<String, Optional<Metamodel<?, ?>>> computeValue(Class<?> table) {
+            return new ConcurrentHashMap<>();
+        }
+    };
+
+    /**
      * Creates a new metamodel for the given record type.
      */
     public static <T extends Data> Metamodel<T, T> root(Class<T> table) {
@@ -153,21 +164,16 @@ public final class MetamodelFactory {
      * metamodels are plain path carriers, so the equivalence is applied here instead. Every other metamodel is
      * returned unchanged, and so is any metamodel whose path cannot be inspected reflectively.
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
     public static Metamodel<?, ?> canonical(Metamodel<?, ?> metamodel) {
         if (OuterPaths.isOuter(metamodel)) {
             return metamodel;   // Rewriting it would drop the marking that keeps it out of this query's columns.
         }
-        try {
-            Class<? extends Data> rootTable = metamodel.root();
-            String foreignKeyPath = primaryKeyThroughForeignKeyPath(fieldResolutionClass(rootTable), metamodel.fieldPath());
-            if (foreignKeyPath == null) {
-                return metamodel;
-            }
-            return of((Class) rootTable, foreignKeyPath);
-        } catch (RuntimeException ignore) {
-            return metamodel;
-        }
+        Class<? extends Data> rootTable = metamodel.root();
+        return FOREIGN_KEY_CACHE.get(rootTable)
+                .computeIfAbsent(metamodel.fieldPath(), path ->
+                        Optional.ofNullable(primaryKeyThroughForeignKeyPath(fieldResolutionClass(rootTable), path))
+                                .map(foreignKeyPath -> of(rootTable, foreignKeyPath)))
+                .orElse(metamodel);
     }
 
     /**
@@ -419,6 +425,10 @@ public final class MetamodelFactory {
         try {
             RecordField field = getRecordField(fieldResolutionClass, path);
             declaringType = field.declaringType();
+            if (ProjectionLists.isList(field)) {
+                throw new SqlTemplateException("%s.%s is a list, which holds rows of another table and is no column."
+                        .formatted(declaringType.getSimpleName(), field.name()));
+            }
             fieldNullable = field.nullable();
             fieldIsUnique = field.isAnnotationPresent(UK.class) || field.isAnnotationPresent(PK.class);
             nullsDistinct = getNullsDistinct(field);

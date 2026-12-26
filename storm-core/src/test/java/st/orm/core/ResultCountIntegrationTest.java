@@ -17,6 +17,7 @@ package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
@@ -28,17 +29,24 @@ import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Pageable;
+import st.orm.PersistenceException;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.Pet_;
+import st.orm.core.model.Vet;
 import st.orm.core.model.Visit;
 import st.orm.core.model.VisitView;
+import st.orm.core.model.polymorphic.Animal;
+import st.orm.core.model.polymorphic.Cat;
+import st.orm.core.model.polymorphic.JoinedAnimal;
+import st.orm.core.model.polymorphic.JoinedCat;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.TemplateString;
 
@@ -201,6 +209,70 @@ public class ResultCountIntegrationTest {
                 assertEquals(expected, cities.getResultCount()));
         assertEquals(1, statements.size());
         assertTrue(statements.getFirst().startsWith("SELECT COUNT(*)"));
+    }
+
+    @Test
+    public void testCountOfAJoinedTypeLeavesOutRowsWithoutIt() {
+        var orm = ORMTemplate.of(dataSource);
+        var pets = orm.entity(Pet.class);
+        // A pet can be without an owner, and such a pet yields no row.
+        for (var owners : List.of(pets.select(Owner.class), pets.selectRef(Owner.class),
+                pets.select(Owner.class).distinct(), pets.select(Owner.class).limit(100),
+                pets.select(Owner.class).where(13), orm.entity(Visit.class).select(Owner.class),
+                orm.entity(Owner.class).select(Pet.class).leftJoin(Pet.class).on(Owner.class),
+                pets.select(Owner.class).innerJoin(Owner.class).on(Pet.class))) {
+            assertEquals(owners.getResultList().size(), owners.getResultCount());
+        }
+        assertEquals(12, pets.select(Owner.class).getResultCount());
+        assertEquals(0, pets.select(Owner.class).where(13).getResultCount());
+        assertEquals(12, pets.select(Owner.class).page(Pageable.ofSize(5)).totalCount());
+        var statements = observeStatements(() -> pets.select(Owner.class).getResultCount());
+        assertEquals("SELECT COUNT(*) FROM pet p INNER JOIN owner o ON p.owner_id = o.id",
+                statements.getFirst().replaceAll("\\s+", " "));
+    }
+
+    @Test
+    public void testCountOfAJoinedTypeEveryRowHasNeedsNoJoin() {
+        var orm = ORMTemplate.of(dataSource);
+        var pets = orm.entity(Visit.class).select(Pet.class);
+        long expected = pets.getResultList().size();
+        var statements = observeStatements(() -> assertEquals(expected, pets.getResultCount()));
+        assertEquals(List.of("SELECT COUNT(*) FROM visit v"),
+                statements.stream().map(statement -> statement.replaceAll("\\s+", " ")).toList());
+    }
+
+    @Test
+    public void testCountOfASubtypeCountsItsRows() {
+        var orm = ORMTemplate.of(dataSource);
+        var cats = orm.entity(Animal.class).select(Cat.class);
+        assertEquals(orm.entity(Cat.class).findAll(), cats.getResultList());
+        assertEquals(2, cats.getResultCount());
+        assertTrue(cats.exists());
+    }
+
+    @Test
+    public void testCountOfAJoinedSubtypeCountsTheRowsOfItsTable() {
+        var orm = ORMTemplate.of(dataSource);
+        var animals = orm.entity(JoinedAnimal.class);
+        var expected = animals.findAll().stream().filter(JoinedCat.class::isInstance).toList();
+        assertEquals(2, expected.size());
+        var cats = animals.select(JoinedCat.class);
+        assertEquals(expected, cats.getResultList());
+        assertEquals(2, cats.getResultCount());
+    }
+
+    @Test
+    public void testCountOfATypeTheQueryDoesNotHoldIsRefused() {
+        var orm = ORMTemplate.of(dataSource);
+        var owners = orm.entity(Vet.class).select(Owner.class);
+        for (var count : List.<Executable>of(owners::getResultCount, owners::exists)) {
+            var statements = observeStatements(() -> {
+                var exception = assertThrows(PersistenceException.class, count);
+                assertTrue(exception.getMessage().contains("Owner is not part of this query rooted at Vet"),
+                        exception.getMessage());
+            });
+            assertEquals(List.of(), statements);
+        }
     }
 
     @Test

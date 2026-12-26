@@ -196,16 +196,19 @@ final class RecordValidation {
                 || type == Ref.class;
     }
 
+    /** A type that is validated, and whether the reference to it requires a primary key. */
+    private record Visited(Class<?> type, boolean requirePrimaryKey) {}
+
     /**
-     * Validates the provided record type for ORM mapping.
+     * Validates the provided record type for ORM mapping, together with the types it refers to and holds lists of.
      *
      * @param dataType the record type to validate.
      * @param requirePrimaryKey true if a primary key is required, false otherwise.
-     * @param duplicates a set to track duplicate record types to ensure no cycles.
+     * @param visited the types that are validated already, or are being validated, as references can lead back to them.
      * @return an empty string if the record type is valid, otherwise an error message.
      */
-    private static String validate(Class<? extends Data> dataType, boolean requirePrimaryKey, Set<Class<?>> duplicates) {
-        if (!duplicates.add(dataType)) {
+    private static String validate(Class<? extends Data> dataType, boolean requirePrimaryKey, Set<Visited> visited) {
+        if (!visited.add(new Visited(dataType, requirePrimaryKey))) {
             return "";
         }
         boolean pkFound = false;
@@ -215,7 +218,23 @@ final class RecordValidation {
         if (dataGraph.isPresent()) {
             return dataGraph.get();
         }
+        try {
+            String mapping = ProjectionMapping.validate(dataType, type);
+            if (!mapping.isEmpty()) {
+                return mapping;
+            }
+        } catch (SqlTemplateException e) {
+            return e.getMessage();
+        }
         for (var field : type.fields()) {
+            var elementType = ProjectionLists.elementType(field);
+            if (elementType != null) {
+                String message = validate(elementType, false, visited);
+                if (!message.isEmpty()) {
+                    return message;
+                }
+                continue;
+            }
             if (getORMConverter(field).isPresent()) {
                 for (var annotation : List.of(PK.class, FK.class, Inline.class)) {
                     if (field.isAnnotationPresent(annotation)) {
@@ -223,6 +242,10 @@ final class RecordValidation {
                     }
                 }
                 continue;
+            }
+            if (ProjectionLists.hasLists(field.type())) {
+                return "%1$s.%2$s refers to %3$s, which has a list. A projection with lists is read by itself or as the element of a list. Refer to it as Ref<%3$s>, or to a type without lists."
+                        .formatted(dataType.getSimpleName(), field.name(), field.type().getSimpleName());
             }
             PK pk = field.getAnnotation(PK.class);
             FK fk = field.getAnnotation(FK.class);
@@ -282,7 +305,7 @@ final class RecordValidation {
                         return fkMessage;
                     }
                 } else {
-                    String message = validate(fkType, true, duplicates);
+                    String message = validate(fkType, true, visited);
                     if (!message.isEmpty()) {
                         return message + " Should %s.%s be marked as @FK?".formatted(field.type().getSimpleName(), field.name());
                     }
@@ -338,7 +361,17 @@ final class RecordValidation {
                 return idMessage;
             }
         }
-        ProjectionQuery projectionQuery = type.getAnnotation(ProjectionQuery.class);
+        return validateProjectionQuery(dataType);
+    }
+
+    /**
+     * Validates the {@link ProjectionQuery} of a type.
+     *
+     * @param dataType the type to validate.
+     * @return an empty string if the type has a valid query or none, otherwise an error message.
+     */
+    static String validateProjectionQuery(Class<? extends Data> dataType) {
+        ProjectionQuery projectionQuery = dataType.getAnnotation(ProjectionQuery.class);
         if (projectionQuery != null) {
             if (!Projection.class.isAssignableFrom(dataType)) {
                 return "ProjectionQuery must only be used on records implementing Projection: %s".formatted(dataType.getSimpleName());
@@ -392,7 +425,7 @@ final class RecordValidation {
      * identifies rows by its own type. Returns {@code null} when the chain cannot be resolved; the key itself is
      * rejected by other validations in that case.
      */
-    private static Class<?> rowIdentityType(RecordField field, Set<Class<?>> visited) {
+    static Class<?> rowIdentityType(RecordField field, Set<Class<?>> visited) {
         if (field.isAnnotationPresent(FK.class) || Ref.class.isAssignableFrom(field.type())) {
             Class<?> target;
             try {
@@ -414,7 +447,7 @@ final class RecordValidation {
      * Returns the wrapper class for a primitive type; any other type is returned unchanged. Declared type
      * arguments are always reference types, so primitive key fields compare by their wrapper.
      */
-    private static Class<?> boxed(Class<?> type) {
+    static Class<?> boxed(Class<?> type) {
         if (!type.isPrimitive()) {
             return type;
         }
@@ -804,6 +837,10 @@ final class RecordValidation {
                     throw new PersistenceException("Cannot resolve '%1$s' on %2$s: it references %3$s, a subtype of the joined inheritance hierarchy %4$s, whose rows span the hierarchy's tables and are read only through %4$s. Refer to %4$s and fetch it on demand."
                             .formatted(path, rootType.getSimpleName(), target.getSimpleName(),
                                     joinedParent.get().getSimpleName()));
+                }
+                if (ProjectionLists.hasLists(target)) {
+                    throw new PersistenceException("Cannot resolve '%s' on %s: it references %s, which has a list. A projection with lists is read by itself or as the element of a list. Fetch it on demand instead."
+                            .formatted(path, rootType.getSimpleName(), target.getSimpleName()));
                 }
                 crossedReference = true;
                 current = target;

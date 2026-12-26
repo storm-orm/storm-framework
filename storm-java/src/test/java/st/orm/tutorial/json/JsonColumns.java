@@ -1,14 +1,14 @@
 package st.orm.tutorial.json;
 
-import static st.orm.template.Templates.sql;
-
 import java.util.List;
 import java.util.Map;
+import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Json;
 import st.orm.PK;
-import st.orm.repository.EntityRepository;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.template.ORMTemplate;
 
 // snippet: basic
@@ -37,22 +37,18 @@ record Pet(
 ) implements Entity<Integer> {}
 // end
 
-// snippet: aggregate
-// The pet names of each owner, aggregated into a JSON array by the database
-record PetNamesByOwner(
-    Owner owner,
-    @Json List<String> pets
-) {}
+// snippet: rows
+// Owners with their pets, which have a table of their own
+@ProjectionOf(Owner.class)
+record OwnerView(
+    @PK Integer id,
+    String firstName,
+    List<PetView> pets
+) implements Projection<Integer> {}
 
-interface OwnerRepository extends EntityRepository<Owner, Integer> {
-
-    default List<PetNamesByOwner> getPetNames() {
-        return select(PetNamesByOwner.class, sql("${Owner.class}, JSON_ARRAYAGG(" + Pet_.name + ")"))
-            .innerJoin(Pet.class).on(Owner.class)
-            .groupBy(Owner_.id)
-            .getResultList();
-    }
-}
+// The diet is read as it is on Pet, from the JSON column
+@ProjectionOf(Pet.class)
+record PetView(String name, Diet diet) implements Data {}
 // end
 
 /** The Java examples of the tutorial on JSON columns. */
@@ -66,6 +62,12 @@ class JsonColumns {
             .lastName("Davis")
             .preferences(Map.of("reminders", "email", "locale", "en"))
             .build());
+        // end
+    }
+
+    void rows(ORMTemplate orm) {
+        // snippet: rows-use
+        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
         // end
     }
 }

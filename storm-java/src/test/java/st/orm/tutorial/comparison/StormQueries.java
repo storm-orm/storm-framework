@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 import st.orm.Scrollable;
 import st.orm.repository.EntityRepository;
+import st.orm.repository.ProjectionRepository;
 import st.orm.template.ORMTemplate;
 
 /**
@@ -25,12 +26,14 @@ class StormQueries {
     private final EntityRepository<Visit, Long> visits;
     private final EntityRepository<Pet, Long> pets;
     private final EntityRepository<OwnerCityRef, Long> owners;
+    private final ProjectionRepository<OwnerWithPets, Long> ownersWithPets;
 
     StormQueries(ORMTemplate orm) {
         this.orm = orm;
         this.visits = orm.entity(Visit.class);
         this.pets = orm.entity(Pet.class);
         this.owners = orm.entity(OwnerCityRef.class);
+        this.ownersWithPets = orm.projection(OwnerWithPets.class);
     }
 
     // snippet: singleRowById
@@ -58,8 +61,8 @@ class StormQueries {
     }
     // end
 
-    // snippet: projection
-    List<PetRow> projection(long cityId) {
+    // snippet: selectedColumns
+    List<PetRow> selectedColumns(long cityId) {
         return pets.select(PetRow.class, sql("${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"))
                 .where(Pet_.owner.city.id, EQUALS, cityId)
                 .getResultList();
@@ -81,13 +84,10 @@ class StormQueries {
 
     // snippet: objectGraph
     List<OwnerWithPets> objectGraph(long cityId) {
-        return pets.select()
-                .where(Pet_.owner.city.id, EQUALS, cityId)
-                .orderBy(Pet_.owner)
-                .getResultGroupedBy(Pet_.owner)
-                .entrySet().stream()
-                .map(entry -> new OwnerWithPets(entry.getKey(), entry.getValue()))
-                .toList();
+        return ownersWithPets.select()
+                .where(OwnerWithPets_.city.id, EQUALS, cityId)
+                .orderBy(OwnerWithPets_.id)
+                .getResultList();
     }
     // end
 

@@ -72,7 +72,7 @@ public final class ProjectionRepositoryImpl<P extends Projection<ID>, ID> implem
     }
 
     @Override
-    public <R> QueryBuilder<P, R, ID> select(Class<R> selectType) {
+    public <R extends Data> QueryBuilder<P, R, ID> select(Class<R> selectType) {
         return new QueryBuilderImpl<>(core.select(selectType));
     }
 

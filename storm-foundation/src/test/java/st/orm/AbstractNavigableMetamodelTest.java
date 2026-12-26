@@ -94,6 +94,7 @@ class AbstractNavigableMetamodelTest {
         assertFalse(city.isInline());
         assertTrue(city.isColumn());
         assertEquals("address.city.name", cityName.fieldPath());
+        assertSame(cityName.fieldPath(), cityName.fieldPath(), "the path is cached");
     }
 
     @Test

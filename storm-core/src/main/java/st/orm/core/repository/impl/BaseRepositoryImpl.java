@@ -48,6 +48,8 @@ import st.orm.core.template.QueryBuilder;
 import st.orm.core.template.QueryPlan;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.Templates;
+import st.orm.core.template.impl.KeyChunks;
+import st.orm.core.template.impl.ProjectionLists;
 import st.orm.core.template.impl.RepositoryCall;
 import st.orm.core.template.impl.SqlInterceptorManager;
 import st.orm.spi.SqlOperation;
@@ -79,6 +81,9 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      */
     private volatile boolean plansSupported = true;
 
+    /** Whether a record holds lists, which are read with it. */
+    private final boolean readsLists;
+
     /**
      * Maps a failure the repository detects after a statement ran, such as an optimistic lock conflict or a
      * generated key that is missing or not unique, to the exception thrown to the caller. The failure passes
@@ -97,6 +102,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
     public BaseRepositoryImpl(ORMTemplate ormTemplate, Model<E, ID> model) {
         this.ormTemplate = requireNonNull(ormTemplate);
         this.model = requireNonNull(model);
+        this.readsLists = ProjectionLists.hasLists(model.type());
         this.compoundPrimaryKey = model.getPrimaryKeyMetamodel()
                 .filter(Metamodel::isInline)
                 .isPresent();
@@ -109,6 +115,14 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      */
     protected final boolean usePlans() {
         return plansSupported && !SqlInterceptorManager.hasLocalCustomizers();
+    }
+
+    /**
+     * Returns whether the statements that read records are served from cached plans. The query builder decides per
+     * query how a projection is read together with its lists, so those reads always go through it.
+     */
+    private boolean useSelectPlans() {
+        return !readsLists && usePlans();
     }
 
     protected final @Nullable QueryPlan createPlanQuietly(Supplier<QueryPlan> factory) {
@@ -131,13 +145,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      * @since 1.5
      */
     public int getDefaultChunkSize() {
-        if (ormTemplate.dialect().supportsMultiValueTuples()) {
-            return 1000;
-        } else {
-            return compoundPrimaryKey
-                    ? 100   // Compound PKs can become quite large, so we default to a smaller chunk size.
-                    : 1000;
-        }
+        return KeyChunks.size(ormTemplate.dialect(), compoundPrimaryKey);
     }
 
     /**
@@ -210,7 +218,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      * @return a new query builder for the custom {@code selectType}.
      * @param <R> the result type of the query.
      */
-    public <R> QueryBuilder<E, R, ID> select(Class<R> selectType) {
+    public <R extends Data> QueryBuilder<E, R, ID> select(Class<R> selectType) {
         return select(selectType, wrap(selectType));
     }
     /**
@@ -390,7 +398,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      * plans are unavailable; see {@link #usePlans()} for the guards.
      */
     private @Nullable Query findByIdQuery(ID id) {
-        if (usePlans()) {
+        if (useSelectPlans()) {
             var plan = findByIdPlan;
             if (plan == null) {
                 plan = createPlanQuietly(() -> {
@@ -476,7 +484,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      * {@code null} when plans are unavailable; see {@link #usePlans()} for the guards.
      */
     private @Nullable Query findByKeyQuery(Metamodel<E, ?> key, Object value) {
-        if (usePlans()) {
+        if (useSelectPlans()) {
             var plan = findByKeyPlans.get(key);
             if (plan == null) {
                 var created = createPlanQuietly(() -> {
@@ -514,7 +522,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      *                              connectivity.
      */
     public List<E> findAll() {
-        if (usePlans()) {
+        if (useSelectPlans()) {
             var plan = findAllPlan;
             if (plan == null) {
                 plan = createPlanQuietly(() -> select().plan());

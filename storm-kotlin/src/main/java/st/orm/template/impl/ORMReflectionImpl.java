@@ -373,6 +373,8 @@ public class ORMReflectionImpl implements ORMReflection {
         Class<?> iface = interfaces.getFirst();
         String implsName = iface.getName() + "$DefaultImpls";
         Class<?> impls = Class.forName(implsName, true, iface.getClassLoader());
+        // An application module requires Storm and not the other way around, and a private lookup reads the module.
+        ORMReflectionImpl.class.getModule().addReads(impls.getModule());
         MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(impls, MethodHandles.lookup());
         // Try the exact signature.
         Class<?>[] compileParams = method.getParameterTypes();

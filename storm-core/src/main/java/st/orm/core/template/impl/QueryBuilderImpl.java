@@ -62,6 +62,7 @@ import st.orm.core.template.impl.Elements.PredicateTarget;
 import st.orm.core.template.impl.Elements.RankingExpression;
 import st.orm.core.template.impl.Elements.SearchExpression;
 import st.orm.core.template.impl.Elements.Subquery;
+import st.orm.core.template.impl.Elements.SubtypeRows;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.TemplateExpression;
@@ -114,13 +115,14 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
     }
 
     /**
-     * Executes the query reading the given columns from each row alongside the mapped result, without selecting a
-     * column the select list already carries again.
+     * Executes the query reading the given columns from its first rows alongside the mapped result, without selecting
+     * a column the select list already carries again.
      *
      * @param columns the cursor columns, in the order their values are wanted.
-     * @return the rows with their cursor values.
+     * @param size the maximum number of rows to return.
+     * @return the rows with their cursor values, and whether the result holds more.
      */
-    abstract List<KeyedQuery.Row<R>> getKeyedResultList(List<Metamodel<T, ?>> columns, List<TemplateString> expressions);
+    abstract KeyedQuery.Rows<R> getKeyedRows(List<Metamodel<T, ?>> columns, List<TemplateString> expressions, int size);
 
     @Override
     @SuppressWarnings("unchecked")
@@ -168,14 +170,9 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         for (var order : orders) {
             columns.add((Metamodel<T, ?>) order.field());
         }
-        List<KeyedQuery.Row<R>> rows = limited.getKeyedResultList(columns, ranks);
-        boolean more = rows.size() > size;
-        if (more) {
-            rows = rows.subList(0, size);
-        }
-        if (reverse) {
-            rows = rows.reversed();
-        }
+        var result = limited.getKeyedRows(columns, ranks, size);
+        boolean more = result.more();
+        var rows = reverse ? result.content().reversed() : result.content();
         List<R> content = rows.stream().map(KeyedQuery.Row::value).toList();
         Scrollable<T> next = null;
         Scrollable<T> previous = null;
@@ -507,7 +504,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
             // The placement resolves the searches, since a semi-join takes no part where a search leaves out its columns.
             var whereClause = FilterJoinPlacement.where(queryTemplate, fromType, join, this.where, clauses, subqueriesMayReadTable());
             if (whereClause == null) {
-                return template;
+                return appendSubtypeRows(template);
             }
             // The composed condition is one WHERE element, so a subtype of a single-table hierarchy carries its
             // discriminator in front of it.
@@ -515,26 +512,30 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                     wrap(new Where(new TemplateExpression(whereClause), null)));
         }
         var where = resolveSearches(this.where);
-        if (where.isEmpty() && isSingleTableSubtype()) {
-            // A statement on a subtype of a single-table hierarchy selects the subtype's rows by the discriminator,
-            // which its WHERE clause carries: without a condition, the clause holds the discriminator alone.
-            return TemplateString.combine(template, TemplateString.of("\nWHERE "), wrap(new Where(null, null)));
+        if (where.isEmpty()) {
+            return appendSubtypeRows(template);
         }
-        if (!where.isEmpty()) {
-            if (where.size() == 1) {
-                template = TemplateString.combine(template, TemplateString.of("\nWHERE "), wrap(where.getFirst()));
-            } else {
-                TemplateString whereClause = where.stream()
-                        .map(w -> w.expression() instanceof TemplateExpression(var ignore, var predicate)
-                                && predicate.grouped(true)
-                                ? TemplateString.combine(TemplateString.of("("), wrap(w), TemplateString.of(")"))
-                                : wrap(w))
-                        .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
-                        .orElseThrow();
-                template = TemplateString.combine(template, TemplateString.of("\nWHERE "), whereClause);
-            }
+        if (where.size() == 1) {
+            return TemplateString.combine(template, TemplateString.of("\nWHERE "), wrap(where.getFirst()));
         }
-        return template;
+        TemplateString whereClause = where.stream()
+                .map(w -> w.expression() instanceof TemplateExpression(var ignore, var predicate)
+                        && predicate.grouped(true)
+                        ? TemplateString.combine(TemplateString.of("("), wrap(w), TemplateString.of(")"))
+                        : wrap(w))
+                .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
+                .orElseThrow();
+        return TemplateString.combine(template, TemplateString.of("\nWHERE "), whereClause);
+    }
+
+    /**
+     * Appends what takes the place of the WHERE clause in a statement without a condition. In the table of a
+     * single-table hierarchy the clause may still have to select the rows of the subtype the statement reads.
+     */
+    private TemplateString appendSubtypeRows(TemplateString template) {
+        return isSingleTableSubtype() || RecordReflection.isSingleTableEntity(fromType)
+                ? TemplateString.combine(template, wrap(new SubtypeRows()))
+                : template;
     }
 
     /**
@@ -864,7 +865,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         requireNonNull(type, "type");
         requireNonNull(type, "template");
         requireNonNull(alias, "alias");
-        return onTemplate -> addJoin(new Join(new TemplateSource(template), alias, new TemplateTarget(onTemplate), type, false));
+        return onTemplate -> addJoin(new Join(new TemplateSource(template), alias, new TemplateTarget(onTemplate), type));
     }
 
     /**
@@ -880,7 +881,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         requireNonNull(type, "type");
         requireNonNull(type, "subquery");
         requireNonNull(alias, "alias");
-        return onTemplate -> addJoin(new Join(new TemplateSource(wrap(subquery)), alias, new TemplateTarget(onTemplate), type, false));
+        return onTemplate -> addJoin(new Join(new TemplateSource(wrap(subquery)), alias, new TemplateTarget(onTemplate), type));
     }
 
     /**
@@ -950,7 +951,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
         return new TypedJoinBuilder<>() {
             @Override
             public QueryBuilder<Data, R, ID> on(Class<? extends Data> onRelation) {
-                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation), type, false));
+                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation), type));
             }
 
             @Override
@@ -960,7 +961,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                 requireNonNull(condition, "condition");
                 var node = node(condition);
                 refuseSearchInJoin(node);
-                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation, null, null, node), type, false));
+                return addJoin(new Join(new TableSource(relation), alias, new TableTarget(onRelation, null, null, node), type));
             }
 
             @Override
@@ -974,11 +975,11 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                         throw new PersistenceException("%1$s(%2$s): the predicate equates no key of %2$s with a key of another table, so it relates %2$s to no row of the query. State the relation as a key comparison: on(%2$s_.<key>.id eq <Table>_.id), or on(%2$s_.<key> eq <Table>_.<key>) where both keys reference one table."
                                 .formatted(filterJoinType.method(), relation.getSimpleName()));
                     }
-                    return addJoin(new Join(new TableSource(relation), alias, new PredicateTarget(node), type, false));
+                    return addJoin(new Join(new TableSource(relation), alias, new PredicateTarget(node), type));
                 }
                 var keys = resolved.keys();
                 var target = new TableTarget(keys.table(), keys.sourceKey(), keys.targetKey(), resolved.condition());
-                return addJoin(new Join(new TableSource(relation), alias, target, type, false));
+                return addJoin(new Join(new TableSource(relation), alias, target, type));
             }
 
             @SuppressWarnings("unchecked")
@@ -1003,7 +1004,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                     throw new PersistenceException("%s(%s) relates the tables through their foreign key, so it takes the table to join on, on(%s.class), or a predicate equating the keys."
                             .formatted(filterJoinType.method(), relation.getSimpleName(), fromType.getSimpleName()));
                 }
-                return addJoin(new Join(new TableSource(relation), alias, new TemplateTarget(onTemplate), type, false));
+                return addJoin(new Join(new TableSource(relation), alias, new TemplateTarget(onTemplate), type));
             }
         };
     }

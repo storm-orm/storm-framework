@@ -56,9 +56,10 @@ See [Spring Integration: Spring Boot Starter](spring-integration.md#spring-boot-
 |-------|-------------|-------|
 | `ORMTemplate` | The central entry point. Create with `ORMTemplate.of(dataSource)`. Provides access to entity/projection repositories and the SQL template query engine. | [Getting Started](getting-started.md) |
 | `EntityRepository<E, ID>` | Type-safe repository interface for CRUD operations on entities. Extend this interface and add custom query methods with default method bodies. | [Repositories](repositories.md) |
-| `ProjectionRepository<P, ID>` | Read-only repository for projections (subset of entity columns). | [Projections](projections.md) |
+| `ProjectionRepository<P, ID>` | Read-only repository for projections. Extend this interface to add your own queries, as with an entity repository. | [Projections](projections.md) |
 | `Entity<ID>` | Marker interface for entity records. Implement this on your Java records to enable repository operations. | [Entities](entities.md) |
 | `Projection<ID>` | Marker interface for projection records. | [Projections](projections.md) |
+| `@ProjectionOf(Owner.class)` | Declares a projection of an entity: its mapping comes from the entity, and it can hold lists of related rows. | [Projection of an Entity](projections.md#projection-of-an-entity) |
 | `StormConfig` | Immutable configuration holder. Pass to `ORMTemplate.of()` to override defaults. | [Configuration](configuration.md) |
 
 ## Metamodel Generation

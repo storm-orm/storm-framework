@@ -48,7 +48,32 @@ The `select(predicate)` / `delete(predicate)` shorthands are Kotlin-only. In Jav
 
 Terminal operations: `.getResultList()`, `.getSingleResult()`, `.getOptionalResult()`, `.getResultStream()`, `.windows(size)`, `.getResultCount()`, `.exists()`, `.getResultGroupedBy(path)`, `.getResultGroupedByRef(path)`, `.page()`, `.scroll()`, `.executeUpdate()`
 
-**Load one-to-many with `getResultGroupedBy(path)`.** It groups results by a related record, typically the parent entity of a foreign key, into an unmodifiable, insertion-ordered `Map<Parent, List<T>>`.
+**Load parents with their children (one-to-many) as a view: a projection with `@ProjectionOf` and a `List`.** Parents without children are part of the result, the parents can be paged, and a child can have a list of its own:
+```java
+@ProjectionOf(Owner.class)
+record OwnerView(@PK Integer id, String lastName, List<PetView> pets) implements Projection<Integer> {}
+
+@ProjectionOf(Pet.class)
+record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+
+// In the repository of Owner
+default Page<OwnerView> pageView() {
+    return select(OwnerView.class).page(Pageable.ofSize(20).sortBy(Owner_.lastName));
+}
+```
+- Reuse the view the parent already has. There is at most one per entity, `OwnerView` for `Owner`, declared next to the entity, and views are built from each other. A long list, or one that few reads need, goes in a variation named after it, `CityWithOwners`. See **One Entity per Table, One View for Its Lists** in the Storm rules before adding a class.
+- `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
+- The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
+- The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `record UserRoleView(@FK Role role) implements Data {}`.
+- An element is a projection or an entity. Prefer a projection with `@ProjectionOf` that leaves out the parent: an entity that holds its parent inline reads and serializes it again for every child. Use the entity when the children are changed and written back, or when it holds the parent as a `Ref`. Entities do not declare lists themselves. The component is a `List`, not a `Set`, `Map` or array.
+- A type with `@ProjectionOf` implements `Projection<ID>`. One that no `Ref` refers to and no `ProjectionRepository` reads, such as the element of a list, can implement `Data` and leave out a `@PK` that nothing uses.
+- A list is complete and ordered by the primary key of its elements. Sort or filter it with a method of the record. For the first few of many children, or a condition that changes per call, query the children. For a few per parent over many parents, make a `Projection` with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the source of the elements.
+- `getResultStream()` is refused; use `getResultList()`, `page`, `slice` or `windows`.
+- A list has no metamodel path. Filter parents by their children with a semi-join: `select(OwnerView.class).semiJoin(Pet.class).on(Owner.class)` and conditions on `Pet_`.
+- A query can filter and sort by columns the projection leaves out: `owners.select(OwnerView.class).where(Owner_.telephone, IS_NOT_NULL)` in the repository of the entity takes every path of the entity. Do not add a component for a column that only a condition needs.
+- Each list is read by one statement for all parents. `@Joined List<PetView> pets` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
+
+**Group the children you query with `getResultGroupedBy(path)`.** It groups the results by a related record, typically the parent entity of a foreign key, into an unmodifiable, insertion-ordered `Map<Parent, List<T>>`. Use it for children that a condition selects, or that are needed as entities. A parent without a matching child is not in the map.
 - The same select runs (single query, no SQL change); the grouping happens during hydration.
 - Repeated parents are materialized once and grouped by instance identity, so the join's duplication is not paid during hydration.
 - The grouping does not depend on row order: a parent collects its children wherever they fall in the result set.
@@ -57,9 +82,10 @@ Terminal operations: `.getResultList()`, `.getSingleResult()`, `.getOptionalResu
 - `getResultGroupedByRef(path)` returns `Map<Ref<Parent>, List<T>>` with keys compared by primary key. For eager entity paths the keys are loaded refs (`getOrNull()` returns the already-materialized record). For `Ref` foreign-key fields it groups on the foreign key without fetching the parent; `findAllByRef(map.keySet())` fetches the parents in one query when needed.
 
 ```java
-// Load cities with their users in one query
+// The users of a domain, by city
 Map<City, List<User>> usersByCity = orm.entity(User.class)
     .select()
+    .where(User_.email, LIKE, "%@example.com")
     .getResultGroupedBy(User_.city);
 ```
 
@@ -87,7 +113,8 @@ Map<City, List<User>> usersByCity = orm.entity(User.class)
 | Exists check | `existsBy(field, value)` | `countBy(field, value) > 0` |
 | Delete by field | `removeAllBy(field, value)` | `delete().where(field, EQUALS, value).executeUpdate()` |
 | Set columns on rows not read | `update().set(...).where(...).executeUpdate()` | a second, partial entity for the table, or an `orm.query(sql("UPDATE ..."))` template |
-| Parents with their children (one-to-many) | `select().getResultGroupedBy(parentPath)` | per-parent queries in a loop (N+1) or manual grouping after `getResultList()` |
+| Parents with their children (one-to-many) | a projection with `@ProjectionOf` and a `List` | a query per parent in a loop (N+1), manual grouping after `getResultList()`, or JSON aggregation |
+| Children that a query selects, grouped by parent | `select().where(...).getResultGroupedBy(parentPath)` | manual grouping after `getResultList()` |
 | Filtered + **ordering/pagination** | `select().where(...).orderBy(...).getResultList()` | convenience methods (can't add ordering) |
 | Filtered + **joins** | `select().innerJoin(...).on(...).getResultList()` | convenience methods (can't add joins) |
 | Filtered + **streaming** | `select().where(...).getResultStream()` (consume-only) or `.windows(size)` (loop may query/write) | convenience methods (return List, not Stream) |
@@ -144,7 +171,7 @@ Builder quick reference:
 - A condition on the join: `.leftJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, EQUALS, "Leo"))` adds the condition to the resolved foreign key. On a left join it keeps the rows without a match, which the same condition in `where` would drop. The condition is a filter on the joined rows; a term equating a key states a relation, and a relation of two keys is one predicate in place of the table, `innerJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id).and(it.where(Transfer_.pet.id, EQUALS, Pet_.id)))`, never the table with the second key as its condition. A filter on top goes in the same predicate.
 - Compare a column with a column of the query by passing a path in place of the value: `.where(Visit_.vet, EQUALS, Visit_.pet.regularVet)`, in `where`, `having` and a join condition, on a semi-join or anti-join as well; a predicate also states the relation of a join in place of the table, `on(it -> it.where(Invoice_.pet, EQUALS, Visit_.pet).and(it.where(Invoice_.vet, EQUALS, Visit_.vet)))`. A key compares with a key to the same table, and the key beyond a foreign key is that key, `Pet_.owner.id` is `p.owner_id`; never write such a comparison as a template.
 - Filtering by related rows: `.semiJoin(Pet.class).on(Owner.class)` keeps the rows with a related row matching the conditions that name it, each once; `.antiJoin(Visit.class).on(Pet.class, it -> it.where(Visit_.description, EQUALS, "rabies shot"))` keeps the rows without one.
-- Result type: `.select(ResultType.class)` returns a different type than the root entity.
+- Result type: `.select(City.class)` returns a type the query joins, by a foreign key or an explicit join, or a projection with `@ProjectionOf` the root entity or a joined one. Any other class takes a template, `.select(Summary.class, sql("..."))`, whose columns fill the class by position. `orm.selectFrom(User.class, City.class)` follows the same rule.
 
 **Auto-join types follow FK nullability.** A `@FK` record component is non-null by default, so its auto-join is an INNER JOIN. Mark the component `@Nullable` (JSpecify `org.jspecify.annotations.Nullable` or `jakarta.annotation.Nullable`) when the FK column allows NULL; that produces a LEFT JOIN. If generated SQL shows INNER JOIN where you expect LEFT JOIN, the entity's FK component is missing `@Nullable`.
 
@@ -324,10 +351,9 @@ long userCount = orm.entity(User.class).selectCount()
     .where(User_.email, LIKE, "%@example.com")
     .getSingleResult();
 
-List<CitySummary> citySummaries = orm.entity(City.class)
-    .select(CitySummary.class)
+List<CountryCityCount> cityCounts = orm.entity(City.class)
+    .select(CountryCityCount.class, sql("${Country.class}, COUNT(*)"))
     .groupBy(City_.country)
-    .having(City_.population, GREATER_THAN, 100000)
     .getResultList();
 ```
 

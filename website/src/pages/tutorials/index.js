@@ -52,13 +52,13 @@ ${navHtml('tutorials')}
     <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/projections">
-    <div class="tt">Projections: read-only views on your data<span class="arrow">→</span></div>
-    <div class="td">A Storm projection is a read-only type over a table, a database view or a SQL query, with a repository without write methods, typed predicates and nesting. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
-    <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
+    <div class="tt">Projections: your data in the shape a read needs<span class="arrow">→</span></div>
+    <div class="td">A Storm projection is a read-only type over an entity, a database view or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/query-results">
     <div class="tt">Typed query results without an entity<span class="arrow">→</span></div>
-    <div class="td">Spring Data JPA shapes custom results with interface projections and constructor expressions. In Storm, any <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns is a result type, for the query builder and for full SQL.</div>
+    <div class="td">Spring Data JPA shapes custom results with interface projections and constructor expressions. In Storm, the columns of an entity are a projection of it, and any <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns takes a computed result.</div>
     <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/pagination">
@@ -83,8 +83,8 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/mapped-collections">
     <div class="tt">Mapped collections vs queried associations<span class="arrow">→</span></div>
-    <div class="td">owner.pets is one property access. Storm queries the association instead: one line that loads when you call it, takes filters, paging and many owners at once, and keeps working when the join table gains columns.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
+    <div class="td">owner.pets is one property access. Storm queries the association instead: one line that loads when you call it, takes filters and paging, and keeps working when the join table gains columns. Owners with their pets are a projection with a list.</div>
+    <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/object-graphs">
     <div class="tt">Persisting object graphs: cascades vs write sets<span class="arrow">→</span></div>
@@ -171,7 +171,7 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/json-columns">
     <div class="tt">JSON columns in relational entities<span class="arrow">→</span></div>
-    <div class="td">Mark a field @Json and maps, lists and structured objects are written as JSON and read back typed. JSON aggregation loads a one-to-many in a single query.</div>
+    <div class="td">Mark a field @Json and maps, lists and structured objects are written as JSON and read back typed. Children with a table of their own are read as a projection with a list.</div>
     <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/auditing">

@@ -480,7 +480,7 @@ public final class SqlTemplateImpl implements SqlTemplate {
                     var preparedTemplate = templatePreparation.prepare(bindingContext, facts);
                     preparedTemplate.processor().compile(preparedTemplate.context(), false);
                     processor = preparedTemplate.processor();
-                    if (compilationKey != null) {
+                    if (compilationKey != null && !processor.isLengthDependent()) {
                         var existing = cache.putIfAbsent(compilationKey, processor);
                         if (existing != null) {
                             processor = existing;  // Use the processor that won the race.

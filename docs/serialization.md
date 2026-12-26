@@ -123,7 +123,7 @@ A loaded entity ref wraps the full entity data in an `@entity` object. This tell
 Serialization never triggers a fetch, but a ref that is already loaded (for example because a query joined it) serializes its full entity, including every field of the referenced type. When the response shape matters, such as a public REST API, return a projection that exposes only the intended fields rather than an entity whose refs may carry more than the endpoint should reveal. Serialization reflects exactly what is loaded; it does not filter.
 :::
 
-A loaded projection ref uses a different wrapper (`@projection`) and includes a separate `@id` field. The explicit ID is necessary because projections are partial views of an entity and may not expose an `id()` accessor. Without the separate `@id` field, the deserializer would have no reliable way to recover the primary key.
+A loaded projection ref uses a different wrapper (`@projection`) and includes a separate `@id` field. The explicit ID is necessary because a projection can leave out columns and may not expose an `id()` accessor. Without the separate `@id` field, the deserializer would have no reliable way to recover the primary key.
 
 Both Jackson and kotlinx.serialization produce identical JSON for the same ref state, so output from one library can be consumed by the other.
 
@@ -167,6 +167,52 @@ String json = mapper.writeValueAsString(petType);
 ```
 
 Java records are natively supported by Jackson. No module registration is needed when the entity has no `Ref` fields.
+
+</TabItem>
+</Tabs>
+
+### Projections with Lists
+
+A [projection with a list](projections.md#projection-with-lists) serializes as a nested array. The result is complete when the query returns, so serializing it reads nothing from the database:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@Serializable
+@ProjectionOf(Owner::class)
+data class OwnerView(
+    @PK val id: Int,
+    val firstName: String,
+    val pets: List<PetView>,
+) : Projection<Int>
+
+@Serializable
+@ProjectionOf(Pet::class)
+data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+
+val owner = orm.entity(Owner::class).select(OwnerView::class).where(3).singleResult
+val json = Json.encodeToString(owner)
+// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerView(@PK Integer id,
+                 String firstName,
+                 List<PetView> pets
+) implements Projection<Integer> {}
+
+@ProjectionOf(Pet.class)
+record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+
+OwnerView owner = orm.entity(Owner.class).select(OwnerView.class).where(3).getSingleResult();
+String json = mapper.writeValueAsString(owner);
+// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
+```
 
 </TabItem>
 </Tabs>
@@ -260,6 +306,7 @@ When the ref target is a [Projection](projections.md) rather than an `Entity`, t
 
 ```kotlin
 @Serializable
+@ProjectionOf(Owner::class)
 data class OwnerSummary(
     @PK val id: Int = 0,
     val firstName: String,
@@ -284,6 +331,7 @@ val json = Json { serializersModule = StormSerializers }
 <TabItem value="java" label="Java">
 
 ```java
+@ProjectionOf(Owner.class)
 record OwnerSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
 
 record PetWithProjectionOwner(@PK Integer id,

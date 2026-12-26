@@ -21,6 +21,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Optional.ofNullable;
 import static st.orm.core.template.impl.LazySupplier.lazy;
 import static st.orm.core.template.impl.ObjectMapperFactory.getObjectMapper;
+import static st.orm.core.template.impl.RecordReflection.getRecordType;
 
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
@@ -50,6 +51,7 @@ import java.util.TimeZone;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -61,6 +63,7 @@ import st.orm.NoResultException;
 import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
 import st.orm.Ref;
+import st.orm.Slice;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.core.spi.ExternalTransactionProvider;
@@ -70,6 +73,7 @@ import st.orm.core.spi.TransactionTemplateProvider;
 import st.orm.core.spi.WeakInterner;
 import st.orm.core.template.PreparedQuery;
 import st.orm.core.template.Query;
+import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.impl.CallSiteCapture.BuiltBy;
@@ -87,7 +91,8 @@ class QueryImpl implements Query, KeyedQuery {
     /**
      * The template-scoped services and statement metadata shared by a query and the prepared queries derived from it.
      */
-    record Environment(RefFactory refFactory,
+    record Environment(QueryTemplate queryTemplate,
+                       RefFactory refFactory,
                        TransactionTemplateProvider transactionTemplateProvider,
                        QueryObserver queryObserver,
                        Function<Throwable, RuntimeException> exceptionTransformer,
@@ -119,6 +124,9 @@ class QueryImpl implements Query, KeyedQuery {
             return dataType == type ? fetchPlan : FetchPlan.NONE;
         }
     }
+
+    /** The cursor of a read that takes nothing from a row but its result. */
+    private static final Class<?>[] NO_CURSOR = new Class<?>[0];
 
     final Environment environment;
     private final RefFactory refFactory;
@@ -677,6 +685,7 @@ class QueryImpl implements Query, KeyedQuery {
      * @param consumed whether the stream is consumed and closed in the call that asks for it.
      */
     private <T> Stream<T> resultStream(Class<T> type, boolean consumed) {
+        ProjectionLists.requireStreamable(type);
         var observation = observe(ExecutionKind.QUERY, type);
         boolean handedOff = false;
         try {
@@ -692,9 +701,7 @@ class QueryImpl implements Query, KeyedQuery {
                     listened.executed();
                 }
                 int columnCount = resultSet.getMetaData().getColumnCount();
-                var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type),
-                        environment.config())
-                        .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
+                var mapper = objectMapper(columnCount, type);
                 var spliterator = rowSpliterator(resultSet, columnCount, mapper);
                 close = false;
                 handedOff = true;
@@ -805,6 +812,15 @@ class QueryImpl implements Query, KeyedQuery {
      * @throws NonUniqueResultException if the query returns more than one row.
      */
     private <T> SingleRow<T> readSingleRow(Class<T> type) {
+        if (!ProjectionLists.of(type).isEmpty()) {
+            var records = getSlice(type, 1);
+            if (records.hasNext()) {
+                throw exceptionTransformer.apply(new NonUniqueResultException("Expected single result, but found more than one."));
+            }
+            return records.content().isEmpty()
+                    ? new SingleRow<>(false, null)
+                    : new SingleRow<>(true, records.content().getFirst());
+        }
         var observation = observe(ExecutionKind.QUERY, type);
         try {
             StatementLease lease = getStatement();
@@ -821,9 +837,7 @@ class QueryImpl implements Query, KeyedQuery {
                 closeStatementHere = false;  // close(resultSet, statement, ...) below owns the statement from here.
                 try {
                     int columnCount = resultSet.getMetaData().getColumnCount();
-                    var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type),
-                            environment.config())
-                            .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
+                    var mapper = objectMapper(columnCount, type);
                     var spliterator = rowSpliterator(resultSet, columnCount, mapper);
                     var holder = new Object[1];
                     // tryAdvance's boolean return, not the value, signals presence: the mapped value may itself be null.
@@ -853,18 +867,76 @@ class QueryImpl implements Query, KeyedQuery {
     }
 
     @Override
-    public <T> List<KeyedQuery.Row<T>> getKeyedResultList(Class<T> type, Class<?>[] cursorTypes) {
-        if (streamOnlyFetchSize && defaultFetchSize != 0) {
-            return withoutFetchSize().getKeyedResultList(type, cursorTypes);
+    public <T> KeyedQuery.Rows<T> getKeyedRows(Class<T> type, @Nullable JoinedLists lists, Class<?>[] cursorTypes,
+                                               int size) {
+        if (ProjectionLists.of(type).isEmpty()) {
+            return firstRows(readKeyedRows(type, cursorTypes, columnCount -> objectMapper(columnCount, type)), size);
         }
-        return readKeyedRows(type, cursorTypes);
+        var rows = getPendingRows(type, lists, cursorTypes, size);
+        try {
+            // The statement that read the rows is closed by now.
+            return new ProjectionListReader(environment.queryTemplate()).complete(type, rows);
+        } catch (SqlTemplateException e) {
+            throw exceptionTransformer.apply(e);
+        }
+    }
+
+    private static <T> KeyedQuery.Rows<T> firstRows(List<KeyedQuery.Row<T>> rows, int size) {
+        return rows.size() > size ? new KeyedQuery.Rows<>(rows.subList(0, size), true) : new KeyedQuery.Rows<>(rows, false);
+    }
+
+    /**
+     * Executes the query and reads its first rows as records of the given type whose lists are not read yet.
+     */
+    private <T> KeyedQuery.Rows<PendingRecord<T>> getPendingRows(Class<T> type, @Nullable JoinedLists lists,
+                                                                Class<?>[] cursorTypes, int size) {
+        return lists == null
+                ? firstRows(readKeyedRows(type, cursorTypes, columnCount -> pendingMapper(type, columnCount)), size)
+                : readJoinedRows(type, lists, cursorTypes, size);
+    }
+
+    /**
+     * Executes the query and returns its first rows as the given type, with whether the result holds more.
+     *
+     * @param type the type of the results.
+     * @param size the maximum number of results.
+     * @return the results.
+     */
+    <T> Slice<T> getSlice(Class<T> type, int size) {
+        var rows = getKeyedRows(type, null, NO_CURSOR, size);
+        return Slice.of(rows.content().stream().map(KeyedQuery.Row::value).toList(), rows.more(), false);
+    }
+
+    /** Creates the mapper that constructs a row as the given type. */
+    private <T> ObjectMapper<T> objectMapper(int columnCount, Class<T> type) throws SqlTemplateException {
+        return getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type), environment.config())
+                .orElseThrow(() -> noConstructor(type));
+    }
+
+    /** Creates the mapper that reads a row as a record of the given type that is not constructed yet. */
+    private <T> ObjectMapper<PendingRecord<T>> pendingMapper(Class<T> type, int columnCount) throws SqlTemplateException {
+        return RecordMapper.<T>getPendingFactory(columnCount, getRecordType(type), refFactory,
+                        QueryEntityCaches.of(refFactory.transactionContext(), environment.config()),
+                        environment.fetchPlanFor(type))
+                .orElseThrow(() -> noConstructor(type));
+    }
+
+    private static SqlTemplateException noConstructor(Class<?> type) {
+        return new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName()));
+    }
+
+    /** Creates the mapper of a result once its number of columns is known. */
+    @FunctionalInterface
+    private interface MapperFactory<T> {
+        ObjectMapper<T> create(int columnCount) throws SqlTemplateException;
     }
 
     @Override
-    public <T extends Data> List<KeyedQuery.Row<Ref<T>>> getKeyedRefList(Class<T> type, Class<?> pkType,
-                                                                    Class<?>[] cursorTypes) {
+    public <T extends Data> KeyedQuery.Rows<Ref<T>> getKeyedRefRows(Class<T> type, Class<?> pkType,
+                                                                    Class<?>[] cursorTypes, int size) {
         var interner = new WeakInterner();
-        return getKeyedResultList(pkType, cursorTypes).stream()
+        var keys = getKeyedRows(pkType, null, cursorTypes, size);
+        return new KeyedQuery.Rows<>(keys.content().stream()
                 .map(row -> {
                     if (row.value() == null) {
                         throw new PersistenceException(
@@ -873,15 +945,83 @@ class QueryImpl implements Query, KeyedQuery {
                     }
                     return new KeyedQuery.Row<>(interner.intern(refFactory.create(type, row.value())), row.cursor());
                 })
-                .toList();
+                .toList(), keys.more());
     }
 
     /**
-     * Executes the query and reads every row eagerly: the leading columns mapped to the type, the cursor values
-     * decoded from the columns the statement reports for them. Consumed and closed within the call, like
+     * Executes the query and reads every row eagerly: the leading columns mapped by the given mapper, the cursor
+     * values decoded from the columns the statement reports for them.
+     */
+    private <T> List<KeyedQuery.Row<T>> readKeyedRows(Class<?> type, Class<?>[] cursorTypes,
+                                                      MapperFactory<T> mapperFactory) {
+        return read(type, (resultSet, rowCount) -> {
+            var metaData = resultSet.getMetaData();
+            int columnCount = metaData.getColumnCount() - appendedColumns(environment.cursorColumns());
+            var cursor = CursorReader.of(environment, environment.cursorColumns(), columnCount, cursorTypes, metaData);
+            var calendarSupplier = calendarSupplier();
+            var spliterator = rowSpliterator(resultSet, columnCount, mapperFactory.create(columnCount));
+            var rows = new ArrayList<KeyedQuery.Row<T>>();
+            // The spliterator hands the mapped value over while the result set still sits on the row, so the cursor
+            // values are read from the same row.
+            spliterator.forEachRemaining(value -> {
+                try {
+                    rows.add(new KeyedQuery.Row<>(value, cursor.read(resultSet, calendarSupplier)));
+                } catch (SQLException e) {
+                    throw new PersistenceException(e);
+                }
+            });
+            rowCount.accept(rows.size());
+            return rows;
+        });
+    }
+
+    /**
+     * Executes a statement that joins lists to its rows and reads its first records, which take a row per element.
+     */
+    private <T> KeyedQuery.Rows<PendingRecord<T>> readJoinedRows(Class<T> type, JoinedLists lists,
+                                                                 Class<?>[] cursorTypes, int size) {
+        return read(type, (resultSet, rowCount) -> {
+            var metaData = resultSet.getMetaData();
+            var calendarSupplier = calendarSupplier();
+            var cursor = CursorReader.of(environment, lists.cursor(), 0, cursorTypes, metaData);
+            var reader = new JoinedRowReader<T>(lists, (columnType, position) -> {
+                var column = columnReaderFor(columnType, metaData, position, environment.dialect());
+                return row -> column.read(row, position, calendarSupplier);
+            }, this::pendingMapper, () -> cursor.read(resultSet, calendarSupplier));
+            var rows = reader.read(resultSet, size);
+            rowCount.accept(reader.rowCount());
+            return rows;
+        });
+    }
+
+    private static Supplier<Calendar> calendarSupplier() {
+        return lazy(() -> Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC)));
+    }
+
+    /** Returns the number of columns a statement selects for a cursor alone, after those of its select list. */
+    private static int appendedColumns(List<List<Integer>> cursorColumns) {
+        int appended = 0;
+        for (var positions : cursorColumns) {
+            for (int position : positions) {
+                if (position < 0) {
+                    appended++;
+                }
+            }
+        }
+        return appended;
+    }
+
+    /** Reads the whole of a result, and reports how many rows it held. */
+    @FunctionalInterface
+    private interface ResultReader<T> {
+        T read(ResultSet resultSet, IntConsumer rowCount) throws SQLException;
+    }
+
+    /**
+     * Executes the query and reads its result within the call, which closes the result and the statement, like
      * {@link #readSingleRow(Class)}.
      */
-    private <T> List<KeyedQuery.Row<T>> readKeyedRows(Class<T> type, Class<?>[] cursorTypes) {
+    private <T> T read(Class<?> type, ResultReader<T> reader) {
         var observation = observe(ExecutionKind.QUERY, type);
         try {
             StatementLease lease = getStatement();
@@ -897,28 +1037,11 @@ class QueryImpl implements Query, KeyedQuery {
                 }
                 closeStatementHere = false;  // close(resultSet, statement, ...) below owns the statement from here.
                 try {
-                    var cursor = CursorReader.of(environment, cursorTypes, resultSet.getMetaData(), refFactory);
-                    var mapper = getObjectMapper(cursor.columnCount(), type, refFactory, environment.fetchPlanFor(type),
-                            environment.config())
-                            .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
-                    var calendarSupplier = lazy(() -> Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC)));
-                    var spliterator = rowSpliterator(resultSet, cursor.columnCount(), mapper);
-                    var rows = new ArrayList<KeyedQuery.Row<T>>();
-                    // The spliterator hands the mapped value over while the result set still sits on the row, so
-                    // the cursor values are read from the same row.
-                    while (spliterator.tryAdvance(value -> {
-                        try {
-                            rows.add(new KeyedQuery.Row<>(value, cursor.read(resultSet, calendarSupplier)));
-                        } catch (SQLException e) {
-                            throw new PersistenceException(e);
+                    return reader.read(resultSet, rowCount -> {
+                        if (observation instanceof ListenedObservation listened) {
+                            listened.rows(rowCount);
                         }
-                    })) {
-                        // Reading continues until the spliterator reports the end.
-                    }
-                    if (observation instanceof ListenedObservation listened) {
-                        listened.rows(rows.size());
-                    }
-                    return rows;
+                    });
                 } finally {
                     close(resultSet, lease, streamingCleanup);
                 }
@@ -1032,6 +1155,9 @@ class QueryImpl implements Query, KeyedQuery {
     public <T> List<T> getResultList(Class<T> type) {
         if (streamOnlyFetchSize && defaultFetchSize != 0) {
             return withoutFetchSize().getResultList(type);
+        }
+        if (!ProjectionLists.of(type).isEmpty()) {
+            return getSlice(type, Integer.MAX_VALUE).content();
         }
         try (var stream = consumedResultStream(type)) {
             return stream.toList();
@@ -1240,7 +1366,7 @@ class QueryImpl implements Query, KeyedQuery {
      */
     protected <T> Spliterator<T> rowSpliterator(ResultSet resultSet, int columnCount, ObjectMapper<T> mapper) {
         var columnSkipper = mapper.columnSkipper();
-        var calendarSupplier = lazy(() -> Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC)));
+        var calendarSupplier = calendarSupplier();
         // Resolve the per-column reader once per query rather than re-evaluating the target-type dispatch for every
         // column of every row. The column types are fixed for the lifetime of the result set; the reader of a text
         // column is replaced once, at the row from which the result shares its text.
@@ -1313,36 +1439,25 @@ class QueryImpl implements Query, KeyedQuery {
      * @param readers the column readers of each cursor value, one per position.
      * @param mappers the mapper building each cursor value from its columns.
      */
-    private record CursorReader(int columnCount, int[][] positions, ColumnReader[][] readers, ObjectMapper<?>[] mappers) {
+    private record CursorReader(int[][] positions, ColumnReader[][] readers, ObjectMapper<?>[] mappers) {
 
         /**
-         * Resolves the reported positions against the row: a negative position {@code -n} is the {@code n}-th
-         * column after the leading columns, and the leading columns are what remains once the appended columns are
-         * taken from the row's total.
+         * Resolves the positions the statement reports against the row: a negative position {@code -n} is the
+         * {@code n}-th column after the leading columns.
          */
-        static CursorReader of(Environment environment, Class<?>[] types, ResultSetMetaData metaData,
-                               RefFactory refFactory) throws SQLException {
-            var cursorColumns = environment.cursorColumns();
+        static CursorReader of(Environment environment, List<List<Integer>> cursorColumns, int columnCount,
+                               Class<?>[] types, ResultSetMetaData metaData) throws SQLException {
             if (cursorColumns.size() != types.length) {
                 throw new SqlTemplateException("The statement reports %d cursor fields, but %d are read."
                         .formatted(cursorColumns.size(), types.length));
             }
-            int appended = 0;
-            for (var field : cursorColumns) {
-                for (int position : field) {
-                    if (position < 0) {
-                        appended++;
-                    }
-                }
-            }
-            int columnCount = metaData.getColumnCount() - appended;
             int[][] positions = new int[types.length][];
             ColumnReader[][] readers = new ColumnReader[types.length][];
             ObjectMapper<?>[] mappers = new ObjectMapper<?>[types.length];
             for (int i = 0; i < types.length; i++) {
                 var field = cursorColumns.get(i);
                 var type = types[i];
-                var mapper = getObjectMapper(field.size(), type, refFactory, environment.config())
+                var mapper = getObjectMapper(field.size(), type, environment.refFactory(), environment.config())
                         .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
                 Class<?>[] columnTypes = mapper.getParameterTypes();
                 positions[i] = new int[field.size()];
@@ -1354,7 +1469,7 @@ class QueryImpl implements Query, KeyedQuery {
                 }
                 mappers[i] = mapper;
             }
-            return new CursorReader(columnCount, positions, readers, mappers);
+            return new CursorReader(positions, readers, mappers);
         }
 
         Object[] read(ResultSet resultSet, Supplier<Calendar> calendarSupplier) throws SQLException {
