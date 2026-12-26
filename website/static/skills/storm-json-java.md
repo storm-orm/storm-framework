@@ -4,7 +4,7 @@ description: Map JSON database columns with @Json and write JSON aggregation que
 ---
 
 Help the user work with JSON columns in Storm entities using Java.
-Ask: what data they want to store as JSON and whether they need JSON aggregation.
+Ask: what data they want to store as JSON and, for a collection in a query result, whether its elements are rows of a table. Those are read by a projection with a list, not by JSON aggregation.
 
 ## JSON Columns
 
@@ -31,20 +31,23 @@ record User(@PK Integer id,
 
 ## JSON Aggregation
 
-**Load parents with their children through a projection with a `List`, see /storm-query-java.** Use JSON aggregation functions for values the query computes or collects through a link table:
+**Read parents with their children through a projection with a `List`, never through JSON aggregation, also through a join table (many-to-many).** See /storm-query-java.
+
+**Use JSON aggregation only for a collection that is not a list of child rows**: values a query collects across several tables, or computes.
 
 ```java
 /**
- * Query result shape: a user with their roles aggregated from JSON. Not
- * backed by a database table or view, so it is a plain record,
- * deliberately not a Data type.
+ * Query result shape: a city with the names of all pets that live there,
+ * collected through their owners. Not backed by a database table or view, so
+ * it is a plain record, deliberately not a Data type.
  */
-record RolesByUser(User user, @Json List<Role> roles) {}
+record PetNamesByCity(City city, @Json List<String> petNames) {}
 
-var results = orm.entity(User.class)
-    .select(RolesByUser.class, sql("${User.class}, JSON_OBJECTAGG(${Role.class})"))
-    .innerJoin(UserRole.class).on(User.class)
-    .groupBy(User_.id)
+var results = orm.entity(City.class)
+    .select(PetNamesByCity.class, sql("${City.class}, JSON_ARRAYAGG(${Pet_.name})"))
+    .innerJoin(Owner.class).on(City.class)
+    .innerJoin(Pet.class).on(Owner.class)
+    .groupBy(City_.id)
     .getResultList();
 ```
 
@@ -64,16 +67,16 @@ Storm auto-detects Jackson at runtime. Just add the dependency.
 
 ### JSON aggregation functions
 
-**`JSON_OBJECTAGG(${Role.class})` with the entity class as single argument is valid in a Storm template.** Storm expands `${Role.class}` to the entity's projected columns, producing the dialect-appropriate key/value arguments.
+**`JSON_ARRAYAGG` fills a `List`, `JSON_OBJECTAGG` a `Map`.** `JSON_OBJECTAGG` builds one object of key/value pairs. A list of objects is `JSON_OBJECT` inside `JSON_ARRAYAGG`, one key per property.
 
 **When writing the SQL by hand or debugging generated SQL, use the database's JSON object and array aggregate functions.** These are `JSON_OBJECTAGG` and `JSON_ARRAYAGG` in standard SQL, under the spelling the target database documents. A database without them builds the JSON with its own query syntax, written by hand.
 
-**Run tests that use JSON aggregation on the project's database.** The in-memory test database has no JSON aggregate functions. Use `@StormTest(database = ..., ...)` with the constant for the project's database, which runs the test in a Testcontainers-managed container (see /storm-setup). Alternatively, verify only the generated SQL with `SqlCapture`, without executing the query.
+**Run tests that use JSON aggregation on the project's database.** The JSON functions of the in-memory test database differ from those of other databases. Use `@StormTest(database = ..., ...)` with the constant for the project's database, which runs the test in a Testcontainers-managed container (see /storm-setup). Alternatively, verify only the generated SQL with `SqlCapture`, without executing the query.
 
 ## Rules
 
 - Use JSON for truly dynamic or denormalized data, not to avoid proper schema design.
-- JSON aggregation suits moderate-size collections (< 100 items, < 1MB). For large or unbounded collections, use separate queries.
+- JSON aggregation suits moderate-size collections (< 100 items, < 1MB). For large or unbounded collections, read the rows with a query of their own.
 - `@Json` fields are harder to filter and index than normalized columns. Consider query patterns before choosing JSON.
 - Always ask or detect the target database dialect before writing JSON aggregation queries. The function names and syntax vary.
 - For a GraalVM native image, annotate a query result record outside the entity graph with `@GenerateMetamodel`: the native-image metadata and an instantiator are generated for it. Entities, projections and the types of `@Json` columns need nothing.

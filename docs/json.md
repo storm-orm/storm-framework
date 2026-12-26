@@ -171,28 +171,28 @@ record User(@PK Integer id,
 
 ## JSON Aggregation
 
-JSON aggregation collects related rows into one value of the main query result. An SQL aggregation function like `JSON_ARRAYAGG` builds a JSON array, and Storm deserializes that array into a typed collection on the result object. It fits values that the query computes or picks from related rows, such as the names of the roles of a user. The aggregation costs serialization work in both the database and the application, so it works best when the collection is moderate in size (see the performance section below).
+To read parents with their children, use a [projection with a list](projections.md#projection-with-lists), also for a [many-to-many relationship](relationships.md#many-to-many). It needs no SQL and no JSON library, reads every value with the type it has in the database, and includes the parents without children.
 
-To load parents with their children, use a [projection with a list](projections.md#projection-with-lists) instead. It needs no SQL, no JSON library and no grouping, and reads every value with the type it has in the database.
+JSON aggregation is for a collection that is not a list of child rows: values that a query collects across several tables, or computes. An SQL aggregation function like `JSON_ARRAYAGG` builds a JSON array per group, and Storm deserializes that array into a typed collection on the result object.
 
-The example below reads every user with the names of their roles. It joins the `UserRole` link table and the `Role` table, aggregates the role names per user into a JSON array, and groups by the user.
+The example below reads every city with the names of all pets that live there. A pet belongs to an owner and not to a city, so a projection would return the pets per owner. The query joins both tables and collects the names per city:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-data class RolesByUser(
-    val user: User,
-    @Json val roles: List<String>
+data class PetNamesByCity(
+    val city: City,
+    @Json val petNames: List<String>
 )
 
-interface UserRepository : EntityRepository<User, Int> {
+interface CityRepository : EntityRepository<City, Int> {
 
-    fun getUserRoles(): List<RolesByUser> =
-        select(RolesByUser::class) { "${User::class}, JSON_ARRAYAGG(${Role::class}.name) AS roles" }
-            .innerJoin<UserRole>().on<User>()
-            .innerJoin<Role>().on<UserRole>()
-            .groupBy(User_.id)
+    fun findPetNames(): List<PetNamesByCity> =
+        select(PetNamesByCity::class) { "${City::class}, JSON_ARRAYAGG(${Pet_.name})" }
+            .innerJoin<Owner>().on<City>()
+            .innerJoin<Pet>().on<Owner>()
+            .groupBy(City_.id)
             .resultList
 }
 ```
@@ -200,18 +200,16 @@ interface UserRepository : EntityRepository<User, Int> {
 </TabItem>
 <TabItem value="java" label="Java">
 
-The same aggregation pattern applies in Java using string templates. `JSON_ARRAYAGG` collects the role names into a JSON array that Storm deserializes into the annotated `@Json` field.
-
 ```java
-record RolesByUser(User user, @Json List<String> roles) {}
+record PetNamesByCity(City city, @Json List<String> petNames) {}
 
-interface UserRepository extends EntityRepository<User, Integer> {
+interface CityRepository extends EntityRepository<City, Integer> {
 
-    default List<RolesByUser> getUserRoles() {
-        return select(RolesByUser.class, sql("${User.class}, JSON_ARRAYAGG(${Role.class}.name) AS roles"))
-            .innerJoin(UserRole.class).on(User.class)
-            .innerJoin(Role.class).on(UserRole.class)
-            .groupBy(User_.id)
+    default List<PetNamesByCity> findPetNames() {
+        return select(PetNamesByCity.class, sql("${City.class}, JSON_ARRAYAGG(${Pet_.name})"))
+            .innerJoin(Owner.class).on(City.class)
+            .innerJoin(Pet.class).on(Owner.class)
+            .groupBy(City_.id)
             .getResultList();
     }
 }
@@ -220,7 +218,9 @@ interface UserRepository extends EntityRepository<User, Integer> {
 </TabItem>
 </Tabs>
 
-To aggregate whole objects rather than single values, build each element with `JSON_OBJECT` inside `JSON_ARRAYAGG`, one key per property, and declare the field as a list of that type, such as `@Json val roles: List<Role>`. `JSON_OBJECTAGG` builds a single object of key/value pairs, which fits a `Map` field, not a list.
+A list of objects is built with `JSON_OBJECT` inside `JSON_ARRAYAGG`, one key per property. `JSON_OBJECTAGG` builds a single object of key/value pairs, which fits a `Map` field, not a list.
+
+The database builds the JSON and the application parses it, so this suits a collection of moderate size: typically fewer than 100 items per row, and a payload under about 1 MB. Where a collection can grow without bound, or has to be paged, read the rows with a query of their own and [group them](queries.md#grouped-results).
 
 ## Deserialization Options
 
@@ -256,7 +256,7 @@ JSON storage works differently across databases:
 
 ## Use Cases
 
-JSON columns are most valuable when relational normalization would add complexity without proportional benefit. The following patterns illustrate the three main scenarios where JSON storage is the right choice.
+JSON columns are most valuable when relational normalization would add complexity without proportional benefit. The following patterns illustrate the two main scenarios where JSON storage is the right choice.
 
 ### Flexible Schema
 
@@ -283,61 +283,18 @@ data class Order(
 ) : Entity<Int>
 ```
 
-### Aggregation Results
-
-Collect values of related rows in the row of the main query, such as the role names of a user through a link table. The aggregated data arrives as a serialized blob rather than discrete rows, so it works best when the client consumes the collection as a whole rather than filtering or paging within it. For whole child records, prefer a [projection with a list](projections.md#projection-with-lists).
-
 ## Tips
 
 1. **Use for truly dynamic data.** Don't use JSON to avoid proper schema design.
 2. **Consider query patterns.** JSON columns are harder to filter and index than normalized columns.
 3. **Size limits.** Be aware of column size limits for large JSON documents.
-
-## JSON Aggregation Performance
-
-JSON aggregation (`JSON_ARRAYAGG`, `JSON_OBJECTAGG`) is suitable for mappings with a **moderate size**. For larger datasets or extensive mappings, split queries into separate parts to avoid:
-
-- Memory pressure from large JSON documents
-- Slow serialization/deserialization
-
-### When to Split Queries
-
-**Use JSON aggregation when:**
-- The aggregated collection typically has < 100 items
-- The JSON payload is under ~1MB
-- The data is read-heavy and benefits from single-query loading
-
-**Split into separate queries when:**
-- Collections can grow unbounded (e.g., all orders for a customer)
-- You need pagination on the related data
-- The aggregated data is rarely accessed
-
-### Example: Splitting Large Relationships
-
-Instead of aggregating all roles per user:
-
-```kotlin
-// Might be slow for users with many roles
-data class RolesByUser(val user: User, @Json val roles: List<Role>)
-```
-
-Read the role links in a query of their own, and let Storm group them by user:
-
-```kotlin
-// One query for the role links of the users you hold; each UserRole carries its role
-val rolesByUser: Map<User, List<UserRole>> = orm.entity(UserRole::class)
-    .select()
-    .where(UserRole_.user inList users)
-    .resultGroupedBy(UserRole_.user)
-```
-
-The grouping happens while Storm hydrates the rows, so the SQL is an ordinary select without a `GROUP BY` and no JSON is built or parsed. Because `users` can be a single page, the roles query pages along with it, which gives you control over pagination, caching, and memory usage. See [Grouped Results](queries.md#grouped-results).
+4. **Read child rows as a projection.** Rows that have a table of their own need no JSON, see [Projection with Lists](projections.md#projection-with-lists).
 
 ---
 
 ## See Also
 
-- [Queries](queries.md) - aggregation with JSON
+- [Projections](projections.md#projection-with-lists) - parents with their children, without JSON
 - [Dialects](dialects.md) - database-specific JSON support
 - [Entities](entities.md) - `@Json` annotation
 - [Entity Serialization](serialization.md) - serializing entities with `Ref` fields to JSON (for REST APIs, not database columns)

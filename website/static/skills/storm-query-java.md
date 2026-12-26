@@ -75,7 +75,7 @@ Page<CityView> cities = orm.projection(CityView.class).page(Pageable.ofSize(20).
 ```
 - `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
 - The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
-- The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out.
+- The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `record UserRoleView(@FK Role role) implements Data {}`.
 - A list holds projections with `@ProjectionOf`, never entities. Entities do not declare lists of other entities. The component is a `List`, not a `Set`, `Map` or array.
 - A type with `@ProjectionOf` implements `Projection<ID>` when it is read through `orm.projection(...)` or by its key, and `Data` when it is only selected with `selectFrom` or only the element of a list. It leaves out a `@PK` that nothing uses.
 - The elements are ordered by their primary key. `getResultStream()` is refused; use `getResultList()`, `page`, `slice` or `windows`.

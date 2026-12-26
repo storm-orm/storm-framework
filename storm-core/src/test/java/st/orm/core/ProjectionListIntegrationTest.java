@@ -63,6 +63,7 @@ import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
+import st.orm.core.model.Specialty;
 import st.orm.core.model.Vet;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
@@ -674,6 +675,30 @@ public class ProjectionListIntegrationTest {
         assertEquals(3, statements.size(), statements::toString);
         assertEquals(List.of(expected), capture(() -> owners.select().groupBy(id).having(id, EQUALS, 6).getResultList()));
         assertEquals(3, statements.size(), statements::toString);
+    }
+
+    /** The other side of a many-to-many relationship, read through the join table. */
+    @ProjectionOf(VetSpecialty.class)
+    public record SpecialtyOfVet(@FK Specialty specialty) implements Data {}
+
+    @ProjectionOf(Vet.class)
+    public record VetWithSpecialties(@PK Integer id, List<SpecialtyOfVet> specialties) implements Projection<Integer> {}
+
+    @ProjectionOf(Vet.class)
+    public record VetJoinedWithSpecialties(@PK Integer id, @Joined List<SpecialtyOfVet> specialties)
+            implements Projection<Integer> {}
+
+    @Test
+    void joinTableConnectsAManyToManyRelationship() {
+        var vets = capture(() -> orm.projection(VetWithSpecialties.class).findAll());
+        assertEquals(2, statements.size(), statements::toString);
+        assertEquals(orm.entity(Vet.class).count(), vets.size());
+        assertEquals(List.of("surgery", "dentistry"), vets.stream().filter(vet -> vet.id() == 3).findFirst().orElseThrow()
+                .specialties().stream().map(link -> link.specialty().name()).toList());
+        assertTrue(vets.stream().anyMatch(vet -> vet.specialties().isEmpty()));
+        var joined = capture(() -> orm.projection(VetJoinedWithSpecialties.class).findAll());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(vets, joined.stream().map(vet -> new VetWithSpecialties(vet.id(), vet.specialties())).toList());
     }
 
     @Test

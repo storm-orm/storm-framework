@@ -171,7 +171,7 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/json-columns">
     <div class="tt">JSON columns in relational entities<span class="arrow">→</span></div>
-    <div class="td">Mark a field @Json and maps, lists and structured objects are written as JSON and read back typed. JSON aggregation loads a one-to-many in a single query.</div>
+    <div class="td">Mark a field @Json and maps, lists and structured objects are written as JSON and read back typed. Children with a table of their own are read as a projection with a list.</div>
     <div class="tm"><span>The Storm way</span><span>4 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/auditing">

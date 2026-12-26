@@ -284,7 +284,7 @@ val perCity = users.select(UsersPerCity::class) { "${User_.city}, COUNT(*)" }
 ```
 
 - `orderBy`, `orderByDescending` and `orderFirst` each append a sort key, so they apply in the order they are called. `orderFirst` takes any predicate `where` takes; keyset `scroll` follows it (see /storm-query-kotlin under **Search**).
-- A parent with its children in one row, an owner with their pets, is JSON aggregation (/storm-json-kotlin), not a read of the parents and a `groupBy` over a read of the children.
+- A parent with its children, an owner with their pets, is a projection with `@ProjectionOf` and a `List` (/storm-query-kotlin), not JSON aggregation, and not a read of the parents and a `groupBy` over a read of the children.
 - A count or another aggregate per group is `groupBy` with a plain result data class (/storm-query-kotlin under **Aggregation**).
 - Leave it in code only for a good reason, and state it in a comment: an order or grouping no column, `SqlFunction` or template can express, a result already in memory for another reason, or a shape one statement cannot give without a worse plan.
 

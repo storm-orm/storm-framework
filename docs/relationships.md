@@ -329,6 +329,50 @@ List<Role> roles = orm.entity(Role.class)
 </TabItem>
 </Tabs>
 
+To read users together with their roles, use a [projection with a list](projections.md#projection-with-lists). The list holds the rows of the join table, each with its role. A user without roles is part of the result:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(User::class)
+data class UserView(
+    @PK val id: Int,
+    val name: String,
+    val userRoles: List<UserRoleView>
+) : Projection<Int> {
+    val roles: List<Role> get() = userRoles.map { it.role }
+}
+
+@ProjectionOf(UserRole::class)
+data class UserRoleView(@FK val role: Role) : Data
+
+val users: List<UserView> = orm.projection(UserView::class).findAll()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(User.class)
+record UserView(@PK Integer id,
+                String name,
+                List<UserRoleView> userRoles
+) implements Projection<Integer> {
+    List<Role> roles() {
+        return userRoles.stream().map(UserRoleView::role).toList();
+    }
+}
+
+@ProjectionOf(UserRole.class)
+record UserRoleView(@FK Role role) implements Data {}
+
+List<UserView> users = orm.projection(UserView.class).findAll();
+```
+
+</TabItem>
+</Tabs>
+
 ---
 
 ## Composite Foreign Keys
