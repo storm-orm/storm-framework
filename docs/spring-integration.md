@@ -210,7 +210,7 @@ class CityController(
 }
 ```
 
-The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping.
+The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping. For an API that others depend on, see [Returning a Projection from a Controller](projections.md#returning-a-projection-from-a-controller).
 
 ### Using @Transactional
 
@@ -331,7 +331,7 @@ public class CityController {
 }
 ```
 
-The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping.
+The [projection](projections.md) declares the shape of the response, so the controller needs no DTO mapping. For an API that others depend on, see [Returning a Projection from a Controller](projections.md#returning-a-projection-from-a-controller).
 
 ### Using @Transactional
 

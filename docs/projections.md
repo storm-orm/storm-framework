@@ -127,6 +127,7 @@ Start with the entity where its own shape fits the read. Storm checks it against
 | Fewer columns, because the width of the entity shows in the [slow statement log](sql-logging.md#the-slow-statement-log) or the [performance log](sql-logging.md#the-performance-log) | A [projection of the entity](#projection-of-an-entity) |
 | The rows of a database view | A [projection of the view](#projection-of-a-database-view) |
 | SQL of your own that several places read | A projection with [`@ProjectionQuery`](#projection-with-custom-sql) |
+| A response that keeps its shape while your model changes | A plain class, [filled from the view](#returning-a-projection-from-a-controller) |
 | A count, a sum or another result of one query | A plain data class or record, with [a select clause](queries.md#aggregation) or a [SQL template](sql-templates.md) |
 | A SQL template in which Storm writes the columns and joins of your type | A type that implements [`Data`](sql-templates.md#data-interface) |
 | The children you query, grouped by their parent | [`resultGroupedBy`](queries.md#grouped-results) on the query for the children |
@@ -567,13 +568,73 @@ record OwnerWithPetCount(@PK Integer id,
 
 The list holds the rows of the join table, each with the other side. See [Many-to-Many](relationships.md#many-to-many) for the users with their roles.
 
+### Two Foreign Keys to the Parent
+
+A list follows one foreign key. A `Transfer(pet: Pet, from: Owner, to: Owner)` that records a pet changing owners has two to `Owner`, so `List<Transfer>` does not say which one it follows, and is refused. Declare a projection of a query for each key you need. The query selects only that key, and the list follows it:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionQuery("SELECT id, pet_id, to_id FROM transfer")
+data class ReceivedPet(
+    @PK val id: Int,
+    @FK val pet: Pet,
+    @FK val to: Ref<Owner>
+) : Projection<Int>
+
+@ProjectionQuery("SELECT id, pet_id, from_id FROM transfer")
+data class GivenPet(
+    @PK val id: Int,
+    @FK val pet: Pet,
+    @FK val from: Ref<Owner>
+) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+data class OwnerWithTransfers(
+    val id: Int,
+    val lastName: String,
+    val received: List<ReceivedPet>,
+    val given: List<GivenPet>
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionQuery("SELECT id, pet_id, to_id FROM transfer")
+record ReceivedPet(@PK Integer id,
+                   @FK Pet pet,
+                   @FK Ref<Owner> to
+) implements Projection<Integer> {}
+
+@ProjectionQuery("SELECT id, pet_id, from_id FROM transfer")
+record GivenPet(@PK Integer id,
+                @FK Pet pet,
+                @FK Ref<Owner> from
+) implements Projection<Integer> {}
+
+@ProjectionOf(Owner.class)
+record OwnerWithTransfers(Integer id,
+                          String lastName,
+                          List<ReceivedPet> received,
+                          List<GivenPet> given
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+Where one key is enough and the owners without a transfer do not matter, no class is needed: query the transfers and [group them](queries.md#grouped-results) by `Transfer_.to`.
+
 ### How Lists Are Read
 
 **Statements.** The parents are read by one statement, and each list by one more, for all parents at once. The owners with pets and visits take three statements, however many rows there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents.
 
 **Snapshot.** Several statements at `READ COMMITTED` each see the data as it is when they run, so a pet that is added in between can show up under an owner that was read before it. Read in a `REPEATABLE_READ` transaction where all lists have to come from one snapshot.
 
-**Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, or with more than one, the list is refused with a message that names the candidates.
+**Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, the list is refused. With [more than one](#two-foreign-keys-to-the-parent), it is refused with a message that names them.
 
 #### Joined Lists
 
@@ -1149,6 +1210,60 @@ OwnerView owner = pet.owner().fetch();
 </Tabs>
 
 See [Refs](refs.md) for the full lifecycle, including detached refs and fetch semantics.
+
+## Returning a Projection from a Controller
+
+A controller can return a projection as it is. It is a plain data class or record, its lists are read when the query returns, and nothing is loaded while the JSON is written. Who reads the response decides whether you return the view or map it:
+
+| Who reads the response | Return |
+|---|---|
+| Your own frontend, released together with the server | The view. A second class with the same fields only adds code that copies them |
+| Other teams, customers, or older versions of an app | A class of its own. It keeps its shape while your entities and views change |
+
+One function fills that class from the view:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class OwnerResponse(
+    val id: Int,
+    val name: String,
+    val pets: List<String>
+)
+
+fun OwnerView.toResponse() = OwnerResponse(
+    id = id,
+    name = "$firstName $lastName",
+    pets = pets.map { it.name }
+)
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record OwnerResponse(Integer id,
+                     String name,
+                     List<String> pets
+) {
+    static OwnerResponse of(OwnerView owner) {
+        return new OwnerResponse(
+                owner.id(),
+                owner.firstName() + " " + owner.lastName(),
+                owner.pets().stream().map(PetView::name).toList());
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+The function can rename a field, join two of them or leave a level out, and the compiler checks it. A view cannot: apart from its lists, its fields have the names of the entity.
+
+**Let a response hold views instead of entities.** A field that you add to an entity shows up in every response that holds the entity, also where the entity is an element of a list or a field such as `val city: City`. A view shows the fields it declares and no others.
+
+**A `Ref` needs Storm's JSON module.** Register it as described in [Serialization](serialization.md). A projection without a `Ref` needs no module.
 
 ## Rules
 
