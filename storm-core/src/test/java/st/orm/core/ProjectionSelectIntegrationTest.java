@@ -187,6 +187,9 @@ public class ProjectionSelectIntegrationTest {
     /** No table, and not a projection of one. */
     public record PetHolder(Pet pet) implements Data {}
 
+    /** No table either, and it holds a projection where {@link PetHolder} holds an entity. */
+    public record OwnerHolder(OwnerName owner, long pets) implements Data {}
+
     @BeforeEach
     void setUp() {
         orm = ORMTemplate.of(dataSource);
@@ -516,6 +519,16 @@ public class ProjectionSelectIntegrationTest {
                 + "of the query is filled by position from a select list of its own: select(PetHolder, template) or "
                 + "selectFrom(Pet, PetHolder, template).");
         assertEquals(13, orm.selectFrom(Pet.class, PetHolder.class, raw("\0", Pet.class)).getResultList().size());
+    }
+
+    @Test
+    void aDataTypeHoldsAProjectionNextToAnAggregate() {
+        var holders = orm.entity(Pet.class)
+                .select(OwnerHolder.class, raw("\0, COUNT(*)", OwnerName.class))
+                .groupBy(Pet_.owner)
+                .getResultList();
+        assertEquals(10, holders.size());
+        assertEquals(12, holders.stream().mapToLong(OwnerHolder::pets).sum());
     }
 
     @Test

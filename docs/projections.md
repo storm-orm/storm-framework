@@ -1158,7 +1158,7 @@ See [Refs](refs.md) for the full lifecycle, including detached refs and fetch se
 For a projection with `@ProjectionOf`:
 
 - Every component, a list apart, has the name of a component of the source, and reads its column. To read a column that no entity maps, name the table with [`@DbTable`](#mapping-to-custom-tables) instead.
-- The primary key keeps the type it has on the source. A projection may leave it out, unless it has a list.
+- The primary key keeps the type it has on the source. A projection may leave it out, unless it has a list or a foreign key refers to it.
 - An `@FK` component has the name of a foreign key of the source. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the source is.
 - An inline record has the type it has on the source.
 - A component may select a conversion of its own with `@Convert` or `@Json`.

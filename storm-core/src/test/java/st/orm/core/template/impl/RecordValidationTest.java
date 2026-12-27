@@ -322,6 +322,10 @@ class RecordValidationTest {
             ReferencedEntity entity
     ) implements Data {}
 
+    public record DataWrappingProjection(
+            SimpleProjection projection
+    ) implements Data {}
+
     // Non-Data type
 
     public record NotData(Integer id) {}
@@ -474,7 +478,13 @@ class RecordValidationTest {
 
     @Test
     void testProjectionInsideProjectionFails() {
-        assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ProjectionInsideProjection.class));
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ProjectionInsideProjection.class));
+        assertEquals("Projections inside projections must be marked as @FK or @Inline: ProjectionInsideProjection.nested.", exception.getMessage());
+    }
+
+    @Test
+    void testDataWrappingProjection() {
+        assertDoesNotThrow(() -> RecordValidation.validateDataType(DataWrappingProjection.class));
     }
 
     @Test

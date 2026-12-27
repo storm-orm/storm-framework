@@ -199,7 +199,7 @@ final class ProjectionSources {
     }
 
     /**
-     * Reports what is wrong with a record that names its source, or that refers to a projection with lists. A
+     * Reports what is wrong with a record that names its source, or that refers to a type it cannot refer to. A
      * record that is not {@code Data} is filled by its caller, as the caller sees fit.
      *
      * @param type the record.
@@ -220,6 +220,11 @@ final class ProjectionSources {
             if (target != null && component.isPartOfRow() && hasLists(target)) {
                 error(component, "%1$s refers to %2$s, which has a list. A projection with lists is read by itself or as the element of a list. Refer to it as Ref<%2$s>, or to a type without lists."
                         .formatted(component, target.getSimpleName()));
+            }
+            var referred = component.has(FK) ? target(component) : null;
+            if (referred != null && lacksPrimaryKey(referred)) {
+                error(component, "%1$s is a foreign key to %2$s, which has no primary key. Declare the key of %2$s with @PK."
+                        .formatted(component, referred.getSimpleName()));
             }
         }
         var source = source(type);
@@ -555,6 +560,14 @@ final class ProjectionSources {
 
     private static Optional<Component> primaryKey(TypeElement type) {
         return components(type).stream().filter(component -> component.has(PK)).findFirst();
+    }
+
+    /**
+     * Returns whether a type has rows that no foreign key can refer to. A sealed type has the primary key of its
+     * subtypes, and that key is checked with the hierarchy.
+     */
+    private static boolean lacksPrimaryKey(TypeElement type) {
+        return implementsInterface(type, DATA) && isReadable(type) && !isPartOfHierarchy(type) && primaryKey(type).isEmpty();
     }
 
     /**

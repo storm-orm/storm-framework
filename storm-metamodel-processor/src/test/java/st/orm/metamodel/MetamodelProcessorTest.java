@@ -1388,6 +1388,34 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    void foreignKeyToATypeWithoutAPrimaryKeyIsRejected() throws Exception {
+        assertClinicError("""
+                @ProjectionOf(Owner.class) record OwnerName(String name) implements Data {}
+                @ProjectionOf(Pet.class) record Inlined(@PK Integer id, @Nullable @FK OwnerName owner) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record Referred(@Nullable @FK Ref<OwnerName> owner) implements Data {}
+                record Reading(double temperature) implements Data {}
+                record Alarm(@PK Integer id, @FK Reading reading) implements Entity<Integer> {}
+                """,
+                "Inlined.owner is a foreign key to OwnerName, which has no primary key. Declare the key of OwnerName with @PK.",
+                "Referred.owner is a foreign key to OwnerName, which has no primary key. Declare the key of OwnerName with @PK.",
+                "Alarm.reading is a foreign key to Reading, which has no primary key. Declare the key of Reading with @PK.");
+    }
+
+    /** A sealed type has the primary key of its subtypes, and a type that is not Data is refused for that. */
+    @Test
+    void foreignKeyToATypeWhosePrimaryKeyIsNotItsOwnIsLeftToTheRuntime() throws Exception {
+        String errors = compile("Clinic.java", CLINIC + """
+                sealed interface Animal extends Entity<Integer> permits Cat {}
+                record Cat(@PK Integer id) implements Animal {}
+                sealed interface Commentable extends Data permits Post {}
+                record Post(@PK Integer id) implements Commentable, Entity<Integer> {}
+                record Comment(@PK Integer id, @FK Ref<Animal> animal, @FK Ref<Commentable> target, @FK Ref<Cat> cat)
+                        implements Entity<Integer> {}
+                """).errors();
+        assertFalse(errors.contains("has no primary key"), errors);
+    }
+
+    @Test
     void foreignKeyThatIsNullableOnTheSourceIsNullableOnTheProjection() throws Exception {
         assertClinicError("""
                 @org.jspecify.annotations.NullUnmarked

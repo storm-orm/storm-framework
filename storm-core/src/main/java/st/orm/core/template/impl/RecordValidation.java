@@ -196,9 +196,6 @@ final class RecordValidation {
                 || type == Ref.class;
     }
 
-    /** A type that is validated, and whether the reference to it requires a primary key. */
-    private record Visited(Class<?> type, boolean requirePrimaryKey) {}
-
     /**
      * Validates the provided record type for ORM mapping, together with the types it refers to and holds lists of.
      *
@@ -207,8 +204,8 @@ final class RecordValidation {
      * @param visited the types that are validated already, or are being validated, as references can lead back to them.
      * @return an empty string if the record type is valid, otherwise an error message.
      */
-    private static String validate(Class<? extends Data> dataType, boolean requirePrimaryKey, Set<Visited> visited) {
-        if (!visited.add(new Visited(dataType, requirePrimaryKey))) {
+    private static String validate(Class<? extends Data> dataType, boolean requirePrimaryKey, Set<Class<?>> visited) {
+        if (!visited.add(dataType)) {
             return "";
         }
         boolean pkFound = false;
@@ -277,21 +274,25 @@ final class RecordValidation {
                 if (inline != null) {
                     return "Foreign key must not be inlined: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                 }
-                Class<? extends Data> fkType;
-                if (Data.class.isAssignableFrom(field.type())) {
-                    fkType = (Class<? extends Data>) field.type();
-                } else if (Ref.class.isAssignableFrom(field.type())) {
-                    try {
-                        fkType = getRefDataType(field);
-                        getRefPkType(field);    // Validate Ref's PK type.
-                    } catch (SqlTemplateException e) {
-                        return e.getMessage();
-                    }
-                } else {
+                boolean ref = Ref.class.isAssignableFrom(field.type());
+                if (!ref && !Data.class.isAssignableFrom(field.type())) {
                     return "Foreign key must either be a Data type or a Ref: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                 }
+                Class<? extends Data> fkType;
+                try {
+                    fkType = ref ? getRefDataType(field) : (Class<? extends Data>) field.type();
+                    if (isRecord(fkType) && findPkField(fkType).isEmpty()) {
+                        return "%1$s.%2$s is a foreign key to %3$s, which has no primary key. Declare the key of %3$s with @PK."
+                                .formatted(dataType.getSimpleName(), field.name(), fkType.getSimpleName());
+                    }
+                    if (ref) {
+                        getRefPkType(field);    // Validate Ref's PK type.
+                    }
+                } catch (SqlTemplateException e) {
+                    return e.getMessage();
+                }
                 var joinedParent = RecordReflection.findJoinedSealedParent(fkType);
-                if (joinedParent.isPresent() && !Ref.class.isAssignableFrom(field.type())) {
+                if (joinedParent.isPresent() && !ref) {
                     // A subtype of a joined hierarchy is read only through its sealed type, which joins the base table
                     // its common columns live in; a join to the subtype alone reaches its extension table only.
                     return "Foreign key %1$s.%2$s refers to %3$s, a subtype of the joined inheritance hierarchy %4$s, whose rows span the hierarchy's tables and are read only through %4$s. Refer to %4$s with @FK Ref<%4$s> and dispatch on %3$s."
@@ -305,9 +306,9 @@ final class RecordValidation {
                         return fkMessage;
                     }
                 } else {
-                    String message = validate(fkType, true, visited);
+                    String message = validate(fkType, false, visited);
                     if (!message.isEmpty()) {
-                        return message + " Should %s.%s be marked as @FK?".formatted(field.type().getSimpleName(), field.name());
+                        return message;
                     }
                 }
             }
@@ -327,7 +328,8 @@ final class RecordValidation {
             }
             if (isRecord(field.type())) {
                 if (!field.isAnnotationPresent(FK.class)) {
-                    // Data classes are allowed to wrap entities and projections (without @FK), but Entities and Projections must refer to them as @FK or @Inline.
+                    // A type that is Data alone can hold entities and projections side by side, which a query fills by
+                    // position. An entity or a projection maps a table, where rows of another table are a foreign key.
                     if (Entity.class.isAssignableFrom(dataType)) {
                         if (Entity.class.isAssignableFrom(field.type())) {
                             return "Entities inside entities must be marked as @FK or @Inline: %s.%s.".formatted(dataType.getSimpleName(), field.name());
@@ -338,16 +340,8 @@ final class RecordValidation {
                         if (findPkField(field.type()).isPresent()) {
                             return "Inlined field must not have a primary key: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                         }
-                    } else if (Projection.class.isAssignableFrom(field.type())) {
-                        if (Entity.class.isAssignableFrom(field.type())) {
-                            return "Entities inside projections must be marked as @FK or @Inline: %s.%s.".formatted(dataType.getSimpleName(), field.name());
-                        }
-                        if (Projection.class.isAssignableFrom(field.type())) {
-                            return "Projections inside projections must be marked as @FK or @Inline: %s.%s.".formatted(dataType.getSimpleName(), field.name());
-                        }
-                        if (findPkField(field.type()).isPresent()) {
-                            return "Inlined field must not have a primary key: %s.%s.".formatted(dataType.getSimpleName(), field.name());
-                        }
+                    } else if (Projection.class.isAssignableFrom(dataType) && Projection.class.isAssignableFrom(field.type())) {
+                        return "Projections inside projections must be marked as @FK or @Inline: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                     }
                 }
             }

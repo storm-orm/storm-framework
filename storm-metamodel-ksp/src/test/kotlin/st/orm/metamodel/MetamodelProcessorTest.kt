@@ -1259,6 +1259,38 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a foreign key to a type without a primary key is rejected`() {
+        assertClinicError(
+            """
+            @ProjectionOf(Owner::class) data class OwnerName(val name: String) : Data
+            @ProjectionOf(Pet::class) data class Inlined(@PK val id: Int, @FK val owner: OwnerName?) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Referred(@FK val owner: Ref<OwnerName>?) : Data
+            data class Reading(val temperature: Double) : Data
+            data class Alarm(@PK val id: Int, @FK val reading: Reading) : Entity<Int>
+            """.trimIndent(),
+            "Inlined.owner is a foreign key to OwnerName, which has no primary key. Declare the key of OwnerName with @PK.",
+            "Referred.owner is a foreign key to OwnerName, which has no primary key. Declare the key of OwnerName with @PK.",
+            "Alarm.reading is a foreign key to Reading, which has no primary key. Declare the key of Reading with @PK.",
+        )
+    }
+
+    /** A sealed type has the primary key of its subtypes. */
+    @Test
+    fun `a foreign key to a sealed type is accepted`() {
+        val compilation = compile(
+            clinic + """
+
+            sealed interface Animal : Entity<Int>
+            data class Cat(@PK val id: Int) : Animal
+            sealed interface Commentable : Data
+            data class Post(@PK val id: Int) : Commentable, Entity<Int>
+            data class Comment(@PK val id: Int, @FK val animal: Ref<Animal>, @FK val target: Ref<Commentable>, @FK val cat: Ref<Cat>) : Entity<Int>
+            """.trimIndent(),
+        )
+        assertTrue("val animal" in compilation.generatedSource("Comment_.kt"))
+    }
+
+    @Test
     fun `a foreign key that is nullable on the source is nullable on the projection`() {
         assertClinicError(
             """

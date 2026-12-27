@@ -91,6 +91,15 @@ public class ProjectionMappingIntegrationTest {
         assertEquals(List.of(), statements);
     }
 
+    /** Asserts the whole message that a type is refused with. */
+    private void assertMessage(Class<? extends Data> type, String expected) {
+        Throwable cause = assertThrows(RuntimeException.class, () -> orm.selectFrom(type).getResultList());
+        while (cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        assertEquals(expected, cause.getMessage());
+    }
+
     @ProjectionOf(Owner.class)
     private record NoProjection(Integer id) {}
 
@@ -277,6 +286,34 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(OtherTargetRef.class, "OtherTargetRef.owner refers to City");
         assertRefused(UnmarkedForeignKey.class, "Pet.owner is a foreign key, so UnmarkedForeignKey.owner must be marked as @FK.");
         assertRefused(ScalarForeignKey.class, "Foreign key must either be a Data type or a Ref: ScalarForeignKey.owner.");
+    }
+
+    /** A projection that leaves out its primary key, which nothing in a list of it needs. */
+    @ProjectionOf(Pet.class)
+    private record PetWithoutKey(String name) implements Data {}
+
+    @ProjectionOf(Visit.class)
+    private record InlineWithoutKey(@PK Integer id, @FK PetWithoutKey pet) implements Projection<Integer> {}
+
+    @ProjectionOf(Visit.class)
+    private record RefWithoutKey(@PK Integer id, @FK Ref<PetWithoutKey> pet) implements Projection<Integer> {}
+
+    /** An invalid projection two foreign keys away. */
+    @ProjectionOf(Visit.class)
+    private record InlineOfInvalid(@PK Integer id, @FK OtherTarget pet) implements Projection<Integer> {}
+
+    private record ReferenceToInvalid(@PK Integer id, @FK Ref<InlineOfInvalid> visit) implements Entity<Integer> {}
+
+    @Test
+    void foreignKeyToATypeWithoutAPrimaryKeyIsRefused() {
+        assertMessage(InlineWithoutKey.class, "InlineWithoutKey.pet is a foreign key to PetWithoutKey, which has no primary key. Declare the key of PetWithoutKey with @PK.");
+        assertMessage(RefWithoutKey.class, "RefWithoutKey.pet is a foreign key to PetWithoutKey, which has no primary key. Declare the key of PetWithoutKey with @PK.");
+    }
+
+    /** The message names the component that is wrong, and not the foreign keys that lead to it. */
+    @Test
+    void problemOfAReferredTypeIsReportedAsItsOwn() {
+        assertMessage(ReferenceToInvalid.class, "OtherTarget.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).");
     }
 
     @ProjectionOf(Owner.class)

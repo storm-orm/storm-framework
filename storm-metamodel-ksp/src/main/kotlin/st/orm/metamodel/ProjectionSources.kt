@@ -83,7 +83,7 @@ internal class ProjectionSources(
     }
 
     /**
-     * Reports what is wrong with a class that names its source, or that refers to a projection with lists. A class
+     * Reports what is wrong with a class that names its source, or that refers to a type it cannot refer to. A class
      * that is not `Data` is filled by its caller, as the caller sees fit.
      */
     fun check(type: KSClassDeclaration) {
@@ -102,6 +102,14 @@ internal class ProjectionSources(
                 logger.error(
                     "${property.path()} refers to $name, which has a list. A projection with lists is read by itself or as the element of a list. " +
                         "Refer to it as Ref<$name>, or to a type without lists.",
+                    property,
+                )
+            }
+            val referred = if (property.has(FK)) target(property) else null
+            if (referred != null && lacksPrimaryKey(referred)) {
+                val name = referred.name()
+                logger.error(
+                    "${property.path()} is a foreign key to $name, which has no primary key. Declare the key of $name with @PK.",
                     property,
                 )
             }
@@ -412,6 +420,15 @@ internal class ProjectionSources(
     private fun property(type: KSClassDeclaration, name: String): KSPropertyDeclaration? = properties(type).firstOrNull { it.name() == name }
 
     private fun primaryKey(type: KSClassDeclaration): KSPropertyDeclaration? = properties(type).firstOrNull { it.has(PK) }
+
+    /**
+     * Returns whether a class has rows that no foreign key can refer to. A sealed type has the primary key of its
+     * subtypes, and that key is checked with the hierarchy.
+     */
+    private fun lacksPrimaryKey(type: KSClassDeclaration): Boolean = type.implements(DATA) &&
+        isReadable(type) &&
+        !isPartOfHierarchy(type) &&
+        primaryKey(type) == null
 
     /** Returns whether two types are different classes at run time, and `false` where that is not certain. */
     private fun isOtherType(type: KSType, other: KSType): Boolean {
