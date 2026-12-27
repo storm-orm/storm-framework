@@ -18,7 +18,7 @@ const DESC =
 const POSTS = [
   {
     slug: 'the-java-release',
-    date: 'January 1, 2027',
+    date: 'December 27, 2026',
     tag: 'Release',
     title: 'ST/ORM 1.17: the Java release',
     blurb:

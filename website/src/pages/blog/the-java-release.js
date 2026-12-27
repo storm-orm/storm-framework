@@ -8,7 +8,7 @@ const DESC =
   'withdrew it. Since then the Java API needed JDK 21 exactly and a preview ' +
   'flag. With 1.17 that is over: Java is supported in full, on JDK 21 and later.';
 const SLUG = 'the-java-release';
-const DATE = '2027-01-01';
+const DATE = '2026-12-27';
 
 const CODE_ORM = highlightJava([
   'var user = users.getById(1);',
@@ -107,7 +107,7 @@ const BODY = `
 <div class="art">
   <div class="crumbs"><a href="/blog/">Blog</a><span class="sep">/</span>The Java release</div>
   <h1>The <span class="grad">Java</span> release</h1>
-  <div class="meta"><span>January 1, 2027</span><span>Release</span><span>7 min read</span></div>
+  <div class="meta"><span>December 27, 2026</span><span>Release</span><span>7 min read</span></div>
 
   <p>ST/ORM started with a Java feature. When string templates arrived as a preview in JDK 21, we saw how SQL could be written in Java: as real SQL with typed values in it, where the library decides what happens with each value. We built our template engine on that idea.</p>
   <p>Then Java withdrew string templates to redesign them. Our Java API stayed on the preview, and that had consequences for every Java project that used ST/ORM.</p>
