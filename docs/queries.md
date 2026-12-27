@@ -1757,7 +1757,7 @@ boolean claimed = orders.update()
 
 At `REPEATABLE_READ` or higher, some databases refuse the waiting transaction with a serialization failure instead; see [Deadlocks and Serialization Failures](error-handling.md#deadlocks-and-serialization-failures).
 
-State the column that decides who gets the row in a condition of its own, or join it with `and`. Where `or` combines it with a column of another table, the databases that match the rows in a subquery test it on the rows as they were when the statement started.
+State the column that decides who gets the row in a condition of its own, or join it with `and`, and name it through the metamodel. Where `or` combines it with a column of another table, the databases that match the rows in a subquery test it on the rows as they were when the statement started. The same holds for a column that a SQL template names by hand in a statement that also reaches another table, since the name may be a column of that table.
 
 ---
 

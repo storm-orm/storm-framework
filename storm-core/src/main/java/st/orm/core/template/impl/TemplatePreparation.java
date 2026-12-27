@@ -1930,7 +1930,8 @@ class TemplatePreparation {
     /**
      * Registers the table of a statement that names the table it writes through a {@link WrittenTable}: its alias,
      * which the element carries from here on, and its foreign keys, which are columns of the table. The statement
-     * joins no other table.
+     * joins no other table; a table an expression names itself, such as the one a subquery written by hand reads,
+     * is registered under its alias.
      *
      * @param mutableElements the mutable element list.
      * @param aliasMapper     alias mapper used for alias generation.
@@ -1950,6 +1951,7 @@ class TemplatePreparation {
                 it.set(new WrittenTable(table, alias));
                 applySubtypeDiscriminator(table, mutableElements);
                 mapForeignKeys(tableMapper, alias, table, table, "");
+                addTableAliases(mutableElements, aliasMapper);
                 return true;
             }
         }
