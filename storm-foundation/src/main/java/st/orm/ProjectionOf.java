@@ -53,7 +53,8 @@ import java.lang.annotation.Target;
  *
  * <p>A {@code List} of projections or entities holds the rows that refer to the projection's row. The foreign key that
  * connects them is the one the entity declares, or the source of the projection. Where that type refers to the parent by
- * more than one foreign key, the list holds a projection that declares the one to follow:</p>
+ * more than one foreign key, the elements are a projection that declares the one to follow as a {@link Ref} to the
+ * projection that holds the list:</p>
  *
  * <p>Java:
  * <pre>{@code

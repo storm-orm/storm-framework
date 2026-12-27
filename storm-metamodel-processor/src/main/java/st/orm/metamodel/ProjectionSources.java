@@ -440,40 +440,41 @@ final class ProjectionSources {
             error(list, "%s cannot be read: %s has no primary key, which orders the elements of a list.".formatted(list,
                     elementSource.getSimpleName()));
         }
-        var foreignKeys = foreignKeys(elementSource, source);
+        var foreignKeys = foreignKeys(elementSource, target -> sourceOf(target).equals(source));
         var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
         if (foreignKeys.isEmpty()) {
             error(list, "%s cannot be read: %s declares no foreign key to %s.".formatted(list,
                     elementSource.getSimpleName(), source.getSimpleName()));
         } else if (certain.size() > 1) {
-            // The list follows the one that the element holds.
-            var held = foreignKeys(element, source);
-            if (held.isEmpty() || held.stream().filter(ForeignKey::certain).count() > 1) {
-                error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Let the list hold a projection of %2$s that declares only the one to follow."
+            // The list follows the one by which the element refers back to the projection.
+            var back = foreignKeys(element, list.type()::equals);
+            if (back.isEmpty() || back.stream().filter(ForeignKey::certain).count() > 1) {
+                error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Let the list hold a projection of %2$s that declares only the one to follow as Ref<%5$s>."
                         .formatted(list, elementSource.getSimpleName(), source.getSimpleName(), certain.stream()
-                                .map(key -> "%s.%s".formatted(elementSource.getSimpleName(), key.path())).collect(joining(", "))));
+                                .map(key -> "%s.%s".formatted(elementSource.getSimpleName(), key.path())).collect(joining(", ")),
+                                list.type().getSimpleName()));
             }
         }
     }
 
-    /** Returns the foreign keys of a type that refer to a source or to a projection of it. */
-    private List<ForeignKey> foreignKeys(TypeElement type, TypeElement source) {
+    /** Returns the foreign keys of a type whose target is accepted, and the ones whose target is not known. */
+    private List<ForeignKey> foreignKeys(TypeElement type, Predicate<TypeElement> accepted) {
         var foreignKeys = new ArrayList<ForeignKey>();
-        collectForeignKeys(type, source, "", true, new HashSet<>(), foreignKeys);
+        collectForeignKeys(type, accepted, "", true, new HashSet<>(), foreignKeys);
         return foreignKeys;
     }
 
     /**
-     * Collects the foreign keys of a type that refer to a source or to a projection of it.
+     * Collects the foreign keys of a type whose target is accepted.
      *
      * @param type the type, or a record that is part of it.
-     * @param source the source they refer to.
+     * @param accepted accepts the type that a foreign key refers to.
      * @param prefix the path of the record, empty for the type itself.
      * @param certain whether the record is part of the row for certain.
      * @param path the types from the first one to the record, since a cycle of records is reported by a check of its own.
      * @param foreignKeys the foreign keys found so far.
      */
-    private void collectForeignKeys(TypeElement type, TypeElement source, String prefix, boolean certain,
+    private void collectForeignKeys(TypeElement type, Predicate<TypeElement> accepted, String prefix, boolean certain,
                                     Set<TypeElement> path, List<ForeignKey> foreignKeys) {
         if (!path.add(type)) {
             return;
@@ -482,12 +483,12 @@ final class ProjectionSources {
             var target = target(component);
             var name = prefix + component.name();
             if (component.has(FK)) {
-                if (target == null || sourceOf(target).equals(source)) {
+                if (target == null || accepted.test(target)) {
                     foreignKeys.add(new ForeignKey(name, certain && target != null));
                 }
             } else if (target != null && isRecord(target) && !component.isColumn()) {
                 if (isReadable(target)) {
-                    collectForeignKeys(target, source, name + ".", certain && component.has(INLINE), path, foreignKeys);
+                    collectForeignKeys(target, accepted, name + ".", certain && component.has(INLINE), path, foreignKeys);
                 } else {
                     foreignKeys.add(new ForeignKey(name, false));
                 }

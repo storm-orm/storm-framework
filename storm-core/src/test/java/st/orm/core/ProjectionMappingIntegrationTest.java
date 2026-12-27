@@ -366,8 +366,16 @@ public class ProjectionMappingIntegrationTest {
     @ProjectionOf(Pet.class)
     private record AmbiguousEntity(Integer id, List<PetPair> pairs) implements Projection<Integer> {}
 
+    /** Shows one of the two pets, which does not say that a list follows it. */
     @ProjectionOf(PetPair.class)
-    private record BothPets(Integer id, Ref<Pet> first, Ref<Pet> second) implements Projection<Integer> {}
+    private record OtherPet(Integer id, Pet first) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record AmbiguousOther(Integer id, List<OtherPet> pairs) implements Projection<Integer> {}
+
+    /** Refers back by both keys. */
+    @ProjectionOf(PetPair.class)
+    private record BothPets(Integer id, Ref<AmbiguousPair> first, Ref<AmbiguousPair> second) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
     private record AmbiguousPair(Integer id, List<BothPets> pairs) implements Projection<Integer> {}
@@ -383,12 +391,14 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(ColumnList.class, "ColumnList.pets is a list of PetName", "Remove @DbColumn");
         assertRefused(WithoutKey.class, "WithoutKey declares the list WithoutKey.pets, so it must map its primary key");
         assertRefused(Unconnected.class, "Unconnected.pets cannot be read: Pet declares no foreign key to City.");
-        assertRefused(Ambiguous.class, "Ambiguous.visits is ambiguous", "PetPair.first, PetPair.second.",
-                "Let the list hold a projection of PetPair that declares only the one to follow.");
-        assertRefused(AmbiguousEntity.class, "AmbiguousEntity.pairs is ambiguous", "PetPair.first, PetPair.second.",
-                "Let the list hold a projection of PetPair that declares only the one to follow.");
-        assertRefused(AmbiguousPair.class, "AmbiguousPair.pairs is ambiguous", "PetPair.first, PetPair.second.",
-                "Let the list hold a projection of PetPair that declares only the one to follow.");
+        assertRefused(Ambiguous.class, "Ambiguous.visits is ambiguous", "PetPair.first, PetPair.second. Let the list hold a projection "
+                + "of PetPair that declares only the one to follow as Ref<Ambiguous>.");
+        assertRefused(AmbiguousEntity.class, "AmbiguousEntity.pairs is ambiguous", "PetPair.first, PetPair.second. Let the list hold a projection "
+                + "of PetPair that declares only the one to follow as Ref<AmbiguousEntity>.");
+        assertRefused(AmbiguousOther.class, "AmbiguousOther.pairs is ambiguous", "PetPair.first, PetPair.second. Let the list hold a projection "
+                + "of PetPair that declares only the one to follow as Ref<AmbiguousOther>.");
+        assertRefused(AmbiguousPair.class, "AmbiguousPair.pairs is ambiguous", "PetPair.first, PetPair.second. Let the list hold a projection "
+                + "of PetPair that declares only the one to follow as Ref<AmbiguousPair>.");
         assertRefused(InvalidElement.class, "OtherTarget.owner refers to City");
     }
 

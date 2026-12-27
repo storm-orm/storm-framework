@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 import st.orm.Convert;
 import st.orm.Data;
@@ -200,40 +201,43 @@ public final class ProjectionLists {
     /**
      * Returns the foreign keys that a list can follow, by their paths from the source of its elements. The list follows
      * the only foreign key that refers to the source of the projection, which the element may leave out. Where there are
-     * more, it follows the one that the element holds, and is ambiguous when the element holds none or several.
+     * more, it follows the one by which the element refers back to the projection itself. A key that refers to the parent
+     * as anything else is shown and does not decide, so without one key that refers back the list is ambiguous.
      *
      * @param elementType the type of the elements.
-     * @param target the source of the projection that declares the list.
+     * @param declaringType the projection that declares the list.
      * @return the paths, one for a list that can be read.
      */
-    static List<String> foreignKeys(Class<?> elementType, Class<?> target) throws SqlTemplateException {
-        var foreignKeys = new ArrayList<String>();
-        collectForeignKeys(ProjectionSource.sourceOf(elementType), target, "", foreignKeys);
+    static List<String> foreignKeys(Class<?> elementType, Class<?> declaringType) throws SqlTemplateException {
+        var parent = ProjectionSource.sourceOf(declaringType);
+        var foreignKeys = foreignKeys(ProjectionSource.sourceOf(elementType), "",
+                target -> ProjectionSource.sourceOf(target) == parent);
         if (foreignKeys.size() > 1) {
-            var held = new ArrayList<String>();
-            collectForeignKeys(elementType, target, "", held);
-            if (held.size() == 1) {
-                return held;
+            var back = foreignKeys(elementType, "", target -> target == declaringType);
+            if (back.size() == 1) {
+                return back;
             }
         }
         return foreignKeys;
     }
 
     /**
-     * Collects the foreign keys of a type that refer to a source, or to a projection of it. The ones of an inline record
-     * are foreign keys of the type itself.
+     * Returns the foreign keys of a type whose target is accepted. The ones of an inline record are foreign keys of the
+     * type itself.
      */
-    private static void collectForeignKeys(Class<?> type, Class<?> target, String prefix, List<String> foreignKeys)
+    private static List<String> foreignKeys(Class<?> type, String prefix, Predicate<Class<?>> target)
             throws SqlTemplateException {
+        var foreignKeys = new ArrayList<String>();
         for (var field : getRecordFields(type)) {
             if (field.isAnnotationPresent(FK.class)) {
-                if (ProjectionSource.sourceOf(getFkTargetType(field)) == target) {
+                if (target.test(getFkTargetType(field))) {
                     foreignKeys.add(prefix + field.name());
                 }
             } else if (isRecord(field.type()) && getORMConverter(field).isEmpty()) {
-                collectForeignKeys(field.type(), target, prefix + field.name() + ".", foreignKeys);
+                foreignKeys.addAll(foreignKeys(field.type(), prefix + field.name() + ".", target));
             }
         }
+        return foreignKeys;
     }
 
     @SuppressWarnings("unchecked")
@@ -266,7 +270,7 @@ public final class ProjectionLists {
                     continue;
                 }
                 var source = (Class<? extends Data>) ProjectionSource.sourceOf(elementType);
-                var foreignKey = foreignKeys(elementType, ProjectionSource.sourceOf(type)).getFirst();
+                var foreignKey = foreignKeys(elementType, type).getFirst();
                 lists.add(new ProjectionList(declaringType, i, keyComponent, compoundKey, fields.get(i).name(), key,
                         elementType, Metamodel.of(source, foreignKey), keyOf(source),
                         fields.get(i).isAnnotationPresent(Joined.class)));

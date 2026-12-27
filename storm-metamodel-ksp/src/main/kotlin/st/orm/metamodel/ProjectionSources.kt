@@ -327,18 +327,18 @@ internal class ProjectionSources(
         if (primaryKey(elementSource) == null) {
             logger.error("$path cannot be read: ${elementSource.name()} has no primary key, which orders the elements of a list.", list)
         }
-        val foreignKeys = foreignKeys(elementSource, source).toList()
+        val foreignKeys = foreignKeys(elementSource, { sourceOf(it).qualified() == source.qualified() }).toList()
         val certain = foreignKeys.filter { it.certain }
         if (foreignKeys.isEmpty()) {
             logger.error("$path cannot be read: ${elementSource.name()} declares no foreign key to ${source.name()}.", list)
         } else if (certain.size > 1) {
-            // The list follows the one that the element holds.
-            val held = foreignKeys(element, source).toList()
-            if (held.isEmpty() || held.count { it.certain } > 1) {
+            // The list follows the one by which the element refers back to the projection.
+            val back = foreignKeys(element, { it.qualified() == type.qualified() }).toList()
+            if (back.isEmpty() || back.count { it.certain } > 1) {
                 logger.error(
                     "$path is ambiguous: ${elementSource.name()} refers to ${source.name()} by more than one foreign key: " +
                         "${certain.joinToString(", ") { "${elementSource.name()}.${it.path}" }}. " +
-                        "Let the list hold a projection of ${elementSource.name()} that declares only the one to follow.",
+                        "Let the list hold a projection of ${elementSource.name()} that declares only the one to follow as Ref<${type.name()}>.",
                     list,
                 )
             }
@@ -346,17 +346,17 @@ internal class ProjectionSources(
     }
 
     /**
-     * Returns the foreign keys of a type that refer to a source or to a projection of it.
+     * Returns the foreign keys of a type whose target is accepted, and the ones whose target is not known.
      *
      * @param type the type, or a record that is part of it.
-     * @param source the source they refer to.
+     * @param accepted accepts the class that a foreign key refers to.
      * @param prefix the path of the record, empty for the type itself.
      * @param certain whether the record is part of the row for certain.
      * @param path the classes from the first one to the record, since a cycle of records is reported by a check of its own.
      */
     private fun foreignKeys(
         type: KSClassDeclaration,
-        source: KSClassDeclaration,
+        accepted: (KSClassDeclaration) -> Boolean,
         prefix: String = "",
         certain: Boolean = true,
         path: Set<String> = setOf(),
@@ -368,13 +368,13 @@ internal class ProjectionSources(
             val name = prefix + property.name()
             when {
                 property.has(FK) ->
-                    if (target == null || sourceOf(target).qualified() == source.qualified()) {
+                    if (target == null || accepted(target)) {
                         sequenceOf(ForeignKey(name, certain && target != null))
                     } else {
                         emptySequence()
                     }
                 target == null || !target.isRecord() || property.isColumn() -> emptySequence()
-                isReadable(target) -> foreignKeys(target, source, "$name.", certain && property.has(INLINE), path + type.qualified())
+                isReadable(target) -> foreignKeys(target, accepted, "$name.", certain && property.has(INLINE), path + type.qualified())
                 else -> sequenceOf(ForeignKey(name, false))
             }
         }

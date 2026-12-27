@@ -34,6 +34,7 @@ import st.orm.template.model.Address
 import st.orm.template.model.Owner
 import st.orm.template.model.Pet
 import st.orm.template.model.PetType
+import st.orm.template.model.Vet
 import st.orm.template.model.Visit
 import java.time.LocalDate
 import java.util.function.Supplier
@@ -99,20 +100,37 @@ internal data class PetCard(val id: Int, val name: String, val type: Ref<PetType
 @ProjectionOf(Owner::class)
 internal data class OwnerWithCards(val id: Int, val pets: List<PetCard>) : Projection<Int>
 
-/** A pet that changes owners. It refers to an owner twice, and the element of a list holds the one the list follows. */
-internal data class Transfer(@PK val id: Int = 0, @FK val pet: Pet, @FK val from: Owner, @FK val to: Owner) : Entity<Int>
+/** A visit that refers to a vet twice. The list follows the key that refers back to its projection. */
+internal data class ClinicVisit(
+    @PK val id: Int = 0,
+    val visitDate: LocalDate,
+    @FK val vet: Vet,
+    @FK val assistant: Vet?,
+) : Entity<Int>
 
-@ProjectionOf(Transfer::class)
-internal data class ReceivedPet(val id: Int, val pet: PetCard, val to: Ref<Owner>) : Projection<Int>
+@ProjectionOf(Vet::class)
+internal data class VetSummary(val id: Int, val lastName: String) : Projection<Int>
 
-@ProjectionOf(Transfer::class)
-internal data class GivenPet(val id: Int, val from: OwnerCard) : Projection<Int>
+@ProjectionOf(ClinicVisit::class)
+internal data class LedVisit(val id: Int, val vet: Ref<VetView>) : Projection<Int>
 
-@ProjectionOf(Owner::class)
-internal data class OwnerWithTransfers(val id: Int, val received: List<ReceivedPet>, @Joined val given: List<GivenPet>) : Projection<Int>
+@ProjectionOf(ClinicVisit::class)
+internal data class AssistedVisit(val id: Int, val vet: VetSummary, val assistant: Ref<VetView>?) : Projection<Int>
 
-@ProjectionOf(Owner::class)
-internal data class OwnerWithTransferEntities(val id: Int, val transfers: List<Transfer>) : Projection<Int>
+@ProjectionOf(Vet::class)
+internal data class VetView(
+    val id: Int,
+    val lastName: String,
+    val visits: List<LedVisit>,
+    @Joined val assisted: List<AssistedVisit>,
+) : Projection<Int>
+
+/** The element shows the vet, which does not say that the list follows it. */
+@ProjectionOf(ClinicVisit::class)
+internal data class ShownVisit(val id: Int, val vet: VetSummary) : Projection<Int>
+
+@ProjectionOf(Vet::class)
+internal data class VetWithShownVisits(val id: Int, val visits: List<ShownVisit>) : Projection<Int>
 
 /** The repository of an entity returns the entity and its projections. */
 internal interface OwnerRepository : EntityRepository<Owner, Int> {
@@ -199,24 +217,24 @@ internal open class ProjectionListTest(
     }
 
     @Test
-    fun `a list follows the foreign key its element holds`() {
-        val samantha = orm.entity(Pet::class).getById(7)
-        val (first, second, third) = orm.entity(Owner::class).findAllById(listOf(1, 2, 3)).sortedBy { it.id }
-        val ids = orm.entity(Transfer::class).insertAndFetchIds(
-            listOf(
-                Transfer(pet = samantha, from = first, to = second),
-                Transfer(pet = samantha, from = second, to = first),
-                Transfer(pet = samantha, from = third, to = second),
-            ),
+    fun `a list follows the foreign key that refers back`() {
+        val (first, second, third) = orm.entity(Vet::class).findAllById(listOf(1, 2, 3)).sortedBy { it.id }
+        val date = LocalDate.of(2023, 1, 1)
+        val ids = orm.entity(ClinicVisit::class).insertAndFetchIds(
+            listOf(ClinicVisit(0, date, first, second), ClinicVisit(0, date, second, null), ClinicVisit(0, date, first, third)),
         )
-        val owners = capture { orm.projection(OwnerWithTransfers::class).findAllById(listOf(1, 2, 3)) }.sortedBy { it.id }
+        val vets = capture { orm.projection(VetView::class).findAllById(listOf(1, 2, 3)) }.sortedBy { it.id }
         statements shouldHaveSize 2
-        owners.map { owner -> owner.received.map { it.id } } shouldBe listOf(listOf(ids[1]), listOf(ids[0], ids[2]), listOf())
-        owners.map { owner -> owner.given.map { it.id } } shouldBe listOf(listOf(ids[0]), listOf(ids[1]), listOf(ids[2]))
+        vets.map { vet -> vet.visits.map { it.id } } shouldBe listOf(listOf(ids[0], ids[2]), listOf(ids[1]), listOf())
+        vets.map { vet -> vet.assisted.map { it.id to it.vet } } shouldBe listOf(
+            listOf(),
+            listOf(ids[0] to VetSummary(1, first.lastName)),
+            listOf(ids[2] to VetSummary(1, first.lastName)),
+        )
         val exception = assertThrows<PersistenceException> {
-            orm.entity(Owner::class).select(OwnerWithTransferEntities::class).resultList
+            orm.entity(Vet::class).select(VetWithShownVisits::class).resultList
         }
-        exception.message!! shouldContain "Let the list hold a projection of Transfer that declares only the one to follow."
+        exception.message!! shouldContain "declares only the one to follow as Ref<VetWithShownVisits>."
     }
 
     @Test

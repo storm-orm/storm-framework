@@ -570,32 +570,39 @@ The list holds the rows of the join table, each with the other side. See [Many-t
 
 ### Two Foreign Keys to the Parent
 
-A list follows the foreign key from the child to the parent. A `Transfer(pet: Pet, from: Owner, to: Owner)` that records a pet changing owners has two of them, so the element holds the one to follow:
+A list follows the foreign key from the child to the parent. Where the child has two, the element says which one: it refers back to the view that holds the list. Here a visit has a vet, and sometimes an assistant, who is a vet as well:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-@ProjectionOf(Transfer::class)
-data class ReceivedPet(
-    val id: Int,
-    val pet: Pet,
-    val to: Ref<Owner>
-) : Projection<Int>
+data class Visit(
+    @PK val id: Int = 0,
+    val visitDate: LocalDate,
+    @FK val vet: Vet,
+    @FK val assistant: Vet?
+) : Entity<Int>
 
-@ProjectionOf(Transfer::class)
-data class GivenPet(
-    val id: Int,
-    val pet: Pet,
-    val from: Ref<Owner>
-) : Projection<Int>
-
-@ProjectionOf(Owner::class)
-data class OwnerWithTransfers(
+@ProjectionOf(Vet::class)
+data class VetView(
     val id: Int,
     val lastName: String,
-    val received: List<ReceivedPet>,  // The transfers to the owner
-    val given: List<GivenPet>         // The transfers from the owner
+    val visits: List<LedVisit>,
+    val assisted: List<AssistedVisit>
+) : Projection<Int>
+
+@ProjectionOf(Visit::class)
+data class LedVisit(
+    val id: Int,
+    val visitDate: LocalDate,
+    val vet: Ref<VetView>  // The list follows the vet
+) : Projection<Int>
+
+@ProjectionOf(Visit::class)
+data class AssistedVisit(
+    val id: Int,
+    val visitDate: LocalDate,
+    val assistant: Ref<VetView>?  // The list follows the assistant
 ) : Projection<Int>
 ```
 
@@ -603,30 +610,36 @@ data class OwnerWithTransfers(
 <TabItem value="java" label="Java">
 
 ```java
-@ProjectionOf(Transfer.class)
-record ReceivedPet(Integer id,
-                   Pet pet,
-                   Ref<Owner> to
+record Visit(@PK Integer id,
+             LocalDate visitDate,
+             @FK Vet vet,
+             @Nullable @FK Vet assistant
+) implements Entity<Integer> {}
+
+@ProjectionOf(Vet.class)
+record VetView(Integer id,
+               String lastName,
+               List<LedVisit> visits,
+               List<AssistedVisit> assisted
 ) implements Projection<Integer> {}
 
-@ProjectionOf(Transfer.class)
-record GivenPet(Integer id,
-                Pet pet,
-                Ref<Owner> from
+@ProjectionOf(Visit.class)
+record LedVisit(Integer id,
+                LocalDate visitDate,
+                Ref<VetView> vet  // The list follows the vet
 ) implements Projection<Integer> {}
 
-@ProjectionOf(Owner.class)
-record OwnerWithTransfers(Integer id,
-                          String lastName,
-                          List<ReceivedPet> received,  // The transfers to the owner
-                          List<GivenPet> given         // The transfers from the owner
+@ProjectionOf(Visit.class)
+record AssistedVisit(Integer id,
+                     LocalDate visitDate,
+                     @Nullable Ref<VetView> assistant  // The list follows the assistant
 ) implements Projection<Integer> {}
 ```
 
 </TabItem>
 </Tabs>
 
-A `Ref` is enough, since the list only needs the key. An element that holds both keys or neither is refused, and so is `List<Transfer>`, because the entity holds both.
+An element can show the other key as well: `val vet: VetSummary` in `AssistedVisit` adds the vet who led the visit. A list whose element does not refer back to the view is refused, as `List<Visit>` is, because nothing says which key it follows.
 
 ### How Lists Are Read
 
@@ -634,7 +647,7 @@ A `Ref` is enough, since the list only needs the key. An element that holds both
 
 **Snapshot.** Several statements at `READ COMMITTED` each see the data as it is when they run, so a pet that is added in between can show up under an owner that was read before it. Read in a `REPEATABLE_READ` transaction where all lists have to come from one snapshot.
 
-**Which foreign key.** The child entity has an `@FK` to the parent entity, as the entity or as a `Ref`. The element may leave it out. Where the child entity has [more than one](#two-foreign-keys-to-the-parent), the element holds the one to follow.
+**Which foreign key.** The child entity has an `@FK` to the parent entity, as the entity or as a `Ref`. The element may leave it out. Where the child entity has [more than one](#two-foreign-keys-to-the-parent), the element refers back to the view by the one to follow.
 
 #### Joined Lists
 

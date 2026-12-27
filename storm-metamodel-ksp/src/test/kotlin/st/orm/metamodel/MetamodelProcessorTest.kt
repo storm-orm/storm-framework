@@ -1233,21 +1233,21 @@ class MetamodelProcessorTest {
         assertFalse("val owners" in compilation.generatedSource("CityWithOwners_.kt"))
     }
 
-    /** A transfer refers to two owners. An element holds the one its list follows. */
+    /** A transfer refers to two owners. The list follows the key that refers back to its projection. */
     @Test
-    fun `a list follows the foreign key its element holds`() {
+    fun `a list follows the foreign key that refers back`() {
         val compilation = compile(
             clinic + """
 
-            @ProjectionOf(Transfer::class) data class Sale(val id: Int, val seller: Ref<Owner>) : Projection<Int>
-            @ProjectionOf(Transfer::class) data class Purchase(val id: Int, val buyer: Owner) : Projection<Int>
+            @ProjectionOf(Transfer::class)
+            data class Sale(val id: Int, val seller: Ref<Trader>, val buyer: Owner) : Projection<Int>
+            @ProjectionOf(Transfer::class) data class Purchase(val id: Int, val buyer: Ref<Trader>) : Projection<Int>
             @ProjectionOf(Owner::class)
             data class Trader(val id: Int, val sales: List<Sale>, @Joined val purchases: List<Purchase>) : Projection<Int>
             data class Resident(@PK val id: Int, @Inline val address: Address, @FK val birthplace: Ref<City>) : Entity<Int>
-            @ProjectionOf(Resident::class) data class Inhabitant(val id: Int, val address: Address) : Projection<Int>
-            @ProjectionOf(Resident::class) data class Native(val id: Int, val birthplace: Ref<City>) : Projection<Int>
-            @ProjectionOf(City::class)
-            data class CityView(val id: Int, val inhabitants: List<Inhabitant>, val natives: List<Native>) : Projection<Int>
+            @ProjectionOf(Resident::class)
+            data class Native(val id: Int, val address: Address, val birthplace: Ref<CityView>) : Projection<Int>
+            @ProjectionOf(City::class) data class CityView(val id: Int, val natives: List<Native>) : Projection<Int>
             """.trimIndent(),
         )
         assertTrue("val id" in compilation.generatedSource("Trader_.kt"))
@@ -1503,7 +1503,10 @@ class MetamodelProcessorTest {
             @ProjectionOf(City::class) data class Unconnected(@PK val id: Int, val pets: List<PetName>) : Projection<Int>
             @ProjectionOf(Owner::class) data class Ambiguous(@PK val id: Int, val transfers: List<TransferView>) : Projection<Int>
             @ProjectionOf(Owner::class) data class AmbiguousEntity(val id: Int, val transfers: List<Transfer>) : Data
-            @ProjectionOf(Transfer::class) data class Both(val id: Int, val seller: Ref<Owner>, val buyer: Ref<Owner>) : Data
+            @ProjectionOf(Transfer::class) data class Shown(val id: Int, val seller: Owner) : Data
+            @ProjectionOf(Owner::class) data class AmbiguousOther(val id: Int, val transfers: List<Shown>) : Data
+            @ProjectionOf(Transfer::class)
+            data class Both(val id: Int, val seller: Ref<AmbiguousPair>, val buyer: Ref<AmbiguousPair>) : Data
             @ProjectionOf(Owner::class) data class AmbiguousPair(val id: Int, val transfers: List<Both>) : Data
             data class Node(val text: String, val next: Node?)
             data class Tree(@PK val id: Int, val root: Node) : Entity<Int>
@@ -1518,11 +1521,13 @@ class MetamodelProcessorTest {
             "Column declares the list Column.pets, so it must map its primary key",
             "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
             "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
-                "Let the list hold a projection of Transfer that declares only the one to follow.",
+                "Let the list hold a projection of Transfer that declares only the one to follow as Ref<Ambiguous>.",
             "AmbiguousEntity.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
-                "Let the list hold a projection of Transfer that declares only the one to follow.",
+                "Let the list hold a projection of Transfer that declares only the one to follow as Ref<AmbiguousEntity>.",
+            "AmbiguousOther.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
+                "Let the list hold a projection of Transfer that declares only the one to follow as Ref<AmbiguousOther>.",
             "AmbiguousPair.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
-                "Let the list hold a projection of Transfer that declares only the one to follow.",
+                "Let the list hold a projection of Transfer that declares only the one to follow as Ref<AmbiguousPair>.",
             "Gardener.trees cannot be read: Tree declares no foreign key to Owner.",
         )
     }
