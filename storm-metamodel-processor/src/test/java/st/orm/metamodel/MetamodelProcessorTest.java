@@ -1677,6 +1677,12 @@ class MetamodelProcessorTest {
         Compilation compilation = compile("Clinic.java", CLINIC + """
                 @ProjectionQuery("SELECT id, owner_id FROM pet WHERE id > 5")
                 record LatePet(@PK Integer id, @FK Ref<Owner> owner) implements Projection<Integer> {}
+                @ProjectionQuery("SELECT id, seller_id FROM transfer")
+                record Sale(@PK Integer id, @FK Ref<Owner> seller) implements Projection<Integer> {}
+                @ProjectionQuery("SELECT id, buyer_id FROM transfer")
+                record Purchase(@PK Integer id, @FK Ref<Owner> buyer) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record Trader(Integer id, List<Sale> sales, List<Purchase> purchases) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class)
                 record OwnerWithPets(@PK Integer id, List<Pet> pets, @Joined List<LatePet> latePets) implements Projection<Integer> {}
                 @ProjectionOf(City.class)
@@ -1722,7 +1728,8 @@ class MetamodelProcessorTest {
                 "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
                 "Column declares the list Column.pets, so it must map its primary key",
                 "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
-                "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer.",
+                "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. "
+                        + "Let the list hold a projection with @ProjectionQuery that selects one of them.",
                 "Gardener.trees cannot be read: Tree declares no foreign key to Owner.");
     }
 

@@ -447,7 +447,7 @@ final class ProjectionSources {
             error(list, "%s cannot be read: %s declares no foreign key to %s.".formatted(list,
                     elementSource.getSimpleName(), source.getSimpleName()));
         } else if (certain.size() > 1) {
-            error(list, "%s is ambiguous: %s refers to %s by more than one foreign key: %s.".formatted(list,
+            error(list, "%s is ambiguous: %s refers to %s by more than one foreign key: %s. Let the list hold a projection with @ProjectionQuery that selects one of them.".formatted(list,
                     elementSource.getSimpleName(), source.getSimpleName(), certain.stream()
                             .map(key -> "%s.%s".formatted(elementSource.getSimpleName(), key.path())).collect(joining(", "))));
         }

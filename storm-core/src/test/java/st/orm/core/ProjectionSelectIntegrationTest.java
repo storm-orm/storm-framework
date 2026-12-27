@@ -515,10 +515,34 @@ public class ProjectionSelectIntegrationTest {
     @Test
     void aClassThatIsNoTableIsRefusedWithTheFormThatFillsItByPosition() {
         assertRefused(orm.selectFrom(Pet.class, PetHolder.class), "Cannot select PetHolder: PetHolder is not part of "
-                + "this query rooted at Pet. Join PetHolder or select a type the query holds. A class that is no table "
-                + "of the query is filled by position from a select list of its own: select(PetHolder, template) or "
+                + "this query rooted at Pet. Join PetHolder or select a type the query holds. A projection of an entity "
+                + "names that entity with @ProjectionOf. A class that is no table of the query is filled by position from a select list of its own: select(PetHolder, template) or "
                 + "selectFrom(Pet, PetHolder, template).");
         assertEquals(13, orm.selectFrom(Pet.class, PetHolder.class, raw("\0", Pet.class)).getResultList().size());
+    }
+
+    /** Meant as a projection of the pets, but it names no entity, so it maps a table of its own. */
+    public record PetSummary(@PK Integer id, String name) implements Projection<Integer> {}
+
+    /** Names the table it maps, so it is not a projection of an entity of the query. */
+    @DbTable("pet_type")
+    public record TypeName(@PK Integer id, String name) implements Projection<Integer> {}
+
+    @Test
+    void aProjectionThatNamesNoEntityIsRefusedWithTheAnnotation() {
+        assertRefused(orm.entity(Pet.class).select(PetSummary.class), "Cannot select PetSummary: PetSummary is not "
+                + "part of this query rooted at Pet. Join PetSummary or select a type the query holds. A projection of "
+                + "an entity names that entity with @ProjectionOf.");
+    }
+
+    @Test
+    void aTypeThatNamesItsRowsIsRefusedWithoutTheAnnotation() {
+        for (var type : List.<Class<? extends Data>>of(Owner.class, TypeName.class, TypeCount.class)) {
+            var query = orm.entity(Vet.class).select(type);
+            var exception = assertThrows(PersistenceException.class, query::getResultList);
+            assertTrue(exception.getMessage().contains("is not part of this query rooted at Vet"), exception.getMessage());
+            assertFalse(exception.getMessage().contains("@ProjectionOf"), exception.getMessage());
+        }
     }
 
     @Test

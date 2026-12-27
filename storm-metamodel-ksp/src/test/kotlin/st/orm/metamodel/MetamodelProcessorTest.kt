@@ -1218,6 +1218,12 @@ class MetamodelProcessorTest {
 
             @ProjectionQuery("SELECT id, owner_id FROM pet WHERE id > 5")
             data class LatePet(@PK val id: Int, @FK val owner: Ref<Owner>) : Projection<Int>
+            @ProjectionQuery("SELECT id, seller_id FROM transfer")
+            data class Sale(@PK val id: Int, @FK val seller: Ref<Owner>) : Projection<Int>
+            @ProjectionQuery("SELECT id, buyer_id FROM transfer")
+            data class Purchase(@PK val id: Int, @FK val buyer: Ref<Owner>) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class Trader(val id: Int, val sales: List<Sale>, val purchases: List<Purchase>) : Projection<Int>
             @ProjectionOf(Owner::class)
             data class OwnerWithPets(@PK val id: Int, val pets: List<Pet>, @Joined val latePets: List<LatePet>) : Projection<Int>
             @ProjectionOf(City::class)
@@ -1493,7 +1499,8 @@ class MetamodelProcessorTest {
             "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
             "Column declares the list Column.pets, so it must map its primary key",
             "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
-            "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer.",
+            "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
+                "Let the list hold a projection with @ProjectionQuery that selects one of them.",
             "Gardener.trees cannot be read: Tree declares no foreign key to Owner.",
         )
     }

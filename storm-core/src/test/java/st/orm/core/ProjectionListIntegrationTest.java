@@ -73,6 +73,7 @@ import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetPair;
 import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Specialty;
@@ -930,6 +931,34 @@ public class ProjectionListIntegrationTest {
         assertTrue(pets.stream().allMatch(pet -> pet.visits().stream().allMatch(visit -> pet.id().equals(visit.pet().id()))));
         assertTrue(pets.stream().anyMatch(pet -> !pet.visits().isEmpty()));
         assertTrue(pets.stream().anyMatch(pet -> pet.visits().isEmpty()));
+    }
+
+    /** A pair refers to two pets, so a list of the pairs of a pet reads one of the two keys. */
+    @ProjectionQuery("SELECT id, first_id FROM pet_pair")
+    public record PairOfFirst(@PK Integer id, @FK Ref<Pet> first) implements Projection<Integer> {}
+
+    @ProjectionQuery("SELECT id, second_id FROM pet_pair")
+    public record PairOfSecond(@PK Integer id, @FK Ref<Pet> second) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    public record PetWithPairs(Integer id, List<PairOfFirst> first, List<PairOfSecond> second) implements Projection<Integer> {}
+
+    @Test
+    void twoForeignKeysToTheParentTakeAProjectionEach() {
+        var pets = orm.entity(Pet.class);
+        orm.entity(PetPair.class).insert(List.of(
+                new PetPair(null, pets.getById(1), pets.getById(3)),
+                new PetPair(null, pets.getById(2), pets.getById(1))));
+        var pairs = orm.entity(PetPair.class).findAll();
+        var read = pets.select(PetWithPairs.class).getResultList();
+        assertEquals(pets.count(), read.size());
+        for (var pet : read) {
+            assertEquals(pairs.stream().filter(pair -> pair.first().id().equals(pet.id())).map(PetPair::id).sorted().toList(),
+                    pet.first().stream().map(PairOfFirst::id).toList());
+            assertEquals(pairs.stream().filter(pair -> pair.second().id().equals(pet.id())).map(PetPair::id).sorted().toList(),
+                    pet.second().stream().map(PairOfSecond::id).toList());
+        }
+        assertTrue(read.stream().anyMatch(pet -> pet.first().size() == 2 && pet.second().size() == 1));
     }
 
     /** A condition on a child selects the parent, whose list still holds every child. */

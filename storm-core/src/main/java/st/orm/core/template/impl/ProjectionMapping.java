@@ -306,7 +306,7 @@ final class ProjectionMapping {
                     .formatted(path, elementSource.getSimpleName(), source.getSimpleName());
         }
         if (foreignKeys.size() > 1) {
-            return "%s is ambiguous: %s refers to %s by more than one foreign key: %s.".formatted(path,
+            return "%s is ambiguous: %s refers to %s by more than one foreign key: %s. Let the list hold a projection with @ProjectionQuery that selects one of them.".formatted(path,
                     elementSource.getSimpleName(), source.getSimpleName(), foreignKeys.stream()
                             .map(foreignKey -> "%s.%s".formatted(elementSource.getSimpleName(), foreignKey.path()))
                             .collect(joining(", ")));

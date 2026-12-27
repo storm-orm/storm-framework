@@ -76,8 +76,10 @@ import java.util.stream.StreamSupport;
 import org.jspecify.annotations.Nullable;
 import st.orm.BindVars;
 import st.orm.Data;
+import st.orm.DbTable;
 import st.orm.DefaultJoinType;
 import st.orm.Element;
+import st.orm.Entity;
 import st.orm.FK;
 import st.orm.JoinType;
 import st.orm.Metamodel;
@@ -1181,11 +1183,7 @@ class TemplatePreparation {
         var hierarchy = subtype == null ? null : queryTables.hierarchyOf(subtype);
         var table = hierarchy == null ? held : hierarchy;
         if (!aliasMapper.isRegistered(table)) {
-            throw new SqlTemplateException(held == selected
-                    ? "Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds. A class that is no table of the query is filled by position from a select list of its own: select(%1$s, template) or selectFrom(%2$s, %1$s, template)."
-                            .formatted(selected.getSimpleName(), fromTable.getSimpleName())
-                    : "Cannot select %1$s: it is a projection of %2$s, and %2$s is not part of this query rooted at %3$s. Join %2$s or select a projection of %3$s."
-                            .formatted(selected.getSimpleName(), held.getSimpleName(), fromTable.getSimpleName()));
+            throw notInQuery(selected, held, fromTable);
         }
         var alias = aliasMapper.withoutUse(() -> findSelectedAlias(table, aliasMapper)).orElse("");
         for (var it = joins.listIterator(); it.hasNext(); ) {
@@ -1206,6 +1204,28 @@ class TemplatePreparation {
         if (subtype != null) {
             throw discriminatorRequired(subtype);
         }
+    }
+
+    /**
+     * Returns the refusal to select a type the query does not hold. It names the ways to select the type that apply to
+     * it: an entity and a type that names its table or query are not projections that miss their entity.
+     *
+     * @param selected the selected type.
+     * @param held the type the query would hold for it: the source of a projection, or the type itself.
+     * @param fromTable the root FROM table.
+     */
+    private static SqlTemplateException notInQuery(Class<? extends Data> selected,
+                                                   Class<? extends Data> held,
+                                                   Class<? extends Data> fromTable) {
+        if (held != selected) {
+            return new SqlTemplateException("Cannot select %1$s: it is a projection of %2$s, and %2$s is not part of this query rooted at %3$s. Join %2$s or select a projection of %3$s."
+                    .formatted(selected.getSimpleName(), held.getSimpleName(), fromTable.getSimpleName()));
+        }
+        boolean namesRows = Entity.class.isAssignableFrom(selected) || selected.isAnnotationPresent(DbTable.class)
+                || findProjectionQuery(selected).isPresent();
+        return new SqlTemplateException("Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds.%3$s A class that is no table of the query is filled by position from a select list of its own: select(%1$s, template) or selectFrom(%2$s, %1$s, template)."
+                .formatted(selected.getSimpleName(), fromTable.getSimpleName(),
+                        namesRows ? "" : " A projection of an entity names that entity with @ProjectionOf."));
     }
 
     /**

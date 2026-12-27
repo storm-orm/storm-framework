@@ -334,7 +334,8 @@ internal class ProjectionSources(
         } else if (certain.size > 1) {
             logger.error(
                 "$path is ambiguous: ${elementSource.name()} refers to ${source.name()} by more than one foreign key: " +
-                    "${certain.joinToString(", ") { "${elementSource.name()}.${it.path}" }}.",
+                    "${certain.joinToString(", ") { "${elementSource.name()}.${it.path}" }}. " +
+                    "Let the list hold a projection with @ProjectionQuery that selects one of them.",
                 list,
             )
         }

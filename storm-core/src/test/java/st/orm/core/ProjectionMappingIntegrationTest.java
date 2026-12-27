@@ -374,7 +374,8 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(ColumnList.class, "ColumnList.pets is a list of PetName", "Remove @DbColumn");
         assertRefused(WithoutKey.class, "WithoutKey declares the list WithoutKey.pets, so it must map its primary key");
         assertRefused(Unconnected.class, "Unconnected.pets cannot be read: Pet declares no foreign key to City.");
-        assertRefused(Ambiguous.class, "Ambiguous.visits is ambiguous", "PetPair.first, PetPair.second");
+        assertRefused(Ambiguous.class, "Ambiguous.visits is ambiguous", "PetPair.first, PetPair.second.",
+                "Let the list hold a projection with @ProjectionQuery that selects one of them.");
         assertRefused(InvalidElement.class, "OtherTarget.owner refers to City");
     }
 
