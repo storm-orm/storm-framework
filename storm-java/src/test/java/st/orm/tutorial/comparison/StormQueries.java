@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.stream.IntStream;
 import st.orm.Scrollable;
 import st.orm.repository.EntityRepository;
-import st.orm.repository.ProjectionRepository;
 import st.orm.template.ORMTemplate;
 
 /**
@@ -25,15 +24,15 @@ class StormQueries {
     private final ORMTemplate orm;
     private final EntityRepository<Visit, Long> visits;
     private final EntityRepository<Pet, Long> pets;
-    private final EntityRepository<OwnerCityRef, Long> owners;
-    private final ProjectionRepository<OwnerWithPets, Long> ownersWithPets;
+    private final EntityRepository<Owner, Long> owners;
+    private final EntityRepository<OwnerCityRef, Long> ownerCityRefs;
 
     StormQueries(ORMTemplate orm) {
         this.orm = orm;
         this.visits = orm.entity(Visit.class);
         this.pets = orm.entity(Pet.class);
-        this.owners = orm.entity(OwnerCityRef.class);
-        this.ownersWithPets = orm.projection(OwnerWithPets.class);
+        this.owners = orm.entity(Owner.class);
+        this.ownerCityRefs = orm.entity(OwnerCityRef.class);
     }
 
     // snippet: singleRowById
@@ -51,11 +50,11 @@ class StormQueries {
     // snippet: updateById
     OwnerCityRef updateById(long id) {
         return transaction(tx -> {
-            var owner = owners.getById(id);
+            var owner = ownerCityRefs.getById(id);
             var updated = OwnerCityRef_.builder(owner)
                     .telephone(Params.toggleTelephone(owner.telephone()))
                     .build();
-            owners.update(updated);
+            ownerCityRefs.update(updated);
             return updated;
         });
     }
@@ -83,10 +82,10 @@ class StormQueries {
     // end
 
     // snippet: objectGraph
-    List<OwnerWithPets> objectGraph(long cityId) {
-        return ownersWithPets.select()
-                .where(OwnerWithPets_.city.id, EQUALS, cityId)
-                .orderBy(OwnerWithPets_.id)
+    List<OwnerView> objectGraph(long cityId) {
+        return owners.select(OwnerView.class)
+                .where(Owner_.city.id, EQUALS, cityId)
+                .orderBy(Owner_.id)
                 .getResultList();
     }
     // end

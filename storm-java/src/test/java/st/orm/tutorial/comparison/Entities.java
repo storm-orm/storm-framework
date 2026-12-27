@@ -52,22 +52,22 @@ record Visit(
 record PetRow(String petName, String ownerLastName, String cityName) {}
 
 @ProjectionOf(Owner.class)
-record OwnerWithPets(
-    @PK Long id,
+record OwnerView(
+    Long id,
     String firstName,
     String lastName,
     String address,
     String telephone,
-    @FK City city,
+    City city,
     List<PetView> pets
 ) implements Projection<Long> {}
 
 @ProjectionOf(Pet.class)
 record PetView(
-    @PK Long id,
+    Long id,
     String name,
     LocalDate birthDate,
-    @FK Ref<PetType> type
+    Ref<PetType> type
 ) implements Projection<Long> {}
 // end
 
