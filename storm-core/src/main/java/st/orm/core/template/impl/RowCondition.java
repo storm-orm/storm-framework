@@ -61,7 +61,7 @@ import st.orm.core.template.impl.PredicateNode.Term;
  * <p>A condition counts as one on the written table only where everything it holds is known to name that table. Any
  * other condition, such as a path to a related table or a subquery, reaches the rows through other tables.</p>
  *
- * @since 1.18
+ * @since 1.17
  */
 final class RowCondition {
 

@@ -107,7 +107,7 @@ public interface SqlDialect {
      *
      * @param alias the alias.
      * @return the alias as it follows the table's name.
-     * @since 1.18
+     * @since 1.17
      */
     default String writtenTableAlias(String alias) {
         return alias;

@@ -214,7 +214,7 @@ public final class Elements {
      * Renders the table an UPDATE or DELETE writes, under an alias the template derives, for a statement that names
      * no other table outside its subqueries.
      *
-     * @since 1.18
+     * @since 1.17
      */
     public record WrittenTable(Class<? extends Data> table, String alias) implements Element {
         public WrittenTable {

@@ -54,7 +54,7 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     /**
      * SQLite takes the alias of the table an UPDATE or DELETE writes behind the keyword {@code AS} only.
      *
-     * @since 1.18
+     * @since 1.17
      */
     @Override
     public String writtenTableAlias(String alias) {

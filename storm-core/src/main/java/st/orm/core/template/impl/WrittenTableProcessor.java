@@ -23,7 +23,7 @@ import st.orm.core.template.impl.Elements.WrittenTable;
  * a written table. It marks the table as written, so the entity cache of its type is invalidated once the statement
  * runs.
  *
- * @since 1.18
+ * @since 1.17
  */
 final class WrittenTableProcessor implements ElementProcessor<WrittenTable> {
 
