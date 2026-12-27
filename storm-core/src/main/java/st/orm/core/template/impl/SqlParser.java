@@ -35,6 +35,9 @@ import st.orm.spi.SqlOperation;
  */
 final class SqlParser {
 
+    /** The length of each of the keywords that tell the operation: SELECT, INSERT, UPDATE and DELETE. */
+    private static final int KEYWORD_LENGTH = 6;
+
     private SqlParser() {
     }
 
@@ -114,10 +117,17 @@ final class SqlParser {
      * @return the SQL operation.
      */
     static SqlOperation getSqlOperation(TemplateString template, SqlDialect dialect) {
+        // The keyword is the first word of the text, so the first fragment tells the operation as soon as it goes on
+        // after the word: no value that follows can lengthen the word.
+        String start = template.fragments().getFirst().stripLeading();
+        SqlOperation operation = start.length() > KEYWORD_LENGTH ? getSqlOperation(start) : UNDEFINED;
+        if (operation != UNDEFINED) {
+            return operation;
+        }
         String rawSql = getRawSql(template);
         // Templates regularly start with a newline or indentation; stripping it lets them hit the keyword fast
         // path directly.
-        SqlOperation operation = getSqlOperation(rawSql.stripLeading());  // First try directly.
+        operation = getSqlOperation(rawSql.stripLeading());  // First try directly.
         if (operation != UNDEFINED) {
             return operation;
         }

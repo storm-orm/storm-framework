@@ -495,46 +495,42 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
     }
 
     private TemplateString appendJoinsAndWhere(TemplateString template, List<Where> conditions) {
-        var filterJoins = join.stream().filter(FilterJoinPlacement::isFilterJoin).toList();
-        var joins = filterJoins.isEmpty() ? join : join.stream().filter(it -> !FilterJoinPlacement.isFilterJoin(it)).toList();
-        if (!joins.isEmpty()) {
-            template = joins.stream()
-                    .reduce(template,
-                            (acc, join) -> TemplateString.combine(acc, wrap(join)),
-                            TemplateString::combine);
+        var parts = new ArrayList<TemplateString>(join.size() + 3);
+        parts.add(template);
+        boolean hasFilterJoin = false;
+        for (var it : join) {
+            if (FilterJoinPlacement.isFilterJoin(it)) {
+                hasFilterJoin = true;
+            } else {
+                parts.add(wrap(it));
+            }
         }
-        if (!filterJoins.isEmpty()) {
+        TemplateString condition = null;
+        if (hasFilterJoin) {
             var clauses = new ArrayList<TemplateString>(groupBy.size() + having.size() + orderBy.size());
             clauses.addAll(groupBy);
             clauses.addAll(having);
             clauses.addAll(orderBy);
             // The placement resolves the searches, since a semi-join takes no part where a search leaves out its columns.
             var whereClause = FilterJoinPlacement.where(queryTemplate, fromType, join, conditions, clauses, subqueriesMayReadTable());
-            if (whereClause == null) {
-                return appendSubtypeRows(template);
-            }
             // The composed condition is one WHERE element, so a subtype of a single-table hierarchy carries its
             // discriminator in front of it.
-            return TemplateString.combine(template, TemplateString.of("\nWHERE "),
-                    wrap(new Where(new TemplateExpression(whereClause), null)));
+            condition = wrap(new Where(new TemplateExpression(whereClause), null));
+        } else if (!conditions.isEmpty()) {
+            var where = resolveSearches(conditions);
+            condition = where.size() == 1
+                    ? wrap(where.getFirst())
+                    : and(where.stream().map(QueryBuilderImpl::operand).toList());
         }
-        var where = resolveSearches(conditions);
-        if (where.isEmpty()) {
-            return appendSubtypeRows(template);
+        if (condition != null) {
+            parts.add(TemplateString.of("\nWHERE "));
+            parts.add(condition);
+        } else if (isSingleTableSubtype() || RecordReflection.isSingleTableEntity(fromType)) {
+            // Without a condition, a statement on the table of a single-table hierarchy may still have to select the
+            // rows of the subtype it reads.
+            parts.add(wrap(new SubtypeRows()));
         }
-        return TemplateString.combine(template, TemplateString.of("\nWHERE "), where.size() == 1
-                ? wrap(where.getFirst())
-                : and(where.stream().map(QueryBuilderImpl::operand).toList()));
-    }
-
-    /**
-     * Appends what takes the place of the WHERE clause in a statement without a condition. In the table of a
-     * single-table hierarchy the clause may still have to select the rows of the subtype the statement reads.
-     */
-    private TemplateString appendSubtypeRows(TemplateString template) {
-        return isSingleTableSubtype() || RecordReflection.isSingleTableEntity(fromType)
-                ? TemplateString.combine(template, wrap(new SubtypeRows()))
-                : template;
+        return TemplateString.combine(parts);
     }
 
     /**
@@ -547,9 +543,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
     }
 
     private static TemplateString and(List<TemplateString> operands) {
-        return operands.stream()
-                .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
-                .orElseThrow();
+        return TemplateString.join("\n  AND ", operands);
     }
 
     /**

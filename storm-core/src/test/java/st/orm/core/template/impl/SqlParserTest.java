@@ -9,8 +9,16 @@ import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.hasWhereClause;
 import static st.orm.core.template.impl.SqlParser.removeComments;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
+import static st.orm.spi.SqlOperation.DELETE;
+import static st.orm.spi.SqlOperation.INSERT;
+import static st.orm.spi.SqlOperation.SELECT;
+import static st.orm.spi.SqlOperation.UNDEFINED;
+import static st.orm.spi.SqlOperation.UPDATE;
 
 import org.junit.jupiter.api.Test;
+import st.orm.core.template.TemplateString;
+import st.orm.core.template.impl.Elements.Unsafe;
+import st.orm.spi.SqlOperation;
 
 public class SqlParserTest {
 
@@ -154,5 +162,35 @@ public class SqlParserTest {
     public void testHasWhereClauseDetectsWhereAfterQuotedTextOrComment() {
         assertTrue(hasWhereClause("UPDATE t SET x = '--' WHERE id = 1", getSqlDialect()));
         assertTrue(hasWhereClause("DELETE FROM t--all\nWHERE id = 1", getSqlDialect()));
+    }
+
+    // getSqlOperation
+
+    private static SqlOperation operation(TemplateString template) {
+        return SqlParser.getSqlOperation(template, getSqlDialect());
+    }
+
+    @Test
+    public void testOperationIsTheFirstWordOfTheText() {
+        assertEquals(SELECT, operation(TemplateString.raw("SELECT \0 FROM t", 1)));
+        assertEquals(INSERT, operation(TemplateString.raw("\n  insert INTO \0", 1)));
+        assertEquals(UPDATE, operation(TemplateString.raw("UPDATE\n\0", 1)));
+        assertEquals(DELETE, operation(TemplateString.of("Delete FROM t")));
+    }
+
+    @Test
+    public void testOperationReadsAWordThatGoesOnInAValue() {
+        assertEquals(SELECT, operation(TemplateString.raw("SELECT\0", new Unsafe(" 1"))));
+        assertEquals(SELECT, operation(TemplateString.raw("\0 1", new Unsafe("SELECT"))));
+        assertEquals(SELECT, operation(TemplateString.of("SELECT")));
+        assertEquals(UNDEFINED, operation(TemplateString.raw("SELECT\0", new Unsafe("ed rows"))));
+        assertEquals(UNDEFINED, operation(TemplateString.of("SELECTED rows")));
+    }
+
+    @Test
+    public void testOperationSkipsCommentsAndCommonTableExpressions() {
+        assertEquals(DELETE, operation(TemplateString.of("/* SELECT */ DELETE FROM t")));
+        assertEquals(UPDATE, operation(TemplateString.of("WITH x AS (SELECT 1) UPDATE t SET a = 1")));
+        assertEquals(UNDEFINED, operation(TemplateString.of("TRUNCATE TABLE t")));
     }
 }

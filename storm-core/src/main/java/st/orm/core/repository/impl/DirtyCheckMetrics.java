@@ -19,7 +19,7 @@ import java.lang.management.ManagementFactory;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.Collectors;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
@@ -51,28 +51,28 @@ public final class DirtyCheckMetrics implements DirtyCheckMetricsMXBean {
     }
 
     // Entity-level outcome counters.
-    private final AtomicLong checks = new AtomicLong();
-    private final AtomicLong clean = new AtomicLong();
-    private final AtomicLong dirty = new AtomicLong();
-    private final AtomicLong identityMatches = new AtomicLong();
-    private final AtomicLong cacheMisses = new AtomicLong();
+    private final LongAdder checks = new LongAdder();
+    private final LongAdder clean = new LongAdder();
+    private final LongAdder dirty = new LongAdder();
+    private final LongAdder identityMatches = new LongAdder();
+    private final LongAdder cacheMisses = new LongAdder();
 
     // Update mode breakdown.
-    private final AtomicLong entityModeChecks = new AtomicLong();
-    private final AtomicLong fieldModeChecks = new AtomicLong();
+    private final LongAdder entityModeChecks = new LongAdder();
+    private final LongAdder fieldModeChecks = new LongAdder();
 
     // Dirty check strategy breakdown.
-    private final AtomicLong instanceStrategyChecks = new AtomicLong();
-    private final AtomicLong valueStrategyChecks = new AtomicLong();
+    private final LongAdder instanceStrategyChecks = new LongAdder();
+    private final LongAdder valueStrategyChecks = new LongAdder();
 
     // Field-level counters.
-    private final AtomicLong fieldComparisons = new AtomicLong();
-    private final AtomicLong fieldClean = new AtomicLong();
-    private final AtomicLong fieldDirty = new AtomicLong();
+    private final LongAdder fieldComparisons = new LongAdder();
+    private final LongAdder fieldClean = new LongAdder();
+    private final LongAdder fieldDirty = new LongAdder();
 
     // Shape counters.
-    private final AtomicLong shapes = new AtomicLong();
-    private final ConcurrentMap<String, AtomicLong> shapesPerEntity = new ConcurrentHashMap<>();
+    private final LongAdder shapes = new LongAdder();
+    private final ConcurrentMap<String, LongAdder> shapesPerEntity = new ConcurrentHashMap<>();
 
     // Per-entity configuration.
     record EntityConfig(String updateMode, String dirtyCheck, int maxShapes) {}
@@ -107,126 +107,126 @@ public final class DirtyCheckMetrics implements DirtyCheckMetricsMXBean {
     // -- Recording methods --
 
     public void recordClean() {
-        checks.incrementAndGet();
-        clean.incrementAndGet();
+        checks.increment();
+        clean.increment();
     }
 
     public void recordCleanIdentityMatch() {
-        checks.incrementAndGet();
-        clean.incrementAndGet();
-        identityMatches.incrementAndGet();
+        checks.increment();
+        clean.increment();
+        identityMatches.increment();
     }
 
     public void recordDirty() {
-        checks.incrementAndGet();
-        dirty.incrementAndGet();
+        checks.increment();
+        dirty.increment();
     }
 
     public void recordDirtyCacheMiss() {
-        checks.incrementAndGet();
-        dirty.incrementAndGet();
-        cacheMisses.incrementAndGet();
+        checks.increment();
+        dirty.increment();
+        cacheMisses.increment();
     }
 
     public void recordEntityModeCheck() {
-        entityModeChecks.incrementAndGet();
+        entityModeChecks.increment();
     }
 
     public void recordFieldModeCheck() {
-        fieldModeChecks.incrementAndGet();
+        fieldModeChecks.increment();
     }
 
     public void recordInstanceStrategyCheck() {
-        instanceStrategyChecks.incrementAndGet();
+        instanceStrategyChecks.increment();
     }
 
     public void recordValueStrategyCheck() {
-        valueStrategyChecks.incrementAndGet();
+        valueStrategyChecks.increment();
     }
 
     public void recordFieldClean() {
-        fieldComparisons.incrementAndGet();
-        fieldClean.incrementAndGet();
+        fieldComparisons.increment();
+        fieldClean.increment();
     }
 
     public void recordFieldDirty() {
-        fieldComparisons.incrementAndGet();
-        fieldDirty.incrementAndGet();
+        fieldComparisons.increment();
+        fieldDirty.increment();
     }
 
     public void recordNewShape(String entityType) {
-        shapes.incrementAndGet();
-        shapesPerEntity.computeIfAbsent(entityType, k -> new AtomicLong()).incrementAndGet();
+        shapes.increment();
+        shapesPerEntity.computeIfAbsent(entityType, k -> new LongAdder()).increment();
     }
 
     // -- MXBean getters --
 
     @Override
     public long getChecks() {
-        return checks.get();
+        return checks.sum();
     }
 
     @Override
     public long getClean() {
-        return clean.get();
+        return clean.sum();
     }
 
     @Override
     public long getDirty() {
-        return dirty.get();
+        return dirty.sum();
     }
 
     @Override
     public long getCleanRatioPercent() {
-        long c = clean.get();
-        long d = dirty.get();
+        long c = clean.sum();
+        long d = dirty.sum();
         long total = c + d;
         return total == 0 ? 0 : (c * 100 / total);
     }
 
     @Override
     public long getIdentityMatches() {
-        return identityMatches.get();
+        return identityMatches.sum();
     }
 
     @Override
     public long getCacheMisses() {
-        return cacheMisses.get();
+        return cacheMisses.sum();
     }
 
     @Override
     public long getEntityModeChecks() {
-        return entityModeChecks.get();
+        return entityModeChecks.sum();
     }
 
     @Override
     public long getFieldModeChecks() {
-        return fieldModeChecks.get();
+        return fieldModeChecks.sum();
     }
 
     @Override
     public long getInstanceStrategyChecks() {
-        return instanceStrategyChecks.get();
+        return instanceStrategyChecks.sum();
     }
 
     @Override
     public long getValueStrategyChecks() {
-        return valueStrategyChecks.get();
+        return valueStrategyChecks.sum();
     }
 
     @Override
     public long getFieldComparisons() {
-        return fieldComparisons.get();
+        return fieldComparisons.sum();
     }
 
     @Override
     public long getFieldClean() {
-        return fieldClean.get();
+        return fieldClean.sum();
     }
 
     @Override
     public long getFieldDirty() {
-        return fieldDirty.get();
+        return fieldDirty.sum();
     }
 
     @Override
@@ -236,13 +236,13 @@ public final class DirtyCheckMetrics implements DirtyCheckMetricsMXBean {
 
     @Override
     public long getShapes() {
-        return shapes.get();
+        return shapes.sum();
     }
 
     @Override
     public Map<String, Long> getShapesPerEntity() {
         return shapesPerEntity.entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().get()));
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().sum()));
     }
 
     @Override
@@ -265,19 +265,19 @@ public final class DirtyCheckMetrics implements DirtyCheckMetricsMXBean {
 
     @Override
     public void reset() {
-        checks.set(0);
-        clean.set(0);
-        dirty.set(0);
-        identityMatches.set(0);
-        cacheMisses.set(0);
-        entityModeChecks.set(0);
-        fieldModeChecks.set(0);
-        instanceStrategyChecks.set(0);
-        valueStrategyChecks.set(0);
-        fieldComparisons.set(0);
-        fieldClean.set(0);
-        fieldDirty.set(0);
-        shapes.set(0);
+        checks.reset();
+        clean.reset();
+        dirty.reset();
+        identityMatches.reset();
+        cacheMisses.reset();
+        entityModeChecks.reset();
+        fieldModeChecks.reset();
+        instanceStrategyChecks.reset();
+        valueStrategyChecks.reset();
+        fieldComparisons.reset();
+        fieldClean.reset();
+        fieldDirty.reset();
+        shapes.reset();
         shapesPerEntity.clear();
     }
 }

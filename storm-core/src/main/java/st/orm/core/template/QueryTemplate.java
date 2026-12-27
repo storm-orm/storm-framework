@@ -156,7 +156,7 @@ public interface QueryTemplate extends SubqueryTemplate {
      */
     default <T extends Data, R extends Data> QueryBuilder<T, R, ?> selectFrom(Class<T> fromType,
                                                                               Class<R> selectType) {
-        return selectFrom(fromType, selectType, wrap(selectType));
+        return selectFrom(fromType, selectType, wrap(Templates.select(selectType)));
     }
 
     /**

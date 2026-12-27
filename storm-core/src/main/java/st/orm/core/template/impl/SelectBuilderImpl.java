@@ -427,7 +427,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * @param type the projection the list holds, which may leave out its primary key.
      */
     static <E extends Data> SelectBuilderImpl<E, E, ?> selectElements(QueryTemplate template, Class<E> type) {
-        return new SelectBuilderImpl<>(template, type, type, wrap(type), false, () -> template.model(type, false));
+        return new SelectBuilderImpl<>(template, type, type, wrap(select(type)), false, () -> template.model(type, false));
     }
 
     @Override
@@ -524,27 +524,20 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         }
         template = appendJoinsAndWhere(template);
         if (!groupBy.isEmpty()) {
-            TemplateString groupByClause = groupBy.stream()
-                    .reduce((a, b) -> TemplateString.combine(a, TemplateString.of(", "), b))
-                    .orElseThrow();
-            template = TemplateString.combine(template, TemplateString.of("\nGROUP BY "), groupByClause);
+            template = TemplateString.combine(template, TemplateString.of("\nGROUP BY "), TemplateString.join(", ", groupBy));
         }
         if (!having.isEmpty()) {
             if (having.size() == 1) {
                 template = TemplateString.combine(template, TemplateString.of("\nHAVING "), having.getFirst());
             } else {
-                TemplateString havingClause = having.stream()
+                var operands = having.stream()
                         .map(h -> TemplateString.combine(TemplateString.of("("), h, TemplateString.of(")")))
-                        .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
-                        .orElseThrow();
-                template = TemplateString.combine(template, TemplateString.of("\nHAVING "), havingClause);
+                        .toList();
+                template = TemplateString.combine(template, TemplateString.of("\nHAVING "), TemplateString.join("\n  AND ", operands));
             }
         }
         if (withOrderBy && !orderBy.isEmpty()) {
-            TemplateString orderByClause = orderBy.stream()
-                    .reduce((a, b) -> TemplateString.combine(a, TemplateString.of(", "), b))
-                    .orElseThrow();
-            template = TemplateString.combine(template, TemplateString.of("\nORDER BY "), orderByClause);
+            template = TemplateString.combine(template, TemplateString.of("\nORDER BY "), TemplateString.join(", ", orderBy));
         }
         if (withOrderBy && orderBy.isEmpty() && offset != null) {
             // An offset on an unordered result is refused by some databases; the dialect says what ordering, if

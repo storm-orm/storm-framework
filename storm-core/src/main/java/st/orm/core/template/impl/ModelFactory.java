@@ -87,14 +87,14 @@ final class ModelFactory {
     /**
      * The cached models per record type, keyed by the builder and the references the statement resolves. The
      * builder's resolvers name the table, its schema and its columns, and the plan changes the column list, so a
-     * model built for one template or plan cannot serve another. The builders are held in a bounded LRU, so the
+     * model built for one template or plan cannot serve another. The builders are held in a bounded cache, so the
      * models of templates that are no longer used are evicted. {@link ClassValue} ties the models to the lifetime of
      * the record type, so they never pin the type or its class loader.
      */
-    private static final ClassValue<SegmentedLruCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>>> MODEL_CACHE = new ClassValue<>() {
+    private static final ClassValue<BoundedCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>>> MODEL_CACHE = new ClassValue<>() {
         @Override
-        protected SegmentedLruCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>> computeValue(Class<?> type) {
-            return new SegmentedLruCache<>(BUILDERS_PER_TYPE);
+        protected BoundedCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>> computeValue(Class<?> type) {
+            return new BoundedCache<>(BUILDERS_PER_TYPE);
         }
     };
 

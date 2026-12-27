@@ -219,7 +219,7 @@ abstract class BaseRepositoryImpl<E extends Data, ID> implements Repository {
      * @param <R> the result type of the query.
      */
     public <R extends Data> QueryBuilder<E, R, ID> select(Class<R> selectType) {
-        return select(selectType, wrap(selectType));
+        return select(selectType, wrap(Templates.select(selectType)));
     }
     /**
      * Creates a new query builder for selecting refs to entities of the type managed by this repository.

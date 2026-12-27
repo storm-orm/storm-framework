@@ -67,6 +67,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -567,79 +568,10 @@ class TemplatePreparation {
         Element first = null;
         for (int i = 0; i < values.size(); i++) {
             var v = values.get(i);
-            var p = fragments.get(i);
-            var n = fragments.get(i + 1);
-            Element element = switch (v) {
-                case Select ignore when sqlOperation != SELECT ->
-                        throw new SqlTemplateException("Select element is only allowed for select statements.");
-                case Insert ignore when sqlOperation != INSERT ->
-                        throw new SqlTemplateException("Insert element is only allowed for insert statements.");
-                case Update ignore when sqlOperation != UPDATE ->
-                        throw new SqlTemplateException("Update element is only allowed for update statements.");
-                case UpdateTarget ignore when sqlOperation != UPDATE ->
-                        throw new SqlTemplateException("Update target element is only allowed for update statements.");
-                case Delete ignore when sqlOperation != DELETE ->
-                        throw new SqlTemplateException("Delete element is only allowed for delete statements.");
-                case Select it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Insert it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Update it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Delete it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Table t when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'.".formatted(t.table().getSimpleName()));
-                case Class<?> c when isRecord(c) && !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'.".formatted(c.getSimpleName()));
-                case Select it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Select element is allowed.");
-                    }
-                    yield it;
-                }
-                case Insert it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Insert element is allowed.");
-                    }
-                    yield it;
-                }
-                case Update it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Update element is allowed.");
-                    }
-                    yield it;
-                }
-                case UpdateTarget it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Update target element is allowed.");
-                    }
-                    yield it;
-                }
-                case Delete it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Delete element is allowed.");
-                    }
-                    yield it;
-                }
-                case Expression e -> new Cacheable(e);
-                case BindVars b -> resolveBindVarsElement(sqlOperation, p, b);
-                case Subqueryable t -> new Subquery(t.getSubquery(), true);
-                case Navigable<?, ?> m when m.isColumn() -> new Column(toColumnMetamodel(m), CASCADE);
-                case Navigable<?, ?> ignore -> throw new SqlTemplateException(
-                        "Path does not reference a column. Use a column-level path (e.g., User_.name) rather than a table-level path.");
-                case Object[] a -> resolveArrayElement(sqlOperation, p, a);
-                case Iterable<?> l -> resolveIterableElement(sqlOperation, p, l);
-                case Element e -> e;
-                case Class<?> c -> resolveTypeElement(sqlOperation, first, p, n, REFLECTION.getDataType(c));
-                case Object k when REFLECTION.isSupportedType(k) ->
-                        resolveTypeElement(sqlOperation, first, p, n, REFLECTION.getDataType(k));
-                case TemplateString ignore -> throw new SqlTemplateException("TemplateString not allowed as string template value.");
-                case Stream<?> ignore -> throw new SqlTemplateException("Stream not supported as string template value.");
-                case Query ignore -> throw new SqlTemplateException("Query not supported as string template value. Use QueryBuilder instead.");
-                case Object o -> resolveObjectElement(sqlOperation, p, o);
-                case null -> param(v);
-            };
+            // Most values of a built query are elements already.
+            Element element = v instanceof Element it
+                    ? requireAllowed(it, sqlOperation, first)
+                    : resolveValue(v, sqlOperation, first, fragments.get(i), fragments.get(i + 1));
             if (first == null && (element instanceof Select || element instanceof Insert || element instanceof Update
                     || element instanceof UpdateTarget || element instanceof Delete)) {
                 first = element;
@@ -647,6 +579,107 @@ class TemplatePreparation {
             resolvedValues.add(element);
         }
         return resolvedValues;
+    }
+
+    /**
+     * Returns the element when the statement allows it: the element that opens a statement belongs to one kind of
+     * statement and occurs once in it, and an element that names a record needs record support.
+     *
+     * @param element   the element.
+     * @param operation the SQL operation.
+     * @param first     the element that opens the statement, if already seen.
+     * @return the element.
+     * @throws SqlTemplateException if the statement does not allow the element.
+     */
+    private Element requireAllowed(Element element, SqlOperation operation, @Nullable Element first)
+            throws SqlTemplateException {
+        if (element instanceof Select it) {
+            requireOpening("Select", SELECT, operation);
+            requireRecordSupport(it.table());
+            requireSingle("Select", first);
+        } else if (element instanceof Insert it) {
+            requireOpening("Insert", INSERT, operation);
+            requireRecordSupport(it.table());
+            requireSingle("Insert", first);
+        } else if (element instanceof Update it) {
+            requireOpening("Update", UPDATE, operation);
+            requireRecordSupport(it.table());
+            requireSingle("Update", first);
+        } else if (element instanceof UpdateTarget) {
+            requireOpening("Update target", UPDATE, operation);
+            requireSingle("Update target", first);
+        } else if (element instanceof Delete it) {
+            requireOpening("Delete", DELETE, operation);
+            requireRecordSupport(it.table());
+            requireSingle("Delete", first);
+        } else if (element instanceof Table it) {
+            requireRecordSupport(it.table());
+        }
+        return element;
+    }
+
+    private static void requireOpening(String name, SqlOperation expected, SqlOperation operation)
+            throws SqlTemplateException {
+        if (operation != expected) {
+            throw new SqlTemplateException("%s element is only allowed for %s statements."
+                    .formatted(name, expected.name().toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    private static void requireSingle(String name, @Nullable Element first) throws SqlTemplateException {
+        if (first != null) {
+            throw new SqlTemplateException("Only a single %s element is allowed.".formatted(name));
+        }
+    }
+
+    private void requireRecordSupport(Class<?> type) throws SqlTemplateException {
+        if (!template.supportRecords()) {
+            throw new SqlTemplateException("Records are not supported in this configuration: '%s'."
+                    .formatted(type.getSimpleName()));
+        }
+    }
+
+    /**
+     * Resolves a raw template value into the element that stands for it.
+     *
+     * @param value            the raw template value.
+     * @param sqlOperation     the operation inferred from the template.
+     * @param first            the element that opens the statement, if already seen.
+     * @param previousFragment the fragment before the value.
+     * @param nextFragment     the fragment after the value.
+     * @return the resolved element.
+     * @throws SqlTemplateException if the value cannot be resolved.
+     */
+    private Element resolveValue(
+            @Nullable Object value,
+            SqlOperation sqlOperation,
+            @Nullable Element first,
+            String previousFragment,
+            String nextFragment
+    ) throws SqlTemplateException {
+        return switch (value) {
+            case Expression e -> new Cacheable(e);
+            case Navigable<?, ?> m when m.isColumn() -> new Column(toColumnMetamodel(m), CASCADE);
+            case Navigable<?, ?> ignore -> throw new SqlTemplateException(
+                    "Path does not reference a column. Use a column-level path (e.g., User_.name) rather than a table-level path.");
+            case Class<?> c -> {
+                if (isRecord(c)) {
+                    requireRecordSupport(c);
+                }
+                yield resolveTypeElement(sqlOperation, first, previousFragment, nextFragment, REFLECTION.getDataType(c));
+            }
+            case BindVars b -> resolveBindVarsElement(sqlOperation, previousFragment, b);
+            case Subqueryable t -> new Subquery(t.getSubquery(), true);
+            case Object[] a -> resolveArrayElement(sqlOperation, previousFragment, a);
+            case Iterable<?> l -> resolveIterableElement(sqlOperation, previousFragment, l);
+            case Object k when REFLECTION.isSupportedType(k) ->
+                    resolveTypeElement(sqlOperation, first, previousFragment, nextFragment, REFLECTION.getDataType(k));
+            case TemplateString ignore -> throw new SqlTemplateException("TemplateString not allowed as string template value.");
+            case Stream<?> ignore -> throw new SqlTemplateException("Stream not supported as string template value.");
+            case Query ignore -> throw new SqlTemplateException("Query not supported as string template value. Use QueryBuilder instead.");
+            case Object o -> resolveObjectElement(sqlOperation, previousFragment, o);
+            case null -> param(value);
+        };
     }
 
     /**

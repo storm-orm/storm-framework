@@ -35,6 +35,7 @@ import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.Sql;
 import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.TemplateString;
+import st.orm.core.template.impl.Elements.UpdateTarget;
 
 /**
  * Tests for error paths in {@link TemplatePreparation}.
@@ -264,6 +265,20 @@ public class TemplatePreparationTest {
     }
 
     @Test
+    public void testUpdateTargetRendersNoText() throws SqlTemplateException {
+        var sql = TEMPLATE.process(raw("UPDATE \0\0 SET name = 'x'",
+                new UpdateTarget(TestEntity.class), from(TestEntity.class, false)));
+        assertEquals("UPDATE test_entity te SET name = 'x'", sql.statement());
+    }
+
+    @Test
+    public void testUpdateTargetInSelectThrows() {
+        var exception = assertThrows(SqlTemplateException.class,
+                () -> TEMPLATE.process(raw("SELECT \0 FROM test_entity", new UpdateTarget(TestEntity.class))));
+        assertEquals("Update target element is only allowed for update statements.", exception.getMessage());
+    }
+
+    @Test
     public void testDeleteElementInSelectThrows() {
         // Delete element in a SELECT statement should throw.
         // Covers line 521.
@@ -355,6 +370,13 @@ public class TemplatePreparationTest {
         var exception = assertThrows(SqlTemplateException.class,
                 () -> TEMPLATE.process(raw("UPDATE \0 \0 SET x = 1", update(TestEntity.class), update(TestEntity.class))));
         assertTrue(exception.getMessage().contains("Only a single Update element is allowed"));
+    }
+
+    @Test
+    public void testUpdateTargetNextToUpdateThrows() {
+        var exception = assertThrows(SqlTemplateException.class,
+                () -> TEMPLATE.process(raw("UPDATE \0 \0 SET x = 1", update(TestEntity.class), new UpdateTarget(TestEntity.class))));
+        assertEquals("Only a single Update target element is allowed.", exception.getMessage());
     }
 
     @Test

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -140,5 +141,41 @@ public class TemplateStringTest {
         assertEquals(4, combined.fragments().size());
         assertEquals(3, combined.values().size());
         assertEquals(List.of(1, 2, 3), combined.values());
+    }
+
+    @Test
+    public void testCombineMergesTheTextAroundABoundary() {
+        var first = TemplateString.of(List.of("a = ", " AND "), List.of(1));
+        var second = TemplateString.of(List.of("b = ", ";"), List.of(2));
+        var combined = TemplateString.combine(TemplateString.of("WHERE "), first, TemplateString.EMPTY, second, TemplateString.wrap(null));
+        assertEquals(List.of("WHERE a = ", " AND b = ", ";", ""), combined.fragments());
+        assertEquals(Arrays.asList(1, 2, null), combined.values());
+    }
+
+    @Test
+    public void testCombineKeepsTheInstanceOfATextThatStandsAlone() {
+        String text = new String("SELECT ");
+        String tail = new String(" FROM t");
+        var combined = TemplateString.combine(TemplateString.of(text), TemplateString.wrap(1), TemplateString.of(tail));
+        assertSame(text, combined.fragments().getFirst());
+        assertSame(tail, combined.fragments().getLast());
+    }
+
+    @Test
+    public void testJoinPutsTheDelimiterBetweenTheTemplates() {
+        var joined = TemplateString.join(", ", List.of(TemplateString.wrap(1), TemplateString.of("x"), TemplateString.wrap(2)));
+        assertEquals(List.of("", ", x, ", ""), joined.fragments());
+        assertEquals(List.of(1, 2), joined.values());
+    }
+
+    @Test
+    public void testJoinOfOneTemplateIsThatTemplate() {
+        var template = TemplateString.wrap(1);
+        assertSame(template, TemplateString.join(", ", List.of(template)));
+    }
+
+    @Test
+    public void testJoinOfNoTemplatesIsEmpty() {
+        assertSame(TemplateString.EMPTY, TemplateString.join(", ", List.of()));
     }
 }

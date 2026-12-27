@@ -61,8 +61,8 @@ public final class SqlTemplateImpl implements SqlTemplate {
      * superinterface initialization), a direct static field would be {@code null} at that point.
      */
     private static final class CacheHolder {
-        static final SegmentedLruCache<Object, SegmentedLruCache<Object, TemplateProcessor>> INSTANCE =
-                new SegmentedLruCache<>(64);
+        static final BoundedCache<Object, BoundedCache<Object, TemplateProcessor>> INSTANCE =
+                new BoundedCache<>(64);
     }
 
     record ElementNode(Element element, boolean synthetic) {}
@@ -100,7 +100,7 @@ public final class SqlTemplateImpl implements SqlTemplate {
     private final StormConfig config;
 
     /** The template cache, keyed by the resolved dialect and therefore lazy; {@code null} when caching is disabled. */
-    private final @Nullable Supplier<SegmentedLruCache<Object, TemplateProcessor>> cache;
+    private final @Nullable Supplier<BoundedCache<Object, TemplateProcessor>> cache;
 
     private final TemplateMetrics templateMetrics;
 
@@ -144,7 +144,7 @@ public final class SqlTemplateImpl implements SqlTemplate {
         } else {
             this.cache = new LazySupplier<>(() -> {
                 var key = List.of(positionalOnly, expandCollection, supportRecords, new IdentityKey(modelBuilder), new IdentityKey(tableAliasResolver), dialect().name(), configCacheKey(config));
-                return CacheHolder.INSTANCE.getOrCompute(key, () -> new SegmentedLruCache<>(templateCacheSize));
+                return CacheHolder.INSTANCE.getOrCompute(key, () -> new BoundedCache<>(templateCacheSize));
             });
         }
         this.templateMetrics = TemplateMetrics.getInstance();
@@ -466,14 +466,13 @@ public final class SqlTemplateImpl implements SqlTemplate {
     Sql process(TemplateString template, StatementFacts facts, boolean applyInterceptors)
             throws SqlTemplateException {
         BindingContext bindingContext;
-        Object compilationKey;
         TemplateProcessor processor;
         try {
             try (var request = templateMetrics.startRequest()) {
                 var templatePreparation = this.templatePreparation.get();
                 var cache = this.cache == null ? null : this.cache.get();
                 bindingContext = templatePreparation.preprocess(template);
-                compilationKey = cache == null ? null : HashedKey.of(withFacts(getCompilationKey(bindingContext), facts));
+                var compilationKey = cache == null ? null : addFacts(getCompilationKey(bindingContext), facts);
                 processor = compilationKey == null ? null : cache.get(compilationKey);
                 if (processor == null) {
                     request.miss();
@@ -496,7 +495,7 @@ public final class SqlTemplateImpl implements SqlTemplate {
             // every binding of one compiled template shares its shape.
             long shapeId = processor.shapeId(() -> {
                 try {
-                    return ShapeHash.of(withFacts(getShapeKey(bindingContext), facts));
+                    return ShapeHash.of(addFacts(getShapeKey(bindingContext), facts));
                 } catch (UncheckedSqlTemplateException e) {
                     // A template whose shape cannot be derived groups by text instead.
                     return 0L;
@@ -514,47 +513,27 @@ public final class SqlTemplateImpl implements SqlTemplate {
     }
 
     /**
+     * Adds the facts a builder asserts about the statement to its key: they compile into it, so a shape is keyed per
+     * set of facts. The key stays as it is where the statement asserts none.
+     */
+    private static @Nullable Object addFacts(@Nullable List<Object> key, StatementFacts facts) {
+        if (key != null && !facts.isEmpty()) {
+            key.add(facts);
+        }
+        return key;
+    }
+
+    /**
      * Returns the shape key of the template: its compilation key with collection arity erased, so statements
      * that differ only in how far a collection expanded share it.
      */
-    /**
-     * Returns the key with the facts a builder asserts about the statement, which compile into it, so a shape is keyed
-     * per set of facts; the key alone where the statement asserts none.
-     */
-    private static @Nullable Object withFacts(@Nullable Object key, StatementFacts facts) {
-        return key == null || facts.isEmpty() ? key : List.of(key, facts);
-    }
-
-    /**
-     * A compilation key with its hash computed once. The key is a list of the template's fragments and element keys,
-     * which caches no hash, and a lookup hashes it twice, to choose the cache segment and to find the entry in it;
-     * an equal hash is also checked before the lists are compared element by element.
-     */
-    private record HashedKey(Object key, int hash) {
-
-        static @Nullable HashedKey of(@Nullable Object key) {
-            return key == null ? null : new HashedKey(key, key.hashCode());
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof HashedKey(Object otherKey, int otherHash) && otherHash == hash
-                    && otherKey.equals(key);
-        }
-
-        @Override
-        public int hashCode() {
-            return hash;
-        }
-    }
-
-    private @Nullable Object getShapeKey(BindingContext bindingContext) {
+    private @Nullable List<Object> getShapeKey(BindingContext bindingContext) {
         var shapeGenerator = shapeGenerator();
         return buildKey(bindingContext,
                 element -> getElementProcessor(element).getShapeKey(element, shapeGenerator));
     }
 
-    private @Nullable Object getCompilationKey(BindingContext bindingContext) {
+    private @Nullable List<Object> getCompilationKey(BindingContext bindingContext) {
         return buildKey(bindingContext,
                 element -> getElementProcessor(element).getCompilationKey(element, keyGenerator));
     }
@@ -571,12 +550,13 @@ public final class SqlTemplateImpl implements SqlTemplate {
      * Interleaves the template's fragments with the per-element keys the extractor produces, or returns
      * {@code null} as soon as any element yields no key.
      */
-    private @Nullable Object buildKey(BindingContext bindingContext, KeyExtractor extractor) {
+    private @Nullable List<Object> buildKey(BindingContext bindingContext, KeyExtractor extractor) {
         try {
             var fragments = bindingContext.fragments();
             var elements = bindingContext.elements();
-            // Runs for every processed template; sized for the common case of one key per fragment and element.
-            var templateKey = new ArrayList<>(fragments.size() + elements.size());
+            // Runs for every processed template; sized for the common case of one key per fragment and element, and
+            // the facts of the statement.
+            var templateKey = new ArrayList<>(fragments.size() + elements.size() + 1);
             for (int i = 0, size = fragments.size(); i < size; i++) {
                 templateKey.add(fragments.get(i));
                 if (i < elements.size()) {

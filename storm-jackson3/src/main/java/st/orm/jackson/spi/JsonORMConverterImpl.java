@@ -24,8 +24,8 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import st.orm.Json;
 import st.orm.core.spi.ORMConverter;
+import st.orm.core.template.impl.BoundedCache;
 import st.orm.core.template.impl.JsonConverterSupport;
-import st.orm.core.template.impl.SegmentedLruCache;
 import st.orm.jackson.StormModule;
 import st.orm.mapping.RecordField;
 import tools.jackson.core.type.TypeReference;
@@ -43,7 +43,7 @@ import tools.jackson.databind.module.SimpleModule;
  * serialization and deserialization.
  */
 public final class JsonORMConverterImpl extends JsonConverterSupport {
-    private static final SegmentedLruCache<MapperKey, JsonMapper> MAPPER_CACHE = new SegmentedLruCache<>(1024);
+    private static final BoundedCache<MapperKey, JsonMapper> MAPPER_CACHE = new BoundedCache<>(1024);
 
     private final TypeReference<?> typeReference;
     private final JsonMapper mapper;

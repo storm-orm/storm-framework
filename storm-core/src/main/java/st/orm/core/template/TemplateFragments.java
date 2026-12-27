@@ -17,7 +17,7 @@ package st.orm.core.template;
 
 import java.util.ArrayList;
 import java.util.List;
-import st.orm.core.template.impl.SegmentedLruCache;
+import st.orm.core.template.impl.BoundedCache;
 
 /**
  * Parses raw template strings into fragment lists.
@@ -28,7 +28,7 @@ import st.orm.core.template.impl.SegmentedLruCache;
  */
 final class TemplateFragments {
 
-    private static final SegmentedLruCache<String, List<String>> CACHE = new SegmentedLruCache<>(1024);
+    private static final BoundedCache<String, List<String>> CACHE = new BoundedCache<>(1024);
 
     private TemplateFragments() {
     }
@@ -41,10 +41,10 @@ final class TemplateFragments {
      * @return an immutable list of fragments between each NUL delimiter.
      */
     static List<String> parse(String raw) {
-        var cached = CACHE.get(raw);
-        if (cached != null) {
-            return cached;
-        }
+        return CACHE.getOrCompute(raw, () -> split(raw));
+    }
+
+    private static List<String> split(String raw) {
         List<String> fragments = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         for (int i = 0; i < raw.length(); i++) {
@@ -62,8 +62,6 @@ final class TemplateFragments {
             }
         }
         fragments.add(cur.toString());
-        var result = List.copyOf(fragments);
-        CACHE.put(raw, result);
-        return result;
+        return List.copyOf(fragments);
     }
 }

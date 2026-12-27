@@ -337,11 +337,7 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
                 }
             }
         }
-        var set = parts.getFirst();
-        for (int i = 1; i < parts.size(); i++) {
-            set = TemplateString.combine(set, TemplateString.of(", "), parts.get(i));
-        }
-        return set;
+        return TemplateString.join(", ", parts);
     }
 
     /**
