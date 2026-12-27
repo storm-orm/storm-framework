@@ -49,16 +49,16 @@ const java = (module) => (name) => `bench-${module}/src/main/java/st/orm/benchma
 const kotlinForm = (library, name) => `kotlin-forms/src/main/kotlin/st/orm/benchmarks/forms/${library}/${name}.kt`;
 const MODEL_FILES = {
   storm: [kotlin('storm', 'Entities.kt')],
-  hibernate: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'PetRow'].map(java('hibernate')),
+  hibernate: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet', 'PetRow'].map(java('hibernate')),
   // The Lombok form is compiled in the suite and not measured. The row type is the same in both.
-  hibernateLombok: [...['City', 'Owner', 'PetType', 'Pet', 'Visit'].map((name) => java('hibernate')(name).replace('/main/', '/lombok/')),
+  hibernateLombok: [...['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet'].map((name) => java('hibernate')(name).replace('/main/', '/lombok/')),
     java('hibernate')('PetRow')],
   exposed: [kotlin('exposed', 'Tables.kt')],
   exposedDao: [kotlin('exposed-dao', 'Entities.kt')],
   ktorm: [kotlin('ktorm', 'Tables.kt')],
-  jimmer: ['City', 'Owner', 'PetType', 'Pet', 'Visit'].map(java('jimmer')),
+  jimmer: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet'].map(java('jimmer')),
   hibernateKotlin: [kotlinForm('hibernate', 'Entities')],
-  jimmerKotlin: ['City', 'Owner', 'PetType', 'Pet', 'Visit'].map((name) => kotlinForm('jimmer', name)),
+  jimmerKotlin: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet'].map((name) => kotlinForm('jimmer', name)),
 };
 // The suite counts a shape made for one workload with the queries, not with the model. So does the
 // page: it is taken out of the model, with a comment in its place, and printed with that query.
@@ -86,7 +86,7 @@ MODELS.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/Entities.java`), source: sn
 
 // ---- the queries ----
 const WORKLOADS = ['singleRowById', 'joinWithMapping', 'selectedColumns', 'dynamic', 'keyset', 'objectGraph',
-  'updateById', 'batchInsert', 'multiStatement', 'graphInsert'];
+  'manyToMany', 'updateById', 'batchInsert', 'multiStatement', 'graphInsert'];
 const query = (library, language, name) => {
   const module = {exposedDao: 'exposed-dao'}[library] ?? library;
   const extension = language === 'java' ? 'java' : 'kt';
@@ -176,7 +176,7 @@ const javaQueries = javaForm('StormQueries.java');
 QUERIES.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/StormQueries.java`), sources: Object.fromEntries(WORKLOADS.map((name) =>
   [name, [name === 'updateById'
     ? `${snippet(javaQueries, name)}\n\n${snippet(javaForm('Entities.java'), 'ownerCityRef')}` : snippet(javaQueries, name)]]))};
-// All ten, with a method that more than one of them uses counted once.
+// All of them, with a method that more than one of them uses counted once.
 for (const [library, queries] of Object.entries(QUERIES)) {
   queries.total = Object.values(queries.sources).reduce((sum, [source]) => sum + countLines(source), 0) + (HELPER_LINES[library] ?? 0);
 }

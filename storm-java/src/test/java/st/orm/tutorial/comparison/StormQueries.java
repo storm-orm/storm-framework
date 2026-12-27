@@ -26,6 +26,7 @@ class StormQueries {
     private final EntityRepository<Pet, Long> pets;
     private final EntityRepository<Owner, Long> owners;
     private final EntityRepository<OwnerCityRef, Long> ownerCityRefs;
+    private final EntityRepository<Vet, Long> vets;
 
     StormQueries(ORMTemplate orm) {
         this.orm = orm;
@@ -33,6 +34,7 @@ class StormQueries {
         this.pets = orm.entity(Pet.class);
         this.owners = orm.entity(Owner.class);
         this.ownerCityRefs = orm.entity(OwnerCityRef.class);
+        this.vets = orm.entity(Vet.class);
     }
 
     // snippet: singleRowById
@@ -86,6 +88,15 @@ class StormQueries {
         return owners.select(OwnerView.class)
                 .where(Owner_.city.id, EQUALS, cityId)
                 .orderBy(Owner_.id)
+                .getResultList();
+    }
+    // end
+
+    // snippet: manyToMany
+    List<VetView> manyToMany(long cityId) {
+        return vets.select(VetView.class)
+                .where(Vet_.city.id, EQUALS, cityId)
+                .orderBy(Vet_.id)
                 .getResultList();
     }
     // end

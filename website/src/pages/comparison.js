@@ -6,7 +6,7 @@ import {TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles} from '../components/tutoria
 
 // The comparison page at /comparison, in the landing/tutorial style. A
 // scannable companion to the in-depth docs/comparison.md: a decision matrix,
-// the five tables and ten queries of the benchmark suite in Storm and in the
+// the eight tables and eleven queries of the benchmark suite in Storm and in the
 // library a visitor picks, and a compact card per framework, each linking to
 // the full docs pairing. Jimmer has a card but no matrix column: the matrix stays at
 // the mainstream decision set for readability, while the card and its docs
