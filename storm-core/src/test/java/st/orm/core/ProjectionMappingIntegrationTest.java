@@ -363,6 +363,15 @@ public class ProjectionMappingIntegrationTest {
     @ProjectionOf(Pet.class)
     private record Ambiguous(@PK Integer id, List<TwoPets> visits) implements Projection<Integer> {}
 
+    @ProjectionOf(Pet.class)
+    private record AmbiguousEntity(Integer id, List<PetPair> pairs) implements Projection<Integer> {}
+
+    @ProjectionOf(PetPair.class)
+    private record BothPets(Integer id, Ref<Pet> first, Ref<Pet> second) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record AmbiguousPair(Integer id, List<BothPets> pairs) implements Projection<Integer> {}
+
     @ProjectionOf(Owner.class)
     private record InvalidElement(@PK Integer id, List<OtherTarget> pets) implements Projection<Integer> {}
 
@@ -375,7 +384,11 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(WithoutKey.class, "WithoutKey declares the list WithoutKey.pets, so it must map its primary key");
         assertRefused(Unconnected.class, "Unconnected.pets cannot be read: Pet declares no foreign key to City.");
         assertRefused(Ambiguous.class, "Ambiguous.visits is ambiguous", "PetPair.first, PetPair.second.",
-                "Let the list hold a projection with @ProjectionQuery that selects one of them.");
+                "Let the list hold a projection of PetPair that declares only the one to follow.");
+        assertRefused(AmbiguousEntity.class, "AmbiguousEntity.pairs is ambiguous", "PetPair.first, PetPair.second.",
+                "Let the list hold a projection of PetPair that declares only the one to follow.");
+        assertRefused(AmbiguousPair.class, "AmbiguousPair.pairs is ambiguous", "PetPair.first, PetPair.second.",
+                "Let the list hold a projection of PetPair that declares only the one to follow.");
         assertRefused(InvalidElement.class, "OtherTarget.owner refers to City");
     }
 

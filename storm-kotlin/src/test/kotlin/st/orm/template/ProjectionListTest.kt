@@ -14,6 +14,7 @@ import org.springframework.test.context.ContextConfiguration
 import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.context.junit.jupiter.SpringExtension
 import st.orm.Data
+import st.orm.Entity
 import st.orm.FK
 import st.orm.Joined
 import st.orm.Metamodel
@@ -98,6 +99,21 @@ internal data class PetCard(val id: Int, val name: String, val type: Ref<PetType
 @ProjectionOf(Owner::class)
 internal data class OwnerWithCards(val id: Int, val pets: List<PetCard>) : Projection<Int>
 
+/** A pet that changes owners. It refers to an owner twice, and the element of a list holds the one the list follows. */
+internal data class Transfer(@PK val id: Int = 0, @FK val pet: Pet, @FK val from: Owner, @FK val to: Owner) : Entity<Int>
+
+@ProjectionOf(Transfer::class)
+internal data class ReceivedPet(val id: Int, val pet: PetCard, val to: Ref<Owner>) : Projection<Int>
+
+@ProjectionOf(Transfer::class)
+internal data class GivenPet(val id: Int, val from: OwnerCard) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+internal data class OwnerWithTransfers(val id: Int, val received: List<ReceivedPet>, @Joined val given: List<GivenPet>) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+internal data class OwnerWithTransferEntities(val id: Int, val transfers: List<Transfer>) : Projection<Int>
+
 /** The repository of an entity returns the entity and its projections. */
 internal interface OwnerRepository : EntityRepository<Owner, Int> {
 
@@ -180,6 +196,27 @@ internal open class ProjectionListTest(
             listOf("Samantha", "Max")
         orm.projection(OwnerCard::class).select().where(pet.owner).singleResult shouldBe pet.owner
         orm.projection(OwnerWithCards::class).getById(6).pets.first() shouldBe pet
+    }
+
+    @Test
+    fun `a list follows the foreign key its element holds`() {
+        val samantha = orm.entity(Pet::class).getById(7)
+        val (first, second, third) = orm.entity(Owner::class).findAllById(listOf(1, 2, 3)).sortedBy { it.id }
+        val ids = orm.entity(Transfer::class).insertAndFetchIds(
+            listOf(
+                Transfer(pet = samantha, from = first, to = second),
+                Transfer(pet = samantha, from = second, to = first),
+                Transfer(pet = samantha, from = third, to = second),
+            ),
+        )
+        val owners = capture { orm.projection(OwnerWithTransfers::class).findAllById(listOf(1, 2, 3)) }.sortedBy { it.id }
+        statements shouldHaveSize 2
+        owners.map { owner -> owner.received.map { it.id } } shouldBe listOf(listOf(ids[1]), listOf(ids[0], ids[2]), listOf())
+        owners.map { owner -> owner.given.map { it.id } } shouldBe listOf(listOf(ids[0]), listOf(ids[1]), listOf(ids[2]))
+        val exception = assertThrows<PersistenceException> {
+            orm.entity(Owner::class).select(OwnerWithTransferEntities::class).resultList
+        }
+        exception.message!! shouldContain "Let the list hold a projection of Transfer that declares only the one to follow."
     }
 
     @Test

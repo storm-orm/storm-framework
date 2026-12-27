@@ -570,32 +570,32 @@ The list holds the rows of the join table, each with the other side. See [Many-t
 
 ### Two Foreign Keys to the Parent
 
-A list follows one foreign key. A `Transfer(pet: Pet, from: Owner, to: Owner)` that records a pet changing owners has two to `Owner`, so `List<Transfer>` does not say which one it follows, and is refused. Declare a projection of a query for each key you need. The query selects only that key, and the list follows it:
+A list follows the foreign key from the child to the parent. A `Transfer(pet: Pet, from: Owner, to: Owner)` that records a pet changing owners has two of them, so the element holds the one to follow:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-@ProjectionQuery("SELECT id, pet_id, to_id FROM transfer")
+@ProjectionOf(Transfer::class)
 data class ReceivedPet(
-    @PK val id: Int,
-    @FK val pet: Pet,
-    @FK val to: Ref<Owner>
+    val id: Int,
+    val pet: Pet,
+    val to: Ref<Owner>
 ) : Projection<Int>
 
-@ProjectionQuery("SELECT id, pet_id, from_id FROM transfer")
+@ProjectionOf(Transfer::class)
 data class GivenPet(
-    @PK val id: Int,
-    @FK val pet: Pet,
-    @FK val from: Ref<Owner>
+    val id: Int,
+    val pet: Pet,
+    val from: Ref<Owner>
 ) : Projection<Int>
 
 @ProjectionOf(Owner::class)
 data class OwnerWithTransfers(
     val id: Int,
     val lastName: String,
-    val received: List<ReceivedPet>,
-    val given: List<GivenPet>
+    val received: List<ReceivedPet>,  // The transfers to the owner
+    val given: List<GivenPet>         // The transfers from the owner
 ) : Projection<Int>
 ```
 
@@ -603,30 +603,30 @@ data class OwnerWithTransfers(
 <TabItem value="java" label="Java">
 
 ```java
-@ProjectionQuery("SELECT id, pet_id, to_id FROM transfer")
-record ReceivedPet(@PK Integer id,
-                   @FK Pet pet,
-                   @FK Ref<Owner> to
+@ProjectionOf(Transfer.class)
+record ReceivedPet(Integer id,
+                   Pet pet,
+                   Ref<Owner> to
 ) implements Projection<Integer> {}
 
-@ProjectionQuery("SELECT id, pet_id, from_id FROM transfer")
-record GivenPet(@PK Integer id,
-                @FK Pet pet,
-                @FK Ref<Owner> from
+@ProjectionOf(Transfer.class)
+record GivenPet(Integer id,
+                Pet pet,
+                Ref<Owner> from
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Owner.class)
 record OwnerWithTransfers(Integer id,
                           String lastName,
-                          List<ReceivedPet> received,
-                          List<GivenPet> given
+                          List<ReceivedPet> received,  // The transfers to the owner
+                          List<GivenPet> given         // The transfers from the owner
 ) implements Projection<Integer> {}
 ```
 
 </TabItem>
 </Tabs>
 
-Where one key is enough and the owners without a transfer do not matter, no class is needed: query the transfers and [group them](queries.md#grouped-results) by `Transfer_.to`.
+A `Ref` is enough, since the list only needs the key. An element that holds both keys or neither is refused, and so is `List<Transfer>`, because the entity holds both.
 
 ### How Lists Are Read
 
@@ -634,7 +634,7 @@ Where one key is enough and the owners without a transfer do not matter, no clas
 
 **Snapshot.** Several statements at `READ COMMITTED` each see the data as it is when they run, so a pet that is added in between can show up under an owner that was read before it. Read in a `REPEATABLE_READ` transaction where all lists have to come from one snapshot.
 
-**Which foreign key.** The child entity has exactly one `@FK` to the parent entity, as the entity or as a `Ref`. With none, the list is refused. With [more than one](#two-foreign-keys-to-the-parent), it is refused with a message that names them.
+**Which foreign key.** The child entity has an `@FK` to the parent entity, as the entity or as a `Ref`. The element may leave it out. Where the child entity has [more than one](#two-foreign-keys-to-the-parent), the element holds the one to follow.
 
 #### Joined Lists
 

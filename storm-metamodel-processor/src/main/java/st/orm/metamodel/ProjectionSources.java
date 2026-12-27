@@ -440,27 +440,37 @@ final class ProjectionSources {
             error(list, "%s cannot be read: %s has no primary key, which orders the elements of a list.".formatted(list,
                     elementSource.getSimpleName()));
         }
-        var foreignKeys = new ArrayList<ForeignKey>();
-        collectForeignKeys(elementSource, source, "", true, new HashSet<>(), foreignKeys);
+        var foreignKeys = foreignKeys(elementSource, source);
         var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
         if (foreignKeys.isEmpty()) {
             error(list, "%s cannot be read: %s declares no foreign key to %s.".formatted(list,
                     elementSource.getSimpleName(), source.getSimpleName()));
         } else if (certain.size() > 1) {
-            error(list, "%s is ambiguous: %s refers to %s by more than one foreign key: %s. Let the list hold a projection with @ProjectionQuery that selects one of them.".formatted(list,
-                    elementSource.getSimpleName(), source.getSimpleName(), certain.stream()
-                            .map(key -> "%s.%s".formatted(elementSource.getSimpleName(), key.path())).collect(joining(", "))));
+            // The list follows the one that the element holds.
+            var held = foreignKeys(element, source);
+            if (held.isEmpty() || held.stream().filter(ForeignKey::certain).count() > 1) {
+                error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Let the list hold a projection of %2$s that declares only the one to follow."
+                        .formatted(list, elementSource.getSimpleName(), source.getSimpleName(), certain.stream()
+                                .map(key -> "%s.%s".formatted(elementSource.getSimpleName(), key.path())).collect(joining(", "))));
+            }
         }
     }
 
+    /** Returns the foreign keys of a type that refer to a source or to a projection of it. */
+    private List<ForeignKey> foreignKeys(TypeElement type, TypeElement source) {
+        var foreignKeys = new ArrayList<ForeignKey>();
+        collectForeignKeys(type, source, "", true, new HashSet<>(), foreignKeys);
+        return foreignKeys;
+    }
+
     /**
-     * Collects the foreign keys of a source that refer to another source or to a projection of it.
+     * Collects the foreign keys of a type that refer to a source or to a projection of it.
      *
-     * @param type the source, or a record that is part of it.
+     * @param type the type, or a record that is part of it.
      * @param source the source they refer to.
-     * @param prefix the path of the record, empty for the source itself.
+     * @param prefix the path of the record, empty for the type itself.
      * @param certain whether the record is part of the row for certain.
-     * @param path the types from the source to the record, since a cycle of records is reported by a check of its own.
+     * @param path the types from the first one to the record, since a cycle of records is reported by a check of its own.
      * @param foreignKeys the foreign keys found so far.
      */
     private void collectForeignKeys(TypeElement type, TypeElement source, String prefix, boolean certain,

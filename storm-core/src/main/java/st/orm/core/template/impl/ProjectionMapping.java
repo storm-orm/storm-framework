@@ -300,15 +300,15 @@ final class ProjectionMapping {
             return "%s cannot be read: %s has no primary key, which orders the elements of a list."
                     .formatted(path, elementSource.getSimpleName());
         }
-        var foreignKeys = ProjectionLists.foreignKeys(elementSource, source);
+        var foreignKeys = ProjectionLists.foreignKeys(elementType, source);
         if (foreignKeys.isEmpty()) {
             return "%s cannot be read: %s declares no foreign key to %s."
                     .formatted(path, elementSource.getSimpleName(), source.getSimpleName());
         }
         if (foreignKeys.size() > 1) {
-            return "%s is ambiguous: %s refers to %s by more than one foreign key: %s. Let the list hold a projection with @ProjectionQuery that selects one of them.".formatted(path,
-                    elementSource.getSimpleName(), source.getSimpleName(), foreignKeys.stream()
-                            .map(foreignKey -> "%s.%s".formatted(elementSource.getSimpleName(), foreignKey.path()))
+            return "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Let the list hold a projection of %2$s that declares only the one to follow."
+                    .formatted(path, elementSource.getSimpleName(), source.getSimpleName(), foreignKeys.stream()
+                            .map(foreignKey -> "%s.%s".formatted(elementSource.getSimpleName(), foreignKey))
                             .collect(joining(", ")));
         }
         return "";

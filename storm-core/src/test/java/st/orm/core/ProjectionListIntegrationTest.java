@@ -933,18 +933,22 @@ public class ProjectionListIntegrationTest {
         assertTrue(pets.stream().anyMatch(pet -> pet.visits().isEmpty()));
     }
 
-    /** A pair refers to two pets, so a list of the pairs of a pet reads one of the two keys. */
-    @ProjectionQuery("SELECT id, first_id FROM pet_pair")
-    public record PairOfFirst(@PK Integer id, @FK Ref<Pet> first) implements Projection<Integer> {}
+    /** A pair refers to two pets. An element holds the one its list follows, as a reference or as the row. */
+    @ProjectionOf(PetPair.class)
+    public record PairOfFirst(Integer id, Ref<Pet> first) implements Projection<Integer> {}
 
-    @ProjectionQuery("SELECT id, second_id FROM pet_pair")
-    public record PairOfSecond(@PK Integer id, @FK Ref<Pet> second) implements Projection<Integer> {}
+    @ProjectionOf(PetPair.class)
+    public record PairOfSecond(Integer id, Pet second) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
     public record PetWithPairs(Integer id, List<PairOfFirst> first, List<PairOfSecond> second) implements Projection<Integer> {}
 
+    @ProjectionOf(Pet.class)
+    public record PetWithJoinedPairs(Integer id, List<PairOfFirst> first, @Joined List<PairOfSecond> second)
+            implements Projection<Integer> {}
+
     @Test
-    void twoForeignKeysToTheParentTakeAProjectionEach() {
+    void listFollowsTheForeignKeyItsElementHolds() {
         var pets = orm.entity(Pet.class);
         orm.entity(PetPair.class).insert(List.of(
                 new PetPair(null, pets.getById(1), pets.getById(3)),
@@ -959,6 +963,39 @@ public class ProjectionListIntegrationTest {
                     pet.second().stream().map(PairOfSecond::id).toList());
         }
         assertTrue(read.stream().anyMatch(pet -> pet.first().size() == 2 && pet.second().size() == 1));
+        assertEquals(Set.copyOf(read), pets.select(PetWithJoinedPairs.class).getResultList().stream()
+                .map(pet -> new PetWithPairs(pet.id(), pet.first(), pet.second())).collect(toSet()));
+    }
+
+    /** Refers to a city twice: in its address, and by itself. */
+    @DbTable("owner")
+    public record Resident(@PK Integer id, Address address, @FK("city_id") Ref<City> home) implements Entity<Integer> {}
+
+    @ProjectionOf(Resident.class)
+    public record ResidentAddress(Integer id, Address address) implements Projection<Integer> {}
+
+    @ProjectionOf(Resident.class)
+    public record ResidentHome(Integer id, Ref<City> home) implements Projection<Integer> {}
+
+    @ProjectionOf(City.class)
+    public record CityWithResidents(Integer id, List<ResidentAddress> byAddress, List<ResidentHome> byHome)
+            implements Projection<Integer> {}
+
+    @Test
+    void listFollowsAForeignKeyInAnInlineRecordOfItsElement() {
+        var cities = new ArrayList<CityWithResidents>();
+        var statements = new ArrayList<String>();
+        observe(sql -> statements.add(sql.statement()),
+                () -> cities.addAll(orm.entity(City.class).select(CityWithResidents.class).getResultList()));
+        assertEquals(3, statements.size(), statements.toString());
+        var owners = orm.entity(Owner.class).findAll();
+        for (var city : cities) {
+            var expected = owners.stream().filter(owner -> owner.address().city().id().equals(city.id()))
+                    .map(Owner::id).sorted().toList();
+            assertEquals(expected, city.byAddress().stream().map(ResidentAddress::id).toList());
+            assertEquals(expected, city.byHome().stream().map(ResidentHome::id).toList());
+        }
+        assertEquals(owners.size(), cities.stream().mapToInt(city -> city.byAddress().size()).sum());
     }
 
     /** A condition on a child selects the parent, whose list still holds every child. */

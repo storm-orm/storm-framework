@@ -332,23 +332,27 @@ internal class ProjectionSources(
         if (foreignKeys.isEmpty()) {
             logger.error("$path cannot be read: ${elementSource.name()} declares no foreign key to ${source.name()}.", list)
         } else if (certain.size > 1) {
-            logger.error(
-                "$path is ambiguous: ${elementSource.name()} refers to ${source.name()} by more than one foreign key: " +
-                    "${certain.joinToString(", ") { "${elementSource.name()}.${it.path}" }}. " +
-                    "Let the list hold a projection with @ProjectionQuery that selects one of them.",
-                list,
-            )
+            // The list follows the one that the element holds.
+            val held = foreignKeys(element, source).toList()
+            if (held.isEmpty() || held.count { it.certain } > 1) {
+                logger.error(
+                    "$path is ambiguous: ${elementSource.name()} refers to ${source.name()} by more than one foreign key: " +
+                        "${certain.joinToString(", ") { "${elementSource.name()}.${it.path}" }}. " +
+                        "Let the list hold a projection of ${elementSource.name()} that declares only the one to follow.",
+                    list,
+                )
+            }
         }
     }
 
     /**
-     * Returns the foreign keys of a source that refer to another source or to a projection of it.
+     * Returns the foreign keys of a type that refer to a source or to a projection of it.
      *
-     * @param type the source, or a record that is part of it.
+     * @param type the type, or a record that is part of it.
      * @param source the source they refer to.
-     * @param prefix the path of the record, empty for the source itself.
+     * @param prefix the path of the record, empty for the type itself.
      * @param certain whether the record is part of the row for certain.
-     * @param path the classes from the source to the record, since a cycle of records is reported by a check of its own.
+     * @param path the classes from the first one to the record, since a cycle of records is reported by a check of its own.
      */
     private fun foreignKeys(
         type: KSClassDeclaration,

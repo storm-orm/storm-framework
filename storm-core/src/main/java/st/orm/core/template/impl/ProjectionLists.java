@@ -89,9 +89,6 @@ public final class ProjectionLists {
         }
     }
 
-    /** A foreign key of a source, by its path from the source. */
-    record ForeignKey(String path, RecordField field) {}
-
     /** The lists per type, in declaration order; a type that cannot be read has no entry. */
     private static final ClassValue<List<ProjectionList>> LISTS = new ClassValue<>() {
         @Override
@@ -201,24 +198,37 @@ public final class ProjectionLists {
     }
 
     /**
-     * Returns the foreign keys of a source that refer to another source, or to a projection of it. The ones of an inline
-     * record are foreign keys of the source itself.
+     * Returns the foreign keys that a list can follow, by their paths from the source of its elements. The list follows
+     * the only foreign key that refers to the source of the projection, which the element may leave out. Where there are
+     * more, it follows the one that the element holds, and is ambiguous when the element holds none or several.
      *
-     * @param source the source that holds the foreign keys.
-     * @param target the source they refer to.
+     * @param elementType the type of the elements.
+     * @param target the source of the projection that declares the list.
+     * @return the paths, one for a list that can be read.
      */
-    static List<ForeignKey> foreignKeys(Class<?> source, Class<?> target) throws SqlTemplateException {
-        var foreignKeys = new ArrayList<ForeignKey>();
-        collectForeignKeys(source, target, "", foreignKeys);
+    static List<String> foreignKeys(Class<?> elementType, Class<?> target) throws SqlTemplateException {
+        var foreignKeys = new ArrayList<String>();
+        collectForeignKeys(ProjectionSource.sourceOf(elementType), target, "", foreignKeys);
+        if (foreignKeys.size() > 1) {
+            var held = new ArrayList<String>();
+            collectForeignKeys(elementType, target, "", held);
+            if (held.size() == 1) {
+                return held;
+            }
+        }
         return foreignKeys;
     }
 
-    private static void collectForeignKeys(Class<?> type, Class<?> target, String prefix, List<ForeignKey> foreignKeys)
+    /**
+     * Collects the foreign keys of a type that refer to a source, or to a projection of it. The ones of an inline record
+     * are foreign keys of the type itself.
+     */
+    private static void collectForeignKeys(Class<?> type, Class<?> target, String prefix, List<String> foreignKeys)
             throws SqlTemplateException {
         for (var field : getRecordFields(type)) {
             if (field.isAnnotationPresent(FK.class)) {
                 if (ProjectionSource.sourceOf(getFkTargetType(field)) == target) {
-                    foreignKeys.add(new ForeignKey(prefix + field.name(), field));
+                    foreignKeys.add(prefix + field.name());
                 }
             } else if (isRecord(field.type()) && getORMConverter(field).isEmpty()) {
                 collectForeignKeys(field.type(), target, prefix + field.name() + ".", foreignKeys);
@@ -256,9 +266,9 @@ public final class ProjectionLists {
                     continue;
                 }
                 var source = (Class<? extends Data>) ProjectionSource.sourceOf(elementType);
-                var foreignKey = foreignKeys(source, ProjectionSource.sourceOf(type)).getFirst();
+                var foreignKey = foreignKeys(elementType, ProjectionSource.sourceOf(type)).getFirst();
                 lists.add(new ProjectionList(declaringType, i, keyComponent, compoundKey, fields.get(i).name(), key,
-                        elementType, Metamodel.of(source, foreignKey.path()), keyOf(source),
+                        elementType, Metamodel.of(source, foreignKey), keyOf(source),
                         fields.get(i).isAnnotationPresent(Joined.class)));
             }
             return List.copyOf(lists);
