@@ -128,7 +128,7 @@ The Storm Gradle plugin is the whole setup in one block: it imports the BOM, add
 ```kotlin
 plugins {
     kotlin("jvm") version "2.5.0"
-    id("st.orm") version "1.16.1"
+    id("st.orm") version "1.17.0"
 }
 ```
 
@@ -139,7 +139,7 @@ For Java, drop the Kotlin plugin:
 ```kotlin
 plugins {
     java
-    id("st.orm") version "1.16.1"
+    id("st.orm") version "1.17.0"
 }
 ```
 
@@ -182,7 +182,7 @@ Without the Gradle plugin, import the BOM once and add the modules yourself. On 
         <dependency>
             <groupId>st.orm</groupId>
             <artifactId>storm-bom</artifactId>
-            <version>1.16.1</version>
+            <version>1.17.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -194,7 +194,7 @@ Without the Gradle plugin, import the BOM once and add the modules yourself. On 
 
 ```kotlin
 dependencies {
-    implementation(platform("st.orm:storm-bom:1.16.1"))
+    implementation(platform("st.orm:storm-bom:1.17.0"))
     implementation("st.orm:storm-kotlin")
     runtimeOnly("st.orm:storm-core")
     ksp("st.orm:storm-metamodel-ksp")
@@ -206,7 +206,7 @@ dependencies {
 
 ```kotlin
 dependencies {
-    implementation(platform("st.orm:storm-bom:1.16.1"))
+    implementation(platform("st.orm:storm-bom:1.17.0"))
     implementation("st.orm:storm-java")
     runtimeOnly("st.orm:storm-core")
     annotationProcessor("st.orm:storm-metamodel-processor")
