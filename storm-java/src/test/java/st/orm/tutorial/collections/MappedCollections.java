@@ -6,7 +6,6 @@ import static st.orm.template.Predicates.where;
 
 import java.util.List;
 import java.util.Map;
-import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
@@ -55,20 +54,13 @@ record PetView(Integer id, String name) implements Projection<Integer> {}
 // end
 
 // snippet: users-with-roles
-// The list holds the rows of the join entity, each with its role
+// The list holds the roles, which Storm reads through the join entity
 @ProjectionOf(User.class)
-record UserWithRoles(
+record UserView(
     Integer id,
     String name,
-    List<UserRoleView> userRoles
-) implements Projection<Integer> {
-    List<Role> roles() {
-        return userRoles.stream().map(UserRoleView::role).toList();
-    }
-}
-
-@ProjectionOf(UserRole.class)
-record UserRoleView(Role role) implements Data {}
+    List<Role> roles
+) implements Projection<Integer> {}
 // end
 
 /** The Java examples of the tutorial on mapped collections. */
@@ -106,7 +98,7 @@ class MappedCollections {
 
     void usersWithRoles(ORMTemplate orm) {
         // snippet: users-with-roles-use
-        var users = orm.entity(User.class).select(UserWithRoles.class).getResultList();
+        var users = orm.entity(User.class).select(UserView.class).getResultList();
         // end
     }
 

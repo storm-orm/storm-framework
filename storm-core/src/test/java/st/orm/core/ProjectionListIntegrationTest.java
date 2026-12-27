@@ -57,7 +57,6 @@ import st.orm.DbTable;
 import st.orm.DynamicUpdate;
 import st.orm.Entity;
 import st.orm.FK;
-import st.orm.Joined;
 import st.orm.Metamodel;
 import st.orm.NoResultException;
 import st.orm.NonUniqueResultException;
@@ -70,6 +69,7 @@ import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.SqlFunction;
+import st.orm.Through;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
@@ -102,11 +102,11 @@ public class ProjectionListIntegrationTest {
 
     /** The owners of {@link OwnerView}, with the pets joined to them and the visits to the pets. */
     @ProjectionOf(Owner.class)
-    public record OwnerJoined(@PK Integer id, String firstName, @Joined List<PetJoined> pets)
+    public record OwnerJoined(@PK Integer id, String firstName, @Through(value = Pet.class, joined = true) List<PetJoined> pets)
             implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    public record PetJoined(@PK Integer id, String name, @FK PetType type, @Joined List<VisitView> visits)
+    public record PetJoined(@PK Integer id, String name, @FK PetType type, @Through(value = Visit.class, joined = true) List<VisitView> visits)
             implements Projection<Integer> {}
 
     /** An element that leaves out its own key. */
@@ -127,7 +127,7 @@ public class ProjectionListIntegrationTest {
     public record OwnerName(@PK Integer id, String firstName) implements Projection<Integer> {}
 
     @ProjectionOf(City.class)
-    public record CityView(@PK Integer id, String name, @Joined List<OwnerName> owners) implements Projection<Integer> {}
+    public record CityView(@PK Integer id, String name, @Through(value = Owner.class, joined = true) List<OwnerName> owners) implements Projection<Integer> {}
 
     /** An element with a compound key. */
     @ProjectionOf(VetSpecialty.class)
@@ -267,7 +267,7 @@ public class ProjectionListIntegrationTest {
         capture(() -> orm.projection(OwnerJoined.class).select().limit(2)
                 .orderByDescending(ProjectionListIntegrationTest_.OwnerJoined_.firstName).getResultList());
         assertEquals("""
-                SELECT r.c1, r.c2, r.k1, l1.c1, l1.c2, l1.c3, l1.c4, l1.k2, l2.c1, l2.c2, l2.k2
+                SELECT r.c1, r.c2, l1.c1, l1.c2, l1.c3, l1.c4, l2.c1, l2.c2
                 FROM (
                   SELECT oj.id AS c1, oj.first_name AS c2, oj.id AS k1, oj.first_name AS k2
                   FROM owner oj
@@ -340,7 +340,7 @@ public class ProjectionListIntegrationTest {
 
     @ProjectionOf(Owner.class)
     public record OwnerWithAddress(@PK Integer id, String firstName, Address address,
-                                   @Joined List<PetWithOwnerRef> pets) implements Projection<Integer> {}
+                                   @Through(value = Pet.class, joined = true) List<PetWithOwnerRef> pets) implements Projection<Integer> {}
 
     @Test
     void parentsOrderedByAnExpressionHaveTheirListsReadApart() {
@@ -372,13 +372,13 @@ public class ProjectionListIntegrationTest {
 
     /** Only the outer list is joined, or only the inner one, or one of two lists beside each other. */
     @ProjectionOf(Owner.class)
-    public record OwnerWithJoinedPets(@PK Integer id, @Joined List<PetView> pets) implements Projection<Integer> {}
+    public record OwnerWithJoinedPets(@PK Integer id, @Through(value = Pet.class, joined = true) List<PetView> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
     public record OwnerWithJoinedVisits(@PK Integer id, List<PetJoined> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerWithJoinedSibling(@PK Integer id, List<PetName> names, @Joined List<PetView> pets)
+    public record OwnerWithJoinedSibling(@PK Integer id, List<PetName> names, @Through(value = Pet.class, joined = true) List<PetView> pets)
             implements Projection<Integer> {}
 
     @Test
@@ -428,11 +428,11 @@ public class ProjectionListIntegrationTest {
     public record OwnerData(@PK Integer id, String firstName, List<PetData> pets) implements Data {}
 
     @ProjectionOf(Pet.class)
-    public record PetDataJoined(@PK Integer id, String name, @FK PetType type, @Joined List<VisitDate> visits)
+    public record PetDataJoined(@PK Integer id, String name, @FK PetType type, @Through(value = Visit.class, joined = true) List<VisitDate> visits)
             implements Data {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerDataJoined(@PK Integer id, String firstName, @Joined List<PetDataJoined> pets) implements Data {}
+    public record OwnerDataJoined(@PK Integer id, String firstName, @Through(value = Pet.class, joined = true) List<PetDataJoined> pets) implements Data {}
 
     /** A foreign key refers to such a projection as it does to any other. */
     @ProjectionOf(Owner.class)
@@ -498,7 +498,7 @@ public class ProjectionListIntegrationTest {
     }
 
     @ProjectionOf(Vet.class)
-    public record VetJoined(@PK Integer id, @Joined List<SpecialtyLink> specialties) implements Projection<Integer> {}
+    public record VetJoined(@PK Integer id, @Through(value = VetSpecialty.class, joined = true) List<SpecialtyLink> specialties) implements Projection<Integer> {}
 
     @Test
     void constructorReceivesCompleteLists() {
@@ -509,7 +509,7 @@ public class ProjectionListIntegrationTest {
     }
 
     @ProjectionOf(Owner.class)
-    public record OwnerJoinedWithCount(@PK Integer id, @Joined List<PetName> pets) implements Projection<Integer> {
+    public record OwnerJoinedWithCount(@PK Integer id, @Through(value = Pet.class, joined = true) List<PetName> pets) implements Projection<Integer> {
         public OwnerJoinedWithCount {
             pets = pets.stream().map(pet -> new PetName(pet.name().toUpperCase())).toList();
         }
@@ -659,7 +659,7 @@ public class ProjectionListIntegrationTest {
 
     /** A projection with a list beside a reference, which a query can resolve in its own statement. */
     @ProjectionOf(Pet.class)
-    public record PetWithVisits(@PK Integer id, @Nullable @FK Ref<Owner> owner, @Joined List<VisitView> visits)
+    public record PetWithVisits(@PK Integer id, @Nullable @FK Ref<Owner> owner, @Through(value = Visit.class, joined = true) List<VisitView> visits)
             implements Projection<Integer> {}
 
     @Test
@@ -699,7 +699,7 @@ public class ProjectionListIntegrationTest {
     public record VetWithSpecialties(@PK Integer id, List<SpecialtyOfVet> specialties) implements Projection<Integer> {}
 
     @ProjectionOf(Vet.class)
-    public record VetJoinedWithSpecialties(@PK Integer id, @Joined List<SpecialtyOfVet> specialties)
+    public record VetJoinedWithSpecialties(@PK Integer id, @Through(value = VetSpecialty.class, joined = true) List<SpecialtyOfVet> specialties)
             implements Projection<Integer> {}
 
     @Test
@@ -788,7 +788,7 @@ public class ProjectionListIntegrationTest {
     public record OwnerWithEntities(@PK Integer id, String firstName, List<Pet> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerWithJoinedEntities(@PK Integer id, String firstName, @Joined List<Pet> pets)
+    public record OwnerWithJoinedEntities(@PK Integer id, String firstName, @Through(value = Pet.class, joined = true) List<Pet> pets)
             implements Projection<Integer> {}
 
     /** An entity is read as any query reads it, with the relationships it declares. */
@@ -833,7 +833,7 @@ public class ProjectionListIntegrationTest {
     public record OwnerWithTrackedPets(@PK Integer id, List<TrackedPet> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerWithJoinedTrackedPets(@PK Integer id, @Joined List<TrackedPet> pets) implements Projection<Integer> {}
+    public record OwnerWithJoinedTrackedPets(@PK Integer id, @Through(value = TrackedPet.class, joined = true) List<TrackedPet> pets) implements Projection<Integer> {}
 
     @Test
     void entityOfAListIsComparedWithItsRowWhenItIsUpdated() {
@@ -909,7 +909,7 @@ public class ProjectionListIntegrationTest {
     }
 
     @ProjectionOf(Pet.class)
-    public record PetWithJoinedVisitEntities(@PK Integer id, @Joined List<Visit> visits) implements Projection<Integer> {}
+    public record PetWithJoinedVisitEntities(@PK Integer id, @Through(value = Visit.class, joined = true) List<Visit> visits) implements Projection<Integer> {}
 
     /** The pet of a visit is required, and a pet without visits is part of the result all the same. */
     @Test
@@ -938,7 +938,7 @@ public class ProjectionListIntegrationTest {
         assertTrue(pets.stream().anyMatch(pet -> pet.visits().isEmpty()));
     }
 
-    /** A pair refers to two pets. The list follows the key that refers back to its projection, and not the other. */
+    /** A pair refers to two pets. Each list follows the key it names, and not the other. */
     @ProjectionOf(PetPair.class)
     public record PairOfFirst(Integer id, Ref<PetWithPairs> first, Pet second) implements Projection<Integer> {}
 
@@ -949,11 +949,13 @@ public class ProjectionListIntegrationTest {
     public record PetLabel(Integer id, String name) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    public record PetWithPairs(Integer id, List<PairOfFirst> first, @Joined List<PairOfSecond> second)
+    public record PetWithPairs(Integer id,
+                               @Through(value = PetPair.class, by = "first") List<PairOfFirst> first,
+                               @Through(value = PetPair.class, by = "second", joined = true) List<PairOfSecond> second)
             implements Projection<Integer> {}
 
     @Test
-    void listFollowsTheForeignKeyThatRefersBack() {
+    void listFollowsTheForeignKeyItNames() {
         var pets = orm.entity(Pet.class);
         orm.entity(PetPair.class).insert(List.of(
                 new PetPair(null, pets.getById(1), pets.getById(3)),
@@ -982,15 +984,19 @@ public class ProjectionListIntegrationTest {
     public record ResidentView(Integer id, Address address, Ref<CityWithResidents> home) implements Projection<Integer> {}
 
     @ProjectionOf(City.class)
-    public record CityWithResidents(Integer id, List<ResidentView> residents) implements Projection<Integer> {}
+    public record CityWithResidents(Integer id,
+                                    @Through(value = Resident.class, by = "home") List<ResidentView> residents,
+                                    @Through(value = Resident.class, by = "address.city") List<ResidentView> addressed)
+            implements Projection<Integer> {}
 
     @Test
-    void listFollowsTheForeignKeyThatRefersBackNextToOneInAnInlineRecord() {
+    void listFollowsTheForeignKeyItNamesNextToOneInAnInlineRecord() {
         var cities = orm.entity(City.class).select(CityWithResidents.class).getResultList();
         var owners = orm.entity(Owner.class).findAll();
         for (var city : cities) {
             assertEquals(owners.stream().filter(owner -> owner.address().city().id().equals(city.id()))
                     .map(Owner::id).sorted().toList(), city.residents().stream().map(ResidentView::id).toList());
+            assertEquals(city.residents(), city.addressed());
         }
         assertEquals(owners.size(), cities.stream().mapToInt(city -> city.residents().size()).sum());
     }
@@ -1022,7 +1028,7 @@ public class ProjectionListIntegrationTest {
     }
 
     @ProjectionOf(Owner.class)
-    public record OwnerJoinedOfOne(@PK Integer id, @Joined List<PetName> pets) implements Projection<Integer> {
+    public record OwnerJoinedOfOne(@PK Integer id, @Through(value = Pet.class, joined = true) List<PetName> pets) implements Projection<Integer> {
         public OwnerJoinedOfOne {
             if (pets.size() > 1) {
                 throw new IllegalArgumentException("more than one pet");

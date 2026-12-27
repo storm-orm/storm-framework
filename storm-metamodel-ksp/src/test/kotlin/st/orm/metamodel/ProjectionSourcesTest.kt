@@ -462,7 +462,7 @@ class ProjectionSourcesTest {
                 import st.orm.*
                 import views.*
 
-                @GenerateMetamodel data class OwnerWithScore(@FK val owner: OwnerView, @Joined val score: Int)
+                @GenerateMetamodel data class OwnerWithScore(@FK val owner: OwnerView, @Through(OwnerView::class, joined = true) val score: Int)
                 """.trimIndent(),
             ),
         )

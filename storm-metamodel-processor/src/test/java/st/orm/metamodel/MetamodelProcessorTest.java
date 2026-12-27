@@ -1320,7 +1320,7 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Owner.class)
                 record OwnerView(@PK Integer id, String name, List<PetView> pets) implements Projection<Integer> {}
                 @ProjectionOf(City.class)
-                record CityView(@PK Integer id, @Joined List<OwnerView> owners) implements Projection<Integer> {}
+                record CityView(@PK Integer id, @Through(value = Owner.class, joined = true) List<OwnerView> owners) implements Projection<Integer> {}
                 @ProjectionOf(Pet.class) record PetData(String name) implements Data {}
                 @ProjectionOf(Owner.class)
                 record OwnerData(@PK Integer id, String name, List<PetData> pets) implements Data {}
@@ -1678,7 +1678,7 @@ class MetamodelProcessorTest {
                 @ProjectionQuery("SELECT id, owner_id FROM pet WHERE id > 5")
                 record LatePet(@PK Integer id, @FK Ref<Owner> owner) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class)
-                record OwnerWithPets(@PK Integer id, List<Pet> pets, @Joined List<LatePet> latePets) implements Projection<Integer> {}
+                record OwnerWithPets(@PK Integer id, List<Pet> pets, @Through(value = LatePet.class, joined = true) List<LatePet> latePets) implements Projection<Integer> {}
                 @ProjectionOf(City.class)
                 record CityWithOwners(@PK Integer id, List<OwnerWithPets> owners, List<Owner> all) implements Projection<Integer> {}
                 @ProjectionOf(Pet.class)
@@ -1689,19 +1689,39 @@ class MetamodelProcessorTest {
         assertTrue(compilation.success(), compilation.errors());
     }
 
-    /** A transfer refers to two owners. The list follows the key that refers back to its projection. */
+    /** A transfer refers to two owners. A list follows the key it names, and holds the transfers or the other owner. */
     @Test
-    void listFollowsTheForeignKeyThatRefersBack() throws Exception {
+    void listFollowsTheForeignKeyItNames() throws Exception {
         Compilation compilation = compile("Clinic.java", CLINIC + """
-                @ProjectionOf(Transfer.class)
-                record Sale(Integer id, Ref<Trader> seller, Owner buyer) implements Projection<Integer> {}
-                @ProjectionOf(Transfer.class) record Purchase(Integer id, Ref<Trader> buyer) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class)
-                record Trader(Integer id, List<Sale> sales, @Joined List<Purchase> purchases) implements Projection<Integer> {}
+                record Trader(Integer id,
+                              @Through(value = Transfer.class, by = "seller") List<Transfer> sales,
+                              @Through(value = Transfer.class, by = "buyer", joined = true) List<TransferView> purchases,
+                              @Through(value = Transfer.class, by = "seller") List<Owner> buyers,
+                              @Through(Pet.class) List<PetName> pets) implements Projection<Integer> {}
                 record Resident(@PK Integer id, @Inline Address address, @FK Ref<City> birthplace) implements Entity<Integer> {}
-                @ProjectionOf(Resident.class)
-                record Native(Integer id, Address address, Ref<CityView> birthplace) implements Projection<Integer> {}
-                @ProjectionOf(City.class) record CityView(Integer id, List<Native> natives) implements Projection<Integer> {}
+                @ProjectionOf(City.class)
+                record CityView(Integer id,
+                                @Through(value = Resident.class, by = "birthplace") List<Resident> natives,
+                                @Through(value = Resident.class, by = "address.city") List<Resident> residents)
+                        implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    /** A coupling table of another module can connect a list, and a record without known components can hold a key. */
+    @Test
+    void listThatMayBeConnectedIsLeftToTheValidation() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                record Standalone(@PK Integer id) implements Projection<Integer> {}
+                record Empty() {}
+                record Odd(@PK Integer id, Empty extra, @FK Owner owner, @FK City city) implements Entity<Integer> {}
+                @ProjectionOf(Owner.class) record Owned(@PK Integer id, List<Standalone> pets) implements Projection<Integer> {}
+                @ProjectionOf(City.class) record Unconnected(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record WithOdd(@PK Integer id,
+                               @Through(value = Odd.class, by = "extra.owner") List<Odd> named,
+                               @Through(Odd.class) List<City> cities) implements Projection<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
     }
@@ -1710,50 +1730,116 @@ class MetamodelProcessorTest {
     void recordFilledByItsCallerIsLeftAlone() throws Exception {
         Compilation compilation = compile("Clinic.java", CLINIC + """
                 @ProjectionOf(Owner.class) record OwnerView(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
-                @GenerateMetamodel record OwnerWithScore(@FK OwnerView owner, @Joined int score) {}
+                @GenerateMetamodel record OwnerWithScore(@FK OwnerView owner, @Through(value = Pet.class, joined = true) int score) {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
     }
 
     @Test
+    void listThroughAnotherTypeHasNoPath() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                @ProjectionOf(Owner.class) record OwnerName(String name) implements Data {}
+                @ProjectionOf(PetType.class)
+                record TypeView(@PK Integer id, String name, @Through(Pet.class) List<Owner> owners,
+                                @Through(value = Pet.class, joined = true) List<OwnerName> names) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        assertTrue(compilation.generatedSource("TypeView_.java").contains(" name = "));
+        assertFalse(compilation.generatedSource("TypeView_.java").contains(" owners = "));
+        assertFalse(compilation.generatedSource("TypeView_.java").contains(" names = "));
+    }
+
+    @Test
+    void typeThatIsNotKnownIsLeftToTheValidation() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                final class Opaque implements Data {}
+                @ProjectionOf(PetType.class)
+                record ThroughOpaque(@PK Integer id, @Through(Opaque.class) List<Owner> owners) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    @Test
+    void typeThatDoesNotExistIsReportedByTheCompilerAlone() throws Exception {
+        String errors = compile("Clinic.java", CLINIC + """
+                @ProjectionOf(PetType.class)
+                record ThroughMissing(@PK Integer id, @Through(Missing.class) List<Owner> owners) implements Projection<Integer> {}
+                """).errors();
+        assertFalse(errors.contains("ThroughMissing.owners"), errors);
+    }
+
+    @Test
+    void listThatCannotGoThroughTheTypeItNamesIsRejected() throws Exception {
+        assertClinicError("""
+                sealed interface Animal extends Entity<Integer> permits Cat {}
+                record Cat(@PK Integer id, @FK PetType type, @FK Owner owner) implements Animal {}
+                record Keyless(@FK PetType type, @FK Owner owner) implements Data {}
+                record Handover(@PK Integer id, @FK PetType type, @FK Owner from, @FK Owner to) implements Entity<Integer> {}
+                record Empty() {}
+                record Odd(@PK Integer id, Empty extra, @FK Owner owner) implements Entity<Integer> {}
+                @ProjectionOf(PetType.class) record OnColumn(@PK Integer id, @Through(Pet.class) String name) implements Projection<Integer> {}
+                @ProjectionOf(PetType.class)
+                record ThroughProjection(@PK Integer id, @Through(PetName.class) List<Owner> owners) implements Projection<Integer> {}
+                @ProjectionOf(PetType.class)
+                record ThroughSubtype(@PK Integer id, @Through(Cat.class) List<Owner> owners) implements Projection<Integer> {}
+                @ProjectionOf(PetType.class)
+                record ThroughKeyless(@PK Integer id, @Through(Keyless.class) List<Owner> owners) implements Projection<Integer> {}
+                @ProjectionQuery("SELECT id, type_id, owner_id FROM pet")
+                record PetLink(@PK Integer id, @FK PetType type, @FK Owner owner) implements Projection<Integer> {}
+                @ProjectionOf(PetType.class)
+                record ThroughQuery(@PK Integer id, @Through(PetLink.class) List<Owner> owners) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record Unnamed(@PK Integer id, @Through(Transfer.class) List<Owner> buyers) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record UnknownKey(@PK Integer id, @Through(value = Transfer.class, by = "third") List<Transfer> sales)
+                        implements Projection<Integer> {}
+                @ProjectionOf(Owner.class)
+                record UnknownOddKey(@PK Integer id, @Through(value = Odd.class, by = "other") List<Odd> odd)
+                        implements Projection<Integer> {}
+                @ProjectionOf(City.class)
+                record NoKeyToParent(@PK Integer id, @Through(Pet.class) List<Owner> owners) implements Projection<Integer> {}
+                @ProjectionOf(PetType.class)
+                record NoKeyToElement(@PK Integer id, @Through(Pet.class) List<City> cities) implements Projection<Integer> {}
+                @ProjectionOf(PetType.class)
+                record AmbiguousElement(@PK Integer id, @Through(Handover.class) List<Owner> owners) implements Projection<Integer> {}
+                """,
+                "OnColumn.name is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through.",
+                "ThroughProjection.owners cannot go through PetName. @Through names a record or data class that maps a table or a query by itself, "
+                        + "and not a sealed entity, one of its subtypes or a type with @ProjectionOf.",
+                "ThroughSubtype.owners cannot go through Cat. @Through names a record or data class",
+                "ThroughKeyless.owners cannot go through Keyless, which has no primary key. Declare the key of Keyless with @PK.",
+                "ThroughQuery.owners cannot go through PetLink, which reads a query. Declare a list of PetLink instead, or of a projection of it.",
+                "Unnamed.buyers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. "
+                        + "Name the one to follow: @Through(Transfer, by = \"seller\").",
+                "UnknownKey.sales names the foreign key 'third', but Transfer declares no such foreign key to Owner.",
+                "UnknownOddKey.odd names the foreign key 'other', but Odd declares no such foreign key to Owner.",
+                "NoKeyToParent.owners cannot be read: Pet declares no foreign key to City.",
+                "NoKeyToElement.cities cannot be read: Pet declares no foreign key to City. The list holds rows of the type @Through names, or "
+                        + "the rows they refer to.",
+                "AmbiguousElement.owners is ambiguous: Handover refers to Owner by more than one foreign key: Handover.from, Handover.to. "
+                        + "Declare a list of Handover instead, or of a projection of it, which holds the keys it shows.");
+    }
+
+    @Test
     void listThatCannotBeReadIsRejected() throws Exception {
         assertClinicError("""
-                record Standalone(@PK Integer id) implements Projection<Integer> {}
                 sealed interface Animal extends Entity<Integer> permits Cat {}
                 record Cat(@PK Integer id, @FK Ref<Owner> owner) implements Animal {}
                 @ProjectionOf(Owner.class) record Sealed(@PK Integer id, List<Animal> animals) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class) record Subtype(@PK Integer id, List<Cat> cats) implements Projection<Integer> {}
-                @ProjectionOf(Owner.class) record Owned(@PK Integer id, List<Standalone> pets) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class) record Column(@DbColumn("p") List<PetName> pets) implements Projection<Integer> {}
-                @ProjectionOf(City.class) record Unconnected(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class)
                 record Ambiguous(@PK Integer id, List<TransferView> transfers) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class) record AmbiguousEntity(Integer id, List<Transfer> transfers) implements Data {}
-                @ProjectionOf(Transfer.class) record Shown(Integer id, Owner seller) implements Data {}
-                @ProjectionOf(Owner.class) record AmbiguousOther(Integer id, List<Shown> transfers) implements Data {}
-                @ProjectionOf(Transfer.class)
-                record Both(Integer id, Ref<AmbiguousPair> seller, Ref<AmbiguousPair> buyer) implements Data {}
-                @ProjectionOf(Owner.class) record AmbiguousPair(Integer id, List<Both> transfers) implements Data {}
-                record Node(String text, Node next) {}
-                record Tree(@PK Integer id, Node root) implements Entity<Integer> {}
-                @ProjectionOf(Tree.class) record TreeView(@PK Integer id) implements Projection<Integer> {}
-                @ProjectionOf(Owner.class) record Gardener(@PK Integer id, List<TreeView> trees) implements Projection<Integer> {}
                 """,
                 "Sealed.animals is a list of Animal. The element of a list is an entity or a projection that is a record or data class, and not a sealed entity or one of its subtypes.",
                 "Subtype.cats is a list of Cat. The element of a list is an entity or a projection",
-                "Owned.pets cannot be read: Standalone declares no foreign key to Owner.",
                 "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
                 "Column declares the list Column.pets, so it must map its primary key",
-                "Unconnected.pets cannot be read: Pet declares no foreign key to City.",
                 "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. "
-                        + "Let the list hold a projection of Transfer that declares only the one to follow as Ref<Ambiguous>.",
+                        + "Name the one to follow: @Through(Transfer, by = \"seller\").",
                 "AmbiguousEntity.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. "
-                        + "Let the list hold a projection of Transfer that declares only the one to follow as Ref<AmbiguousEntity>.",
-                "AmbiguousOther.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. "
-                        + "Let the list hold a projection of Transfer that declares only the one to follow as Ref<AmbiguousOther>.",
-                "AmbiguousPair.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. "
-                        + "Let the list hold a projection of Transfer that declares only the one to follow as Ref<AmbiguousPair>.",
-                "Gardener.trees cannot be read: Tree declares no foreign key to Owner.");
+                        + "Name the one to follow: @Through(Transfer, by = \"seller\").");
     }
 
     @Test
@@ -1762,7 +1848,7 @@ class MetamodelProcessorTest {
                 record Holder(@PK Integer id, List<Pet> pets) implements Entity<Integer> {}
                 @ProjectionOf(Pet.class) record PetData(String name) implements Data {}
                 record Holding(@PK Integer id, List<PetData> pets) implements Entity<Integer> {}
-                record Joining(@PK Integer id, @Joined List<PetName> pets) implements Entity<Integer> {}
+                record Joining(@PK Integer id, @Through(value = Pet.class, joined = true) List<PetName> pets) implements Entity<Integer> {}
                 record Sourceless(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
                 record Details(String text, List<Pet> pets) {}
                 record Inlining(@PK Integer id, @Inline Details details) implements Entity<Integer> {}
@@ -1783,7 +1869,7 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Owner.class)
                 record Unique(@PK Integer id, java.util.Set<PetName> pets) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class)
-                record Any(@PK Integer id, @Joined java.util.Collection<? extends PetName> pets) implements Data {}
+                record Any(@PK Integer id, @Through(value = Pet.class, joined = true) java.util.Collection<? extends PetName> pets) implements Data {}
                 @ProjectionOf(Owner.class) record Keyed(@PK Integer id, java.util.Map<Integer, PetName> pets) implements Data {}
                 @ProjectionOf(Owner.class) record Fixed(@PK Integer id, PetName[] pets) implements Data {}
                 record Holder(@PK Integer id, java.util.Set<Pet> pets) implements Entity<Integer> {}
@@ -1822,14 +1908,15 @@ class MetamodelProcessorTest {
     @Test
     void joinedIsRejectedWhereItCannotApply() throws Exception {
         assertClinicError("""
-                record Plain(@PK Integer id, @Joined String name) implements Entity<Integer> {}
+                record Plain(@PK Integer id, @Through(value = Pet.class, joined = true) String name) implements Entity<Integer> {}
                 @ProjectionOf(Owner.class)
-                record Column(@PK Integer id, @Joined @Json List<PetName> pets) implements Projection<Integer> {}
+                record Column(@PK Integer id, @Through(value = Pet.class, joined = true) @Json List<PetName> pets) implements Projection<Integer> {}
                 @ProjectionOf(Owner.class)
-                record Twice(@PK Integer id, @Joined List<PetName> pets, @Joined List<PetName> others)
-                        implements Projection<Integer> {}
+                record Twice(@PK Integer id,
+                             @Through(value = Pet.class, joined = true) List<PetName> pets,
+                             @Through(value = Pet.class, joined = true) List<PetName> others) implements Projection<Integer> {}
                 """,
-                "Plain.name is not a list of a projection with @ProjectionOf, so @Joined does not apply to it. Remove @Joined.",
+                "Plain.name is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through.",
                 "Column.pets is not a list of a projection with @ProjectionOf",
                 "Twice.pets and Twice.others are joined to the same rows of Twice, and would multiply each other's rows.");
     }
@@ -1851,7 +1938,7 @@ class MetamodelProcessorTest {
                     private final int id;
                     private final List<? extends PetName> pets;
                     private final List<? extends PetName> others;
-                    Twice(@PK int id, @Joined List<? extends PetName> pets, @Joined List<? extends PetName> others) {
+                    Twice(@PK int id, @Through(value = Pet.class, joined = true) List<? extends PetName> pets, @Through(value = Pet.class, joined = true) List<? extends PetName> others) {
                         this.id = id;
                         this.pets = pets;
                         this.others = others;

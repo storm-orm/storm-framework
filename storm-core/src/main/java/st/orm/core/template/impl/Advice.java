@@ -79,14 +79,14 @@ enum Advice {
                     + "fix: slice(...) reads the same page without the count, and says whether a next page exists."),
 
     /**
-     * A {@code @Joined} list in a statement that can read more than {@link #JOINED_LIST_ROWS} rows of the projection
+     * A joined list in a statement that can read more than {@link #JOINED_LIST_ROWS} rows of the projection
      * that holds it. How many it reads is the caller's to know, and joining the lists of a few rows saves a round
      * trip, so only the slow statement log reports it.
      */
     JOINED_LIST("joined-list", Category.PERFORMANCE, true,
             "the statement joins %1$s, so each row it returns repeats the columns of the rows that hold the list, and "
                     + "to join the lists of many rows the database can read the joined table in full.\n"
-                    + "fix: if the statement reads many rows, remove @Joined from %1$s, so each list is read by a "
+                    + "fix: if the statement reads many rows, remove joined from the @Through of %1$s, so each list is read by a "
                     + "statement of its own."),
 
     /** A limit or offset without an ORDER BY. */

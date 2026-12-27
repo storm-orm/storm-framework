@@ -100,9 +100,10 @@ internal class ProjectionSources(
         if (!isReadable(type) || !type.implements(DATA)) return
         if (type.isEntityOrProjection()) checkCollections(type, mutableSetOf())
         properties(type).forEach { property ->
-            if (property.has(JOINED) && !isList(property)) {
+            if (property.has(THROUGH) && !isList(property)) {
                 logger.error(
-                    "${property.path()} is not a list of a projection with @ProjectionOf, so @Joined does not apply to it. Remove @Joined.",
+                    "${property.path()} is not a list of a projection with @ProjectionOf, so @Through does not apply to it. " +
+                        "Remove @Through.",
                     property,
                 )
             }
@@ -154,11 +155,11 @@ internal class ProjectionSources(
                 checkProperty(property, source)
             }
         }
-        val joined = properties(type).filter { it.has(JOINED) }.toList()
+        val joined = properties(type).filter { it.isJoined() }.toList()
         if (joined.size > 1) {
             logger.error(
                 "${joined.joinToString(" and ") { it.path() }} are joined to the same rows of $name, and would multiply each other's rows. " +
-                    "Keep @Joined on one of them.",
+                    "Keep joined on one of them.",
                 joined.last(),
             )
         }
@@ -327,21 +328,98 @@ internal class ProjectionSources(
         if (primaryKey(elementSource) == null) {
             logger.error("$path cannot be read: ${elementSource.name()} has no primary key, which orders the elements of a list.", list)
         }
-        val foreignKeys = foreignKeys(elementSource, { sourceOf(it).qualified() == source.qualified() }).toList()
+        checkConnection(list, elementSource, source)
+    }
+
+    /**
+     * Reports a list that nothing connects to its projection, or that more than one foreign key does. The holder of the
+     * foreign key is the type `@Through` names, or else the source of the elements. A list that neither connects is
+     * left to the validation, since a coupling table of another module can connect the two.
+     */
+    private fun checkConnection(list: KSPropertyDeclaration, elementSource: KSClassDeclaration, source: KSClassDeclaration) {
+        val path = list.path()
+        val through = list.annotated().firstNotNullOfOrNull { it.annotation(THROUGH) }
+        val holder = (if (through == null) elementSource else throughType(list, through)) ?: return
+        if (!isReadable(holder)) return
+        val name = holder.name()
+        val by = through?.argument("by") as? String ?: ""
+        val foreignKeys = foreignKeys(holder, { sourceOf(it).qualified() == source.qualified() }).toList()
+        val certain = foreignKeys.filter { it.certain }
+        if (by.isNotEmpty()) {
+            // A record whose components are not known can hold the key that is named.
+            if (foreignKeys.none { it.path == by || !it.certain && by.startsWith("${it.path}.") }) {
+                logger.error("$path names the foreign key '$by', but $name declares no such foreign key to ${source.name()}.", list)
+                return
+            }
+        } else if (foreignKeys.isEmpty()) {
+            if (through != null) logger.error("$path cannot be read: $name declares no foreign key to ${source.name()}.", list)
+            return
+        } else if (certain.size > 1) {
+            logger.error(
+                "$path is ambiguous: $name refers to ${source.name()} by more than one foreign key: " +
+                    "${certain.joinToString(", ") { "$name.${it.path}" }}. " +
+                    "Name the one to follow: @Through($name, by = \"${certain.first().path}\").",
+                list,
+            )
+            return
+        }
+        if (holder.qualified() != elementSource.qualified()) {
+            // With more than one key of which some are not certain, the one the list follows is not known.
+            val parentKey = by.ifEmpty { foreignKeys.singleOrNull()?.path }
+            checkElementKey(list, holder, parentKey, elementSource)
+        }
+    }
+
+    /**
+     * Returns the type `@Through` names, or `null` for one that is not known, and for one that a list cannot go
+     * through, which is reported.
+     */
+    private fun throughType(list: KSPropertyDeclaration, through: KSAnnotation): KSClassDeclaration? {
+        val type = declaration(through.argument("value") as KSType) ?: return null
+        if (isPartOfHierarchy(type) || type.has(PROJECTION_OF)) {
+            logger.error(
+                "${list.path()} cannot go through ${type.name()}. @Through names a record or data class that maps a table or a " +
+                    "query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf.",
+                list,
+            )
+            return null
+        }
+        return type
+    }
+
+    /**
+     * Reports a holder that cannot lead to the elements of a list that holds other rows than its own: a query, a type
+     * without a primary key, and a type with no foreign key to the source of the elements or with more than one. The
+     * key the list follows is `null` when it is not known.
+     */
+    private fun checkElementKey(list: KSPropertyDeclaration, holder: KSClassDeclaration, parentKey: String?, elementSource: KSClassDeclaration) {
+        val path = list.path()
+        val name = holder.name()
+        if (holder.has(PROJECTION_QUERY)) {
+            logger.error("$path cannot go through $name, which reads a query. Declare a list of $name instead, or of a projection of it.", list)
+            return
+        }
+        if (lacksPrimaryKey(holder)) {
+            logger.error("$path cannot go through $name, which has no primary key. Declare the key of $name with @PK.", list)
+        }
+        if (parentKey == null) return
+        val foreignKeys = foreignKeys(holder, { sourceOf(it).qualified() == elementSource.qualified() })
+            .filter { it.path != parentKey }
+            .toList()
         val certain = foreignKeys.filter { it.certain }
         if (foreignKeys.isEmpty()) {
-            logger.error("$path cannot be read: ${elementSource.name()} declares no foreign key to ${source.name()}.", list)
+            logger.error(
+                "$path cannot be read: $name declares no foreign key to ${elementSource.name()}. " +
+                    "The list holds rows of the type @Through names, or the rows they refer to.",
+                list,
+            )
         } else if (certain.size > 1) {
-            // The list follows the one by which the element refers back to the projection.
-            val back = foreignKeys(element, { it.qualified() == type.qualified() }).toList()
-            if (back.isEmpty() || back.count { it.certain } > 1) {
-                logger.error(
-                    "$path is ambiguous: ${elementSource.name()} refers to ${source.name()} by more than one foreign key: " +
-                        "${certain.joinToString(", ") { "${elementSource.name()}.${it.path}" }}. " +
-                        "Let the list hold a projection of ${elementSource.name()} that declares only the one to follow as Ref<${type.name()}>.",
-                    list,
-                )
-            }
+            logger.error(
+                "$path is ambiguous: $name refers to ${elementSource.name()} by more than one foreign key: " +
+                    "${certain.joinToString(", ") { "$name.${it.path}" }}. " +
+                    "Declare a list of $name instead, or of a projection of it, which holds the keys it shows.",
+                list,
+            )
         }
     }
 
@@ -546,6 +624,9 @@ internal class ProjectionSources(
         annotation in KEYS &&
         keyProperty(this)?.declares(annotation) == true
 
+    /** Returns whether a property is a list that is read in the statement of its projection. */
+    private fun KSPropertyDeclaration.isJoined(): Boolean = annotated().any { it.annotation(THROUGH)?.argument("joined") == true }
+
     private fun KSPropertyDeclaration.declares(annotation: String): Boolean = annotated().any { it.annotation(annotation) != null }
 
     /** Returns whether an annotation maps a property to a column, by a JSON module or a converter. */
@@ -579,7 +660,7 @@ internal class ProjectionSources(
         const val DB_ENUM = "st.orm.DbEnum"
         const val JSON = "st.orm.Json"
         const val CONVERT = "st.orm.Convert"
-        const val JOINED = "st.orm.Joined"
+        const val THROUGH = "st.orm.Through"
 
         /** The type of a list, which is read-only. */
         val LISTS = setOf("kotlin.collections.List", "java.util.List")
@@ -595,7 +676,8 @@ internal class ProjectionSources(
         val NO_ID = setOf("java.lang.Void", "kotlin.Nothing")
         val VALUE_MAPPINGS = listOf(CONVERT, JSON, DB_ENUM)
         val KEYS = setOf(PK, FK, "st.orm.UK")
-        val TABLE_ANNOTATIONS = listOf("st.orm.DbTable", "st.orm.ProjectionQuery")
+        const val PROJECTION_QUERY = "st.orm.ProjectionQuery"
+        val TABLE_ANNOTATIONS = listOf("st.orm.DbTable", PROJECTION_QUERY)
         val COLUMN_ANNOTATIONS = listOf(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM, "st.orm.UK", "st.orm.Version", "st.orm.Persist")
     }
 }

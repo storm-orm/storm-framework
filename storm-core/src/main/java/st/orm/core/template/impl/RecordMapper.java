@@ -1487,17 +1487,22 @@ final class RecordMapper {
     }
 
     /**
-     * Locates the primary key of a resolved reference's target within the row, so the reference can be created with
-     * the identity it is compared by.
+     * Returns the offset of the primary key among the columns of a type, or {@code -1} when the type maps no primary
+     * key, or maps it by another number of columns than the key has, as a key that is a record of another table does.
      *
-     * <p>The key is read from the flat columns rather than from the constructed record, because a projection carries
-     * no accessor for it. Entities do, but reading both alike keeps one path.</p>
-     *
-     * @param type the record type the reference points at.
-     * @param fetchPlan the plan in effect for that type.
-     * @return the reader for the target's primary key.
-     * @throws SqlTemplateException if the type declares no primary key.
+     * @param type the record type.
+     * @param keyColumnCount the number of columns of the primary key.
+     * @return the number of columns before the primary key, or {@code -1}.
+     * @throws SqlTemplateException if the type cannot be analyzed.
      */
+    static int getKeyOffset(Class<?> type, int keyColumnCount) throws SqlTemplateException {
+        var pkField = findPkField(type).orElse(null);
+        if (pkField == null || getFieldColumnCount(pkField, FetchPlan.NONE) != keyColumnCount) {
+            return -1;
+        }
+        return pkColumnOffset(getRecordType(type), pkField, FetchPlan.NONE);
+    }
+
     /**
      * Returns the flat column offset of the primary key field: the sum of the column counts of all fields
      * preceding it.
@@ -1514,6 +1519,18 @@ final class RecordMapper {
         return offset;
     }
 
+    /**
+     * Locates the primary key of a resolved reference's target within the row, so the reference can be created with
+     * the identity it is compared by.
+     *
+     * <p>The key is read from the flat columns rather than from the constructed record, because a projection carries
+     * no accessor for it. Entities do, but reading both alike keeps one path.</p>
+     *
+     * @param type the record type the reference points at.
+     * @param fetchPlan the plan in effect for that type.
+     * @return the reader for the target's primary key.
+     * @throws SqlTemplateException if the type declares no primary key.
+     */
     private static KeyReader keyReader(RecordType type, FetchPlan fetchPlan) throws SqlTemplateException {
         RecordField pkField = findPkField(type.type()).orElseThrow(() -> new SqlTemplateException(
                 "Cannot resolve a reference to %s: the type declares no primary key.".formatted(type.type().getSimpleName())));

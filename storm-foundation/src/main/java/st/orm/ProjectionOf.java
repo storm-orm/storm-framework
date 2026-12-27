@@ -52,9 +52,10 @@ import java.lang.annotation.Target;
  * <h2>Lists</h2>
  *
  * <p>A {@code List} of projections or entities holds the rows that refer to the projection's row. The foreign key that
- * connects them is the one the entity declares, or the source of the projection. Where that type refers to the parent by
- * more than one foreign key, the elements are a projection that declares the one to follow as a {@link Ref} to the
- * projection that holds the list:</p>
+ * connects them is the one the entity of the elements declares, or their source. Where the elements do not refer to the
+ * projection, the list holds the rows that the one coupling table connects to it, which is an entity whose primary key
+ * is a foreign key to each side. {@link Through} names the connecting type and the foreign key to follow where there is
+ * more than one answer:</p>
  *
  * <p>Java:
  * <pre>{@code
@@ -83,8 +84,8 @@ import java.lang.annotation.Target;
  *
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
  * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each
- * list is read by one statement for all rows at once, or in the statement of the query when it is {@link Joined}. A
- * list that {@link Json} maps is a column. The elements, or their source, have a primary key.</p>
+ * list is read by one statement for all rows at once, or in the statement of the query when {@link Through#joined()}
+ * says so. A list that {@link Json} maps is a column. The elements, or their source, have a primary key.</p>
  *
  * <p>An entity in a list is read with everything it refers to, which includes the parent when it holds the parent
  * inline. A projection leaves out what the read does not need.</p>
@@ -94,7 +95,7 @@ import java.lang.annotation.Target;
  *
  * @see Projection
  * @see Data
- * @see Joined
+ * @see Through
  * @since 1.18
  */
 @Target({TYPE})

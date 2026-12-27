@@ -61,6 +61,7 @@ import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.Where;
 import st.orm.core.template.impl.JoinedLists.SortKey;
+import st.orm.core.template.impl.ProjectionLists.ProjectionList;
 import st.orm.spi.SqlOperation;
 
 /**
@@ -377,9 +378,9 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             }
             // A derived table has no order, so the query orders its rows only to choose which ones it returns.
             boolean paged = limit != null || offset != null;
-            return JoinedLists.of(queryTemplate, projection, lists, (type, select) -> type == projection
+            return JoinedLists.of(queryTemplate, projection, lists, (list, select) -> list == null
                     ? toTemplateString(select, paged, facts)
-                    : selectElements(queryTemplate, type).toTemplateString(select, false, facts), order, columns);
+                    : selectElements(queryTemplate, list).toTemplateString(select, false, facts), order, columns);
         } catch (SqlTemplateException e) {
             throw new PersistenceException(e);
         }
@@ -427,6 +428,27 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     static <E extends Data> SelectBuilderImpl<E, E, ?> selectElements(QueryTemplate template, Class<E> type) {
         return new SelectBuilderImpl<>(template, type, type, wrap(select(type)), false, () -> template.model(type, false));
+    }
+
+    /**
+     * Returns the query that selects the elements of a list, before a condition or an order. A list that goes through
+     * a link joins the rows of the link, which hold the foreign key to the rows of the projection.
+     *
+     * @param template the template the query runs on.
+     * @param list the list.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static <E extends Data> SelectBuilderImpl<E, E, ?> selectElements(QueryTemplate template, ProjectionList list) {
+        var elements = selectElements(template, (Class<E>) list.elementType());
+        var link = list.link();
+        if (link == null) {
+            return elements;
+        }
+        // The keys are those of the sources, so the join does not depend on what the elements map.
+        Metamodel linkedKey = link.elementKey();
+        Metamodel elementKey = list.elementKey();
+        return (SelectBuilderImpl<E, E, ?>) elements.innerJoin(link.type())
+                .on(ignore -> PredicateBuilderFactory.compareWithId(linkedKey, EQUALS, elementKey));
     }
 
     @Override

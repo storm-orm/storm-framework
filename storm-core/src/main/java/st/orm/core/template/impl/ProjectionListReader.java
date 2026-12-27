@@ -123,13 +123,13 @@ final class ProjectionListReader {
         var keys = List.copyOf(elementsByKey.keySet());
         int chunkSize = KeyChunks.size(template.dialect(), list.compoundKey());
         for (int from = 0; from < keys.size(); from += chunkSize) {
-            for (var row : read(list, elementType, keys.subList(from, Math.min(from + chunkSize, keys.size())))) {
+            for (Row<E> row : this.<E>read(list, keys.subList(from, Math.min(from + chunkSize, keys.size())))) {
                 Object key = RowIdentity.normalize(row.cursor()[0]);
                 var siblings = elementsByKey.get(key);
                 if (siblings == null) {
                     // The database matched the foreign key to a primary key that is not equal to it, as a collation
                     // that ignores case does. Leaving the row out would return an incomplete list.
-                    throw new PersistenceException("Cannot assign a row of %s to its %s: the foreign key %s holds '%s', which the database matched to a primary key that is written differently. Write the two alike, or mark the list as @Joined, which leaves the match to the database."
+                    throw new PersistenceException("Cannot assign a row of %s to its %s: the foreign key %s holds '%s', which the database matched to a primary key that is written differently. Write the two alike, or read the list as joined with @Through, which leaves the match to the database."
                             .formatted(elementType.getSimpleName(), list, list.foreignKey(), key));
                 }
                 siblings.add(row.value());
@@ -143,10 +143,11 @@ final class ProjectionListReader {
 
     /** Reads the elements of a list for the given keys, complete with their own lists, each with the key it belongs to. */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private <E extends Data> List<Row<E>> read(ProjectionList list, Class<E> elementType, List<Object> keys) {
-        // The foreign key and the primary key are those of the source, so a projection can leave them out.
+    private <E extends Data> List<Row<E>> read(ProjectionList list, List<Object> keys) {
+        // The foreign key and the primary key are those of the source, so a projection can leave them out. The foreign
+        // key of a list that goes through a link is one of the link, which the query joins.
         var foreignKey = (Metamodel) list.foreignKey();
-        var builder = (SelectBuilderImpl) SelectBuilderImpl.selectElements(template, elementType)
+        var builder = (SelectBuilderImpl) SelectBuilderImpl.selectElements(template, list)
                 .where(foreignKey, IN, keys)
                 .orderBy((Metamodel) list.elementKey());
         return builder.getKeyedRows(List.of(foreignKey), List.of(), Integer.MAX_VALUE).content();

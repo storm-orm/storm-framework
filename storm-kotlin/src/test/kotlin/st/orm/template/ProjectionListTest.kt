@@ -16,15 +16,17 @@ import org.springframework.test.context.junit.jupiter.SpringExtension
 import st.orm.Data
 import st.orm.Entity
 import st.orm.FK
-import st.orm.Joined
+import st.orm.GenerationStrategy.NONE
 import st.orm.Metamodel
 import st.orm.PK
 import st.orm.Pageable
+import st.orm.Persist
 import st.orm.PersistenceException
 import st.orm.Projection
 import st.orm.ProjectionOf
 import st.orm.Ref
 import st.orm.Scrollable
+import st.orm.Through
 import st.orm.TransactionIsolation.REPEATABLE_READ
 import st.orm.core.template.SqlInterceptor.observe
 import st.orm.repository.EntityRepository
@@ -47,11 +49,11 @@ internal data class PetItem(
     @PK val id: Int,
     val name: String,
     @FK val type: PetType,
-    @Joined val visits: List<VisitItem>,
+    @Through(Visit::class, joined = true) val visits: List<VisitItem>,
 ) : Projection<Int>
 
 @ProjectionOf(Owner::class)
-internal data class OwnerItem(@PK val id: Int, val firstName: String, @Joined val pets: List<PetItem>) : Projection<Int>
+internal data class OwnerItem(@PK val id: Int, val firstName: String, @Through(Pet::class, joined = true) val pets: List<PetItem>) : Projection<Int>
 
 @ProjectionOf(Pet::class)
 internal data class PetLabel(val name: String, @FK val type: Ref<PetType>) : Projection<Int>
@@ -81,7 +83,7 @@ internal data class OwnerWithNames(@PK val id: Int, val firstName: String, val p
 internal data class OwnerWithPets(@PK val id: Int, val pets: List<Pet>) : Projection<Int>
 
 @ProjectionOf(Owner::class)
-internal data class OwnerWithJoinedPets(@PK val id: Int, @Joined val pets: List<Pet>) : Projection<Int>
+internal data class OwnerWithJoinedPets(@PK val id: Int, @Through(Pet::class, joined = true) val pets: List<Pet>) : Projection<Int>
 
 /** A view of a pet that refers to the view of its owner, which holds a list of these. */
 @ProjectionOf(Pet::class)
@@ -97,10 +99,17 @@ internal data class OwnerCard(val id: Int, val firstName: String) : Projection<I
 @ProjectionOf(Pet::class)
 internal data class PetCard(val id: Int, val name: String, val type: Ref<PetType>, val owner: OwnerCard?) : Projection<Int>
 
+/** The owners that have a pet of a type: the pets link the two. */
+@ProjectionOf(PetType::class)
+internal data class TypeWithOwners(val id: Int, val name: String, @Through(Pet::class) val owners: List<OwnerCard>) : Projection<Int>
+
+@ProjectionOf(PetType::class)
+internal data class TypeWithJoinedOwners(val id: Int, @Through(Pet::class, joined = true) val owners: List<OwnerCard>) : Projection<Int>
+
 @ProjectionOf(Owner::class)
 internal data class OwnerWithCards(val id: Int, val pets: List<PetCard>) : Projection<Int>
 
-/** A visit that refers to a vet twice. The list follows the key that refers back to its projection. */
+/** A visit that refers to a vet twice. Each list names the key it follows. */
 internal data class ClinicVisit(
     @PK val id: Int = 0,
     val visitDate: LocalDate,
@@ -112,25 +121,42 @@ internal data class ClinicVisit(
 internal data class VetSummary(val id: Int, val lastName: String) : Projection<Int>
 
 @ProjectionOf(ClinicVisit::class)
-internal data class LedVisit(val id: Int, val vet: Ref<VetView>) : Projection<Int>
-
-@ProjectionOf(ClinicVisit::class)
-internal data class AssistedVisit(val id: Int, val vet: VetSummary, val assistant: Ref<VetView>?) : Projection<Int>
+internal data class VisitSummary(val id: Int, val vet: VetSummary) : Projection<Int>
 
 @ProjectionOf(Vet::class)
 internal data class VetView(
     val id: Int,
     val lastName: String,
-    val visits: List<LedVisit>,
-    @Joined val assisted: List<AssistedVisit>,
+    @Through(ClinicVisit::class, by = "vet") val visits: List<ClinicVisit>,
+    @Through(ClinicVisit::class, by = "assistant", joined = true) val assisted: List<VisitSummary>,
+    @Through(ClinicVisit::class, by = "vet") val assistants: List<VetSummary>,
 ) : Projection<Int>
 
-/** The element shows the vet, which does not say that the list follows it. */
-@ProjectionOf(ClinicVisit::class)
-internal data class ShownVisit(val id: Int, val vet: VetSummary) : Projection<Int>
+internal data class Specialty(@PK val id: Int = 0, val name: String) : Entity<Int>
+
+internal data class VetSpecialtyKey(val vetId: Int, val specialtyId: Int)
+
+/** A coupling table: its primary key is its two foreign keys. */
+internal data class VetSpecialty(
+    @PK(generation = NONE) val id: VetSpecialtyKey,
+    @FK @Persist(insertable = false, updatable = false) val vet: Vet,
+    @FK @Persist(insertable = false, updatable = false) val specialty: Specialty,
+) : Entity<VetSpecialtyKey>
 
 @ProjectionOf(Vet::class)
-internal data class VetWithShownVisits(val id: Int, val visits: List<ShownVisit>) : Projection<Int>
+internal data class VetWithSpecialties(
+    val id: Int,
+    val lastName: String,
+    @Through(VetSpecialty::class) val specialties: List<Specialty>,
+) : Projection<Int>
+
+/** These tests run without the metamodel processor, so no type index lists the coupling table. */
+@ProjectionOf(Vet::class)
+internal data class VetWithUnnamedSpecialties(val id: Int, val specialties: List<Specialty>) : Projection<Int>
+
+/** A list that does not say which of the two keys it follows. */
+@ProjectionOf(Vet::class)
+internal data class VetWithUnnamedVisits(val id: Int, val visits: List<VisitSummary>) : Projection<Int>
 
 /** The repository of an entity returns the entity and its projections. */
 internal interface OwnerRepository : EntityRepository<Owner, Int> {
@@ -217,24 +243,56 @@ internal open class ProjectionListTest(
     }
 
     @Test
-    fun `a list follows the foreign key that refers back`() {
+    fun `a list goes through the coupling table it names`() {
+        val vets = capture { orm.entity(Vet::class).select(VetWithSpecialties::class).resultList }.sortedBy { it.id }
+        statements shouldHaveSize 2
+        vets.take(3).map { vet -> vet.specialties.map { it.name } } shouldBe listOf(
+            listOf(),
+            listOf("radiology"),
+            listOf("surgery", "dentistry"),
+        )
+        val exception = assertThrows<PersistenceException> {
+            orm.entity(Vet::class).select(VetWithUnnamedSpecialties::class).resultList
+        }
+        exception.message!! shouldContain "cannot be found without the type index, which the metamodel processor writes"
+    }
+
+    @Test
+    fun `a list follows the foreign key it names`() {
         val (first, second, third) = orm.entity(Vet::class).findAllById(listOf(1, 2, 3)).sortedBy { it.id }
         val date = LocalDate.of(2023, 1, 1)
         val ids = orm.entity(ClinicVisit::class).insertAndFetchIds(
             listOf(ClinicVisit(0, date, first, second), ClinicVisit(0, date, second, null), ClinicVisit(0, date, first, third)),
         )
         val vets = capture { orm.projection(VetView::class).findAllById(listOf(1, 2, 3)) }.sortedBy { it.id }
-        statements shouldHaveSize 2
+        // The vets with the visits they assisted, the visits they led, and the assistants of those.
+        statements shouldHaveSize 3
         vets.map { vet -> vet.visits.map { it.id } } shouldBe listOf(listOf(ids[0], ids[2]), listOf(ids[1]), listOf())
         vets.map { vet -> vet.assisted.map { it.id to it.vet } } shouldBe listOf(
             listOf(),
             listOf(ids[0] to VetSummary(1, first.lastName)),
             listOf(ids[2] to VetSummary(1, first.lastName)),
         )
+        vets.map { it.assistants } shouldBe listOf(
+            listOf(VetSummary(2, second.lastName), VetSummary(3, third.lastName)),
+            listOf(),
+            listOf(),
+        )
         val exception = assertThrows<PersistenceException> {
-            orm.entity(Vet::class).select(VetWithShownVisits::class).resultList
+            orm.entity(Vet::class).select(VetWithUnnamedVisits::class).resultList
         }
-        exception.message!! shouldContain "declares only the one to follow as Ref<VetWithShownVisits>."
+        exception.message!! shouldContain "Name the one to follow: @Through(ClinicVisit, by = \"vet\")."
+    }
+
+    @Test
+    fun `a list goes through the type that links both sides`() {
+        val types = capture { orm.entity(PetType::class).select(TypeWithOwners::class).resultList }
+        statements shouldHaveSize 2
+        // Jean has two cats, so the pets link her to the type twice.
+        types.single { it.name == "cat" }.owners shouldBe listOf(OwnerCard(1, "Betty"), OwnerCard(6, "Jean"), OwnerCard(6, "Jean"))
+        val joined = capture { orm.entity(PetType::class).select(TypeWithJoinedOwners::class).resultList }
+        statements shouldHaveSize 1
+        joined.associate { it.id to it.owners } shouldBe types.associate { it.id to it.owners }
     }
 
     @Test

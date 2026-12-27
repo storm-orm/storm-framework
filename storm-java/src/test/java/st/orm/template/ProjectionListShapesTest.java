@@ -57,11 +57,7 @@ public class ProjectionListShapesTest {
     public record VisitItem(@PK Integer id, LocalDate visitDate) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    public record PetWithVisits(@PK Integer id, String name, List<VisitItem> visits) implements Projection<Integer> {
-        List<VisitItem> newestFirst() {
-            return visits.stream().sorted(Comparator.comparing(VisitItem::visitDate).reversed()).toList();
-        }
-    }
+    public record PetWithVisits(@PK Integer id, String name, List<VisitItem> visits) implements Projection<Integer> {}
 
     /** The pets that a condition leaves in, as the source of a list. */
     @ProjectionQuery("SELECT id, name, owner_id FROM pet WHERE birth_date >= DATE '2020-01-01'")
@@ -122,13 +118,6 @@ public class ProjectionListShapesTest {
     }
 
     @Test
-    void methodOrdersACompleteList() {
-        var pet = orm.projection(PetWithVisits.class).getById(7);
-        assertTrue(pet.visits().size() > 1);
-        assertEquals(pet.visits().reversed(), pet.newestFirst());
-    }
-
-    @Test
     void querySelectsTheRowsOfAList() {
         var pets = orm.entity(Pet.class).findAll();
         var owners = orm.projection(OwnerWithYoungPets.class).findAll();
@@ -147,7 +136,8 @@ public class ProjectionListShapesTest {
     @Test
     void queryLimitsTheRowsOfAList() {
         var pet = orm.projection(PetWithRecentVisits.class).getById(7);
-        var newest = orm.projection(PetWithVisits.class).getById(7).newestFirst().getFirst();
+        var newest = orm.projection(PetWithVisits.class).getById(7).visits().stream()
+                .max(Comparator.comparing(VisitItem::visitDate)).orElseThrow();
         assertEquals(List.of(new RecentVisit(newest.id(), newest.visitDate(), Ref.of(Pet.class, 7))), pet.recentVisits());
     }
 

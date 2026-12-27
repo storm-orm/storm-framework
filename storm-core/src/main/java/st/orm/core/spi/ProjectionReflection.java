@@ -29,11 +29,11 @@ import st.orm.DbColumns;
 import st.orm.DbEnum;
 import st.orm.FK;
 import st.orm.Inline;
-import st.orm.Joined;
 import st.orm.Json;
 import st.orm.PK;
 import st.orm.Persist;
 import st.orm.ProjectionOf;
+import st.orm.Through;
 import st.orm.UK;
 import st.orm.Version;
 import st.orm.mapping.RecordField;
@@ -64,7 +64,7 @@ final class ProjectionReflection implements ORMReflection {
      * {@link ProjectionSource#columnField(RecordField)}, and what writes do with it.
      */
     private static final Set<Class<? extends Annotation>> STRUCTURE = Set.of(
-            DbColumn.class, DbColumns.class, Inline.class, Joined.class, Persist.class, Version.class);
+            DbColumn.class, DbColumns.class, Inline.class, Persist.class, Through.class, Version.class);
 
     private final ORMReflection delegate;
 

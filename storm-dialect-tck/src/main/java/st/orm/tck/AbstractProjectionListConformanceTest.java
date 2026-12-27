@@ -46,15 +46,16 @@ import st.orm.Data;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
-import st.orm.Joined;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
+import st.orm.Persist;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.Scrollable;
+import st.orm.Through;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.QueryBuilder;
 
@@ -97,7 +98,7 @@ public abstract class AbstractProjectionListConformanceTest {
 
     /** The owners of {@link OwnerView}, with the pets joined to them and the visits to the pets. */
     @ProjectionOf(Owner.class)
-    public record OwnerJoined(@PK Integer id, String name, @Joined List<PetJoined> pets) implements Projection<Integer> {
+    public record OwnerJoined(@PK Integer id, String name, @Through(value = Pet.class, joined = true) List<PetJoined> pets) implements Projection<Integer> {
 
         OwnerView view() {
             return new OwnerView(id, name, pets.stream()
@@ -106,7 +107,7 @@ public abstract class AbstractProjectionListConformanceTest {
     }
 
     @ProjectionOf(Pet.class)
-    public record PetJoined(@PK Integer id, @Nullable BigDecimal weight, @FK Kind kind, @Joined List<VisitView> visits)
+    public record PetJoined(@PK Integer id, @Nullable BigDecimal weight, @FK Kind kind, @Through(value = Visit.class, joined = true) List<VisitView> visits)
             implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
@@ -114,7 +115,7 @@ public abstract class AbstractProjectionListConformanceTest {
 
     /** Two lists beside each other, of which one can be joined. */
     @ProjectionOf(Owner.class)
-    public record OwnerLists(@PK Integer id, List<PetName> names, @Joined List<PetView> pets)
+    public record OwnerLists(@PK Integer id, List<PetName> names, @Through(value = Pet.class, joined = true) List<PetView> pets)
             implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
@@ -134,7 +135,30 @@ public abstract class AbstractProjectionListConformanceTest {
     public record OwnerCounts(@PK Integer id, List<PetCountView> counts) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerCountsJoined(@PK Integer id, @Joined List<PetCountView> counts) implements Projection<Integer> {}
+    public record OwnerCountsJoined(@PK Integer id, @Through(value = PetCount.class, joined = true) List<PetCountView> counts) implements Projection<Integer> {}
+
+    /** The owners that have a pet of a kind: the pets link the two. */
+    @ProjectionOf(Kind.class)
+    public record KindOwners(@PK Integer id, @Through(Pet.class) List<OwnerName> owners) implements Projection<Integer> {}
+
+    @ProjectionOf(Kind.class)
+    public record KindOwnersJoined(@PK Integer id, @Through(value = Pet.class, joined = true) List<OwnerName> owners)
+            implements Projection<Integer> {}
+
+    public record OwnerKindKey(int ownerId, int kindId) {}
+
+    /** The kinds an owner is allowed to keep. The key of the table is its two foreign keys, so a list finds it by itself. */
+    @DbTable("list_owner_kind")
+    public record OwnerKind(@PK(generation = NONE) OwnerKindKey id,
+                            @Persist(insertable = false, updatable = false) @FK Owner owner,
+                            @Persist(insertable = false, updatable = false) @FK Kind kind) implements Entity<OwnerKindKey> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerKinds(@PK Integer id, List<Kind> kinds) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerKindsJoined(@PK Integer id, @Through(value = OwnerKind.class, joined = true) List<Kind> kinds)
+            implements Projection<Integer> {}
 
     /** A query of owners, written once for the projections that read them. */
     private record Owners(QueryBuilder<Projection<Integer>, Projection<Integer>, Integer> select,
@@ -162,6 +186,7 @@ public abstract class AbstractProjectionListConformanceTest {
             statement.execute("CREATE TABLE list_owner (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL)");
             statement.execute("CREATE TABLE list_pet (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, owner_id INT NOT NULL, kind_id INT NOT NULL, weight DECIMAL(8, 3))");
             statement.execute("CREATE TABLE list_visit (id INT PRIMARY KEY, visit_date DATE NOT NULL, pet_id INT NOT NULL)");
+            statement.execute("CREATE TABLE list_owner_kind (owner_id INT NOT NULL, kind_id INT NOT NULL, PRIMARY KEY (owner_id, kind_id))");
         }
         orm.entity(Kind.class).insert(CAT);
         // The names run against the ids, so an order by name is not the order of the keys. Every third owner has no pets.
@@ -182,7 +207,7 @@ public abstract class AbstractProjectionListConformanceTest {
     @AfterEach
     final void dropTables() {
         // Not every dialect spells the drop conditionally: Oracle has no DROP TABLE IF EXISTS.
-        for (var table : List.of("list_visit", "list_pet", "list_owner", "list_kind")) {
+        for (var table : List.of("list_owner_kind", "list_visit", "list_pet", "list_owner", "list_kind")) {
             try (Connection connection = dataSource.getConnection();
                  Statement statement = connection.createStatement()) {
                 statement.execute("DROP TABLE " + table);
@@ -300,6 +325,44 @@ public abstract class AbstractProjectionListConformanceTest {
         assertEquals(3, statements.size(), statements::toString);
         assertEquals(List.of(new PetName("pet54"), new PetName("pet55")), owner.names());
         assertEquals(orm.projection(OwnerView.class).getById(5).pets(), owner.pets());
+    }
+
+    @Test
+    public void listGoesThroughALink() {
+        var kinds = orm.entity(Kind.class);
+        kinds.insert(new Kind(2, "dog"));
+        var id = Metamodel.<Kind, Integer>of(Kind.class, "id");
+        var batched = capture(() -> kinds.select(KindOwners.class).orderBy(id).getResultList());
+        assertEquals(2, statements.size(), statements::toString);
+        // An owner is in the list once for each of its pets, and a kind without pets has no owners.
+        assertEquals(List.of(1, 2, 2, 4, 5, 5, 7, 8, 8), batched.get(0).owners().stream().map(OwnerName::id).toList());
+        assertEquals(new OwnerName(4, "owner5"), batched.get(0).owners().get(3));
+        assertEquals(List.of(), batched.get(1).owners());
+        var joined = capture(() -> kinds.select(KindOwnersJoined.class).orderBy(id).getResultList());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(batched, joined.stream().map(kind -> new KindOwners(kind.id(), kind.owners())).toList());
+    }
+
+    @Test
+    public void listFindsACouplingTable() {
+        var dog = new Kind(2, "dog");
+        orm.entity(Kind.class).insert(dog);
+        var owners = orm.entity(Owner.class);
+        var first = owners.getById(1);
+        var second = owners.getById(2);
+        orm.entity(OwnerKind.class).insert(List.of(
+                new OwnerKind(new OwnerKindKey(1, 2), first, dog),
+                new OwnerKind(new OwnerKindKey(1, 1), first, CAT),
+                new OwnerKind(new OwnerKindKey(2, 2), second, dog)));
+        var id = Metamodel.<Owner, Integer>of(Owner.class, "id");
+        var batched = capture(() -> owners.select(OwnerKinds.class).orderBy(id).limit(3).getResultList());
+        assertEquals(2, statements.size(), statements::toString);
+        // An owner without a row in the coupling table has no kinds.
+        assertEquals(List.of(new OwnerKinds(1, List.of(CAT, dog)), new OwnerKinds(2, List.of(dog)), new OwnerKinds(3, List.of())),
+                batched);
+        var joined = capture(() -> owners.select(OwnerKindsJoined.class).orderBy(id).limit(3).getResultList());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(batched, joined.stream().map(owner -> new OwnerKinds(owner.id(), owner.kinds())).toList());
     }
 
     @Test

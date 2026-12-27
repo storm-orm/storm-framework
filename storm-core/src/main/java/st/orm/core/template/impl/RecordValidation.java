@@ -230,6 +230,11 @@ final class RecordValidation {
                 if (!message.isEmpty()) {
                     return message;
                 }
+                var throughType = ProjectionLists.throughType(field);
+                message = throughType == null ? "" : validate(throughType, false, visited);
+                if (!message.isEmpty()) {
+                    return message;
+                }
                 continue;
             }
             if (getORMConverter(field).isPresent()) {

@@ -33,7 +33,6 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.FK;
-import st.orm.Joined;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
@@ -41,6 +40,7 @@ import st.orm.PersistenceException;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Scrollable;
+import st.orm.Through;
 import st.orm.core.template.SqlInterceptor;
 import st.orm.template.model.Owner;
 import st.orm.template.model.Pet;
@@ -58,7 +58,7 @@ public class ProjectionListTest {
     public record VisitItem(@PK Integer id) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    public record PetItem(@PK Integer id, String name, @FK PetType type, @Joined List<VisitItem> visits)
+    public record PetItem(@PK Integer id, String name, @FK PetType type, @Through(value = Visit.class, joined = true) List<VisitItem> visits)
             implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)

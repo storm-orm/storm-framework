@@ -45,13 +45,13 @@ import st.orm.DbEnum;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
-import st.orm.Joined;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
 import st.orm.SqlFunction;
+import st.orm.Through;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.PreparedStatementTemplate;
 
@@ -274,6 +274,12 @@ public class ProjectionOfIntegrationTest {
     @ProjectionOf(Passport.class)
     public record PassportWithAuthor(@PK @FK Author author, List<StampView> stamps) implements Projection<Integer> {}
 
+    /** The key is an author with columns of its own, so the joined statement selects the key apart. */
+    @ProjectionOf(Passport.class)
+    public record PassportJoined(@PK @FK Author author,
+                                 @Through(value = Stamp.class, joined = true) List<StampView> stamps)
+            implements Projection<Integer> {}
+
     @ProjectionOf(Desk.class)
     public record DeskView(@PK Integer id) implements Projection<Integer> {}
 
@@ -294,6 +300,9 @@ public class ProjectionOfIntegrationTest {
                 byAuthor.stream().map(PassportView::stamps).toList());
         assertEquals(List.of(List.of(), List.of(new StampView(1, "NL"), new StampView(2, "BE"))),
                 orm.projection(PassportWithAuthor.class).findAll().stream().map(PassportWithAuthor::stamps).toList());
+        assertEquals(orm.projection(PassportWithAuthor.class).findAll().stream()
+                        .map(passport -> new PassportJoined(passport.author(), passport.stamps())).toList(),
+                orm.projection(PassportJoined.class).findAll());
         assertEquals(orm.projection(PassportWithAuthor.class).findAll(),
                 orm.projection(PassportWithAuthor.class).select().distinct()
                         .orderBy(ProjectionOfIntegrationTest_.PassportWithAuthor_.author).getResultList());
@@ -333,7 +342,7 @@ public class ProjectionOfIntegrationTest {
     }
 
     @ProjectionOf(Room.class)
-    public record RoomDesks(@PK RoomKey id, @Joined List<DeskView> desks) implements Projection<RoomKey> {}
+    public record RoomDesks(@PK RoomKey id, @Through(value = Desk.class, joined = true) List<DeskView> desks) implements Projection<RoomKey> {}
 
     @DbTable("country")
     public record Country(@PK(generation = NONE) String code, String name) implements Entity<String> {}
@@ -348,7 +357,7 @@ public class ProjectionOfIntegrationTest {
     public record CountryView(@PK String code, List<TownView> towns) implements Projection<String> {}
 
     @ProjectionOf(Country.class)
-    public record CountryTowns(@PK String code, @Joined List<TownView> towns) implements Projection<String> {}
+    public record CountryTowns(@PK String code, @Through(value = Town.class, joined = true) List<TownView> towns) implements Projection<String> {}
 
     @Test
     void keyThatTheDatabaseMatchesLooselyIsJoinedOrReported() throws SQLException {
@@ -366,6 +375,6 @@ public class ProjectionOfIntegrationTest {
         var exception = assertThrows(PersistenceException.class, countries::findAll);
         assertTrue(exception.getMessage().contains("CountryView.towns"), exception.getMessage());
         assertTrue(exception.getMessage().contains("'nl'"), exception.getMessage());
-        assertTrue(exception.getMessage().contains("@Joined"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("joined with @Through"), exception.getMessage());
     }
 }

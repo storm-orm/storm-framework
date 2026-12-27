@@ -76,7 +76,7 @@ final class JoinedRowReader<T> {
             }
             this.keys = new ValueReader[level.keyTypes().size()];
             for (int i = 0; i < keys.length; i++) {
-                keys[i] = readers.of(level.keyTypes().get(i), level.offset() + level.columnCount() + i + 1);
+                keys[i] = readers.of(level.keyTypes().get(i), level.keyPositions().get(i));
             }
             this.innermost = innermost;
             this.key = new Object[keys.length];

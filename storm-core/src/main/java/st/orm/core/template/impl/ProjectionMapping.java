@@ -38,7 +38,6 @@ import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Inline;
-import st.orm.Joined;
 import st.orm.PK;
 import st.orm.Persist;
 import st.orm.Projection;
@@ -46,6 +45,7 @@ import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
+import st.orm.Through;
 import st.orm.UK;
 import st.orm.Version;
 import st.orm.core.spi.ProjectionSource;
@@ -111,8 +111,8 @@ final class ProjectionMapping {
                             .formatted(path(misplaced), rows);
         }
         for (var field : recordType.fields()) {
-            if (field.isAnnotationPresent(Joined.class) && !ProjectionLists.isList(field)) {
-                return "%s is not a list of a projection with @ProjectionOf, so @Joined does not apply to it. Remove @Joined."
+            if (field.isAnnotationPresent(Through.class) && !ProjectionLists.isList(field)) {
+                return "%s is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through."
                         .formatted(path(field));
             }
         }
@@ -128,7 +128,7 @@ final class ProjectionMapping {
                         .formatted(name, sourceName, annotation.getSimpleName());
             }
         }
-        if (!isReadByItself(source)) {
+        if (!ProjectionLists.isReadByItself(source)) {
             return "%s cannot be a projection of %s. @ProjectionOf names a record or data class that maps a table or a query by itself, and not a sealed entity or one of its subtypes."
                     .formatted(name, sourceName);
         }
@@ -149,10 +149,10 @@ final class ProjectionMapping {
                 return message;
             }
         }
-        var joined = recordType.fields().stream().filter(field -> field.isAnnotationPresent(Joined.class))
+        var joined = recordType.fields().stream().filter(ProjectionLists::isJoined)
                 .map(ProjectionMapping::path).toList();
         if (joined.size() > 1) {
-            return "%s are joined to the same rows of %s, and would multiply each other's rows. Keep @Joined on one of them."
+            return "%s are joined to the same rows of %s, and would multiply each other's rows. Keep joined on one of them."
                     .formatted(String.join(" and ", joined), name);
         }
         String idMessage = validateIdType(type, source);
@@ -266,17 +266,11 @@ final class ProjectionMapping {
         return "";
     }
 
-    /** Returns whether a type is a record whose rows are read without the other types of a sealed hierarchy. */
-    private static boolean isReadByItself(Class<?> type) {
-        return isRecord(type) && RecordReflection.findJoinedSealedParent(type).isEmpty()
-                && RecordReflection.findSingleTableSealedParent(type).isEmpty();
-    }
-
     private static String validateList(RecordField field, RecordType recordType) throws SqlTemplateException {
         String path = path(field);
         var elementType = requireNonNull(ProjectionLists.elementType(field));
         String elementName = elementType.getSimpleName();
-        if (!isReadByItself(elementType)) {
+        if (!ProjectionLists.isReadByItself(elementType)) {
             return "%s is a list of %s. The element of a list is an entity or a projection that is a record or data class, and not a sealed entity or one of its subtypes."
                     .formatted(path, elementName);
         }
@@ -291,7 +285,6 @@ final class ProjectionMapping {
                         .formatted(path, elementName, elementSource.getSimpleName(), annotation.getSimpleName());
             }
         }
-        var source = ProjectionSource.find(field.declaringType()).orElseThrow();
         if (recordType.fields().stream().noneMatch(candidate -> candidate.isAnnotationPresent(PK.class))) {
             return "%s declares the list %s, so it must map its primary key: the elements of the list are read by it."
                     .formatted(field.declaringType().getSimpleName(), path);
@@ -300,16 +293,10 @@ final class ProjectionMapping {
             return "%s cannot be read: %s has no primary key, which orders the elements of a list."
                     .formatted(path, elementSource.getSimpleName());
         }
-        var foreignKeys = ProjectionLists.foreignKeys(elementType, field.declaringType());
-        if (foreignKeys.isEmpty()) {
-            return "%s cannot be read: %s declares no foreign key to %s."
-                    .formatted(path, elementSource.getSimpleName(), source.getSimpleName());
-        }
-        if (foreignKeys.size() > 1) {
-            return "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Let the list hold a projection of %2$s that declares only the one to follow as Ref<%5$s>."
-                    .formatted(path, elementSource.getSimpleName(), source.getSimpleName(), foreignKeys.stream()
-                            .map(foreignKey -> "%s.%s".formatted(elementSource.getSimpleName(), foreignKey))
-                            .collect(joining(", ")), field.declaringType().getSimpleName());
+        try {
+            ProjectionLists.connect(field);
+        } catch (SqlTemplateException e) {
+            return requireNonNull(e.getMessage());
         }
         return "";
     }

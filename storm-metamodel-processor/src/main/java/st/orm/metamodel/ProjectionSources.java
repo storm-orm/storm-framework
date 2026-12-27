@@ -73,9 +73,10 @@ final class ProjectionSources {
     private static final String DB_ENUM = "st.orm.DbEnum";
     private static final String JSON = "st.orm.Json";
     private static final String CONVERT = "st.orm.Convert";
-    private static final String JOINED = "st.orm.Joined";
+    private static final String THROUGH = "st.orm.Through";
     private static final Set<String> KEYS = Set.of(PK, FK, "st.orm.UK");
-    private static final Set<String> TABLE_ANNOTATIONS = Set.of("st.orm.DbTable", "st.orm.ProjectionQuery");
+    private static final String PROJECTION_QUERY = "st.orm.ProjectionQuery";
+    private static final Set<String> TABLE_ANNOTATIONS = Set.of("st.orm.DbTable", PROJECTION_QUERY);
     private static final Set<String> COLUMN_ANNOTATIONS = Set.of(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM,
             "st.orm.UK", "st.orm.Version", "st.orm.Persist");
     private static final Set<String> VALUE_MAPPINGS = Set.of(CONVERT, JSON, DB_ENUM);
@@ -119,6 +120,12 @@ final class ProjectionSources {
         /** Returns whether the record a component holds is read as part of the row, which no converter can change. */
         boolean isPartOfRow() {
             return has(FK) || has(INLINE);
+        }
+
+        /** Returns whether the component is a list that is read in the statement of its projection. */
+        boolean isJoined() {
+            return annotations.stream().anyMatch(mirror -> isAnnotation(mirror, THROUGH)
+                    && Boolean.TRUE.equals(attribute(mirror, "joined")));
         }
 
         /** Returns whether the component is a list that no annotation maps to a column. */
@@ -234,8 +241,8 @@ final class ProjectionSources {
             checkMisplacedRows(type, new HashSet<>());
         }
         for (var component : components(type)) {
-            if (component.has(JOINED) && !isList(component)) {
-                error(component, "%s is not a list of a projection with @ProjectionOf, so @Joined does not apply to it. Remove @Joined."
+            if (component.has(THROUGH) && !isList(component)) {
+                error(component, "%s is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through."
                         .formatted(component));
             }
             var target = asTypeElement(component.fieldType());
@@ -281,9 +288,9 @@ final class ProjectionSources {
                 checkComponent(component, source);
             }
         }
-        var joined = components(type).stream().filter(component -> component.has(JOINED)).toList();
+        var joined = components(type).stream().filter(Component::isJoined).toList();
         if (joined.size() > 1) {
-            error(joined.getLast(), "%s are joined to the same rows of %s, and would multiply each other's rows. Keep @Joined on one of them."
+            error(joined.getLast(), "%s are joined to the same rows of %s, and would multiply each other's rows. Keep joined on one of them."
                     .formatted(joined.stream().map(Component::toString).collect(joining(" and ")), type.getSimpleName()));
         }
         checkIdType(type, source);
@@ -440,21 +447,108 @@ final class ProjectionSources {
             error(list, "%s cannot be read: %s has no primary key, which orders the elements of a list.".formatted(list,
                     elementSource.getSimpleName()));
         }
-        var foreignKeys = foreignKeys(elementSource, target -> sourceOf(target).equals(source));
+        checkConnection(list, elementSource, source);
+    }
+
+    /**
+     * Reports a list that nothing connects to its projection, or that more than one foreign key does. The holder of the
+     * foreign key is the type {@code @Through} names, or else the source of the elements. A list that neither connects
+     * is left to the validation, since a coupling table of another module can connect the two.
+     *
+     * @param list the list.
+     * @param elementSource the source of the elements.
+     * @param source the source of the projection that declares the list.
+     */
+    private void checkConnection(Component list, TypeElement elementSource, TypeElement source) {
+        var through = list.annotations().stream().filter(annotation -> isAnnotation(annotation, THROUGH)).findFirst()
+                .orElse(null);
+        var holder = through == null ? elementSource : throughType(list, through);
+        if (holder == null || !isReadable(holder)) {
+            return;
+        }
+        String by = through != null && attribute(through, "by") instanceof String name ? name : "";
+        var foreignKeys = foreignKeys(holder, target -> sourceOf(target).equals(source));
+        var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
+        if (!by.isEmpty()) {
+            // A record whose components are not known can hold the key that is named.
+            if (foreignKeys.stream().noneMatch(key -> key.path().equals(by)
+                    || !key.certain() && by.startsWith(key.path() + "."))) {
+                error(list, "%s names the foreign key '%s', but %s declares no such foreign key to %s."
+                        .formatted(list, by, holder.getSimpleName(), source.getSimpleName()));
+                return;
+            }
+        } else if (foreignKeys.isEmpty()) {
+            if (through != null) {
+                error(list, "%s cannot be read: %s declares no foreign key to %s.".formatted(list, holder.getSimpleName(),
+                        source.getSimpleName()));
+            }
+            return;
+        } else if (certain.size() > 1) {
+            error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Through(%2$s, by = \"%5$s\")."
+                    .formatted(list, holder.getSimpleName(), source.getSimpleName(), names(holder, certain),
+                            certain.getFirst().path()));
+            return;
+        }
+        if (!holder.equals(elementSource)) {
+            // With more than one key of which some are not certain, the one the list follows is not known.
+            String parentKey = !by.isEmpty() ? by : foreignKeys.size() == 1 ? foreignKeys.getFirst().path() : null;
+            checkElementKey(list, holder, parentKey, elementSource);
+        }
+    }
+
+    /**
+     * Returns the type {@code @Through} names, or {@code null} for one that is not known, and for one that a list
+     * cannot go through, which is reported.
+     */
+    private @Nullable TypeElement throughType(Component list, AnnotationMirror through) {
+        var type = attribute(through, "value") instanceof TypeMirror value ? asTypeElement(value) : null;
+        if (type != null && (isPartOfHierarchy(type) || namesSource(type))) {
+            error(list, "%s cannot go through %s. @Through names a record or data class that maps a table or a query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf."
+                    .formatted(list, type.getSimpleName()));
+            return null;
+        }
+        return type;
+    }
+
+    /**
+     * Reports a holder that cannot lead to the elements of a list that holds other rows than its own: a query, a type
+     * without a primary key, and a type with no foreign key to the source of the elements or with more than one.
+     *
+     * @param list the list.
+     * @param holder the type {@code @Through} names.
+     * @param parentKey the foreign key of the holder that the list follows, or {@code null} when it is not known.
+     * @param elementSource the source of the elements.
+     */
+    private void checkElementKey(Component list, TypeElement holder, @Nullable String parentKey,
+                                 TypeElement elementSource) {
+        if (holder.getAnnotationMirrors().stream().anyMatch(annotation -> isAnnotation(annotation, PROJECTION_QUERY))) {
+            error(list, "%1$s cannot go through %2$s, which reads a query. Declare a list of %2$s instead, or of a projection of it."
+                    .formatted(list, holder.getSimpleName()));
+            return;
+        }
+        if (lacksPrimaryKey(holder)) {
+            error(list, "%1$s cannot go through %2$s, which has no primary key. Declare the key of %2$s with @PK."
+                    .formatted(list, holder.getSimpleName()));
+        }
+        if (parentKey == null) {
+            return;
+        }
+        var foreignKeys = foreignKeys(holder, target -> sourceOf(target).equals(elementSource)).stream()
+                .filter(key -> !key.path().equals(parentKey))
+                .toList();
         var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
         if (foreignKeys.isEmpty()) {
-            error(list, "%s cannot be read: %s declares no foreign key to %s.".formatted(list,
-                    elementSource.getSimpleName(), source.getSimpleName()));
+            error(list, "%1$s cannot be read: %2$s declares no foreign key to %3$s. The list holds rows of the type @Through names, or the rows they refer to."
+                    .formatted(list, holder.getSimpleName(), elementSource.getSimpleName()));
         } else if (certain.size() > 1) {
-            // The list follows the one by which the element refers back to the projection.
-            var back = foreignKeys(element, list.type()::equals);
-            if (back.isEmpty() || back.stream().filter(ForeignKey::certain).count() > 1) {
-                error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Let the list hold a projection of %2$s that declares only the one to follow as Ref<%5$s>."
-                        .formatted(list, elementSource.getSimpleName(), source.getSimpleName(), certain.stream()
-                                .map(key -> "%s.%s".formatted(elementSource.getSimpleName(), key.path())).collect(joining(", ")),
-                                list.type().getSimpleName()));
-            }
+            error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Declare a list of %2$s instead, or of a projection of it, which holds the keys it shows."
+                    .formatted(list, holder.getSimpleName(), elementSource.getSimpleName(), names(holder, certain)));
         }
+    }
+
+    private static String names(TypeElement holder, List<ForeignKey> foreignKeys) {
+        return foreignKeys.stream().map(key -> "%s.%s".formatted(holder.getSimpleName(), key.path()))
+                .collect(joining(", "));
     }
 
     /** Returns the foreign keys of a type whose target is accepted, and the ones whose target is not known. */
