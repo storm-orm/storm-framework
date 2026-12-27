@@ -96,7 +96,7 @@ The link after `see:` stays valid for as long as Storm gives the advice, so a lo
 | [`unjoined-transaction`](#unjoined-transaction) | A statement runs on a connection of its own inside a transaction it was meant to join. | correctness | advice log, everywhere |
 | [`deep-offset`](#deep-offset) | A large offset reads and discards every row it skips. | performance | advice log |
 | [`page-count`](#page-count) | A page runs a count of every matching row to report its total. | performance | slow statement log |
-| [`joined-list`](#joined-list) | A `@Joined` list in a statement that can read many rows repeats their columns. | performance | slow statement log |
+| [`joined-list`](#joined-list) | A joined list in a statement that can read many rows repeats their columns. | performance | slow statement log |
 | [`distinct-over-join`](#distinct-over-join) | A join repeats rows that DISTINCT then removes again. | performance | advice log |
 | [`in-list-shapes`](#in-list-shapes) | An IN list of varying length is a new statement to the database for every length. | performance | advice log |
 | [`repeated-select`](#repeated-select) | The same one-row read runs again and again, typically in a loop. | performance | advice log, performance log |
@@ -131,7 +131,7 @@ SQL advice (transaction): VisitReminderService.kt:41
 
 **The slow statement log** (`st.orm.sql.slow`) reports each execution that exceeds a threshold you set, and ends its line with every piece of advice the statement carries. Some advice is reported only here, because it is only worth acting on once the statement is slow:
 
-- **Advice on a deliberate choice.** A page that reports its total is a choice of `page` over `slice`. The [count](#page-count) is worth questioning only once it is slow. The same goes for a [`@Joined` list](#joined-list).
+- **Advice on a deliberate choice.** A page that reports its total is a choice of `page` over `slice`. The [count](#page-count) is worth questioning only once it is slow. The same goes for a [joined list](#joined-list).
 - **Advice that needs evidence.** Whether an index pays off depends on how many rows a table holds, which Storm does not know. A slow execution is the evidence. This applies to a [missing index](#missing-index), an [unindexed foreign key](#unindexed-foreign-key), an [unindexed search](#unindexed-search) and a [wide entity read](#wide-entity-read).
 - **An idle transaction**, measured against a threshold of its own. See [idle-transaction](#idle-transaction).
 
@@ -449,12 +449,12 @@ If the total is needed but changes slowly, count it once, keep it, and pass it i
 
 ```text
 the statement joins OwnerView.pets, so each row it returns repeats the columns of the rows that hold the list, and to join the lists of many rows the database can read the joined table in full.
-fix: if the statement reads many rows, remove @Joined from OwnerView.pets, so each list is read by a statement of its own.
+fix: if the statement reads many rows, remove joined from the @Through of OwnerView.pets, so each list is read by a statement of its own.
 ```
 
-**What it means.** `@Joined` reads a list of a projection in the statement that reads its parents. That saves a round trip, which pays off for one owner or a page of them. For many owners it costs more than it saves: every pet repeats the columns of its owner, and the database can decide to read the whole table of pets rather than look up the pets of each owner by index.
+**What it means.** `joined = true` on `@Through` reads a list of a projection in the statement that reads its parents. That saves a round trip, which pays off for one owner or a page of them. For many owners it costs more than it saves: every pet repeats the columns of its owner, and the database can decide to read the whole table of pets rather than look up the pets of each owner by index.
 
-**How to fix it.** Without `@Joined`, the pets of all owners are read by a second statement that looks them up by their owner:
+**How to fix it.** Without `joined`, or without the `@Through` when it says nothing else, the pets of all owners are read by a second statement that looks them up by their owner:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -479,7 +479,7 @@ The result is the same. See [Joined Lists](projections.md#joined-lists).
 
 **When to leave it.** If the statement reads a few owners, the list is not what makes it slow; look at the other advice on the line first.
 
-**When Storm reports it.** Category: performance. Reported by the slow statement log only: `@Joined` is a deliberate choice, and how many rows a statement reads is not known in advance. A query known to read at most 100 rows, by its limit or by the keys it selects, never carries it.
+**When Storm reports it.** Category: performance. Reported by the slow statement log only: a joined list is a deliberate choice, and how many rows a statement reads is not known in advance. A query known to read at most 100 rows, by its limit or by the keys it selects, never carries it.
 
 ## DISTINCT Over a Join That Repeats Rows {#distinct-over-join}
 

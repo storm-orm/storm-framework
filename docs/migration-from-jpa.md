@@ -17,6 +17,7 @@ This guide helps you transition from JPA/Hibernate to Storm. The two frameworks 
 | EntityManager | ORMTemplate |
 | `@ManyToOne` | `@FK` annotation |
 | `@OneToMany` | Query on the `@FK`, or a projection with a list |
+| `@ManyToMany` | An entity for the join table, and a projection with a list of the other side |
 | DTO and interface projections | A [projection of the entity](projections.md#projection-of-an-entity) with `@ProjectionOf` |
 | Cascade types on mappings | Write sets per call site |
 
@@ -371,6 +372,23 @@ data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>
 data class PetView(val id: Int, val name: String) : Projection<Int>
 
 val owners = orm.entity(Owner::class).select(OwnerView::class).resultList
+```
+
+### ManyToMany Collections
+
+JPA approach:
+```java
+@ManyToMany
+@JoinTable(name = "user_role")
+private List<Role> roles;
+```
+
+Storm maps the join table as an [entity of its own](relationships.md#many-to-many), which is what a write inserts and deletes. A read that shows users with their roles is a projection with a list of the roles, which Storm reads through the join entity:
+```kotlin
+@ProjectionOf(User::class)
+data class UserView(val id: Int, val name: String, val roles: List<Role>) : Projection<Int>
+
+val users = orm.entity(User::class).select(UserView::class).resultList
 ```
 
 Without child collections on entities there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.

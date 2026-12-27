@@ -110,6 +110,7 @@ Generation rules:
    - **Name the PK class `EntityNamePk`** (e.g., `UserRolePk`, `UserAddressPk`), not `EntityNameId`.
    - Annotate the PK field with `@PK(generation = NONE)`. The PK class is implicitly `@Inline`.
    - **Place `@FK` fields on the entity itself to load related entities via JOINs.** Add `@Persist(insertable = false, updatable = false)` only to FK fields whose column is already in the PK data class: they duplicate a PK column, so they must not be inserted or updated twice. FK fields for columns NOT in the PK stay insertable (no `@Persist`).
+   - **This shape is what a list reads through.** An entity whose primary key is its two foreign keys is a coupling table: `roles: List<Role>` in a projection of `User` finds `UserRole` by itself (/storm-query-kotlin).
    - **Add a convenience constructor** that accepts the FK entities or refs and builds the PK, which hides the PK wiring from client code:
    ```kotlin
    // Simple case: all FK columns are in the PK

@@ -101,20 +101,12 @@ All interpolated values become bind parameters, so templates are SQL injection s
 Critical rules:
 - **Always use lambdas**: write template expressions as lambdas (`{ "..." }`) so the compiler plugin can process them. For a template as a value, write `sql { "..." }`; used inside another template it becomes part of that template, bind values included.
 - **`${}` interpolation with the compiler plugin**: the plugin wraps all `${}` interpolations inside template lambdas, so do NOT call `t()` manually; use standard Kotlin string interpolation. `t()` exists only as a fallback for projects without the compiler plugin.
-- **Metamodel navigation depth**: the root entity allows multiple levels of navigation, but joined (non-root) entities navigate only one level deep. For deeper navigation from a joined entity, explicitly join the intermediate entity:
+- **Metamodel navigation depth**: multiple levels of navigation are allowed on the root entity and on an explicitly joined entity alike. A path from a joined table joins the tables it reaches on demand, at any depth:
   ```kotlin
-  // ❌ Wrong - two levels from joined entity
   orm.entity(Role::class)
       .select(RoleSummary::class) { "..." }
       .innerJoin<UserRole>().on<Role>()
       .having { "COUNT(DISTINCT ${UserRole_.user.city}) > 1" }
-
-  // ✅ Correct - explicitly join intermediate, then one level
-  orm.entity(Role::class)
-      .select(RoleSummary::class) { "..." }
-      .innerJoin<UserRole>().on<Role>()
-      .innerJoin<User>().on<UserRole>()
-      .having { "COUNT(DISTINCT ${User_.city}) > 1" }
   ```
 
 **Close any `resultStream` from a custom query,** with `use { }`. While rows remain unread, a `resultStream` or `resultFlow` holds its connection consume-only: inside a transaction, a query or write from the loop throws, on every database. A template query cannot be windowed (no key): consume it, or express the query with the builder and use `windows(size)`.

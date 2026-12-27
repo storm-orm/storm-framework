@@ -60,6 +60,7 @@ See [Spring Integration: Spring Boot Starter](spring-integration.md#spring-boot-
 | `Entity<ID>` | Marker interface for entity data classes. Implement this on your Kotlin data classes to enable repository operations. | [Entities](entities.md) |
 | `Projection<ID>` | Marker interface for projection data classes. | [Projections](projections.md) |
 | `@ProjectionOf(Owner::class)` | Declares a projection of an entity: its mapping comes from the entity, and it can hold lists of related rows. | [Projection of an Entity](projections.md#projection-of-an-entity) |
+| `@Through(Review::class)` | Names the entity whose rows connect a list of a projection, the foreign key to follow (`by`), and whether the list is read with its parents (`joined`). A list needs it only where Storm cannot find the connection itself. | [Many-to-Many Lists](projections.md#many-to-many-lists) |
 | `DataSource.orm` | Extension property that creates an `ORMTemplate` from a `DataSource`. | [Getting Started](getting-started.md) |
 | `transaction { }` | Coroutine-aware programmatic transaction block. | [Transactions](transactions.md) |
 | `transactionBlocking { }` | Blocking variant of the programmatic transaction block. | [Transactions](transactions.md) |

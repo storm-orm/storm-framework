@@ -349,25 +349,20 @@ List<Role> roles = orm.entity(Role.class)
 </TabItem>
 </Tabs>
 
-To read users together with their roles, use a [projection with a list](projections.md#projection-with-lists). The list holds the rows of the join table, each with its role, and a property gives the roles themselves. A user without roles is part of the result:
+To read users together with their roles, use a [projection with a list](projections.md#many-to-many-lists). Storm finds the join entity itself, because its primary key is its two foreign keys, and the list holds the roles. A user without roles is part of the result:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @ProjectionOf(User::class)
-data class UserWithRoles(
+data class UserView(
     val id: Int,
     val name: String,
-    val userRoles: List<UserRoleView>
-) : Projection<Int> {
-    val roles: List<Role> get() = userRoles.map { it.role }
-}
+    val roles: List<Role>
+) : Projection<Int>
 
-@ProjectionOf(UserRole::class)
-data class UserRoleView(val role: Role) : Data
-
-val users: List<UserWithRoles> = orm.entity(User::class).select(UserWithRoles::class).resultList
+val users: List<UserView> = orm.entity(User::class).select(UserView::class).resultList
 ```
 
 </TabItem>
@@ -375,23 +370,18 @@ val users: List<UserWithRoles> = orm.entity(User::class).select(UserWithRoles::c
 
 ```java
 @ProjectionOf(User.class)
-record UserWithRoles(Integer id,
-                     String name,
-                     List<UserRoleView> userRoles
-) implements Projection<Integer> {
-    List<Role> roles() {
-        return userRoles.stream().map(UserRoleView::role).toList();
-    }
-}
+record UserView(Integer id,
+                String name,
+                List<Role> roles
+) implements Projection<Integer> {}
 
-@ProjectionOf(UserRole.class)
-record UserRoleView(Role role) implements Data {}
-
-List<UserWithRoles> users = orm.entity(User.class).select(UserWithRoles.class).getResultList();
+List<UserView> users = orm.entity(User.class).select(UserView.class).getResultList();
 ```
 
 </TabItem>
 </Tabs>
+
+The columns of the join entity itself, such as the time a role was granted, are read with a [list of the join entity](projections.md#many-to-many-lists). A join entity with a key of its own, or one between rows of the same table, is named with `@Through`.
 
 ---
 
