@@ -381,7 +381,7 @@ public class SmokeCompileTest {
         var metamodel = Files.readString(projectDir.resolve("build/generated/ksp/main/kotlin/demo/Gallery_.kt"));
         assertTrue(metamodel.contains("AbstractMetamodel<Gallery, String, kotlin.collections.List<String>>"),
                 "The converted column must be addressed as String and keep its declared value type:\n" + metamodel);
-        assertTrue(metamodel.contains("CityRefMetamodel<Gallery>"),
+        assertTrue(metamodel.contains("CityRefMetamodel<Gallery, st.orm.Ref<City>>"),
                 "The reference must be addressed through its reference metamodel:\n" + metamodel);
     }
 

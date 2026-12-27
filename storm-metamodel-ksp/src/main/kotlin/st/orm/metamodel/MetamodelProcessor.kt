@@ -1062,9 +1062,10 @@ class MetamodelProcessor(
             } else if (isRefType(typeRef)) {
                 val typeBaseName = generatedTypeName(typeRef, packageName)
                 val refMetaClassName = "${typeBaseName}RefMetamodel"
+                val valueKotlinTypeName = getKotlinValueTypeName(typeRef, packageName) // V (keep Ref)
                 builder.append("        /** Represents the $className.$fieldName reference. */\n")
                 builder.append(
-                    "        val $fieldRef: $refMetaClassName<$className> = " +
+                    "        val $fieldRef: $refMetaClassName<$className, $valueKotlinTypeName> = " +
                         "$modelRef.$fieldRef\n",
                 )
             } else {
@@ -1115,7 +1116,9 @@ class MetamodelProcessor(
                 builder.append("    val $fieldRef: $childType$unique<T>\n")
             } else if (isRefType(typeRef)) {
                 val typeBaseName = generatedTypeName(typeRef, packageName)
-                builder.append("    val $fieldRef: ${typeBaseName}RefMetamodel<T>\n")
+                val valueKotlinTypeName = getKotlinValueTypeName(typeRef, packageName) // V (keep Ref)
+                val v = if (forceNullableChain) ensureNullable(valueKotlinTypeName) else valueKotlinTypeName
+                builder.append("    val $fieldRef: ${typeBaseName}RefMetamodel<T, $v>\n")
             } else {
                 val override = metamodelTypeOverride(prop)
                 val kotlinTypeName = override?.let { kotlinTypeNameOf(it, packageName) }
@@ -1548,17 +1551,18 @@ class MetamodelProcessor(
                 |
                 |/**
                 | * Reference metamodel for $className: selects the foreign key column and navigates beyond the reference.
+                | * The value is nullable where the reference, or a record on the path to it, can be absent.
                 | */
                 |@Generated("${this::class.java.name}")
-                |class $metaClassName<T : st.orm.Data>(
+                |class $metaClassName<T : st.orm.Data, V : $refType?>(
                 |    path: String,
                 |    field: String,
                 |    inline: Boolean,
                 |    parent: Metamodel<T, *>,
-                |    private val getter: (T) -> $refType?,
-                |) : AbstractMetamodel<T, $className, $refType?>($className::class.java, path, field, inline, parent) {
+                |    private val getter: (T) -> V,
+                |) : AbstractMetamodel<T, $className, V>($className::class.java, path, field, inline, parent) {
                 |
-                |    override fun getValue(record: T): $refType? = getter(record)
+                |    override fun getValue(record: T): V = getter(record)
                 |
                 |    override fun isIdentical(a: T, b: T): Boolean = getter(a) === getter(b)
                 |

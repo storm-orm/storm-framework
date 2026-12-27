@@ -465,6 +465,39 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a reference is as nullable as the path to it`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.FK
+            import st.orm.PK
+            import st.orm.Ref
+            import st.orm.TypedMetamodel
+
+            data class Country(@PK val id: Int) : Entity<Int>
+
+            data class City(@PK val id: Int, @FK val country: Ref<Country>, @FK val former: Ref<Country>?) : Entity<Int>
+
+            data class User(@PK val id: Int, @FK val home: City, @FK val work: City?) : Entity<Int>
+
+            val country: TypedMetamodel<City, Country, Ref<Country>> = CityMetamodel<City>().country
+            val former: TypedMetamodel<City, Country, Ref<Country>?> = CityMetamodel<City>().former
+            val home: TypedMetamodel<User, Country, Ref<Country>> = UserMetamodel<User>().home.country
+            val work: TypedMetamodel<User, Country, Ref<Country>?> = UserMetamodel<User>().work.country
+
+            fun countryOf(city: City): Ref<Country> = CityMetamodel<City>().country.getValue(city)
+            """.trimIndent(),
+        )
+        val city = compilation.generatedSource("CityMetamodel.kt")
+        assertTrue("val country: CountryRefMetamodel<T, st.orm.Ref<Country>>" in city, city)
+        assertTrue("val former: CountryRefMetamodel<T, st.orm.Ref<Country>?>" in city, city)
+        val nullableCity = compilation.generatedSource("CityNullableMetamodel.kt")
+        assertTrue("val country: CountryRefMetamodel<T, st.orm.Ref<Country>?>" in nullableCity, nullableCity)
+    }
+
+    @Test
     fun `repeated query columns generate throwing fields`() {
         val compilation = compile(
             """
@@ -934,7 +967,7 @@ class MetamodelProcessorTest {
             "the nested metamodel mirrors the nesting and names its type qualified:\n$metamodelInterface"
         }
         assertTrue("val owner: Clinic_OwnerMetamodel<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
-        assertTrue("val vet: Clinic_VetRefMetamodel<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
+        assertTrue("val vet: Clinic_VetRefMetamodel<com.example.Clinic.Pet, st.orm.Ref<com.example.Clinic.Vet>" in metamodelInterface) { metamodelInterface }
         val instantiator = compilation.generatedSource("Clinic_PetInstantiator.kt")
         assertTrue("st.orm.mapping.Instantiator<Clinic.Pet>" in instantiator) { instantiator }
         val services = compilation.workingDir.walkTopDown().filter { it.isFile }
@@ -1394,7 +1427,7 @@ class MetamodelProcessorTest {
         // An alias with parameters is written as it is declared.
         assertTrue("val items: AbstractMetamodel<T, String, Items<Int>>" in metamodel, metamodel)
         assertTrue("val keeper: OwnerMetamodel<T>" in metamodel, metamodel)
-        assertTrue("val former: OwnerRefMetamodel<T>" in metamodel, metamodel)
+        assertTrue("val former: OwnerRefMetamodel<T, st.orm.Ref<Owner>?>" in metamodel, metamodel)
     }
 
     @Test
