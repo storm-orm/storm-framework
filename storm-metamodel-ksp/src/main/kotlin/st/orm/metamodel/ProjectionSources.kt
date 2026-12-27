@@ -538,7 +538,8 @@ internal class ProjectionSources(
      * not the projection repeats the annotation.
      */
     private fun KSPropertyDeclaration.has(annotation: String): Boolean = declares(annotation) ||
-        annotation in KEYS && keyProperty(this)?.declares(annotation) == true
+        annotation in KEYS &&
+        keyProperty(this)?.declares(annotation) == true
 
     private fun KSPropertyDeclaration.declares(annotation: String): Boolean = annotated().any { it.annotation(annotation) != null }
 
