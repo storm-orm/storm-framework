@@ -767,7 +767,11 @@ public class ProjectionListIntegrationTest {
         assertThrows(NoResultException.class, () -> none.getSingleResult(OwnerView.class));
         var narrow = orm.query("SELECT id FROM owner");
         var exception = assertThrows(PersistenceException.class, () -> narrow.getResultList(OwnerView.class));
-        assertTrue(exception.getMessage().contains("No suitable constructor found"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("OwnerView takes 2 columns, but the result has 1."), exception.getMessage());
+        var swapped = orm.query("SELECT first_name, id FROM owner");
+        exception = assertThrows(PersistenceException.class, () -> swapped.getResultList(OwnerView.class));
+        assertTrue(exception.getMessage().contains("Cannot read column 1 (FIRST_NAME) as Integer for OwnerView.id."),
+                exception.getMessage());
     }
 
     /** A projection of an entity joins through the foreign keys that refer to the entity. */

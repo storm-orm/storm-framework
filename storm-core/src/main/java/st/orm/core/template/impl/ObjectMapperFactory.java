@@ -109,10 +109,7 @@ public final class ObjectMapperFactory {
         // produced as-is by the column reader. Skip the constructor scan so we don't try to
         // reflect into JDK-private constructors like UUID(byte[]).
         if (ValueMapper.isValueType(type)) {
-            Optional<ObjectMapper<T>> valueMapper = ValueMapper.getFactory(columnCount, type);
-            if (valueMapper.isPresent()) {
-                return valueMapper;
-            }
+            return ValueMapper.getFactory(columnCount, type);
         }
         for (Constructor<?> constructor : type.getDeclaredConstructors()) {
             int parameterCount = constructor.getParameterTypes().length;
@@ -121,6 +118,41 @@ public final class ObjectMapperFactory {
             }
         }
         return empty();
+    }
+
+    /**
+     * Returns the failure of reading a result as a type that takes another number of columns, for which
+     * {@link #getObjectMapper} has no mapper.
+     *
+     * @param columnCount the number of columns of the result.
+     * @param type the type the result is read as.
+     * @param refFactory the factory for creating ref instances for entities and projections.
+     * @param fetchPlan the references the statement resolved as part of its select list.
+     * @return the failure.
+     * @throws SqlTemplateException if the columns of the type could not be determined.
+     * @since 1.18
+     */
+    static SqlTemplateException columnMismatch(int columnCount,
+                                               Class<?> type,
+                                               RefFactory refFactory,
+                                               FetchPlan fetchPlan) throws SqlTemplateException {
+        int expected;
+        if (isSealedEntity(type)) {
+            expected = RecordMapper.getSealedColumnCount(type, refFactory);
+        } else if (isRecord(type)) {
+            expected = RecordMapper.getColumnCount(type, fetchPlan);
+        } else if (type.isPrimitive() || type.isEnum() || ValueMapper.isValueType(type)) {
+            expected = 1;
+        } else {
+            return new SqlTemplateException("%s has no constructor that takes %s."
+                    .formatted(type.getSimpleName(), columns(columnCount)));
+        }
+        return new SqlTemplateException("%s takes %s, but the result has %d."
+                .formatted(type.getSimpleName(), columns(expected), columnCount));
+    }
+
+    private static String columns(int count) {
+        return count == 1 ? "1 column" : "%d columns".formatted(count);
     }
 
     /**

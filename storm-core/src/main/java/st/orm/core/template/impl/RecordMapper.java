@@ -196,6 +196,11 @@ final class RecordMapper {
             }
 
             @Override
+            public String componentOf(int column) throws SqlTemplateException {
+                return RecordMapper.componentOf(type, column, fetchPlan);
+            }
+
+            @Override
             public PendingRecord<T> newInstance(Object[] args) throws SqlTemplateException {
                 return new PendingRecord<>(compiled.plan()
                         .adapt(args, new Step.Offset(0), false, refFactory, interner, caches), withLists);
@@ -214,6 +219,11 @@ final class RecordMapper {
             @Override
             public @Nullable ColumnSkipper columnSkipper() {
                 return mapper.columnSkipper();
+            }
+
+            @Override
+            public @Nullable String componentOf(int column) throws SqlTemplateException {
+                return mapper.componentOf(column);
             }
 
             @Override
@@ -532,6 +542,42 @@ final class RecordMapper {
         return count;
     }
 
+    /** Returns the number of columns the given record takes, with the references the statement resolved. */
+    static int getColumnCount(Class<?> type, FetchPlan fetchPlan) throws SqlTemplateException {
+        return getParameterCount(getRecordType(type), fetchPlan);
+    }
+
+    /** Returns the number of columns the given sealed entity takes, those of all its subtypes. */
+    static int getSealedColumnCount(Class<?> sealedType, RefFactory refFactory) throws SqlTemplateException {
+        return sealedCompiledFor(sealedType, refFactory).totalColumnCount();
+    }
+
+    /** Returns the component of a record that takes the column at the given index, as a path from the record. */
+    private static String componentOf(RecordType type, int column, FetchPlan fetchPlan) throws SqlTemplateException {
+        return "%s.%s".formatted(type.type().getSimpleName(), componentPath(type, column, fetchPlan));
+    }
+
+    private static String componentPath(RecordType type, int column, FetchPlan fetchPlan) throws SqlTemplateException {
+        var fields = type.fields().iterator();
+        var field = fields.next();
+        int offset = column;
+        int columnCount = getFieldColumnCount(field, fetchPlan);
+        while (offset >= columnCount) {
+            offset -= columnCount;
+            field = fields.next();
+            columnCount = getFieldColumnCount(field, fetchPlan);
+        }
+        if (!isRecord(field.type()) || getORMConverter(field).isPresent()) {
+            return field.name();
+        }
+        var nested = getRecordType(field.type());
+        var nestedPlan = fetchPlan.descend(field.name());
+        // The discriminator of a foreign key follows the columns of the record it refers to.
+        return offset < getParameterCount(nested, nestedPlan)
+                ? "%s.%s".formatted(field.name(), componentPath(nested, offset, nestedPlan))
+                : field.name();
+    }
+
     /**
      * Wraps the specified constructor in a factory.
      *
@@ -583,6 +629,11 @@ final class RecordMapper {
             @Override
             public @Nullable ColumnSkipper columnSkipper() {
                 return columnSkipper;
+            }
+
+            @Override
+            public String componentOf(int column) throws SqlTemplateException {
+                return RecordMapper.componentOf(type, column, fetchPlan);
             }
 
             @SuppressWarnings("unchecked")

@@ -20,6 +20,7 @@ import static java.lang.System.identityHashCode;
 import static java.util.Objects.requireNonNull;
 import static java.util.Optional.ofNullable;
 import static st.orm.core.template.impl.LazySupplier.lazy;
+import static st.orm.core.template.impl.ObjectMapperFactory.columnMismatch;
 import static st.orm.core.template.impl.ObjectMapperFactory.getObjectMapper;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 
@@ -28,6 +29,7 @@ import java.nio.ByteBuffer;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLDataException;
 import java.sql.SQLException;
 import java.sql.Time;
 import java.sql.Timestamp;
@@ -908,21 +910,28 @@ class QueryImpl implements Query, KeyedQuery {
     }
 
     /** Creates the mapper that constructs a row as the given type. */
-    private <T> ObjectMapper<T> objectMapper(int columnCount, Class<T> type) throws SqlTemplateException {
-        return getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type), environment.config())
-                .orElseThrow(() -> noConstructor(type));
+    <T> ObjectMapper<T> objectMapper(int columnCount, Class<T> type) throws SqlTemplateException {
+        return objectMapper(environment, columnCount, type, environment.fetchPlanFor(type));
+    }
+
+    private static <T> ObjectMapper<T> objectMapper(Environment environment, int columnCount, Class<T> type,
+                                                    FetchPlan fetchPlan) throws SqlTemplateException {
+        var mapper = getObjectMapper(columnCount, type, environment.refFactory(), fetchPlan, environment.config());
+        if (mapper.isEmpty()) {
+            throw columnMismatch(columnCount, type, environment.refFactory(), fetchPlan);
+        }
+        return mapper.get();
     }
 
     /** Creates the mapper that reads a row as a record of the given type that is not constructed yet. */
     private <T> ObjectMapper<PendingRecord<T>> pendingMapper(Class<T> type, int columnCount) throws SqlTemplateException {
-        return RecordMapper.<T>getPendingFactory(columnCount, getRecordType(type), refFactory,
-                        QueryEntityCaches.of(refFactory.transactionContext(), environment.config()),
-                        environment.fetchPlanFor(type))
-                .orElseThrow(() -> noConstructor(type));
-    }
-
-    private static SqlTemplateException noConstructor(Class<?> type) {
-        return new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName()));
+        var fetchPlan = environment.fetchPlanFor(type);
+        var mapper = RecordMapper.<T>getPendingFactory(columnCount, getRecordType(type), refFactory,
+                QueryEntityCaches.of(refFactory.transactionContext(), environment.config()), fetchPlan);
+        if (mapper.isEmpty()) {
+            throw columnMismatch(columnCount, type, refFactory, fetchPlan);
+        }
+        return mapper.get();
     }
 
     /** Creates the mapper of a result once its number of columns is known. */
@@ -986,7 +995,7 @@ class QueryImpl implements Query, KeyedQuery {
             var cursor = CursorReader.of(environment, lists.cursor(), 0, cursorTypes, metaData);
             var reader = new JoinedRowReader<T>(lists, (columnType, position) -> {
                 var column = columnReaderFor(columnType, metaData, position, environment.dialect());
-                return row -> column.read(row, position, calendarSupplier);
+                return row -> readColumn(column, row, position, calendarSupplier, columnType, null);
             }, this::pendingMapper, () -> cursor.read(resultSet, calendarSupplier));
             var rows = reader.read(resultSet, size);
             rowCount.accept(reader.rowCount());
@@ -1382,7 +1391,7 @@ class QueryImpl implements Query, KeyedQuery {
             throw new PersistenceException(e);
         }
         ColumnSkipper.ColumnReader rowReader =
-                index -> readers[index].read(resultSet, index + 1, calendarSupplier);
+                index -> readColumn(readers[index], resultSet, index + 1, calendarSupplier, types[index], mapper);
         return new Spliterators.AbstractSpliterator<>(Long.MAX_VALUE, Spliterator.ORDERED) {
             private int rows;
 
@@ -1457,8 +1466,7 @@ class QueryImpl implements Query, KeyedQuery {
             for (int i = 0; i < types.length; i++) {
                 var field = cursorColumns.get(i);
                 var type = types[i];
-                var mapper = getObjectMapper(field.size(), type, environment.refFactory(), environment.config())
-                        .orElseThrow(() -> new SqlTemplateException("No suitable constructor found for %s.".formatted(type.getName())));
+                var mapper = objectMapper(environment, field.size(), type, FetchPlan.NONE);
                 Class<?>[] columnTypes = mapper.getParameterTypes();
                 positions[i] = new int[field.size()];
                 readers[i] = new ColumnReader[field.size()];
@@ -1483,6 +1491,40 @@ class QueryImpl implements Query, KeyedQuery {
             }
             return cursor;
         }
+    }
+
+    /**
+     * Reads the value of a column from the current row. A value that cannot be read as the target type is reported with
+     * the column it is in.
+     *
+     * @param reader the reader of the target type.
+     * @param resultSet the result set, positioned on the row.
+     * @param position the one-based position of the column.
+     * @param calendarSupplier supplies the calendar a time without a zone is read with.
+     * @param type the target type.
+     * @param mapper the mapper that takes the column, whose first column is the first of the result, or {@code null}
+     *               if the column belongs to no such mapper.
+     */
+    private static Object readColumn(ColumnReader reader, ResultSet resultSet, int position,
+                                     Supplier<Calendar> calendarSupplier, Class<?> type,
+                                     @Nullable ObjectMapper<?> mapper) throws SQLException {
+        try {
+            return reader.read(resultSet, position, calendarSupplier);
+        } catch (SQLException | RuntimeException e) {
+            if (e instanceof SQLException failure && !isDataFailure(failure)) {
+                throw failure;
+            }
+            var component = mapper != null ? mapper.componentOf(position - 1) : null;
+            throw new SqlTemplateException("Cannot read column %d (%s) as %s%s.".formatted(position,
+                    resultSet.getMetaData().getColumnLabel(position), type.getSimpleName(),
+                    component != null ? " for " + component : ""), e);
+        }
+    }
+
+    /** Returns whether the failure is about the value that is read, unlike a lost connection or a canceled query. */
+    private static boolean isDataFailure(SQLException failure) {
+        return failure instanceof SQLDataException
+                || failure.getSQLState() != null && failure.getSQLState().startsWith("22");
     }
 
     /**
