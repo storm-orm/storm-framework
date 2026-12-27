@@ -27,7 +27,7 @@ record Pet(
 record PetWithOwner(
     String name,
     @Nullable LocalDate birthDate,
-    @FK Owner owner
+    Owner owner
 ) implements Data {}
 // end
 

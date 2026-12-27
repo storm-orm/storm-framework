@@ -120,12 +120,12 @@ function buildBody(version) {
     C('// FolderView.kt: the response of GET /folders\n') +
     A('@ProjectionOf') + P('(') + T('Folder') + P('::') + K('class') + P(')\n') +
     K('data class ') + T('FolderView') + P('(\n') +
-    P('    ') + A('@PK') + P(' ') + K('val ') + P('id: ') + T('Int') + P(',\n') +
+    P('    ') + K('val ') + P('id: ') + T('Int') + P(',\n') +
     P('    ') + K('val ') + P('name: ') + T('String') + P(',\n') +
     P('    ') + K('val ') + P('bookmarks: ') + T('List') + P('<') + T('BookmarkView') + P('>,\n') +
     P(') : ') + T('Projection') + P('<') + T('Int') + P('>\n\n') +
     A('@ProjectionOf') + P('(') + T('Bookmark') + P('::') + K('class') + P(')\n') +
-    K('data class ') + T('BookmarkView') + P('(') + A('@PK') + P(' ') + K('val ') + P('id: ') + T('Int') + P(', ') + K('val ') + P('title: ') + T('String') + P(', ') + K('val ') + P('url: ') + T('String') + P(') : ') + T('Projection') + P('<') + T('Int') + P('>');
+    K('data class ') + T('BookmarkView') + P('(') + K('val ') + P('id: ') + T('Int') + P(', ') + K('val ') + P('title: ') + T('String') + P(', ') + K('val ') + P('url: ') + T('String') + P(') : ') + T('Projection') + P('<') + T('Int') + P('>');
   const foldersSql =
     QC('-- one statement for the folders, one for the bookmarks of all of them\n') +
     QK('SELECT') + ' f.id, f.name\n' +

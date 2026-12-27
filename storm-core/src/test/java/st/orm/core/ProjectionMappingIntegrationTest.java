@@ -233,8 +233,20 @@ public class ProjectionMappingIntegrationTest {
     @ProjectionOf(Owner.class)
     private record InlineOverAColumn(@PK Integer id, Street firstName) implements Projection<Integer> {}
 
+    @ProjectionOf(Owner.class)
+    private record UnmarkedKeyType(Long id) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record UnmarkedKeyColumn(@DbColumn("owner_key") Integer id) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record UnmarkedKeyOfVoid(Integer id) implements Projection<Void> {}
+
     @Test
     void componentThatDoesNotFitTheEntityIsRefused() {
+        assertRefused(UnmarkedKeyType.class, "UnmarkedKeyType.id has type Long, but the primary key Owner.id has type Integer.");
+        assertRefused(UnmarkedKeyColumn.class, "UnmarkedKeyColumn.id takes its column from Owner.id. Remove the column name.");
+        assertRefused(UnmarkedKeyOfVoid.class, "Projection UnmarkedKeyOfVoid declares Projection<Void> but has a primary key: id.");
         assertRefused(OtherKey.class, "OtherKey.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.");
         assertRefused(KeyOfOtherComponent.class, "KeyOfOtherComponent.firstName is not the primary key of Owner");
         assertRefused(OtherKeyType.class, "OtherKeyType.id has type Long, but the primary key Owner.id has type Integer.");
@@ -257,10 +269,16 @@ public class ProjectionMappingIntegrationTest {
     private record OtherTargetRef(@PK Integer id, @FK Ref<City> owner) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    private record UnmarkedForeignKey(@PK Integer id, Integer owner) implements Projection<Integer> {}
+    private record UnmarkedScalar(@PK Integer id, Integer owner) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
     private record ScalarForeignKey(@PK Integer id, @FK Integer owner) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record UnmarkedTarget(Integer id, City owner) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record UnmarkedRequired(Integer id, OwnerName owner) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
     private record RequiredForeignKey(@PK Integer id, @FK OwnerName owner) implements Projection<Integer> {}
@@ -284,8 +302,10 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(ForeignKeyOnAColumn.class, "Pet declares no foreign key 'name'.");
         assertRefused(OtherTarget.class, "OtherTarget.owner refers to City, but the foreign key Pet.owner refers to Owner.", "@ProjectionOf(Owner)");
         assertRefused(OtherTargetRef.class, "OtherTargetRef.owner refers to City");
-        assertRefused(UnmarkedForeignKey.class, "Pet.owner is a foreign key, so UnmarkedForeignKey.owner must be marked as @FK.");
-        assertRefused(ScalarForeignKey.class, "Foreign key must either be a Data type or a Ref: ScalarForeignKey.owner.");
+        assertRefused(UnmarkedScalar.class, "UnmarkedScalar.owner has type Integer, but Pet.owner is a foreign key to Owner. Use Owner, Ref<Owner>, or a projection with @ProjectionOf(Owner).");
+        assertRefused(ScalarForeignKey.class, "ScalarForeignKey.owner has type Integer, but Pet.owner is a foreign key to Owner.");
+        assertRefused(UnmarkedTarget.class, "UnmarkedTarget.owner refers to City, but the foreign key Pet.owner refers to Owner.");
+        assertRefused(UnmarkedRequired.class, "UnmarkedRequired.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.");
     }
 
     /** A projection that leaves out its primary key, which nothing in a list of it needs. */

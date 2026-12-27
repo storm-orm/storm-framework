@@ -67,7 +67,7 @@ Use `Data` for query-specific result types that need no repository. `Entity` and
 data class PetWithOwner(
     val name: String,
     val birthDate: LocalDate?,
-    @FK val owner: Owner
+    val owner: Owner
 ) : Data
 
 // SQL template generates SELECT columns and joins
@@ -86,7 +86,7 @@ val pets = orm.query { """
 record PetWithOwner(
     String name,
     @Nullable LocalDate birthDate,
-    @FK Owner owner
+    Owner owner
 ) implements Data {}
 
 // SQL template generates SELECT columns and joins

@@ -58,7 +58,7 @@ A screen shows the owners with the names of their pets. Declare that shape, and 
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(
-    @PK val id: Int,
+    val id: Int,
     val firstName: String,
     val lastName: String,
     val pets: List<PetView>
@@ -66,7 +66,7 @@ data class OwnerView(
 
 @ProjectionOf(Pet::class)
 data class PetView(
-    @PK val id: Int,
+    val id: Int,
     val name: String
 ) : Projection<Int>
 
@@ -78,14 +78,14 @@ val owners: List<OwnerView> = orm.entity(Owner::class).select(OwnerView::class).
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id,
+record OwnerView(Integer id,
                  String firstName,
                  String lastName,
                  List<PetView> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+record PetView(Integer id, String name) implements Projection<Integer> {}
 
 List<OwnerView> owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
 ```
@@ -169,7 +169,7 @@ A projection is a data class (Kotlin) or record (Java) that implements `Projecti
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerSummary(
-    @PK val id: Int,
+    val id: Int,
     val firstName: String,
     val lastName: String,
     val telephone: String?
@@ -181,7 +181,7 @@ data class OwnerSummary(
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerSummary(@PK Integer id,
+record OwnerSummary(Integer id,
                     String firstName,
                     String lastName,
                     @Nullable String telephone
@@ -191,13 +191,14 @@ record OwnerSummary(@PK Integer id,
 </TabItem>
 </Tabs>
 
-- **One mapping.** The table, the column names, the converters and the type of the key come from the entity. Rename a column or add a converter there, and every projection of the entity follows.
+- **One mapping.** The table, the column names, the converters and the keys come from the entity. Rename a column or add a converter there, and every projection of the entity follows.
+- **No annotations to repeat.** A component is a primary key, a foreign key or a unique key where the entity says so, which makes `@PK`, `@FK` and `@UK` optional in the projection.
 - **Checked against the entity.** A misspelled name, another type or a foreign key the entity does not have is an error. The compiler reports most mistakes, and the validation at startup finds the rest. See [Rules](#rules).
 - **The queries of the entity.** A projection joins through the foreign keys of its entity, and a query can filter and sort by [columns the projection leaves out](#columns-the-projection-leaves-out).
 
 ### Projection with Foreign Keys
 
-A projection declares a foreign key with `@FK`, as an entity does. The type of the component decides how much of the relationship this read brings along:
+The component with the name of a foreign key of the entity is that foreign key. Its type decides how much of the relationship this read brings along:
 
 | Type of `owner` | Reads |
 |---|---|
@@ -213,9 +214,9 @@ The choice is independent of the entity. An entity that holds a foreign key as a
 ```kotlin
 @ProjectionOf(Pet::class)
 data class PetWithOwner(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
-    @FK val owner: OwnerSummary  // The owner, read as another projection
+    val owner: OwnerSummary  // The owner, read as another projection
 ) : Projection<Int>
 ```
 
@@ -224,9 +225,9 @@ data class PetWithOwner(
 
 ```java
 @ProjectionOf(Pet.class)
-record PetWithOwner(@PK Integer id,
+record PetWithOwner(Integer id,
                     String name,
-                    @FK OwnerSummary owner  // The owner, read as another projection
+                    OwnerSummary owner  // The owner, read as another projection
 ) implements Projection<Integer> {}
 ```
 
@@ -241,7 +242,7 @@ FROM pet p
 INNER JOIN owner o ON p.owner_id = o.id
 ```
 
-Where the entity allows a pet without an owner, the projection does as well: `@FK val owner: OwnerSummary?` in Kotlin, `@Nullable @FK OwnerSummary owner` in Java. Requiring the owner there is an error, because it would silently leave out the pets that have none. To read only the pets with an owner, state it as a condition:
+Where the entity allows a pet without an owner, the projection does as well: `val owner: OwnerSummary?` in Kotlin, `@Nullable OwnerSummary owner` in Java. Requiring the owner there is an error, because it would silently leave out the pets that have none. To read only the pets with an owner, state it as a condition:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -303,7 +304,7 @@ A `List` of projections or entities holds the rows that refer to the projection.
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(
-    @PK val id: Int,
+    val id: Int,
     val firstName: String,
     val lastName: String,
     val pets: List<PetView>
@@ -311,15 +312,15 @@ data class OwnerView(
 
 @ProjectionOf(Pet::class)
 data class PetView(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
-    @FK val type: PetType,
+    val type: PetType,
     val visits: List<VisitView>
 ) : Projection<Int>
 
 @ProjectionOf(Visit::class)
 data class VisitView(
-    @PK val id: Int,
+    val id: Int,
     val visitDate: LocalDate
 ) : Projection<Int>
 
@@ -332,21 +333,21 @@ val owners: Page<OwnerView> = orm.entity(Owner::class).select(OwnerView::class)
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id,
+record OwnerView(Integer id,
                  String firstName,
                  String lastName,
                  List<PetView> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id,
+record PetView(Integer id,
                String name,
-               @FK PetType type,
+               PetType type,
                List<VisitView> visits
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Visit.class)
-record VisitView(@PK Integer id, LocalDate visitDate) implements Projection<Integer> {}
+record VisitView(Integer id, LocalDate visitDate) implements Projection<Integer> {}
 
 Page<OwnerView> owners = orm.entity(Owner.class).select(OwnerView.class)
     .page(Pageable.ofSize(20).sortBy(Owner_.lastName));
@@ -367,7 +368,7 @@ An entity can be the element of a list as it is, which takes no class for the ch
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(
-    @PK val id: Int,
+    val id: Int,
     val firstName: String,
     val lastName: String,
     val pets: List<Pet>
@@ -379,7 +380,7 @@ data class OwnerView(
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id,
+record OwnerView(Integer id,
                  String firstName,
                  String lastName,
                  List<Pet> pets
@@ -403,7 +404,7 @@ Because the list is complete, another order or a selection is a line in the clas
 ```kotlin
 @ProjectionOf(Pet::class)
 data class PetView(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
     val visits: List<VisitView>
 ) : Projection<Int> {
@@ -416,7 +417,7 @@ data class PetView(
 
 ```java
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id,
+record PetView(Integer id,
                String name,
                List<VisitView> visits
 ) implements Projection<Integer> {
@@ -484,7 +485,7 @@ data class RecentVisit(
 
 @ProjectionOf(Pet::class)
 data class PetWithRecentVisits(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
     val recentVisits: List<RecentVisit>
 ) : Projection<Int>
@@ -509,7 +510,7 @@ record RecentVisit(@PK Integer id,
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetWithRecentVisits(@PK Integer id,
+record PetWithRecentVisits(Integer id,
                            String name,
                            List<RecentVisit> recentVisits
 ) implements Projection<Integer> {}
@@ -584,7 +585,7 @@ The list holds the rows of the join table, each with the other side. See [Many-t
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(
-    @PK val id: Int,
+    val id: Int,
     val firstName: String,
     val lastName: String,
     @Joined val pets: List<PetView>
@@ -596,7 +597,7 @@ data class OwnerView(
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id,
+record OwnerView(Integer id,
                  String firstName,
                  String lastName,
                  @Joined List<PetView> pets
@@ -1111,9 +1112,9 @@ A projection that only needs the key of a related row holds it as `Ref<T>`, whic
 ```kotlin
 @ProjectionOf(Pet::class)
 data class PetView(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
-    @FK val owner: Ref<OwnerView>
+    val owner: Ref<OwnerView>
 ) : Projection<Int>
 
 val pet = orm.entity(Pet::class).select(PetView::class).where(1).singleResult
@@ -1130,9 +1131,9 @@ val owner = pet.owner.fetch()
 
 ```java
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id,
+record PetView(Integer id,
                String name,
-               @FK Ref<OwnerView> owner
+               Ref<OwnerView> owner
 ) implements Projection<Integer> {}
 
 PetView pet = orm.entity(Pet.class).select(PetView.class).where(1).getSingleResult();
@@ -1158,10 +1159,13 @@ See [Refs](refs.md) for the full lifecycle, including detached refs and fetch se
 For a projection with `@ProjectionOf`:
 
 - Every component, a list apart, has the name of a component of the source, and reads its column. To read a column that no entity maps, name the table with [`@DbTable`](#mapping-to-custom-tables) instead.
+- `@PK`, `@FK` and `@UK` are optional. A component is the key that the source component of the same name is, and an annotation that says the same changes nothing. This holds for every source: an entity, a projection that maps a view or a query, or a `Data` type.
 - The primary key keeps the type it has on the source. A projection may leave it out, unless it has a list or a foreign key refers to it.
-- An `@FK` component has the name of a foreign key of the source. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the source is.
+- A foreign key keeps its target. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the source is.
 - An inline record has the type it has on the source.
 - A component may select a conversion of its own with `@Convert` or `@Json`.
+
+A projection without `@ProjectionOf` maps a view, a table or a query by itself. It has no source to take its keys from, so it declares its own `@PK` and `@FK`.
 
 ### Sources
 
@@ -1175,4 +1179,4 @@ For a projection with `@ProjectionOf`:
 
 Unlike entities, projections expose no `id()` accessor: a projection's row identity is not always derivable from its components. It may differ in type from the primary key component, as above, or it may not be among the mapped columns at all. Operations that need the id of a projection instance take it explicitly, as in `Ref.of(projection, id)`.
 
-Storm validates the declared type argument against the mapped primary key: a projection that maps a `@PK` component must not declare `Void`, and the declared type must match the key's row identity type. A projection without a `@PK` component may still declare a row identity type. This supports typed detached refs, while the id-based repository operations require the mapped key.
+Storm validates the declared type argument against the mapped primary key: a projection that maps the primary key must not declare `Void`, and the declared type must match the key's row identity type. A projection without a primary key component may still declare a row identity type. This supports typed detached refs, while the id-based repository operations require the mapped key.

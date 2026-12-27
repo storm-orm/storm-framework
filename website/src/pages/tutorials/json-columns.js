@@ -51,7 +51,7 @@ const CODE_ROWS = [
   C('// Owners with their pets, which have a table of their own\n'),
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
   K('data class '), T('OwnerView'), P('(\n'),
-  P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('firstName: '), T('String'), P(',\n'),
   P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),

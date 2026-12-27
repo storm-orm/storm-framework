@@ -40,12 +40,13 @@ import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
 
 /**
- * Describes a projection that names its source with {@link ProjectionOf} by the value mapping of that source,
- * and every other type as the language's own reflection describes it.
+ * Describes a projection that names its source with {@link ProjectionOf} by the keys and the value mapping of that
+ * source, and every other type as the language's own reflection describes it.
  *
- * <p>A component has the annotations it declares, and those of the source component of the same name that say how its
- * value is read. Every part of Storm that reads a value mapping reads it from the record field, so a converter, a JSON
- * module or an enum mapping applies to the projection as it applies to the source.</p>
+ * <p>A component has the annotations it declares, and those of the source component of the same name that make it a key or
+ * say how its value is read. Every part of Storm that reads a key or a value mapping reads it from the record field, so a
+ * primary key, a foreign key, a converter, a JSON module or an enum mapping applies to the projection as it applies to
+ * the source, whether or not the projection repeats the annotation.</p>
  *
  * @since 1.18
  */
@@ -55,13 +56,15 @@ final class ProjectionReflection implements ORMReflection {
     private static final Set<Class<? extends Annotation>> VALUE_MAPPINGS =
             Set.of(Convert.class, Json.class, DbEnum.class);
 
+    /** The annotations that make a component a key, which it is in every projection of its source. */
+    private static final Set<Class<? extends Annotation>> KEYS = Set.of(PK.class, FK.class, UK.class);
+
     /**
-     * The annotations that state the place of a component in its own type: its role as a key, its column, which is
-     * named through {@link ProjectionSource#columnField(RecordField)}, and what writes do with it.
+     * The annotations that state the place of a component in its own type: its column, which is named through
+     * {@link ProjectionSource#columnField(RecordField)}, and what writes do with it.
      */
     private static final Set<Class<? extends Annotation>> STRUCTURE = Set.of(
-            PK.class, FK.class, UK.class, DbColumn.class, DbColumns.class, Inline.class, Joined.class, Persist.class,
-            Version.class);
+            DbColumn.class, DbColumns.class, Inline.class, Joined.class, Persist.class, Version.class);
 
     private final ORMReflection delegate;
 
@@ -69,6 +72,17 @@ final class ProjectionReflection implements ORMReflection {
         @Override
         protected Optional<RecordType> computeValue(Class<?> type) {
             return delegate.findRecordType(type).map(ProjectionReflection.this::withSourceMapping);
+        }
+    };
+
+    /** The primary key per type; empty for a type that has none. */
+    private final ClassValue<Optional<RecordField>> primaryKeys = new ClassValue<>() {
+        @Override
+        protected Optional<RecordField> computeValue(Class<?> type) {
+            return findRecordType(type).stream()
+                    .flatMap(recordType -> recordType.fields().stream())
+                    .filter(field -> field.isAnnotationPresent(PK.class))
+                    .findFirst();
         }
     };
 
@@ -90,25 +104,28 @@ final class ProjectionReflection implements ORMReflection {
                 .map(field -> source.fields().stream()
                         .filter(candidate -> candidate.name().equals(field.name()))
                         .findFirst()
-                        .map(candidate -> withValueMapping(field, candidate))
+                        .map(candidate -> withMapping(field, candidate))
                         .orElse(field))
                 .toList();
         return new RecordType(type.type(), type.constructor(), type.annotations(), fields);
     }
 
-    private static RecordField withValueMapping(RecordField field, RecordField source) {
-        if (selectsValueMapping(field)) {
-            return field;
-        }
+    private static RecordField withMapping(RecordField field, RecordField source) {
+        boolean ownValueMapping = selectsValueMapping(field);
+        // A list that no annotation maps to a column holds rows of another table, and is no key of its own row.
+        boolean rows = field.type() == List.class && !ownValueMapping && !selectsValueMapping(source);
         var annotations = new ArrayList<>(field.annotations());
         for (var annotation : source.annotations()) {
-            if (!STRUCTURE.contains(annotation.annotationType())
-                    && !field.isAnnotationPresent(annotation.annotationType())) {
+            var type = annotation.annotationType();
+            boolean applies = KEYS.contains(type) ? !rows : !ownValueMapping && !STRUCTURE.contains(type);
+            if (applies && !field.isAnnotationPresent(type)) {
                 annotations.add(annotation);
             }
         }
+        // Every row has a value for its primary key.
+        boolean nullable = field.nullable() && !source.isAnnotationPresent(PK.class);
         return new RecordField(field.declaringType(), field.name(), field.type(), field.genericType(),
-                field.nullable(), field.mutable(), field.method(), annotations);
+                nullable, field.mutable(), field.method(), annotations);
     }
 
     private static boolean selectsValueMapping(RecordField field) {
@@ -116,17 +133,27 @@ final class ProjectionReflection implements ORMReflection {
     }
 
     /**
+     * Returns a field with the annotations its own type declares, and without those of a source.
+     */
+    RecordField declaredField(RecordField field) {
+        return delegate.getRecordType(field.declaringType()).fields().stream()
+                .filter(declared -> declared.name().equals(field.name()))
+                .findFirst()
+                .orElse(field);
+    }
+
+    /**
      * Returns whether the declaring type of a field states its value mapping, before that of a source applies.
      */
     boolean declaresValueMapping(RecordField field) {
-        return delegate.getRecordType(field.declaringType()).fields().stream()
-                .filter(declared -> declared.name().equals(field.name()))
-                .anyMatch(ProjectionReflection::selectsValueMapping);
+        return selectsValueMapping(declaredField(field));
     }
 
     @Override
     public Object getId(Data data) {
-        return delegate.getId(data);
+        return primaryKeys.get(data.getClass())
+                .map(field -> delegate.invoke(field, data))
+                .orElseGet(() -> delegate.getId(data));     // Refuses a record without an id.
     }
 
     @Override

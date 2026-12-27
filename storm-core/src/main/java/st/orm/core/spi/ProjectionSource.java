@@ -93,6 +93,17 @@ public final class ProjectionSource {
     }
 
     /**
+     * Returns a field with the annotations that its own type declares, and without those that a projection takes from its
+     * source.
+     *
+     * @param field a field of any record type.
+     * @return the field as its type declares it.
+     */
+    public static RecordField declaredField(RecordField field) {
+        return Providers.projectionReflection().declaredField(field);
+    }
+
+    /**
      * Returns whether a field states itself how its value is read, through a converter, a JSON or an enum mapping. A
      * component of a projection that states none takes the value mapping of its source.
      *

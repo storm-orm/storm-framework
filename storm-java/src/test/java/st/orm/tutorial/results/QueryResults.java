@@ -5,7 +5,6 @@ import static st.orm.template.Templates.sql;
 
 import java.time.LocalDate;
 import st.orm.Data;
-import st.orm.PK;
 import st.orm.ProjectionOf;
 import st.orm.template.ORMTemplate;
 import st.orm.template.model.City;
@@ -14,7 +13,7 @@ import st.orm.template.model.Owner_;
 
 // snippet: result
 @ProjectionOf(Owner.class)
-record OwnerListItem(@PK Integer id, String firstName, String lastName) implements Data {}
+record OwnerListItem(Integer id, String firstName, String lastName) implements Data {}
 // end
 
 /** The Java examples of the tutorial on typed query results. */

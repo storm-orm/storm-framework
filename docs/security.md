@@ -358,7 +358,7 @@ data class Owner(
 // Restricted projection (for regular users): no address or telephone.
 @ProjectionOf(Owner::class)
 data class OwnerPublicView(
-    @PK val id: Int,
+    val id: Int,
     val firstName: String,
     val lastName: String
 ) : Projection<Int>
@@ -380,7 +380,7 @@ public record Owner(
 // Restricted projection (for regular users): no address or telephone.
 @ProjectionOf(Owner.class)
 public record OwnerPublicView(
-    @PK Integer id,
+    Integer id,
     String firstName,
     String lastName
 ) implements Projection<Integer> {}

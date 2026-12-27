@@ -35,7 +35,7 @@ record Pet(
 // Three columns of the Owner entity, read-only
 @ProjectionOf(Owner.class)
 record OwnerSummary(
-    @PK Integer id,
+    Integer id,
     String firstName,
     String lastName
 ) implements Projection<Integer> {}
@@ -54,22 +54,22 @@ record OwnerAddressView(
 // snippet: nested
 @ProjectionOf(Pet.class)
 record PetWithOwner(
-    @PK Integer id,
+    Integer id,
     String name,
-    @FK OwnerSummary owner   // a projection inside a projection
+    OwnerSummary owner   // a projection inside a projection
 ) implements Projection<Integer> {}
 // end
 
 // snippet: list
 @ProjectionOf(Owner.class)
 record OwnerView(
-    @PK Integer id,
+    Integer id,
     String lastName,
     List<PetView> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+record PetView(Integer id, String name) implements Projection<Integer> {}
 // end
 
 // snippet: projection-query

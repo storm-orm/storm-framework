@@ -26,28 +26,28 @@ import java.lang.annotation.Target;
  *
  * <p>The source is a type that maps a table or a query by itself: an {@link Entity}, a {@link Projection}, with or
  * without a {@link ProjectionQuery}, or a {@link Data} type. The projection reads the rows of its source, and a component
- * takes its column and its value mapping from the source component of the same name, a renamed column and a converter
- * included:</p>
+ * takes its column, its role as a key and its value mapping from the source component of the same name, a renamed column
+ * and a converter included:</p>
  *
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerSummary(@PK Integer id, String firstName, String lastName) implements Projection<Integer> {}
+ * record OwnerSummary(Integer id, String firstName, String lastName) implements Projection<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerSummary(@PK val id: Int, val firstName: String, val lastName: String) : Projection<Int>
+ * data class OwnerSummary(val id: Int, val firstName: String, val lastName: String) : Projection<Int>
  * }</pre>
  *
  * <p>The annotated type implements {@link Projection}, which has a repository and names the type of the primary key, or
  * {@link Data} alone. A type that is only selected, or only read as the element of a list, needs no more than
  * {@code Data}, and leaves the primary key out where nothing uses it. Both are projections of the source.</p>
  *
- * <p>Every component, a list apart, has the name of a component of the source. An {@link FK} component takes the foreign
- * key of the same name, and refers to the type that key refers to or to a projection of it. It is nullable where that
- * key is.</p>
+ * <p>Every component, a list apart, has the name of a component of the source. It is a {@link PK}, {@link FK} or
+ * {@link UK} where that component is, so the projection does not need to repeat these annotations. A foreign key refers
+ * to the type that the key of the source refers to or to a projection of it, and is nullable where that key is.</p>
  *
  * <h2>Lists</h2>
  *
@@ -57,10 +57,10 @@ import java.lang.annotation.Target;
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerView(@PK Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
+ * record OwnerView(Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
  *
  * @ProjectionOf(Pet.class)
- * record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+ * record PetView(Integer id, String name) implements Projection<Integer> {}
  *
  * List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
  * }</pre>
@@ -68,10 +68,10 @@ import java.lang.annotation.Target;
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+ * data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
  *
  * @ProjectionOf(Pet::class)
- * data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+ * data class PetView(val id: Int, val name: String) : Projection<Int>
  *
  * val owners = orm.projection(OwnerView::class).findAll()
  * }</pre>

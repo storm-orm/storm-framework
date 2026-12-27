@@ -79,7 +79,7 @@ const SQL_STORM_BUILDER = [
 
 const CODE_STORM_RESULT = [
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('OwnerListItem'), P('('), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('firstName: '), T('String'), P(', '), K('val '), P('lastName: '), T('String'), P(') : '), T('Data'), P('\n\n'),
+  K('data class '), T('OwnerListItem'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('firstName: '), T('String'), P(', '), K('val '), P('lastName: '), T('String'), P(') : '), T('Data'), P('\n\n'),
   K('val '), P('owners = orm.'), F('selectFrom'), P('('), T('OwnerListItem'), P('::'), K('class'), P(')\n'),
   P('    .'), F('orderBy'), P('('), T('OwnerListItem_'), P('.lastName)\n'),
   P('    .resultList'),

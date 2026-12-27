@@ -70,6 +70,16 @@ internal class ProjectionSources(
     }
 
     /**
+     * Returns the property of the source that a property of a projection is a key by, and `null` for any other property. A
+     * list of rows is no key of its own row.
+     */
+    fun keyProperty(property: KSPropertyDeclaration): KSPropertyDeclaration? {
+        val source = property.declaringClass()?.let(::source)?.let { property(it, property.name()) } ?: return null
+        val isPlainList = declaration(property.type.resolve())?.qualified() in LISTS && !property.isColumn() && !source.isColumn()
+        return source.takeUnless { isPlainList }
+    }
+
+    /**
      * Reports a class that names a source and is no projection. An entity maps a table by itself, and a class
      * that is not `Data` is not read from a table.
      */
@@ -192,8 +202,13 @@ internal class ProjectionSources(
     private fun checkForeignKey(property: KSPropertyDeclaration, sourceProperty: KSPropertyDeclaration) {
         val target = target(property)
         val entity = target(sourceProperty)?.let(::sourceOf)
-        if (!property.has(FK)) {
-            logger.error("${sourceProperty.path()} is a foreign key, so ${property.path()} must be marked as @FK.", property)
+        if (target != null && entity != null && !target.implements(DATA)) {
+            val name = entity.name()
+            logger.error(
+                "${property.path()} has type ${target.name()}, but ${sourceProperty.path()} is a foreign key to $name. " +
+                    "Use $name, Ref<$name>, or a projection with @ProjectionOf($name).",
+                property,
+            )
         } else if (target != null && entity != null && sourceOf(target).qualified() != entity.qualified()) {
             logger.error(
                 "${property.path()} refers to ${target.name()}, but the foreign key ${sourceProperty.path()} refers to ${entity.name()}. " +
@@ -518,7 +533,14 @@ internal class ProjectionSources(
     private fun KSPropertyDeclaration.annotated(): Sequence<KSAnnotated> = sequenceOf(this) +
         declaringClass()?.primaryConstructor?.parameters.orEmpty().filter { it.name?.asString() == name() }
 
-    private fun KSPropertyDeclaration.has(annotation: String): Boolean = annotated().any { it.annotation(annotation) != null }
+    /**
+     * Returns whether a property has an annotation. One of a projection is a key when the one of its source is, whether or
+     * not the projection repeats the annotation.
+     */
+    private fun KSPropertyDeclaration.has(annotation: String): Boolean = declares(annotation) ||
+        annotation in KEYS && keyProperty(this)?.declares(annotation) == true
+
+    private fun KSPropertyDeclaration.declares(annotation: String): Boolean = annotated().any { it.annotation(annotation) != null }
 
     /** Returns whether an annotation maps a property to a column, by a JSON module or a converter. */
     private fun KSPropertyDeclaration.isColumn(): Boolean = has(JSON) ||
@@ -566,6 +588,7 @@ internal class ProjectionSources(
         /** The id types of a projection without an id. */
         val NO_ID = setOf("java.lang.Void", "kotlin.Nothing")
         val VALUE_MAPPINGS = listOf(CONVERT, JSON, DB_ENUM)
+        val KEYS = setOf(PK, FK, "st.orm.UK")
         val TABLE_ANNOTATIONS = listOf("st.orm.DbTable", "st.orm.ProjectionQuery")
         val COLUMN_ANNOTATIONS = listOf(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM, "st.orm.UK", "st.orm.Version", "st.orm.Persist")
     }

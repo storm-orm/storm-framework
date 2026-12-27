@@ -365,10 +365,10 @@ val pets = orm.findAll(Pet_.owner eq owner)
 Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`:
 ```kotlin
 @ProjectionOf(Owner::class)
-data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
 
 @ProjectionOf(Pet::class)
-data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+data class PetView(val id: Int, val name: String) : Projection<Int>
 
 val owners = orm.entity(Owner::class).select(OwnerView::class).resultList
 ```

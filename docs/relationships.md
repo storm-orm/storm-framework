@@ -183,14 +183,14 @@ Declare the shape of the read as projections of the entities, with a `List` for 
 ```kotlin
 @ProjectionOf(City::class)
 data class CityWithUsers(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
     val users: List<UserView>
 ) : Projection<Int>
 
 @ProjectionOf(User::class)
 data class UserView(
-    @PK val id: Int,
+    val id: Int,
     val name: String
 ) : Projection<Int>
 
@@ -202,13 +202,13 @@ val cities: List<CityWithUsers> = orm.entity(City::class).select(CityWithUsers::
 
 ```java
 @ProjectionOf(City.class)
-record CityWithUsers(@PK Integer id,
+record CityWithUsers(Integer id,
                      String name,
                      List<UserView> users
 ) implements Projection<Integer> {}
 
 @ProjectionOf(User.class)
-record UserView(@PK Integer id, String name) implements Projection<Integer> {}
+record UserView(Integer id, String name) implements Projection<Integer> {}
 
 List<CityWithUsers> cities = orm.entity(City.class).select(CityWithUsers.class).getResultList();
 ```
@@ -357,7 +357,7 @@ To read users together with their roles, use a [projection with a list](projecti
 ```kotlin
 @ProjectionOf(User::class)
 data class UserWithRoles(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
     val userRoles: List<UserRoleView>
 ) : Projection<Int> {
@@ -365,7 +365,7 @@ data class UserWithRoles(
 }
 
 @ProjectionOf(UserRole::class)
-data class UserRoleView(@FK val role: Role) : Data
+data class UserRoleView(val role: Role) : Data
 
 val users: List<UserWithRoles> = orm.entity(User::class).select(UserWithRoles::class).resultList
 ```
@@ -375,7 +375,7 @@ val users: List<UserWithRoles> = orm.entity(User::class).select(UserWithRoles::c
 
 ```java
 @ProjectionOf(User.class)
-record UserWithRoles(@PK Integer id,
+record UserWithRoles(Integer id,
                      String name,
                      List<UserRoleView> userRoles
 ) implements Projection<Integer> {
@@ -385,7 +385,7 @@ record UserWithRoles(@PK Integer id,
 }
 
 @ProjectionOf(UserRole.class)
-record UserRoleView(@FK Role role) implements Data {}
+record UserRoleView(Role role) implements Data {}
 
 List<UserWithRoles> users = orm.entity(User.class).select(UserWithRoles.class).getResultList();
 ```

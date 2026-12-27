@@ -183,6 +183,13 @@ class RecordValidationTest {
             @Version int version2
     ) implements Entity<Integer> {}
 
+    // Ref that does not name its type
+    @SuppressWarnings("rawtypes")
+    private record RawRefFk(
+            @PK Integer id,
+            @FK Ref ref
+    ) implements Entity<Integer> {}
+
     // Ref without FK
 
     private record RefWithoutFk(
@@ -454,6 +461,12 @@ class RecordValidationTest {
     @Test
     void testMultipleVersionsFails() {
         assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(MultipleVersionEntity.class));
+    }
+
+    @Test
+    void testRawRefFkFails() {
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(RawRefFk.class));
+        assertTrue(exception.getMessage().startsWith("Ref must specify a Data type"), exception.getMessage());
     }
 
     @Test

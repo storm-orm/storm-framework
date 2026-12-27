@@ -829,89 +829,44 @@ class MetamodelProcessor(
         return false
     }
 
-    private fun isPrimaryKey(prop: KSPropertyDeclaration): Boolean {
-        if (hasAnnotationOrMeta(prop, PRIMARY_KEY)) return true
+    private fun isPrimaryKey(prop: KSPropertyDeclaration): Boolean = isKey(prop, PRIMARY_KEY)
 
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return false
+    /** Returns whether the property is a unique key, which a primary key is as well. */
+    private fun isUniqueField(prop: KSPropertyDeclaration): Boolean = isKey(prop, UNIQUE_KEY)
 
-        // Check constructor parameter annotations (data classes).
-        val ctor = parent.primaryConstructor
-        if (ctor != null) {
-            val param = ctor.parameters.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-            if (param != null && hasAnnotationOrMeta(param, PRIMARY_KEY)) return true
-        }
+    /**
+     * Returns whether the property is a key of the given kind. A property of a projection is one when the property of its
+     * source is, and a sealed interface property takes the answer of its first subclass.
+     */
+    private fun isKey(prop: KSPropertyDeclaration, annotationQn: String): Boolean = declaresKey(prop, annotationQn) ||
+        projectionSources.keyProperty(prop)?.let { declaresKey(it, annotationQn) } == true ||
+        subclassProperty(prop)?.let { isKey(it, annotationQn) } == true
 
-        // Fallback for sealed interface properties: delegate to first sealed subclass.
-        if (isSealedInterface(parent)) {
-            return parent.getSealedSubclasses().firstOrNull()?.let { subclass ->
-                val matchingProp = subclass.getAllProperties()
-                    .firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
-                matchingProp != null && isPrimaryKey(matchingProp)
-            } ?: false
-        }
+    /** Returns whether the property or its constructor parameter has the annotation, directly or as a meta-annotation. */
+    private fun declaresKey(prop: KSPropertyDeclaration, annotationQn: String): Boolean = hasAnnotationOrMeta(prop, annotationQn) ||
+        findParameter(prop)?.let { hasAnnotationOrMeta(it, annotationQn) } == true
 
-        return false
-    }
-
-    private fun isUniqueField(prop: KSPropertyDeclaration): Boolean {
-        if (hasAnnotationOrMeta(prop, UNIQUE_KEY)) return true
-
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return false
-
-        val ctor = parent.primaryConstructor
-        if (ctor != null) {
-            val param = ctor.parameters.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-            if (param != null && hasAnnotationOrMeta(param, UNIQUE_KEY)) return true
-        }
-
-        // Fallback for sealed interface properties: delegate to first sealed subclass.
-        if (isSealedInterface(parent)) {
-            return parent.getSealedSubclasses().firstOrNull()?.let { subclass ->
-                val matchingProp = subclass.getAllProperties()
-                    .firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
-                matchingProp != null && isUniqueField(matchingProp)
-            } ?: false
-        }
-
-        return false
-    }
+    /** Returns the property of the first subclass that implements a sealed interface property, and `null` for any other. */
+    private fun subclassProperty(prop: KSPropertyDeclaration): KSPropertyDeclaration? = (prop.parentDeclaration as? KSClassDeclaration)
+        ?.takeIf { isSealedInterface(it) }?.getSealedSubclasses()?.firstOrNull()?.getAllProperties()
+        ?.firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
 
     private fun getNullsDistinct(prop: KSPropertyDeclaration): Boolean {
-        // Check property annotations.
-        for (ann in prop.annotations) {
-            val annDecl = ann.annotationType.resolve().declaration as? KSClassDeclaration ?: continue
-            val annQn = annDecl.qualifiedName?.asString()
-            if (annQn == UNIQUE_KEY) {
-                val argument = ann.arguments.firstOrNull { it.name?.asString() == "nullsDistinct" }
-                return argument?.value as? Boolean ?: true
-            }
+        val declaring = if (declaresKey(prop, UNIQUE_KEY)) prop else projectionSources.keyProperty(prop) ?: prop
+        val unique = findAnnotation(declaring, UNIQUE_KEY) ?: findParameter(declaring)?.let { findAnnotation(it, UNIQUE_KEY) }
+        return if (unique != null) {
+            unique.arguments.firstOrNull { it.name?.asString() == "nullsDistinct" }?.value as? Boolean ?: true
+        } else {
+            subclassProperty(prop)?.let(::getNullsDistinct) ?: true
         }
-        // Check constructor parameter annotations.
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return true
-        val ctor = parent.primaryConstructor
-        if (ctor != null) {
-            val param = ctor.parameters.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-            if (param != null) {
-                for (ann in param.annotations) {
-                    val annDecl = ann.annotationType.resolve().declaration as? KSClassDeclaration ?: continue
-                    val annQn = annDecl.qualifiedName?.asString()
-                    if (annQn == UNIQUE_KEY) {
-                        val argument = ann.arguments.firstOrNull { it.name?.asString() == "nullsDistinct" }
-                        return argument?.value as? Boolean ?: true
-                    }
-                }
-            }
-        }
-        // Fallback for sealed interface properties: delegate to first sealed subclass.
-        if (isSealedInterface(parent)) {
-            return parent.getSealedSubclasses().firstOrNull()?.let { subclass ->
-                val matchingProp = subclass.getAllProperties()
-                    .firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
-                if (matchingProp != null) getNullsDistinct(matchingProp) else true
-            } ?: true
-        }
-        return true
     }
+
+    /**
+     * Returns whether a nullable unique key is reported on a property. A projection that leaves the key to its source
+     * leaves the warning about it there as well.
+     */
+    private fun reportsNullableKey(prop: KSPropertyDeclaration): Boolean = !isSuppressed(prop, NULLABLE_UNIQUE_KEY) &&
+        (declaresKey(prop, UNIQUE_KEY) || projectionSources.keyProperty(prop) == null)
 
     /**
      * Returns true if the field should be treated as a unique key for metamodel generation.
@@ -1222,7 +1177,7 @@ class MetamodelProcessor(
                         nullsDistinct &&
                         referencedDecl != null &&
                         hasNullableLeaf(referencedDecl) &&
-                        !isSuppressed(prop, NULLABLE_UNIQUE_KEY)
+                        reportsNullableKey(prop)
                     ) {
                         logger.warn(
                             "Unique key field '$fieldName' has nullable constituent fields. " +
@@ -1248,7 +1203,7 @@ class MetamodelProcessor(
                 } else if (isUniqueForeignKey(classDeclaration, prop)) {
                     // A unique foreign key: the key variant, which takes whether the key admits duplicate NULLs.
                     val nullable = propNullable && getNullsDistinct(prop)
-                    if (!forceNullableChain && nullable && !isSuppressed(prop, NULLABLE_UNIQUE_KEY)) {
+                    if (!forceNullableChain && nullable && reportsNullableKey(prop)) {
                         logger.warn(
                             "Unique key field '$fieldName' is nullable. " +
                                 "Scrolling (scroll/scrollAfter/scrollBefore) will be rejected at runtime. " +
@@ -1324,7 +1279,7 @@ class MetamodelProcessor(
                     val nullable = isEffectivelyNullable(prop)
                     val nullsDistinct = getNullsDistinct(prop)
                     val result = nullable && nullsDistinct
-                    if (!forceNullableChain && result && !isSuppressed(prop, NULLABLE_UNIQUE_KEY)) {
+                    if (!forceNullableChain && result && reportsNullableKey(prop)) {
                         logger.warn(
                             "Unique key field '$fieldName' is nullable. " +
                                 "Scrolling (scroll/scrollAfter/scrollBefore) will be rejected at runtime. " +

@@ -71,7 +71,7 @@ Declare an order with its lines as the [view](projections.md#one-view-per-entity
 ```kotlin
 @ProjectionOf(Order::class)
 data class OrderView(
-    @PK val id: Long,
+    val id: Long,
     val status: String,
     val lineItems: List<LineItemView>
 ) : Projection<Long>
@@ -96,7 +96,7 @@ interface OrderRepository : EntityRepository<Order, Long> {
 ```java
 @ProjectionOf(Order.class)
 public record OrderView(
-    @PK Long id,
+    Long id,
     String status,
     List<LineItemView> lineItems
 ) implements Projection<Long> {}

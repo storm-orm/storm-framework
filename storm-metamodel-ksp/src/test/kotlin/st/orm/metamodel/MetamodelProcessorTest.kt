@@ -1254,8 +1254,51 @@ class MetamodelProcessorTest {
             "Key.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.",
             "Keys.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.",
             "Keys.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).",
-            "Pet.type is a foreign key, so Keys.type must be marked as @FK.",
+            "Keys.type has type Int, but Pet.type is a foreign key to PetType. Use PetType, Ref<PetType>, or a projection with @ProjectionOf(PetType).",
         )
+    }
+
+    /** A projection that leaves the keys to its source has the metamodel of one that repeats them. */
+    @Test
+    fun `the keys of the source are keys of the projection`() {
+        val compilation = compilation(
+            clinic + """
+
+            data class Region(val country: String, val state: String?)
+            data class Chip(
+                @PK val id: Int, @UK val region: Region, @UK val code: String, @UK(nullsDistinct = false) val label: String?, @UK val note: String?,
+                @UK @FK val pet: Pet, @UK @Json val codes: List<String>,
+            ) : Entity<Int>
+            @ProjectionOf(Chip::class)
+            data class ChipMarked(
+                @PK val id: Int, @UK val region: Region, @UK val code: String, @UK(nullsDistinct = false) val label: String?, @UK val note: String?,
+                @UK @FK val pet: Pet, @UK val codes: List<String>,
+            ) : Projection<Int>
+            @ProjectionOf(Chip::class)
+            data class ChipPlain(
+                val id: Int, val region: Region, val code: String, val label: String?, val note: String?, val pet: Pet, val codes: List<String>,
+            ) : Projection<Int>
+            @ProjectionOf(Pet::class) data class PetPlain(val id: Int, val owner: Ref<OwnerPlain>?) : Projection<Int>
+            @ProjectionOf(Owner::class) data class OwnerPlain(val id: Int, val pets: List<PetPlainName>) : Projection<Int>
+            @ProjectionOf(Pet::class) data class PetPlainName(val name: String) : Data
+            data class Scan(@PK val id: Int, @FK val chip: Chip) : Entity<Int>
+            @ProjectionOf(Scan::class) data class ScanView(val id: Int) : Data
+            @ProjectionOf(Chip::class) data class ChipScans(val id: Int, val note: List<ScanView>) : Projection<Int>
+            """.trimIndent(),
+        )
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        listOf("%s_.kt", "%sMetamodel.kt", "%sNullableMetamodel.kt").forEach { file ->
+            val marked = compilation.generatedSource(file.format("ChipMarked"))
+            assertEquals(marked.replace("ChipMarked", "ChipPlain"), compilation.generatedSource(file.format("ChipPlain")))
+        }
+        assertTrue("AbstractKeyMetamodel<ChipPlain, String" in compilation.generatedSource("ChipPlain_.kt"), compilation.generatedSource("ChipPlain_.kt"))
+        // A list with the name of a unique key holds rows, which are no key of the chip.
+        assertTrue("val note" !in compilation.generatedSource("ChipScans_.kt"), compilation.generatedSource("ChipScans_.kt"))
+        // The class that declares a nullable key reports it: the entity and the projection that repeats the key.
+        listOf("region", "note").forEach { field ->
+            assertEquals(2, result.messages.split("Unique key field '$field'").size - 1, result.messages)
+        }
     }
 
     @Test

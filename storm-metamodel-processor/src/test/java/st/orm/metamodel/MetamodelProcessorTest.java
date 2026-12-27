@@ -1376,6 +1376,7 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Owner.class) record Key(@PK Integer ownerId) implements Projection<Integer> {}
                 @ProjectionOf(Pet.class)
                 record Keys(@PK Integer id, @FK Owner keeper, @FK City owner, Integer type) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record PrimitiveKey(Integer id, int type) implements Projection<Integer> {}
                 """,
                 "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Plain.",
                 "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Own.",
@@ -1384,7 +1385,46 @@ class MetamodelProcessorTest {
                 "Key.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.",
                 "Keys.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.",
                 "Keys.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).",
-                "Pet.type is a foreign key, so Keys.type must be marked as @FK.");
+                "Keys.type has type Integer, but Pet.type is a foreign key to PetType. Use PetType, Ref<PetType>, or a projection with @ProjectionOf(PetType).",
+                "PrimitiveKey.type has type int, but Pet.type is a foreign key to PetType.");
+    }
+
+    /** A projection that leaves the keys to its source has the metamodel, and the builder, of one that repeats them. */
+    @Test
+    void keysOfTheSourceAreKeysOfTheProjection() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                record Region(String country, @Nullable String state) {}
+                record Chip(@PK Integer id, @UK Region region, @UK String code, @Nullable @UK(nullsDistinct = false) String label,
+                            @Nullable @UK String note, @UK @FK Pet pet, @UK @Json List<String> codes) implements Entity<Integer> {}
+                @ProjectionOf(Chip.class)
+                record ChipMarked(@PK Integer id, @UK Region region, @UK String code, @Nullable @UK(nullsDistinct = false) String label,
+                                  @Nullable @UK String note, @UK @FK Pet pet, @UK List<String> codes) implements Projection<Integer> {}
+                @ProjectionOf(Chip.class)
+                record ChipPlain(Integer id, Region region, String code, @Nullable String label, @Nullable String note, Pet pet,
+                                 List<String> codes) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record PetPlain(Integer id, @Nullable Ref<OwnerPlain> owner) implements Projection<Integer> {}
+                @ProjectionOf(Owner.class) record OwnerPlain(Integer id, List<PetPlainName> pets) implements Projection<Integer> {}
+                @ProjectionOf(Pet.class) record PetPlainName(String name) implements Data {}
+                record Scan(@PK Integer id, @FK Chip chip) implements Entity<Integer> {}
+                @ProjectionOf(Scan.class) record ScanView(Integer id) implements Data {}
+                @ProjectionOf(Chip.class) record ChipScans(Integer id, List<ScanView> note) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        for (String file : List.of("%s_.java", "%sMetamodel.java", "%sNullableMetamodel.java")) {
+            String marked = compilation.generatedSource(file.formatted("ChipMarked"));
+            assertEquals(marked.replace("ChipMarked", "ChipPlain"), compilation.generatedSource(file.formatted("ChipPlain")));
+        }
+        assertTrue(compilation.generatedSource("ChipPlain_.java").contains("AbstractKeyMetamodel<ChipPlain, java.lang.String, java.lang.String> code"),
+                compilation.generatedSource("ChipPlain_.java"));
+        // A list with the name of a unique key holds rows, which are no key of the chip.
+        assertFalse(compilation.generatedSource("ChipScansMetamodel.java").contains(" note"), compilation.generatedSource("ChipScansMetamodel.java"));
+        // The class that declares a nullable key reports it.
+        for (String field : List.of("region", "note")) {
+            assertEquals(List.of("Chip", "ChipMarked"), compilation.warnings().stream()
+                    .filter(warning -> warning.contains("Unique key field '" + field + "'"))
+                    .map(warning -> warning.replaceAll("(?s).*Unique key field '\\w+' on (\\w+) .*", "$1"))
+                    .sorted().toList());
+        }
     }
 
     @Test

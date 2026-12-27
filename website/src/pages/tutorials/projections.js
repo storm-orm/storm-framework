@@ -46,7 +46,7 @@ const CODE_STORM_SUBSET = [
   C('// Three columns of the Owner entity, read-only\n'),
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
   K('data class '), T('OwnerSummary'), P('(\n'),
-  P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('firstName: '), T('String'), P(',\n'),
   P('    '), K('val '), P('lastName: '), T('String'), P(',\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>'),
@@ -83,9 +83,9 @@ const SQL_STORM_QUERY = [
 const CODE_STORM_NESTED = [
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
   K('data class '), T('PetWithOwner'), P('(\n'),
-  P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
-  P('    '), A('@FK'), P(' '), K('val '), P('owner: '), T('OwnerSummary'), P(',   '), C('// a projection inside a projection\n'),
+  P('    '), K('val '), P('owner: '), T('OwnerSummary'), P(',   '), C('// a projection inside a projection\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   C('// The predicate follows the path of the entity\n'),
   K('val '), P('smithsPets = orm.'), F('entity'), P('('), T('Pet'), P('::'), K('class'), P(').'), F('select'), P('('), T('PetWithOwner'), P('::'), K('class'), P(')\n'),
@@ -104,12 +104,12 @@ const SQL_STORM_NESTED = [
 const CODE_STORM_LIST = [
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
   K('data class '), T('OwnerView'), P('(\n'),
-  P('    '), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('lastName: '), T('String'), P(',\n'),
   P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('PetView'), P('('), A('@PK'), P(' '), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  K('data class '), T('PetView'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(').'), F('select'), P('('), T('OwnerView'), P('::'), K('class'), P(').resultList'),
 ].join('');
 
@@ -170,7 +170,7 @@ ${navHtml('tutorials')}
   <p>Storm has a type for it. An <code>Entity</code> is read-write; a <code>Projection</code> is read-only. A projection of an entity has the components that a read needs:</p>
   ${editor({file: 'OwnerSummary.kt', tag: 'Kotlin · Storm', code: CODE_STORM_SUBSET,
     java: {file: 'OwnerSummary.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'subset')}})}
-  <p><code>@ProjectionOf</code> names the entity, and the mapping stays there. The table, the column names, the converters and the type of the key come from <code>Owner</code>, so a renamed column is changed in one place. A component that <code>Owner</code> does not have is a compile error.</p>
+  <p><code>@ProjectionOf</code> names the entity, and the mapping stays there. The table, the column names, the converters and the keys come from <code>Owner</code>, so a renamed column is changed in one place and <code>@PK</code> and <code>@FK</code> are not repeated. A component that <code>Owner</code> does not have is a compile error.</p>
   <p>A projection is still a second type for the same table. Start with the entity, and add a projection where a read needs another shape, or where the width of the entity shows in the slow statement log or the performance log.</p>
   <p>Select the projection in the repository of the entity. One repository serves every shape of an owner, and the query takes the paths of the entity, also for a column that the projection leaves out:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_QUERY, sql: SQL_STORM_QUERY,

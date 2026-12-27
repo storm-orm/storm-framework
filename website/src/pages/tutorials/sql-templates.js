@@ -86,7 +86,7 @@ const CODE_STORM_DATA = [
   K('data class '), T('PetWithOwner'), P('(\n'),
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), K('val '), P('birthDate: '), T('LocalDate'), P('?,\n'),
-  P('    '), A('@FK'), P(' '), K('val '), P('owner: '), T('Owner'), P(',\n'),
+  P('    '), K('val '), P('owner: '), T('Owner'), P(',\n'),
   P(') : '), T('Data'), P('\n\n'),
   K('val '), P('pets = orm.'), F('query'), P(' { '), S('"""'), P('\n'),
   P('    '), K('SELECT'), P(' '), T('${PetWithOwner::class}'), P('\n'),

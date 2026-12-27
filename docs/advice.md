@@ -461,7 +461,7 @@ fix: if the statement reads many rows, remove @Joined from OwnerView.pets, so ea
 
 ```kotlin
 @ProjectionOf(Owner::class)
-data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
 ```
 
 </TabItem>
@@ -469,7 +469,7 @@ data class OwnerView(@PK val id: Int, val firstName: String, val pets: List<PetV
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
+record OwnerView(Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
 ```
 
 </TabItem>

@@ -41,7 +41,7 @@ record Pet(
 // Owners with their pets, which have a table of their own
 @ProjectionOf(Owner.class)
 record OwnerView(
-    @PK Integer id,
+    Integer id,
     String firstName,
     List<PetView> pets
 ) implements Projection<Integer> {}

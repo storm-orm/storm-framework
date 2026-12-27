@@ -60,20 +60,20 @@ Terminal operations: `.resultList`, `.singleResult`, `.optionalResult`, `.result
 **Load parents with their children (one-to-many) as a view: a projection with `@ProjectionOf` and a `List`.** Parents without children are part of the result, the parents can be paged, and a child can have a list of its own:
 ```kotlin
 @ProjectionOf(Owner::class)
-data class OwnerView(@PK val id: Int, val lastName: String, val pets: List<PetView>) : Projection<Int>
+data class OwnerView(val id: Int, val lastName: String, val pets: List<PetView>) : Projection<Int>
 
 @ProjectionOf(Pet::class)
-data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+data class PetView(val id: Int, val name: String) : Projection<Int>
 
 // In the repository of Owner
 fun pageView(): Page<OwnerView> = select(OwnerView::class).page(Pageable.ofSize(20).sortBy(Owner_.lastName))
 ```
 - Reuse the view the parent already has. There is at most one per entity, `OwnerView` for `Owner`, declared next to the entity, and views are built from each other. A long list, or one that few reads need, goes in a variation named after it, `CityWithOwners`. See **One Entity per Table, One View for Its Lists** in the Storm rules before adding a class.
-- `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. An `@FK` component has the name of the entity's foreign key.
+- `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. A component is a primary, foreign or unique key where the entity's is, so leave out `@PK`, `@FK` and `@UK`.
 - The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
 - The list needs a mapped `@PK` on the projection that declares it, and exactly one `@FK` from the child entity to the parent entity. The child projection leaves that key out. For many-to-many, the child is the join entity and its projection holds the other side: `data class UserRoleView(@FK val role: Role) : Data`.
 - An element is a projection or an entity. Prefer a projection with `@ProjectionOf` that leaves out the parent: an entity that holds its parent inline reads and serializes it again for every child. Use the entity when the children are changed and written back, or when it holds the parent as a `Ref`. Entities do not declare lists themselves. The component is a `List`, not a `MutableList`, `Set` or `Map`.
-- A type with `@ProjectionOf` implements `Projection<ID>`. One that no `@FK` or `Ref` refers to and no `ProjectionRepository` reads, such as the element of a list, can implement `Data` and leave out a `@PK` that nothing uses.
+- A type with `@ProjectionOf` implements `Projection<ID>`. One that no foreign key or `Ref` refers to and no `ProjectionRepository` reads, such as the element of a list, can implement `Data` and leave out a primary key that nothing uses.
 - A list is complete and ordered by the primary key of its elements. Sort or filter it with a property of the class: `val newestFirst get() = visits.sortedByDescending { it.visitDate }`. For the first few of many children, or a condition that changes per call, query the children. For a few per parent over many parents, make a `Projection` with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the source of the elements.
 - `resultFlow` and `resultStream` are refused; use `resultList`, `page`, `slice` or `windows`.
 - A list has no metamodel path. Filter parents by their children with a semi-join: `select(OwnerView::class).semiJoin<Pet>().on<Owner>()` and conditions on `Pet_`.

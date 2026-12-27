@@ -522,8 +522,8 @@ A read that needs a relationship in its result type, for example to serialize it
 ```kotlin
 @ProjectionOf(Order::class)
 data class OrderWithOrigin(
-    @PK val id: Int,
-    @FK val origin: Warehouse
+    val id: Int,
+    val origin: Warehouse
 ) : Projection<Int>
 ```
 
@@ -533,8 +533,8 @@ data class OrderWithOrigin(
 ```java
 @ProjectionOf(Order.class)
 record OrderWithOrigin(
-        @PK Integer id,
-        @FK Warehouse origin
+        Integer id,
+        Warehouse origin
 ) implements Projection<Integer> {}
 ```
 

@@ -207,14 +207,14 @@ A `User` holds its `City`, and a query for users brings the cities along. In the
 ```kotlin
 @ProjectionOf(City::class)
 data class CityWithUsers(
-    @PK val id: Int,
+    val id: Int,
     val name: String,
     val users: List<UserView>
 ) : Projection<Int>
 
 @ProjectionOf(User::class)
 data class UserView(
-    @PK val id: Int,
+    val id: Int,
     val name: String
 ) : Projection<Int>
 
@@ -226,13 +226,13 @@ val cities: List<CityWithUsers> = orm.entity(City::class).select(CityWithUsers::
 
 ```java
 @ProjectionOf(City.class)
-record CityWithUsers(@PK Integer id,
+record CityWithUsers(Integer id,
                      String name,
                      List<UserView> users
 ) implements Projection<Integer> {}
 
 @ProjectionOf(User.class)
-record UserView(@PK Integer id, String name) implements Projection<Integer> {}
+record UserView(Integer id, String name) implements Projection<Integer> {}
 
 List<CityWithUsers> cities = orm.entity(City.class).select(CityWithUsers.class).getResultList();
 ```

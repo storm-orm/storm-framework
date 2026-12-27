@@ -450,10 +450,10 @@ To read parents together with their children, declare a projection with a list. 
 
 ```kotlin
 @ProjectionOf(User::class)
-data class UserWithOrders(@PK val id: Int, val name: String, val orders: List<OrderView>) : Projection<Int>
+data class UserWithOrders(val id: Int, val name: String, val orders: List<OrderView>) : Projection<Int>
 
 @ProjectionOf(Order::class)
-data class OrderView(@PK val id: Int, val status: String) : Projection<Int>
+data class OrderView(val id: Int, val status: String) : Projection<Int>
 
 val users = orm.entity(User::class).select(UserWithOrders::class).resultList
 ```

@@ -182,14 +182,14 @@ A [projection with a list](projections.md#projection-with-lists) serializes as a
 @Serializable
 @ProjectionOf(Owner::class)
 data class OwnerView(
-    @PK val id: Int,
+    val id: Int,
     val firstName: String,
     val pets: List<PetView>,
 ) : Projection<Int>
 
 @Serializable
 @ProjectionOf(Pet::class)
-data class PetView(@PK val id: Int, val name: String) : Projection<Int>
+data class PetView(val id: Int, val name: String) : Projection<Int>
 
 val owner = orm.entity(Owner::class).select(OwnerView::class).where(3).singleResult
 val json = Json.encodeToString(owner)
@@ -201,13 +201,13 @@ val json = Json.encodeToString(owner)
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerView(@PK Integer id,
+record OwnerView(Integer id,
                  String firstName,
                  List<PetView> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+record PetView(Integer id, String name) implements Projection<Integer> {}
 
 OwnerView owner = orm.entity(Owner.class).select(OwnerView.class).where(3).getSingleResult();
 String json = mapper.writeValueAsString(owner);
@@ -308,7 +308,7 @@ When the ref target is a [Projection](projections.md) rather than an `Entity`, t
 @Serializable
 @ProjectionOf(Owner::class)
 data class OwnerSummary(
-    @PK val id: Int = 0,
+    val id: Int = 0,
     val firstName: String,
 ) : Projection<Int>
 
@@ -332,7 +332,7 @@ val json = Json { serializersModule = StormSerializers }
 
 ```java
 @ProjectionOf(Owner.class)
-record OwnerSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
+record OwnerSummary(Integer id, String firstName) implements Projection<Integer> {}
 
 record PetWithProjectionOwner(@PK Integer id,
                               String name,

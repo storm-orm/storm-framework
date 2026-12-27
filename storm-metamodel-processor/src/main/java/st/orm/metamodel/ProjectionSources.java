@@ -74,6 +74,7 @@ final class ProjectionSources {
     private static final String JSON = "st.orm.Json";
     private static final String CONVERT = "st.orm.Convert";
     private static final String JOINED = "st.orm.Joined";
+    private static final Set<String> KEYS = Set.of(PK, FK, "st.orm.UK");
     private static final Set<String> TABLE_ANNOTATIONS = Set.of("st.orm.DbTable", "st.orm.ProjectionQuery");
     private static final Set<String> COLUMN_ANNOTATIONS = Set.of(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM,
             "st.orm.UK", "st.orm.Version", "st.orm.Persist");
@@ -89,7 +90,10 @@ final class ProjectionSources {
     private static final Set<String> KOTLIN_NULLABLE = Set.of("org.jetbrains.annotations.Nullable");
     private static final Set<String> KOTLIN_NON_NULL = Set.of("org.jetbrains.annotations.NotNull");
 
-    /** A component of a record, with the annotations that it and its type are declared with. */
+    /**
+     * A component of a record, with the annotations that it and its type are declared with, and with the key annotations
+     * of its source when it belongs to a projection.
+     */
     private record Component(TypeElement type, String name, TypeMirror fieldType, Element element,
                              List<AnnotationMirror> annotations) {
 
@@ -115,6 +119,24 @@ final class ProjectionSources {
         /** Returns whether the record a component holds is read as part of the row, which no converter can change. */
         boolean isPartOfRow() {
             return has(FK) || has(INLINE);
+        }
+
+        /** Returns whether the component is a list that no annotation maps to a column. */
+        private boolean isPlainList() {
+            return hasName(asTypeElement(fieldType), "java.util.List") && !isColumn();
+        }
+
+        /**
+         * Returns this component of a projection as the key that its source component is. A list of rows is no key of
+         * its own row.
+         */
+        Component withKeysOf(Component source) {
+            if (isPlainList() && !source.isColumn()) {
+                return this;
+            }
+            var keys = source.annotations().stream()
+                    .filter(annotation -> KEYS.stream().anyMatch(key -> isAnnotation(annotation, key) && !has(key)));
+            return new Component(type, name, fieldType, element, Stream.concat(annotations.stream(), keys).toList());
         }
 
         /** Returns the columns the annotations of the component name. */
@@ -321,8 +343,10 @@ final class ProjectionSources {
     private void checkForeignKey(Component component, Component sourceComponent) {
         var target = target(component);
         var sourceTarget = target(sourceComponent);
-        if (!component.has(FK)) {
-            error(component, "%s is a foreign key, so %s must be marked as @FK.".formatted(sourceComponent, component));
+        if (sourceTarget != null && (component.fieldType().getKind().isPrimitive()
+                || target != null && !implementsInterface(target, DATA))) {
+            error(component, "%s has type %s, but %s is a foreign key to %s. Use %4$s, Ref<%4$s>, or a projection with @ProjectionOf(%4$s)."
+                    .formatted(component, simpleName(component.fieldType()), sourceComponent, sourceOf(sourceTarget).getSimpleName()));
         } else if (target != null && sourceTarget != null && !sourceOf(target).equals(sourceOf(sourceTarget))) {
             error(component, "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
                     .formatted(component, target.getSimpleName(), sourceComponent, sourceOf(sourceTarget).getSimpleName()));
@@ -613,7 +637,7 @@ final class ProjectionSources {
     }
 
     /** Returns the source a type names, or {@code null} when it names none and when the source does not exist. */
-    private static @Nullable TypeElement source(TypeElement type) {
+    static @Nullable TypeElement source(Element type) {
         return type.getAnnotationMirrors().stream()
                 .filter(annotation -> isAnnotation(annotation, PROJECTION_OF))
                 .map(annotation -> attribute(annotation, "value") instanceof TypeMirror source ? asTypeElement(source) : null)
@@ -634,7 +658,25 @@ final class ProjectionSources {
                 : asTypeElement(component.fieldType());
     }
 
+    /**
+     * Returns the components of a record. A component of a projection is a key when the one of its source is, whether or
+     * not the projection repeats the annotation.
+     */
     private static List<Component> components(TypeElement type) {
+        var source = source(type);
+        var components = declaredComponents(type);
+        if (source == null) {
+            return components;
+        }
+        var sourceComponents = declaredComponents(source);
+        return components.stream()
+                .map(component -> sourceComponents.stream()
+                        .filter(candidate -> candidate.name().equals(component.name()))
+                        .findFirst().map(component::withKeysOf).orElse(component))
+                .toList();
+    }
+
+    private static List<Component> declaredComponents(TypeElement type) {
         if (type.getKind() == ElementKind.RECORD) {
             return type.getRecordComponents().stream()
                     .map(component -> component(type, component))

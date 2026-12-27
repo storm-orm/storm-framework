@@ -88,6 +88,16 @@ internal data class PetView(@PK val id: Int, val name: String, @FK val owner: Re
 @ProjectionOf(Owner::class)
 internal data class OwnerWithPetViews(@PK val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
 
+/** Projections that leave their keys to the entity: a row identity, two foreign keys and a reference. */
+@ProjectionOf(Owner::class)
+internal data class OwnerCard(val id: Int, val firstName: String) : Projection<Int>
+
+@ProjectionOf(Pet::class)
+internal data class PetCard(val id: Int, val name: String, val type: Ref<PetType>, val owner: OwnerCard?) : Projection<Int>
+
+@ProjectionOf(Owner::class)
+internal data class OwnerWithCards(val id: Int, val pets: List<PetCard>) : Projection<Int>
+
 /** The repository of an entity returns the entity and its projections. */
 internal interface OwnerRepository : EntityRepository<Owner, Int> {
 
@@ -156,6 +166,20 @@ internal open class ProjectionListTest(
         val joined = capture { orm.projection(OwnerWithJoinedPets::class).getById(6) }
         statements shouldHaveSize 1
         joined.pets shouldBe pets
+    }
+
+    @Test
+    fun `the keys of a projection come from its entity`() {
+        val pet = capture { orm.projection(PetCard::class).getById(7) }
+        statements shouldHaveSize 1
+        pet shouldBe PetCard(7, "Samantha", Ref.of(PetType::class.java, 0), OwnerCard(6, "Jean"))
+        pet.type.fetch().name shouldBe "cat"
+        // The record of a projection is a value of its foreign key.
+        val owner = Metamodel.of<PetCard, OwnerCard>(PetCard::class.java, "owner")
+        orm.projection(PetCard::class).select().where(owner eq pet.owner!!).resultList.map { it.name } shouldBe
+            listOf("Samantha", "Max")
+        orm.projection(OwnerCard::class).select().where(pet.owner).singleResult shouldBe pet.owner
+        orm.projection(OwnerWithCards::class).getById(6).pets.first() shouldBe pet
     }
 
     @Test

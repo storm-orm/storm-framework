@@ -249,18 +249,15 @@ final class ProjectionMapping {
 
     private static String validateForeignKey(RecordField field, RecordField sourceField, String path, String sourcePath)
             throws SqlTemplateException {
-        if (!field.isAnnotationPresent(FK.class)) {
-            return "%s is a foreign key, so %s must be marked as @FK.".formatted(sourcePath, path);
-        }
+        var source = ProjectionSource.sourceOf(getFkTargetType(sourceField));
         if (!Data.class.isAssignableFrom(field.type()) && !Ref.class.isAssignableFrom(field.type())) {
-            return "";  // Refused by the rule for every foreign key.
+            return "%s has type %s, but %s is a foreign key to %s. Use %4$s, Ref<%4$s>, or a projection with @ProjectionOf(%4$s)."
+                    .formatted(path, field.type().getSimpleName(), sourcePath, source.getSimpleName());
         }
         var target = getFkTargetType(field);
-        var sourceTarget = getFkTargetType(sourceField);
-        if (ProjectionSource.sourceOf(target) != ProjectionSource.sourceOf(sourceTarget)) {
+        if (ProjectionSource.sourceOf(target) != source) {
             return "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
-                    .formatted(path, target.getSimpleName(), sourcePath,
-                            ProjectionSource.sourceOf(sourceTarget).getSimpleName());
+                    .formatted(path, target.getSimpleName(), sourcePath, source.getSimpleName());
         }
         if (sourceField.nullable() && !field.nullable()) {
             // The inner join of a foreign key that is not nullable leaves out the rows that have none.
@@ -359,7 +356,7 @@ final class ProjectionMapping {
     }
 
     private static boolean namesOtherColumn(RecordField field, RecordField sourceField) throws SqlTemplateException {
-        var names = RecordReflection.getDeclaredColumnNames(field);
+        var names = RecordReflection.getDeclaredColumnNames(ProjectionSource.declaredField(field));
         return !names.isEmpty() && !names.equals(RecordReflection.getDeclaredColumnNames(sourceField));
     }
 }

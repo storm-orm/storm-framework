@@ -45,20 +45,20 @@ record UserRole(
 // The view of an owner, for every read that shows the pets
 @ProjectionOf(Owner.class)
 record OwnerView(
-    @PK Integer id,
+    Integer id,
     String name,
     List<PetView> pets
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(@PK Integer id, String name) implements Projection<Integer> {}
+record PetView(Integer id, String name) implements Projection<Integer> {}
 // end
 
 // snippet: users-with-roles
 // The list holds the rows of the join entity, each with its role
 @ProjectionOf(User.class)
 record UserWithRoles(
-    @PK Integer id,
+    Integer id,
     String name,
     List<UserRoleView> userRoles
 ) implements Projection<Integer> {
@@ -68,7 +68,7 @@ record UserWithRoles(
 }
 
 @ProjectionOf(UserRole.class)
-record UserRoleView(@FK Role role) implements Data {}
+record UserRoleView(Role role) implements Data {}
 // end
 
 /** The Java examples of the tutorial on mapped collections. */
