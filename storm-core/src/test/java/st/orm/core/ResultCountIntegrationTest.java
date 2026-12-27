@@ -24,10 +24,12 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 import static st.orm.core.template.Templates.select;
+import static st.orm.core.template.Templates.unsafe;
 
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
@@ -35,8 +37,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Metamodel;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
+import st.orm.SqlFunction;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
@@ -50,6 +54,7 @@ import st.orm.core.model.polymorphic.Cat;
 import st.orm.core.model.polymorphic.JoinedAnimal;
 import st.orm.core.model.polymorphic.JoinedCat;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
 import st.orm.core.template.TemplateString;
 
 /**
@@ -324,5 +329,136 @@ public class ResultCountIntegrationTest {
         });
         assertEquals(2, statements.size());
         assertTrue(statements.stream().anyMatch(statement -> statement.startsWith("SELECT COUNT(*)")));
+    }
+
+    record Names(@Nullable String first, @Nullable String second) {}
+
+    record OwnerName(Owner owner, @Nullable String name) {}
+
+    record OwnerCount(Owner owner, City city, long count) {}
+
+    /** Asserts that a query counts the rows it returns, in one statement, and that it exists if it returns any. */
+    private String assertCounted(QueryBuilder<?, ?, ?> query) {
+        long expected = query.getResultList().size();
+        var statements = observeStatements(() -> assertEquals(expected, query.getResultCount()));
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(expected > 0, query.exists());
+        return statements.getFirst().replaceAll("\\s+", " ");
+    }
+
+    @Test
+    public void testCountOfSelectedFieldsLeavesThemOut() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        var names = pets.select(Names.class, raw("\0, \0", Pet_.name, Pet_.owner.address.city.name));
+        assertEquals("SELECT COUNT(*) FROM pet p", assertCounted(names));
+        assertEquals("SELECT COUNT(*) FROM pet p WHERE p.name = ?",
+                assertCounted(names.where(Pet_.name, EQUALS, "Leo")));
+        assertEquals(13, names.orderBy(Pet_.id).page(0, 5).totalCount());
+        assertEquals("SELECT COUNT(*) FROM ( SELECT 1 AS one FROM pet p LIMIT 3 ) c", assertCounted(names.limit(3)));
+        assertFalse(names.where(Pet_.name, EQUALS, "No such pet").exists());
+        assertFalse(names.offset(13).exists());
+        assertTrue(names.offset(12).exists());
+    }
+
+    @Test
+    public void testCountOfASelectedRecordKeepsTheRowsThatHaveIt() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        // A pet can be without an owner, and such a pet yields no row.
+        var owners = pets.select(OwnerName.class, raw("\0, \0", Owner.class, Pet_.name));
+        assertEquals("SELECT COUNT(*) FROM pet p INNER JOIN owner o ON p.owner_id = o.id", assertCounted(owners));
+        assertEquals(12, owners.getResultCount());
+        assertCounted(owners.offset(4));
+    }
+
+    @Test
+    public void testCountOfGroupsKeepsTheSqlOfTheTemplate() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        var counts = pets.select(OwnerCount.class, raw("\0, \0, COUNT(*)", Owner.class, City.class))
+                .groupBy(Pet_.owner, Pet_.owner.address.city);
+        String statement = assertCounted(counts);
+        assertTrue(statement.contains("SELECT COUNT(*) AS column_1 FROM pet p"), statement);
+        assertCounted(counts.having(raw("COUNT(*) > 1")));
+        assertFalse(counts.having(raw("COUNT(*) > 100")).exists());
+        // A name the template gives is kept, since a clause of the query can use it.
+        var named = pets.select(OwnerCount.class, raw("\0, \0, COUNT(*) AS total", Owner.class, City.class))
+                .groupBy(Pet_.owner, Pet_.owner.address.city).having(raw("total > 1"));
+        assertTrue(assertCounted(named).contains("SELECT COUNT(*) AS total FROM pet p"));
+    }
+
+    @Test
+    public void testCountOfRowsTheSqlOfTheTemplateDecides() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        assertEquals(1, pets.select(Names.class, raw("MIN(\0), MAX(\0)", Pet_.name, Pet_.name)).getResultCount());
+        assertCounted(pets.select(Names.class, raw("UPPER(\0), \0", Pet_.name, Pet_.name)));
+        assertCounted(pets.select(Names.class, raw("\0.name, \0.name", Pet.class, Pet.class)));
+        assertCounted(pets.select(Names.class, raw("""
+                COALESCE(\0, 'a, b'), -- a comment, with a comma
+                \0""", Pet_.name, Pet_.name)));
+    }
+
+    @Test
+    public void testCountOfDistinctFieldsNamesThem() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        var names = pets.select(Names.class, raw("\0, \0", Pet_.owner.firstName, Pet_.owner.address.city.name));
+        assertTrue(assertCounted(names.distinct())
+                .contains("SELECT DISTINCT o.first_name AS column_1, c.name AS column_2 FROM pet p"));
+        assertCounted(pets.select(Names.class, raw("\0, \0", Pet_.name, Pet_.name)).distinct());
+        assertCounted(pets.select(Names.class, raw("DISTINCT \0, \0", Pet_.owner.address.city.name, Pet_.owner.address.city.name)));
+        assertCounted(pets.select(OwnerName.class, raw("\0, \0", Owner.class, Pet_.owner.firstName)).distinct());
+        assertCounted(names.distinct().offset(2));
+    }
+
+    @Test
+    public void testDistinctRowsAfterAnOffsetExist() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        var distinct = pets.select().distinct().orderBy(Pet_.id);
+        assertTrue(distinct.offset(12).exists());
+        assertFalse(distinct.offset(13).exists());
+        assertTrue(pets.select().distinct().offset(12).exists());
+    }
+
+    @Test
+    public void testCountOfAFunctionCallKeepsTheCall() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        SqlFunction<String> max = SqlFunction.of("MAX");
+        // The function can be an aggregate, which makes one row of all.
+        assertEquals(1, pets.select(String.class, raw("\0", max.apply(Pet_.name))).getResultCount());
+        assertEquals(1, pets.select(String.class, raw("\0", Metamodel.key(max.apply(Pet_.name)))).getResultCount());
+        assertCounted(pets.select(Names.class, raw("\0, \0", max.apply(Pet_.name), max.apply(Pet_.owner.firstName))));
+    }
+
+    @Test
+    public void testCountOfNestedSqlKeepsItsNames() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        assertCounted(pets.select(String.class, raw("\0", unsafe("DISTINCT p.name AS pet_name"))));
+        assertCounted(pets.select(Names.class, raw("\0, p.name || \0", Pet_.name, "text")));
+        assertCounted(pets.select(Names.class, raw("p.name, \0", unsafe("p.name AS name_again"))));
+    }
+
+    @Test
+    public void testCountOfATemplateWithAFieldInAComment() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        assertCounted(pets.select(String.class, raw("\0 /* not \0, but the name */", Pet_.name, Pet_.id)));
+    }
+
+    @Test
+    public void testDistinctRecordsWithoutAPrimaryKeyInATemplateAreFetched() {
+        var views = ORMTemplate.of(dataSource).projection(VisitView.class);
+        var distinct = views.select(VisitView.class, raw("DISTINCT \0", VisitView.class));
+        long expected = distinct.getResultList().size();
+        assertEquals(expected, distinct.getResultCount());
+        var rows = views.select().distinct();
+        int count = rows.getResultList().size();
+        assertTrue(rows.offset(count - 1).exists());
+        assertFalse(rows.offset(count).exists());
+    }
+
+    @Test
+    public void testDistinctRowsOfASubqueryAfterAnOffsetExist() {
+        var orm = ORMTemplate.of(dataSource);
+        var cities = orm.selectFrom(City.class);
+        int count = cities.getResultList().size();
+        assertEquals(count, cities.where(it -> it.exists(orm.subquery(Pet.class).distinct().offset(12))).getResultList().size());
+        assertEquals(0, cities.where(it -> it.exists(orm.subquery(Pet.class).distinct().offset(13))).getResultList().size());
     }
 }

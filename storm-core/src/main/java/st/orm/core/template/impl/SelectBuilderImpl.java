@@ -57,7 +57,6 @@ import st.orm.core.template.impl.Elements.DerivedSelect;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.Select;
-import st.orm.core.template.impl.Elements.SelectedRows;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.Where;
@@ -539,12 +538,13 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         if (withOrderBy && !orderBy.isEmpty()) {
             template = TemplateString.combine(template, TemplateString.of("\nORDER BY "), TemplateString.join(", ", orderBy));
         }
-        if (withOrderBy && orderBy.isEmpty() && offset != null) {
+        if ((!withOrderBy || orderBy.isEmpty()) && offset != null) {
             // An offset on an unordered result is refused by some databases; the dialect says what ordering, if
-            // any, satisfies them.
+            // any, satisfies them. A distinct result is only ordered by what it selects.
             String orderByForOffset = queryTemplate.dialect().orderByForOffset();
             if (orderByForOffset != null) {
-                template = TemplateString.combine(template, TemplateString.of("\n"), TemplateString.of(orderByForOffset));
+                template = TemplateString.combine(template, TemplateString.of("\n"),
+                        TemplateString.of(distinct ? "ORDER BY 1" : orderByForOffset));
             }
         }
         if (!queryTemplate.dialect().applyLimitAfterSelect()) {
@@ -590,8 +590,10 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     @Override
     public TemplateString getExistsSubquery() {
         // The database only tests for a row, so the record's columns are replaced by a constant, which lets it answer
-        // from an index on the joining key; a select list of the query's own is kept.
-        return subquery(selectedRecordType() == null ? selectClause() : forSelectedRows("1"));
+        // from an index on the joining key; a select list of the query's own is kept, and so are the columns that
+        // tell apart the distinct rows an offset skips.
+        boolean decidesRows = selectedRecordType() == null || (distinct && offset != null);
+        return subquery(decidesRows ? selectClause() : selectList().rows("1"));
     }
 
     private TemplateString subquery(TemplateString selectClause) {
@@ -729,50 +731,19 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         };
     }
 
-    /**
-     * Returns the select of the record type whose column set forms the select clause, which is not a custom template:
-     * the select element the clause holds, or the nested select a record type stands for.
-     */
-    private Select selectedRecord() {
-        return selectTemplate.values().getFirst() instanceof Select selected
-                ? selected
-                : new Select(requireNonNull(selectedRecordType(), "selectedRecordType"));
-    }
-
-    /**
-     * Returns the select clause of a statement that counts or tests the rows of the selected record type: the given
-     * template in place of the record's columns, over the same rows. The clause stands for the select of the record,
-     * so the statement is prepared as that select is, and refused wherever it is.
-     */
-    private TemplateString forSelectedRows(TemplateString template) {
-        var selected = selectedRecord();
-        // The query holds the columns of its own table, whose rows it reads whatever it selects of them.
-        return selected.table() == fromType
-                ? template
-                : TemplateString.combine(template, wrap(new SelectedRows(selected)));
-    }
-
-    /**
-     * Returns the select clause of a statement that counts or tests the rows of the selected record type, with the given
-     * expression in place of the record's columns.
-     */
-    private TemplateString forSelectedRows(String expression) {
-        return forSelectedRows(TemplateString.of(expression));
+    /** Returns the select list of this query, as far as it decides which rows the query returns. */
+    private SelectList selectList() {
+        return SelectList.of(selectTemplate, fromType, queryTemplate.dialect());
     }
 
     /**
      * Returns the count query for this builder, or {@code null} when no count query can express this query's result
      * count and the results must be fetched and counted instead.
      *
-     * <p>A select of a record's column set without row-shaping clauses counts the rows of its own FROM/JOIN/WHERE
-     * shape, so the select clause is replaced by {@code COUNT(*)}. Row-shaping clauses (DISTINCT, GROUP BY, HAVING,
-     * limit and offset) and custom select clauses determine what a row is, so those queries are counted as a derived
-     * table instead. Inside the derived table, a record column set is replaced: every select
-     * mode includes the record's primary key and the primary key determines the remaining columns, so a DISTINCT
-     * select counts distinct primary keys, and any other select counts a constant. Both replacements keep the derived
-     * table free of duplicate column names, which not every database accepts. ORDER BY does not affect a count and is
-     * omitted, except inside a derived table with a limit or offset, where dialects rendering OFFSET/FETCH require
-     * it.</p>
+     * <p>A select of records and fields without row-shaping clauses counts the rows of its own FROM/JOIN/WHERE shape,
+     * so the select clause is replaced by {@code COUNT(*)}. Row-shaping clauses (DISTINCT, GROUP BY, HAVING, limit and
+     * offset) and SQL a template writes in the select clause determine what a row is, so those queries are counted as a
+     * derived table instead. ORDER BY does not affect a count and is omitted.</p>
      */
     @Nullable
     private TemplateString toCountTemplateString(@Nullable String advisory, StatementFacts.Collector facts) {
@@ -785,31 +756,35 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
 
     @Nullable
     private TemplateString toCountTemplateString(StatementFacts.Collector facts) {
-        Class<? extends Data> recordType = selectedRecordType();
-        boolean rowShape = distinct || limit != null || offset != null
-                || !groupBy.isEmpty() || !having.isEmpty();
-        if (recordType != null && !rowShape) {
-            return statement(toTemplateString(forSelectedRows("COUNT(*)"), false, facts));
+        var selectList = selectList();
+        if (selectsEachRow(selectList) && limit == null && offset == null) {
+            return statement(toTemplateString(selectList.rows("COUNT(*)"), false, facts));
         }
-        TemplateString innerSelect;
-        if (recordType == null) {
-            innerSelect = selectTemplate;
-        } else if (distinct) {
-            Class<?> primaryKeyType = queryTemplate.model(recordType, false).primaryKeyType();
-            if (primaryKeyType == Void.class) {
-                // Without a primary key there is no reduced column set that preserves the distinct row identity.
-                return null;
-            }
-            innerSelect = forSelectedRows(wrap(select(recordType, PK)));
-        } else {
-            // Named, since SQL Server refuses a derived table column without a name.
-            innerSelect = forSelectedRows("1 AS one");
-        }
-        boolean withOrderBy = limit != null || offset != null;
-        return statement(TemplateString.combine(
+        TemplateString derived = derivedTable(selectList, facts);
+        return derived == null ? null : statement(TemplateString.combine(
                 TemplateString.of("SELECT COUNT(*)\nFROM (\n"),
-                toTemplateString(innerSelect, withOrderBy, facts),
+                derived,
                 TemplateString.of("\n) c")));
+    }
+
+    /**
+     * Returns whether every row of the FROM/JOIN/WHERE shape that has the selected records is a row of this query,
+     * apart from its limit and offset.
+     */
+    private boolean selectsEachRow(SelectList selectList) {
+        return !distinct && groupBy.isEmpty() && having.isEmpty() && selectList.keepsRows();
+    }
+
+    /**
+     * Returns this query as a derived table that has its rows, selecting no more than decides which rows there are,
+     * or {@code null} if no select list tells its distinct rows apart. It has no order, which decides on no row.
+     */
+    @Nullable
+    private TemplateString derivedTable(SelectList selectList, StatementFacts.Collector facts) {
+        TemplateString selectClause = selectsEachRow(selectList)
+                ? selectList.rows(SelectList.CONSTANT)
+                : selectList.derived(distinct, queryTemplate.dialect());
+        return selectClause == null ? null : toTemplateString(selectClause, false, facts);
     }
 
     /**
@@ -831,11 +806,12 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * Returns whether this query has a result by executing a statement derived from this builder that stops at the
      * first matching row.
      *
-     * <p>A select of a record's column set selects a constant instead, limited to one row, so the database stops at
-     * the first matching row and may answer from an index alone. DISTINCT does not decide whether a row exists and is
-     * left out. GROUP BY, HAVING, limit, offset and a custom select clause do, so those queries are tested as a
-     * derived table, limited to one row. Queries that lock rows read the first result instead, so the requested locks
-     * are acquired.</p>
+     * <p>A select of records and fields selects a constant instead, limited to one row, so the database stops at the
+     * first matching row and may answer from an index alone. DISTINCT does not decide whether a row exists and is left
+     * out. GROUP BY, HAVING, limit, offset and SQL a template writes in the select clause do, so those queries are
+     * tested as a derived table, limited to one row. Queries that lock rows read the first result instead, so the
+     * requested locks are acquired, as does the rare shape no such table can express (a DISTINCT select of a record
+     * without a primary key, after an offset).</p>
      *
      * @return {@code true} if the query has at least one result.
      * @throws PersistenceException if the query operation fails due to underlying database issues, such as
@@ -846,13 +822,13 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         if (subquery) {
             throw new PersistenceException("Cannot build a query from a subquery.");
         }
-        if (hasLockHint()) {
+        var facts = new StatementFacts.Collector();
+        TemplateString existsTemplate = hasLockHint() ? null : toExistsTemplateString(facts);
+        if (existsTemplate == null) {
             try (var rows = getRowsWithoutLists()) {
                 return rows.findAny().isPresent();
             }
         }
-        var facts = new StatementFacts.Collector();
-        TemplateString existsTemplate = toExistsTemplateString(facts);
         // Read to its end, which the one-row limit makes the first row, so the execution reports how many rows it
         // produced.
         return QueryTemplateImpl.query(queryTemplate, existsTemplate, facts.build()).withoutFetchSize()
@@ -863,23 +839,26 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * Returns the statement that tests whether this query has a result: the query itself selecting a constant,
      * limited to one row, or the query as a derived table when its shape decides whether a row comes back.
      */
+    @Nullable
     private TemplateString toExistsTemplateString(StatementFacts.Collector facts) {
+        var selectList = selectList();
         boolean rowShape = limit != null || offset != null || !groupBy.isEmpty() || !having.isEmpty();
-        if (selectedRecordType() != null && !rowShape) {
+        if (!rowShape && selectList.keepsRows()) {
             var first = new SelectBuilderImpl<>(queryTemplate, fromType, selectType, false, join, where, 1, null,
                     forLock, selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType,
                     fetchPaths, modelSupplier);
-            return statement(first.toTemplateString(forSelectedRows("1"), false, facts));
+            return statement(first.toTemplateString(selectList.rows("1"), false, facts));
         }
-        // Named, since SQL Server refuses a derived table column without a name.
-        TemplateString innerSelect = selectedRecordType() == null ? selectTemplate : forSelectedRows("1 AS one");
-        boolean withOrderBy = limit != null || offset != null;
+        TemplateString derived = derivedTable(selectList, facts);
+        if (derived == null) {
+            return null;
+        }
         var dialect = queryTemplate.dialect();
         String limitAfterSelect = dialect.applyLimitAfterSelect() ? dialect.limit(1) + " " : "";
         String limitAtEnd = dialect.applyLimitAfterSelect() ? "" : "\n" + dialect.limit(1);
         return statement(TemplateString.combine(
                 TemplateString.of("SELECT " + limitAfterSelect + "1\nFROM (\n"),
-                toTemplateString(innerSelect, withOrderBy, facts),
+                derived,
                 TemplateString.of("\n) e" + limitAtEnd)));
     }
 

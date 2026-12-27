@@ -2001,7 +2001,7 @@ Several calls add several hints to the same comment or clause. A hint never chan
 
 ### Checking Existence
 
-Use `existsBy`, `exists(...)` on a repository, or `exists()` on the query builder to check whether a matching row exists. The statement stops at the first matching row: it selects a constant, limited to one row, so the database reads no row beyond the first and may answer from an index alone. A count would visit every matching row. A query whose shape decides whether a row comes back (`GROUP BY`, `HAVING`, a limit or an offset, or a select clause of your own) is tested as a derived table.
+Use `existsBy`, `exists(...)` on a repository, or `exists()` on the query builder to check whether a matching row exists. The statement stops at the first matching row: it selects a constant, limited to one row, so the database reads no row beyond the first and may answer from an index alone. A count would visit every matching row. A query whose shape decides whether a row comes back (`GROUP BY`, `HAVING`, a limit or an offset, or SQL of your own in the select clause, such as an aggregate) is tested as a derived table.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
