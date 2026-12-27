@@ -37,6 +37,7 @@ import st.orm.core.template.impl.Elements.Update;
 import st.orm.core.template.impl.Elements.UpdateTarget;
 import st.orm.core.template.impl.Elements.Values;
 import st.orm.core.template.impl.Elements.Where;
+import st.orm.core.template.impl.Elements.WrittenTable;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 
 class ElementRouter {
@@ -46,6 +47,7 @@ class ElementRouter {
     private static final InsertProcessor INSERT_PROCESSOR = new InsertProcessor();
     private static final UpdateProcessor UPDATE_PROCESSOR = new UpdateProcessor();
     private static final UpdateProcessor.TargetProcessor UPDATE_TARGET_PROCESSOR = new UpdateProcessor.TargetProcessor();
+    private static final WrittenTableProcessor WRITTEN_TABLE_PROCESSOR = new WrittenTableProcessor();
     private static final DeleteProcessor DELETE_PROCESSOR = new DeleteProcessor();
     private static final FromProcessor FROM_PROCESSOR = new FromProcessor();
     private static final JoinProcessor JOIN_PROCESSOR = new JoinProcessor();
@@ -74,6 +76,7 @@ class ElementRouter {
             case Insert ignored -> INSERT_PROCESSOR;
             case Update ignored -> UPDATE_PROCESSOR;
             case UpdateTarget ignored -> UPDATE_TARGET_PROCESSOR;
+            case WrittenTable ignored -> WRITTEN_TABLE_PROCESSOR;
             case Delete ignored -> DELETE_PROCESSOR;
             case From ignored -> FROM_PROCESSOR;
             case Join ignored -> JOIN_PROCESSOR;

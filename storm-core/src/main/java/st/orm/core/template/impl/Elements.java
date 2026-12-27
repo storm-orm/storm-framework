@@ -176,6 +176,22 @@ public final class Elements {
     }
 
     /**
+     * Renders the table an UPDATE or DELETE writes, under an alias the template derives, for a statement that names
+     * no other table outside its subqueries.
+     *
+     * @since 1.17
+     */
+    public record WrittenTable(Class<? extends Data> table, String alias) implements Element {
+        public WrittenTable {
+            requireNonNull(table, "table");
+            requireNonNull(alias, "alias");
+        }
+        public WrittenTable(Class<? extends Data> table) {
+            this(table, "");
+        }
+    }
+
+    /**
      * Renders the SET clause of an UPDATE: assignments taken from the record's columns, or placeholder assignments
      * bound through {@code bindVars} for batch execution. A non-empty {@code fields} restricts the assignments to
      * those columns (a partial update).

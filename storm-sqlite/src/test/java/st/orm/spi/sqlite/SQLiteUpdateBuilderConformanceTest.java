@@ -19,4 +19,10 @@ import st.orm.tck.AbstractUpdateBuilderConformanceTest;
 import st.orm.test.StormTest;
 
 @StormTest(url = "jdbc:sqlite:target/conformance.db", rollback = false)
-public class SQLiteUpdateBuilderConformanceTest extends AbstractUpdateBuilderConformanceTest {}
+public class SQLiteUpdateBuilderConformanceTest extends AbstractUpdateBuilderConformanceTest {
+
+    @Override
+    protected boolean singleWriter() {
+        return true;
+    }
+}

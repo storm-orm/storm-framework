@@ -66,9 +66,10 @@ public interface SqlDialect {
      */
     enum WriteJoinSyntax {
         /**
-         * The statement matches the rows by primary key in a subquery that holds the joins and the condition, so the
-         * statement itself names one table: {@code UPDATE t SET c = ? WHERE (id) IN (SELECT a.id FROM t a JOIN u b ON
-         * ... WHERE ...)} and {@code DELETE FROM t WHERE (id) IN (SELECT ...)}.
+         * The statement names one table and tests the conditions on that table on the row itself: {@code UPDATE t a
+         * SET c = ? WHERE a.d = ?}. A condition that reaches the rows through other tables matches them by primary key
+         * in a subquery that holds the joins: {@code UPDATE t a SET c = ? WHERE a.d = ? AND a.id IN (SELECT a.id FROM t
+         * a JOIN u b ON ... WHERE ...)}. A DELETE takes the same form.
          */
         SUBQUERY,
         /**
@@ -95,6 +96,21 @@ public interface SqlDialect {
      */
     default WriteJoinSyntax writeJoinSyntax() {
         return WriteJoinSyntax.SUBQUERY;
+    }
+
+    /**
+     * Returns the alias of the table an UPDATE or DELETE writes as it follows the table's name, such as {@code p} in
+     * {@code UPDATE pet p SET ...}, for a statement of the form {@link WriteJoinSyntax#SUBQUERY}.
+     *
+     * <p>The default is the alias itself, as in a FROM clause. A dialect whose database takes the alias of a written
+     * table only behind a keyword returns it with the keyword.</p>
+     *
+     * @param alias the alias.
+     * @return the alias as it follows the table's name.
+     * @since 1.17
+     */
+    default String writtenTableAlias(String alias) {
+        return alias;
     }
 
     /**

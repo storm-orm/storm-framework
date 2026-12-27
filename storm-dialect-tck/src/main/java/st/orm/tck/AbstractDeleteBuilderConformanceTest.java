@@ -15,9 +15,12 @@
  */
 package st.orm.tck;
 
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static st.orm.GenerationStrategy.NONE;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN;
@@ -28,6 +31,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -53,6 +58,9 @@ import st.orm.core.template.PreparedStatementTemplate;
  * Server, and through a subquery matching the primary key elsewhere. A DELETE without a condition refuses to run on
  * every database unless the builder or the query is marked unsafe, including where the subquery form carries a WHERE
  * clause of its own.</p>
+ *
+ * <p>A DELETE that waited for a row another transaction changed keeps the row if it no longer meets the condition on
+ * the deleted table.</p>
  *
  * <p>The suite creates and drops its own tables, so a dialect module runs it with {@code rollback = false}.</p>
  */
@@ -131,6 +139,30 @@ public abstract class AbstractDeleteBuilderConformanceTest {
         return statements;
     }
 
+    /**
+     * Whether the database has one writer at a time, so a second transaction does not wait for a row but for the
+     * database, or is refused.
+     */
+    protected boolean singleWriter() {
+        return false;
+    }
+
+    /**
+     * Changes a row in one transaction, runs the DELETE in a second one that waits for that row, and returns the
+     * number of rows the DELETE removed after the first committed.
+     */
+    private int rowsDeletedAfterWaiting(Supplier<Integer> delete, String change) throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor(); Connection first = dataSource.getConnection();
+             Statement statement = first.createStatement()) {
+            first.setAutoCommit(false);
+            assertEquals(1, statement.executeUpdate(change));
+            var second = executor.submit(delete::get);
+            assertThrows(TimeoutException.class, () -> second.get(500, MILLISECONDS), "the second transaction waits for the row");
+            first.commit();
+            return second.get(30, SECONDS);
+        }
+    }
+
     private List<String> petNames() {
         return orm.entity(Pet.class).select().getResultList().stream().map(Pet::name).sorted().toList();
     }
@@ -150,6 +182,24 @@ public abstract class AbstractDeleteBuilderConformanceTest {
                 .executeUpdate();
         assertEquals(2, deleted);
         assertEquals(List.of("Basil", "Jewel", "Stray"), petNames());
+    }
+
+    @Test
+    public void keepsARowThatNoLongerMeetsTheConditionOnceItsLockIsReleased() throws Exception {
+        assumeFalse(singleWriter(), "one writer at a time");
+        assertEquals(0, rowsDeletedAfterWaiting(() -> orm.entity(Pet.class).delete()
+                .where(PET_VISIT_COUNT, EQUALS, 12)
+                .executeUpdate(), "UPDATE delete_pet SET visit_count = 13 WHERE id = 1"));
+        assertEquals(5, petNames().size());
+    }
+
+    @Test
+    public void keepsARowThatNoLongerMeetsAConditionNextToAPathOnceItsLockIsReleased() throws Exception {
+        assumeFalse(singleWriter(), "one writer at a time");
+        assertEquals(0, rowsDeletedAfterWaiting(() -> orm.entity(Pet.class).delete()
+                .where(it -> it.where(PET_CITY_NAME, EQUALS, "Madison").and(it.where(PET_VISIT_COUNT, EQUALS, 12)))
+                .executeUpdate(), "UPDATE delete_pet SET visit_count = 13 WHERE id = 1"));
+        assertEquals(5, petNames().size());
     }
 
     @Test

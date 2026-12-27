@@ -15,11 +15,14 @@
  */
 package st.orm.tck;
 
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static st.orm.GenerationStrategy.NONE;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN;
@@ -36,7 +39,10 @@ import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -67,6 +73,9 @@ import st.orm.core.template.TemplateString;
  * statement, a value computed from the row, a foreign key set to a ref and to null, the counter and timestamp version,
  * the row count of rows that keep their value, and the refusal of an UPDATE without a condition, by the builder, its
  * plan and the query alike.</p>
+ *
+ * <p>Of two transactions that run the same UPDATE, the second waits for the row and leaves it when it no longer meets
+ * the condition on the updated table.</p>
  *
  * <p>The suite creates and drops its own tables, so a dialect module runs it with {@code rollback = false}.</p>
  */
@@ -195,6 +204,29 @@ public abstract class AbstractUpdateBuilderConformanceTest {
         return statements;
     }
 
+    /**
+     * Whether the database has one writer at a time, so a second transaction does not wait for a row but for the
+     * database, or is refused.
+     */
+    protected boolean singleWriter() {
+        return false;
+    }
+
+    /**
+     * Runs the statement in two transactions, the second while the first holds the rows it wrote, and returns the
+     * number of rows the second one wrote after the first committed.
+     */
+    private int rowsWrittenAfterWaiting(ToIntFunction<ORMTemplate> statement) throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor(); Connection first = dataSource.getConnection()) {
+            first.setAutoCommit(false);
+            assertEquals(1, statement.applyAsInt(PreparedStatementTemplate.ORM(first)));
+            var second = executor.submit(() -> statement.applyAsInt(orm));
+            assertThrows(TimeoutException.class, () -> second.get(500, MILLISECONDS), "the second transaction waits for the row");
+            first.commit();
+            return second.get(30, SECONDS);
+        }
+    }
+
     private Map<String, Integer> visitCountsByName() {
         return orm.entity(Pet.class).select().getResultList().stream()
                 .collect(Collectors.toMap(Pet::name, Pet::visitCount));
@@ -214,6 +246,35 @@ public abstract class AbstractUpdateBuilderConformanceTest {
         assertEquals(2, updated);
         assertEquals(Map.of("Leo", 0, "Basil", 3, "Rosy", 0, "Jewel", 2,
                 "Stray", 1), visitCountsByName());
+    }
+
+    @Test
+    public void leavesARowThatNoLongerMeetsTheConditionOnceItsLockIsReleased() throws Exception {
+        assumeFalse(singleWriter(), "one writer at a time");
+        assertEquals(0, rowsWrittenAfterWaiting(template -> template.entity(Pet.class).update()
+                .set(PET_VISIT_COUNT, 0)
+                .where(PET_ID, EQUALS, 1)
+                .where(PET_VISIT_COUNT, EQUALS, 12)
+                .executeUpdate()));
+    }
+
+    @Test
+    public void leavesARowThatNoLongerMeetsAConditionNextToAPathOnceItsLockIsReleased() throws Exception {
+        assumeFalse(singleWriter(), "one writer at a time");
+        assertEquals(0, rowsWrittenAfterWaiting(template -> template.entity(Pet.class).update()
+                .set(PET_VISIT_COUNT, 0)
+                .where(it -> it.where(PET_CITY_NAME, EQUALS, "Madison").and(it.where(PET_VISIT_COUNT, EQUALS, 12)))
+                .executeUpdate()));
+    }
+
+    @Test
+    public void leavesARowThatNoLongerMeetsAConditionNextToASemiJoinOnceItsLockIsReleased() throws Exception {
+        assumeFalse(singleWriter(), "one writer at a time");
+        assertEquals(0, rowsWrittenAfterWaiting(template -> template.entity(Owner.class).update()
+                .set(OWNER_LAST_NAME, "Davidson")
+                .semiJoin(Pet.class).on(Owner.class)
+                .where(OWNER_LAST_NAME, EQUALS, "Davis")
+                .executeUpdate()));
     }
 
     @Test

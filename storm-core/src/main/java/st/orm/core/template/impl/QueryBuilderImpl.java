@@ -26,6 +26,8 @@ import static st.orm.Operator.IN;
 import static st.orm.Operator.LESS_THAN;
 import static st.orm.core.template.TemplateString.combine;
 import static st.orm.core.template.TemplateString.wrap;
+import static st.orm.core.template.Templates.from;
+import static st.orm.core.template.Templates.subquery;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
 
@@ -46,6 +48,7 @@ import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.Window;
 import st.orm.core.spi.PositionFactory;
+import st.orm.core.template.Column;
 import st.orm.core.template.JoinBuilder;
 import st.orm.core.template.Model;
 import st.orm.core.template.PredicateBuilder;
@@ -491,6 +494,10 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
      * given template. A condition is in parentheses only where it may join terms by OR.
      */
     protected final TemplateString appendJoinsAndWhere(TemplateString template) {
+        return appendJoinsAndWhere(template, where);
+    }
+
+    private TemplateString appendJoinsAndWhere(TemplateString template, List<Where> conditions) {
         var filterJoins = join.stream().filter(FilterJoinPlacement::isFilterJoin).toList();
         var joins = filterJoins.isEmpty() ? join : join.stream().filter(it -> !FilterJoinPlacement.isFilterJoin(it)).toList();
         if (!joins.isEmpty()) {
@@ -505,7 +512,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
             clauses.addAll(having);
             clauses.addAll(orderBy);
             // The placement resolves the searches, since a semi-join takes no part where a search leaves out its columns.
-            var whereClause = FilterJoinPlacement.where(queryTemplate, fromType, join, this.where, clauses, subqueriesMayReadTable());
+            var whereClause = FilterJoinPlacement.where(queryTemplate, fromType, join, conditions, clauses, subqueriesMayReadTable());
             if (whereClause == null) {
                 return template;
             }
@@ -514,7 +521,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
             return TemplateString.combine(template, TemplateString.of("\nWHERE "),
                     wrap(new Where(new TemplateExpression(whereClause), null)));
         }
-        var where = resolveSearches(this.where);
+        var where = resolveSearches(conditions);
         if (where.isEmpty() && isSingleTableSubtype()) {
             // A statement on a subtype of a single-table hierarchy selects the subtype's rows by the discriminator,
             // which its WHERE clause carries: without a condition, the clause holds the discriminator alone.
@@ -524,17 +531,64 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
             if (where.size() == 1) {
                 template = TemplateString.combine(template, TemplateString.of("\nWHERE "), wrap(where.getFirst()));
             } else {
-                TemplateString whereClause = where.stream()
-                        .map(w -> w.expression() instanceof TemplateExpression(var ignore, var predicate)
-                                && predicate.grouped(true)
-                                ? TemplateString.combine(TemplateString.of("("), wrap(w), TemplateString.of(")"))
-                                : wrap(w))
-                        .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
-                        .orElseThrow();
-                template = TemplateString.combine(template, TemplateString.of("\nWHERE "), whereClause);
+                template = TemplateString.combine(template, TemplateString.of("\nWHERE "),
+                        and(where.stream().map(QueryBuilderImpl::operand).toList()));
             }
         }
         return template;
+    }
+
+    /**
+     * Returns the condition as an operand of AND, in parentheses where it may join terms by OR.
+     */
+    private static TemplateString operand(Where where) {
+        return where.expression() instanceof TemplateExpression(var ignore, var predicate) && predicate.grouped(true)
+                ? TemplateString.combine(TemplateString.of("("), wrap(where), TemplateString.of(")"))
+                : wrap(where);
+    }
+
+    private static TemplateString and(List<TemplateString> operands) {
+        return operands.stream()
+                .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
+                .orElseThrow();
+    }
+
+    /**
+     * Appends the WHERE clause of an UPDATE or DELETE that names the table it writes alone. The conditions on that
+     * table are tested on the row itself. The joins and the conditions that reach the rows through other tables go in
+     * a subquery that matches the rows by primary key.
+     *
+     * @param template the statement up to its WHERE clause.
+     * @return the statement with its WHERE clause.
+     */
+    protected final TemplateString appendRowMatch(TemplateString template) {
+        var conditions = RowCondition.split(fromType, !join.isEmpty(), where);
+        if (join.isEmpty() && conditions.related().isEmpty()) {
+            return appendJoinsAndWhere(template);
+        }
+        var select = appendJoinsAndWhere(TemplateString.combine(TemplateString.of("SELECT "), getPrimaryKeyTemplate(),
+                TemplateString.raw("\nFROM \0", from(fromType, true))), conditions.related());
+        var operands = new ArrayList<TemplateString>();
+        if (conditions.row().isEmpty() && isSingleTableSubtype()) {
+            // The first condition carries the discriminator of a subtype of a single-table hierarchy.
+            operands.add(wrap(new Where(null, null)));
+        }
+        resolveSearches(conditions.row()).stream().map(QueryBuilderImpl::operand).forEach(operands::add);
+        operands.add(TemplateString.combine(TemplateString.of("("), getPrimaryKeyTemplate(), TemplateString.of(") IN ("),
+                wrap(subquery(select, false)), TemplateString.of(")")));
+        return TemplateString.combine(template, TemplateString.of("\nWHERE "), and(operands));
+    }
+
+    /**
+     * Returns the primary key columns of the statement's table, each qualified with the table's alias.
+     */
+    private TemplateString getPrimaryKeyTemplate() {
+        return modelSupplier.get().declaredColumns().stream()
+                .filter(Column::primaryKey)
+                .map(column -> TemplateString.combine(wrap(fromType), TemplateString.of("."),
+                        TemplateString.of(column.qualifiedName(queryTemplate.dialect()))))
+                .reduce((a, b) -> TemplateString.combine(a, TemplateString.of(", "), b))
+                .orElseThrow(() -> new PersistenceException("No primary key found for table: %s.".formatted(fromType.getSimpleName())));
     }
 
     /**
@@ -543,17 +597,6 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
      */
     protected final boolean isSingleTableSubtype() {
         return RecordReflection.findSingleTableSealedParent(fromType).isPresent();
-    }
-
-    /**
-     * Returns the start of a WHERE clause whose condition is written out, such as a key lookup through a subquery:
-     * for a subtype of a single-table hierarchy a WHERE element holding the discriminator alone, followed by
-     * {@code AND}, and nothing for any other table.
-     */
-    protected final TemplateString discriminatorCondition() {
-        return isSingleTableSubtype()
-                ? TemplateString.combine(wrap(new Where(null, null)), TemplateString.of(" AND "))
-                : TemplateString.of("");
     }
 
     /**
