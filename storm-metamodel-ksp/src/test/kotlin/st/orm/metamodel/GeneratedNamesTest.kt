@@ -229,7 +229,7 @@ class GeneratedNamesTest {
         assertEquals(listOf("days"), inlinePaths("StayMetamodel"))
         assertEquals(listOf("size"), inlinePaths("RoomMetamodel"))
         assertEquals(listOf("size"), inlinePaths("SuiteMetamodel"))
-        assertEquals(listOf("stay"), inlinePaths("ShelterMetamodel"))
+        assertEquals(listOf("size", "stay"), inlinePaths("ShelterMetamodel"))
     }
 
     /** A private class has no metamodel, so an invalid one is left to the validation at startup. */
@@ -307,6 +307,53 @@ class GeneratedNamesTest {
             ),
             errors(result).lines().filter { "value class" in it }.map { it.substringAfter(".kt:").substringAfter(": ") }.sorted(),
         )
+    }
+
+    /** Kotlin has types of its own for these, and a component keeps the type it is declared with. */
+    @Test
+    fun `components of a type of Java that Kotlin has a type for`() = assertCompiles(
+        """
+        import st.orm.*
+        import java.lang.Integer as JavaInteger
+        data class Place(val street: java.lang.String, val number: java.lang.Integer?)
+        data class Pet(
+            @PK val id: Int = 0, val name: java.lang.String, val weight: JavaInteger, val age: java.lang.Long?, val place: Place,
+            @Json val sizes: List<java.lang.Integer>, val extra: java.lang.Object,
+        ) : Entity<Int>
+        val name: AbstractMetamodel<Pet, String, java.lang.String> = Pet_.name
+        val weight: AbstractMetamodel<Pet, Int, java.lang.Integer> = Pet_.weight
+        val street: AbstractMetamodel<Pet, String, java.lang.String> = Pet_.place.street
+        """,
+    )
+
+    /** A `@Json` column holds text, so there is no path into its value. */
+    @Test
+    fun `components that are stored as text`() {
+        assertCompiles(
+            """
+            import st.orm.*
+            data class Place(val street: String)
+            data class Owner(@PK val id: Int = 0, @Json val place: Place) : Entity<Int>
+            data class Pet(
+                @PK val id: Int = 0, @Json val place: Place?, @Json val tags: List<String>, @FK val owner: Owner,
+            ) : Entity<Int>
+            data class Visit(@PK val id: Int = 0, @FK val pet: Ref<Pet>) : Entity<Int>
+            @MetamodelType(String::class) annotation class AsText
+            data class Clinic(@PK val id: Int = 0, @property:AsText val place: Place) : Entity<Int>
+            val clinicPlace: AbstractMetamodel<Clinic, String, Place> = Clinic_.place
+            sealed interface Animal : Entity<Int> { val place: Place }
+            data class Cat(@PK val id: Int = 0, @Json override val place: Place) : Animal
+            val place: AbstractMetamodel<Pet, String, Place?> = Pet_.place
+            val ownerPlace: AbstractMetamodel<Pet, String, Place> = Pet_.owner.place
+            val tags: AbstractMetamodel<Pet, String, List<String>> = Pet_.tags
+            val placeBeyondReference: Navigable<Visit, String> = Visit_.pet.place
+            val tagsBeyondReference: Navigable<Visit, String> = Visit_.pet.tags
+            val ownerPlaceBeyondReference: Navigable<Visit, String> = Visit_.pet.owner.place
+            val animalPlace: AbstractMetamodel<Animal, String, Place> = Animal_.place
+            """,
+        )
+        val generated = compilation.kspSourcesDir.walkTopDown().map { it.name }.toList()
+        assertEquals(listOf<String>(), generated.filter { it.startsWith("Place") })
     }
 
     /** A value class inside a value that is stored as JSON is up to the JSON library. */

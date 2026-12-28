@@ -152,6 +152,7 @@ Generation rules:
 
 11. Embedded components, enums, optimistic locking:
    - **Embedded components are a separate record** (no `@PK`, no `Entity` interface) whose fields become columns of the parent table. Inlining is implicit, so `@Inline` never needs to be written. Where `@Inline` is used, the field must be an inline (embedded) type, not a scalar or entity. A generic one (`Range<Integer>`) has a path as a whole (`Pet_.weight`), not to its fields.
+   - **Never use a private nested type as the type of a component**, such as a private record or enum. The processor refuses it. Make it package-private.
    - **Enums are stored by name (string) by default.** `@DbEnum(ORDINAL)` stores them as integers (import `st.orm.EnumType.ORDINAL`; the `EnumType` constants are `NAME` and `ORDINAL`).
    - **Use `@Version int version` on an entity users edit through a form or a full-object update**, read in one request and written back in another. The version travels to the client with the record and comes back with the edit, so a stale write fails with `OptimisticLockException` instead of overwriting the other edit.
    - **Never add `@Version` to an entity no one edits concurrently**, such as reference data or rows a single process owns.

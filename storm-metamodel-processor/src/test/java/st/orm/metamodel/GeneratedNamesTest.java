@@ -15,6 +15,7 @@
  */
 package st.orm.metamodel;
 
+import static java.util.Locale.ROOT;
 import static java.util.stream.Collectors.joining;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -222,6 +223,69 @@ class GeneratedNamesTest {
                 """);
     }
 
+    /** The instantiator and the builder name the type of each component. */
+    @Test
+    void componentsOfAPrivateType() throws Exception {
+        assertEquals("""
+                Pet.address uses the private type Address, which the generated code cannot access. Make Address package-private.
+                Pet.colors uses the private type Color, which the generated code cannot access. Make Color package-private.
+                Pet.sizes uses the private type Size, which the generated code cannot access. Make Size package-private.
+                Pet.sitter uses the private type Sitter, which the generated code cannot access. Make Sitter package-private.
+                Stay.room uses the private type Clinic, which the generated code cannot access. Make Clinic package-private.
+                Animal.tag uses the private type Tag, which the generated code cannot access. Make Tag package-private.""", compile("""
+                import java.util.List;
+                import st.orm.*;
+                record Pet(@PK Integer id, Address address, @Json List<? extends Color> colors, @Json Size[] sizes,
+                           @FK Ref<Sitter> sitter, String name) implements Entity<Integer> {
+                    private record Address(String street) {}
+                    private enum Color { RED }
+                    private enum Size { SMALL }
+                    private record Sitter(@PK Integer id) implements Entity<Integer> {}
+                }
+                class Hospital {
+                    private static class Clinic { record Room(int number) {} }
+                    record Stay(@PK Integer id, Clinic.Room room) implements Entity<Integer> {}
+                }
+                class Zoo {
+                    private record Tag(String value) {}
+                    sealed interface Animal extends Entity<Integer> permits Cat { Tag tag(); }
+                    private record Cat(@PK Integer id, Tag tag) implements Animal {}
+                }
+                class Paths { Object[] paths = {Pet_.name}; }
+                """));
+    }
+
+    /** A sealed interface addresses a component as its records do. */
+    @Test
+    void getterOfASealedInterfaceThatIsStoredAsText() throws Exception {
+        assertCompiles("""
+                import st.orm.*;
+                record Place(String street) {}
+                @Discriminator sealed interface Animal extends Entity<Integer> permits Cat {
+                    Integer id();
+                    Place place();
+                    int[] weights();
+                }
+                record Cat(@PK Integer id, @Json Place place, @Json int[] weights) implements Animal {}
+                class Paths {
+                    static final AbstractMetamodel<Animal, String, Place> PLACE = Animal_.place;
+                    static final AbstractMetamodel<Animal, String, int[]> WEIGHTS = Animal_.weights;
+                }
+                """);
+    }
+
+    /** The value of a component is compared by its own type, which is not the type of its column. */
+    @Test
+    void arrayThatIsStoredAsText() throws Exception {
+        assertCompiles("""
+                import st.orm.*;
+                sealed interface Animal extends Data permits Cat { int[] weights(); }
+                record Cat(@PK Integer id, @Json int[] weights) implements Animal, Entity<Integer> {}
+                """);
+        assertTrue(generated("CatMetamodel").contains("return java.util.Arrays.equals(ra.weights(), rb.weights());"));
+        assertTrue(generated("AnimalMetamodel").contains("return java.util.Arrays.equals(ra.weights(), rb.weights());"));
+    }
+
     @Test
     void listThatTheCallerFills() throws Exception {
         assertCompiles("""
@@ -337,6 +401,11 @@ class GeneratedNamesTest {
 
     /** Compiles types of the package {@code clinic} with the processor. */
     private void assertCompiles(String types) throws Exception {
+        assertEquals("", compile(types));
+    }
+
+    /** Compiles types of the package {@code clinic} with the processor, and returns the errors. */
+    private String compile(String types) throws Exception {
         Path generatedSources = Files.createDirectories(tempDir.resolve("generated"));
         Path classes = Files.createDirectories(tempDir.resolve("classes"));
         Path source = Files.writeString(tempDir.resolve("Clinic.java"), "package clinic;\n" + types);
@@ -349,8 +418,8 @@ class GeneratedNamesTest {
             task.setProcessors(List.of(new MetamodelProcessor(), new TypeIndexProcessor()));
             task.call();
         }
-        assertEquals("", diagnostics.getDiagnostics().stream()
+        return diagnostics.getDiagnostics().stream()
                 .filter(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR)
-                .map(Object::toString).collect(joining("\n")));
+                .map(diagnostic -> diagnostic.getMessage(ROOT)).collect(joining("\n"));
     }
 }

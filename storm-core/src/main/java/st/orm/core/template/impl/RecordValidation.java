@@ -616,6 +616,20 @@ final class RecordValidation {
     }
 
     /**
+     * Validates a record a query returns that is not {@code Data}. Its components take the columns of the result by
+     * position, so nothing in it refers to a table, but it is constructed as any other record.
+     *
+     * @param recordType the record type of the result.
+     * @throws SqlTemplateException if the record cannot be constructed from a row.
+     */
+    static void validateResultType(RecordType recordType) throws SqlTemplateException {
+        var message = validateValueClasses(recordType);
+        if (message.isPresent()) {
+            throw new SqlTemplateException(message.get());
+        }
+    }
+
+    /**
      * Validates that no component is declared with a value class, neither of the record nor of the records it embeds. The
      * constructor and the accessors of the record have the type the value class wraps, under other names. What a converted
      * value holds is up to its converter, and the record a foreign key refers to is validated by itself.

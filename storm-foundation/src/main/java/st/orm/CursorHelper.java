@@ -33,11 +33,8 @@ final class CursorHelper {
             TO_CURSOR_METHOD = factoryClass.getMethod("toCursor", int.class, Position.class);
             FROM_CURSOR_METHOD = factoryClass.getMethod("fromCursor", int.class, String.class, Class[].class);
         } catch (ReflectiveOperationException e) {
-            var ex = new ExceptionInInitializerError(
-                    "Failed to initialize cursor serialization. "
-                            + "Please ensure that storm-core is present in the classpath.");
-            ex.initCause(e);
-            throw ex;
+            throw new LinkageError("Failed to initialize cursor serialization. "
+                    + "Please ensure that storm-core is present in the classpath.", e);
         }
     }
 

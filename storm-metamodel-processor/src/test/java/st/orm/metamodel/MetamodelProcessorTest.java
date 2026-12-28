@@ -480,6 +480,29 @@ class MetamodelProcessorTest {
                 "the suppressed record must not warn:\n" + compilation.warnings());
     }
 
+    /** A key of more than one column can hold a null where a record inside it does. */
+    @Test
+    void reportsUniqueKeyWithANullableColumnInANestedRecord() throws Exception {
+        Compilation compilation = compile("Owner.java", """
+                import org.jspecify.annotations.Nullable;
+                import st.orm.Entity;
+                import st.orm.PK;
+                import st.orm.UK;
+
+                public record Owner(@PK Integer id, @UK Contact contact, @UK Contact.Phone phone)
+                        implements Entity<Integer> {}
+
+                record Contact(String name, Phone phone, Address address) {
+                    record Phone(String number) {}
+                    record Address(String street, @Nullable String unit) {}
+                }
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        assertEquals(1, compilation.warnings().stream().filter(warning -> warning.contains("Unique key field")).count(),
+                "only the contact has a column that can be null:\n" + compilation.warnings());
+        assertTrue(compilation.warnings().stream().anyMatch(warning -> warning.contains("Unique key field 'contact'")));
+    }
+
     @Test
     void registersProcessorsForGradleIncrementalProcessing() throws IOException {
         var descriptor = MetamodelProcessor.class.getResource("/META-INF/gradle/incremental.annotation.processors");
