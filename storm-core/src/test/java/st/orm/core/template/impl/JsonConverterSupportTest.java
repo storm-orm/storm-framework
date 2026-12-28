@@ -23,10 +23,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Type;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import st.orm.Data;
@@ -63,6 +70,38 @@ class JsonConverterSupportTest {
 
     // Private, so validation at startup leaves it to this test.
     private record Generic<T>(@Json T value) implements Data {}
+
+    // Private, so validation at startup leaves it to this test.
+    private record Containers(@Json List<String> list,
+                              @Json Set<String> set,
+                              @Json Map<String, String> map,
+                              @Json Collection<String> collection,
+                              @Json ArrayList<String> arrayList,
+                              @Json HashMap<String, String> hashMap) implements Data {}
+
+    /** A converter that reads the value the test hands it, as a library reads a collection from JSON. */
+    static final class ReadingConverter extends JsonConverterSupport {
+        private final @Nullable Object value;
+
+        ReadingConverter(String fieldName, @Nullable Object value) {
+            super(field(Containers.class, fieldName));
+            this.value = value;
+        }
+
+        @Override
+        protected String write(Object value) {
+            return value.toString();
+        }
+
+        @Override
+        protected @Nullable Object read(String json) {
+            return value;
+        }
+
+        @Nullable Object readValue() throws SqlTemplateException {
+            return fromDatabase(new Object[] {"json"}, DETACHED);
+        }
+    }
 
     /** A converter whose library is a pair of functions, so the test controls what writing and reading do. */
     static class StubConverter extends JsonConverterSupport {
@@ -193,6 +232,72 @@ class JsonConverterSupportTest {
         assertSame(DETACHED, converter.seenWhileReading);
         assertNull(JsonConverterSupport.currentRefFactory(), "the factory is bound to the conversion only");
         assertNull(converter.fromDatabase(new Object[] {null}, DETACHED));
+    }
+
+    @Test
+    void aListIsReadUnmodifiableWithItsOrderAndNullElements() throws SqlTemplateException {
+        var decoded = new ArrayList<>(Arrays.asList("b", null, "a"));
+        var list = assertInstanceOf(List.class, new ReadingConverter("list", decoded).readValue());
+        assertEquals(Arrays.asList("b", null, "a"), list);
+        assertEquals(decoded.hashCode(), list.hashCode());
+        assertThrows(UnsupportedOperationException.class, () -> list.add("c"));
+        assertThrows(UnsupportedOperationException.class, () -> list.set(0, "c"));
+        assertThrows(UnsupportedOperationException.class, list::clear);
+    }
+
+    @Test
+    void aSetIsReadUnmodifiableWithItsOrderAndNullElements() throws SqlTemplateException {
+        var decoded = new LinkedHashSet<>(Arrays.asList("b", null, "a"));
+        var set = assertInstanceOf(Set.class, new ReadingConverter("set", decoded).readValue());
+        assertEquals(decoded, set);
+        assertEquals(Arrays.asList("b", null, "a"), new ArrayList<>(set));
+        assertThrows(UnsupportedOperationException.class, () -> set.add("c"));
+        assertThrows(UnsupportedOperationException.class, () -> set.remove("a"));
+    }
+
+    @Test
+    void aMapIsReadUnmodifiableWithItsOrderAndNullValues() throws SqlTemplateException {
+        var decoded = new LinkedHashMap<String, String>();
+        decoded.put("b", null);
+        decoded.put("a", "1");
+        var map = assertInstanceOf(Map.class, new ReadingConverter("map", decoded).readValue());
+        assertEquals(decoded, map);
+        assertEquals(List.of("b", "a"), new ArrayList<>(map.keySet()));
+        assertThrows(UnsupportedOperationException.class, () -> map.put("c", "2"));
+        assertThrows(UnsupportedOperationException.class, () -> map.remove("a"));
+        assertThrows(UnsupportedOperationException.class, () -> map.values().clear());
+    }
+
+    @Test
+    void aCollectionIsReadAsTheUnmodifiableViewOfWhatItIs() throws SqlTemplateException {
+        // A list and a set stay equal to a list and a set with the same elements.
+        var list = assertInstanceOf(List.class,
+                new ReadingConverter("collection", new ArrayList<>(List.of("a", "b"))).readValue());
+        assertEquals(List.of("a", "b"), list);
+        assertThrows(UnsupportedOperationException.class, () -> list.add("c"));
+        var set = assertInstanceOf(Set.class,
+                new ReadingConverter("collection", new LinkedHashSet<>(List.of("a", "b"))).readValue());
+        assertEquals(Set.of("a", "b"), set);
+        assertThrows(UnsupportedOperationException.class, () -> set.add("c"));
+        // A collection of another kind has no equality by its elements.
+        var other = assertInstanceOf(Collection.class,
+                new ReadingConverter("collection", new ArrayDeque<>(List.of("a", "b"))).readValue());
+        assertEquals(List.of("a", "b"), new ArrayList<>(other));
+        assertThrows(UnsupportedOperationException.class, () -> other.add("c"));
+    }
+
+    @Test
+    void theNullLiteralIsReadAsNullForACollection() throws SqlTemplateException {
+        assertNull(new ReadingConverter("list", null).readValue());
+        assertNull(new ReadingConverter("list", null).fromDatabase(new Object[] {null}, DETACHED));
+    }
+
+    @Test
+    void aFieldDeclaredAsAClassKeepsTheInstanceTheLibraryRead() throws SqlTemplateException {
+        var arrayList = new ArrayList<>(List.of("a"));
+        assertSame(arrayList, new ReadingConverter("arrayList", arrayList).readValue());
+        var hashMap = new HashMap<>(Map.of("a", "1"));
+        assertSame(hashMap, new ReadingConverter("hashMap", hashMap).readValue());
     }
 
     @Test

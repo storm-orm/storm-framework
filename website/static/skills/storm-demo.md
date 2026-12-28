@@ -151,7 +151,7 @@ Run the tests. Show the captured SQL and explain what it proves: does the query 
 
 ## Step 8: Projections
 
-**Read with the existing entities first.** They are checked against the design budget, so their reads are already bounded, and one type per table keeps the code small. Create a projection only for a page where performance counts (such as a list of many rows showing a few columns of a wide entity), or where the page needs a shape the entity cannot give. Tell the user why that page earns a second type. Use the Storm skills for correct patterns.
+**Read with the existing entities first.** They are checked against the design budget, so their reads are already bounded, and one type per table keeps the code small. Create a projection only for a page where performance counts (such as a list of many rows showing a few columns of a wide entity), or where the page needs a shape the entity cannot give, such as a title with the list of its cast. The projection names its entity with `@ProjectionOf` and repeats none of its mapping. Name the one with the lists after the entity, `TitleView`, and use it on every page that shows them. Tell the user why that page earns a second type. Use the Storm skills for correct patterns.
 
 Verify the projection with SqlCapture: show the SELECT the entity read issues next to the one the projection issues, so the saving is visible rather than assumed.
 

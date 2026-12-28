@@ -18,9 +18,11 @@ import org.springframework.test.context.ContextConfiguration
 import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.context.junit.jupiter.SpringExtension
 import st.orm.*
+import st.orm.core.template.SqlInterceptor.observe
 import st.orm.repository.*
 import st.orm.template.Templates.sql
 import st.orm.template.model.*
+import java.util.function.Supplier
 import javax.sql.DataSource
 
 @ExtendWith(SpringExtension::class)
@@ -524,6 +526,22 @@ internal open class ORMTemplateTest(
     @Test
     fun `selectFrom with reified table and result types should match the class form`() {
         orm.selectFrom<Pet, Pet>().resultList shouldBe orm.selectFrom(Pet::class, Pet::class).resultList
+    }
+
+    @Test
+    fun `selectFrom should select a joined type as a repository does`() {
+        val owners = orm.selectFrom<Pet, Owner>().resultList
+        owners.shouldNotBeEmpty()
+        owners shouldBe orm.entity(Pet::class).select(Owner::class).resultList
+    }
+
+    @Test
+    fun `selectFrom should count a joined type as a repository does`() {
+        val statements = mutableListOf<String>()
+        val count = observe({ statements += it.statement() }, Supplier { orm.selectFrom<Pet, Owner>().resultCount })
+        val expected = mutableListOf<String>()
+        observe({ expected += it.statement() }, Supplier { orm.entity(Pet::class).select(Owner::class).resultCount }) shouldBe count
+        statements shouldBe expected
     }
 
     @Test

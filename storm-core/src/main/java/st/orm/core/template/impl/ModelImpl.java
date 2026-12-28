@@ -30,6 +30,7 @@ import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.isJoinedEntity;
 import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
+import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.RecordReflection.isSealedEntity;
 
 import java.sql.Date;
@@ -51,6 +52,7 @@ import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.DbEnum;
+import st.orm.Entity;
 import st.orm.FK;
 import st.orm.GenerationStrategy;
 import st.orm.Metamodel;
@@ -60,6 +62,7 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.core.spi.ORMConverter;
 import st.orm.core.spi.ORMReflection;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
@@ -179,9 +182,10 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
      * @param position the number of columns of the model that precede the discriminator in the select list: those up
      *                 to and including the relation's last column.
      * @param subtype the subtype the relation declares.
-     * @param metamodel the metamodel of the relation's field, rooted where the model's columns are.
+     * @param root the type the model's columns are rooted at.
+     * @param path the path of the relation's field from the root.
      */
-    record SubtypeRelation(int position, Class<? extends Data> subtype, Metamodel<Data, ?> metamodel) {}
+    record SubtypeRelation(int position, Class<? extends Data> subtype, Class<? extends Data> root, String path) {}
 
     /**
      * The expanded relations to a subtype of a single-table entity, in the order their discriminators are selected.
@@ -231,17 +235,17 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         this.queryColumns = initDeclaredColumns(queryColumns);
         this.subtypeRelations = copyOf(subtypeRelations);
         this.discriminatorColumnIndex = initDiscriminatorColumnIndex(typeOverride);
-        this.columnMap = initColumnMap(this.columns, queryColumns, typeOverride, this.discriminatorColumnIndex);
+        this.keyPaths = initKeyPaths(this.fields, this.columns);
+        this.columnMap = initColumnMap(this.columns, this.keyPaths, queryColumns, typeOverride, this.discriminatorColumnIndex);
         this.polymorphicFkDiscriminatorColumns = initPolymorphicFkDiscriminatorColumns(this.fields, this.columns);
         this.columnMetamodels = initColumnMetamodels(this.columns);
         this.converters = initConverters(this.fields, this.columns);
         this.converterParents = initConverterParents(this.converters, this.columns);
         this.access = new SubtypeAccess(this.columnMetamodels, this.converters, this.converterParents);
         this.subtypeAccess = initSubtypeAccess(typeOverride, this.discriminatorColumnIndex, this.columns, this.converters);
-        this.keyPaths = initKeyPaths(this.fields, this.columns);
         this.primaryKeyField = initPrimaryKeyField(this.recordType);
         this.declaredColumns = initDeclaredColumns(this.columns);
-        this.primaryKeyMetamodel = initPrimaryKeyMetamodel(this.declaredColumns);
+        this.primaryKeyMetamodel = initPrimaryKeyMetamodel(this.primaryKeyField, this.declaredColumns);
         this.mappedMetamodels = initMappedMetamodels(this.fields, this.columns);
     }
 
@@ -260,6 +264,7 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
      */
     @SuppressWarnings("unchecked")
     private static Map<Metamodel<?, ?>, List<Column>> initColumnMap(List<Column> columns,
+                                                                   RecordField[][] keyPaths,
                                                                    List<Column> queryColumns,
                                                                    @Nullable Class<?> typeOverride,
                                                                    int discriminatorColumnIndex) {
@@ -274,6 +279,9 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             map.computeIfAbsent(column.metamodel().canonical(), ignore -> new ArrayList<>()).add(column);
             if (column.secondaryMetamodel() != null) {
                 map.computeIfAbsent(column.secondaryMetamodel().canonical(), ignore -> new ArrayList<>()).add(column);
+            }
+            for (var path : pathsBeyondKey(column, keyPaths[column.index() - 1])) {
+                map.computeIfAbsent(Metamodel.of(column.metamodel().root(), path).canonical(), ignore -> new ArrayList<>()).add(column);
             }
             if (!sealedRoots.isEmpty() && column.metamodel().path().isEmpty()) {
                 String fieldPath = column.metamodel().fieldPath();
@@ -469,6 +477,11 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     /**
      * Extracts the value bound to a foreign key column by walking the column's key chain path. {@link Ref}
      * values substitute their identifier for the next step of the path.
+     *
+     * <p>That identifier may be further along the path than the step it stands for: a reference to a row whose key is
+     * itself a foreign key holds the record of that key, or the key at the end of the chain when it was read from a
+     * column. The steps that lead there through a row are then passed over. A step into a compound key is not, so a
+     * value that is no such key is refused.</p>
      */
     @Nullable
     private Object extractKeyValue(@Nullable Object value,
@@ -480,10 +493,33 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         if (!(value instanceof Ref) && !(value instanceof Data)) {
             throw new SqlTemplateException("Invalid foreign key type for column '%s'. Expected a Ref or Data type, but got an unrecognized value type. Ensure the foreign key field is correctly typed.".formatted(column.name()));
         }
-        for (int i = 0; i < path.length && value != null; i++) {
-            value = value instanceof Ref<?> ref
-                    ? ref.id()                          // The identifier is the result of the next accessor.
-                    : REFLECTION.invoke(path[i], value);
+        return followKeyPath(value, path, 0);
+    }
+
+    /**
+     * Extracts the value of a column from the record of a compound key. The steps of the key chain that lead to that
+     * record are behind it, so the path continues at the component of the record.
+     */
+    private @Nullable Object extractComponentValue(Object key, Column column) {
+        var path = keyPaths[column.index() - 1];
+        if (path != null) {
+            for (int i = 0; i < path.length; i++) {
+                if (path[i].declaringType() == key.getClass()) {
+                    return followKeyPath(key, path, i);
+                }
+            }
+        }
+        return REFLECTION.getRecordValue(key, column.keyIndex() - 1);
+    }
+
+    private static @Nullable Object followKeyPath(@Nullable Object value, RecordField[] path, int from) {
+        for (int i = from; i < path.length && value != null; i++) {
+            var step = path[i];
+            if (value instanceof Ref<?> ref) {
+                value = ref.id();                       // The identifier is the result of the next accessor.
+            } else if (value instanceof Data || !Data.class.isAssignableFrom(step.declaringType())) {
+                value = REFLECTION.invoke(step, value);
+            }
         }
         return value;
     }
@@ -530,16 +566,14 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     }
 
     @SuppressWarnings("unchecked")
-    private static <E extends Data, ID> Metamodel<E, ID> initPrimaryKeyMetamodel(List<Column> declaredColumns) {
-        var metamodels = declaredColumns.stream()
+    private static <E extends Data, ID> Metamodel<E, ID> initPrimaryKeyMetamodel(@Nullable RecordField primaryKeyField,
+                                                                                 List<Column> declaredColumns) {
+        // The columns of a compound key can each have a metamodel of their own, below the one of the key.
+        return declaredColumns.stream()
                 .filter(Column::primaryKey)
-                .map(Column::metamodel)
-                .collect(toSet());
-        assert metamodels.size() <= 1 : "More than one primary key metamodel found.";
-        if (metamodels.isEmpty()) {
-            return null;
-        }
-        return (Metamodel<E, ID>) metamodels.iterator().next();
+                .findFirst()
+                .map(column -> (Metamodel<E, ID>) Metamodel.of(column.metamodel().root(), requireNonNull(primaryKeyField).name()))
+                .orElse(null);
     }
 
     private static List<Column> initDeclaredColumns(List<Column> columns) {
@@ -609,6 +643,11 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     }
 
     @Override
+    public Class<? extends Data> source() {
+        return ProjectionSource.find(type()).orElse(type());
+    }
+
+    @Override
     public boolean isJoinedInheritance() {
         return typeOverride != null && typeOverride.isSealed() && isJoinedEntity(typeOverride);
     }
@@ -622,6 +661,27 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     @Override
     public boolean isDefaultPrimaryKey(@Nullable ID pk) {
         return REFLECTION.isDefaultValue(pk);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public @Nullable ID id(E record) {
+        requireNonNull(record, "record");
+        if (record instanceof Entity<?> entity) {
+            return (ID) entity.id();
+        }
+        return primaryKeyField == null ? null : (ID) referencedKey(REFLECTION.invoke(primaryKeyField, record));
+    }
+
+    /**
+     * Returns the key of the row that a primary key refers to when it is a foreign key, and the key itself otherwise.
+     */
+    private static @Nullable Object referencedKey(@Nullable Object key) {
+        return switch (key) {
+            case Ref<?> ref -> referencedKey(ref.id());
+            case Data data -> referencedKey(REFLECTION.getId(data));
+            case null, default -> key;
+        };
     }
 
     @Override
@@ -646,12 +706,11 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             // Get fully qualified matches. A foreign key column is registered under the key it carries as well, so
             // a path naming that key ("movie.id") matches the column through its secondary metamodel, and each of
             // two foreign keys to one table resolves to its own column.
-            String fieldPath = metamodel.fieldPath();
-            var matches = columns.stream()
-                    .filter(column -> column.metamodel().fieldPath().equals(fieldPath)
-                            || (column.secondaryMetamodel() != null
-                                && column.secondaryMetamodel().fieldPath().equals(fieldPath)))
-                    .toList();
+            var matches = isRootedAt(type(), metamodel.root()) ? getColumns(columns, metamodel.fieldPath()) : List.<Column>of();
+            if (matches.isEmpty()) {
+                // The path leads to this table from another one. Its canonical form ends at the column of this table.
+                matches = getColumns(columns, MetamodelFactory.canonical(metamodel).field());
+            }
             if (!matches.isEmpty()) {
                 return matches;
             }
@@ -660,6 +719,33 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             }
         }
         return columns;
+    }
+
+    private List<Column> getColumns(List<Column> columns, String fieldPath) {
+        return columns.stream()
+                .filter(column -> column.metamodel().fieldPath().equals(fieldPath)
+                        || (column.secondaryMetamodel() != null
+                            && column.secondaryMetamodel().fieldPath().equals(fieldPath))
+                        || (column.foreignKey()
+                            && pathsBeyondKey(column, keyPaths[column.index() - 1]).contains(fieldPath)))
+                .toList();
+    }
+
+    /**
+     * Returns the paths that name a foreign key column beyond the key of the row it refers to: a field of a compound
+     * key, as in {@code slot.id.room}, or the key of the row that the key refers to itself, as in
+     * {@code profile.owner.id}. The column holds the value, so no other table is read for it.
+     */
+    private static List<String> pathsBeyondKey(Column column, RecordField @Nullable [] keyPath) {
+        if (keyPath == null || keyPath.length < 2) {
+            return List.of();
+        }
+        var paths = new ArrayList<String>(keyPath.length - 1);
+        var path = new StringBuilder(column.metamodel().fieldPath()).append('.').append(keyPath[0].name());
+        for (int i = 1; i < keyPath.length; i++) {
+            paths.add(path.append('.').append(keyPath[i].name()).toString());
+        }
+        return paths;
     }
 
     /**
@@ -683,14 +769,23 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
      * Resolves all declared columns that belong to the given inline record metamodel.
      *
      * <p>Inline records are not stored directly in the column map because they expand into their constituent
-     * fields. This method collects all declared columns whose metamodel field path starts with the inline
-     * record's field path prefix.</p>
+     * fields. This method collects the columns of the inline record's table whose field starts with the field of the
+     * inline record. The table is one that a foreign key of this model leads to, or the table of this model.</p>
      */
     private List<Column> getInlineColumns(Metamodel<?, ?> metamodel) throws SqlTemplateException {
-        String prefix = metamodel.fieldPath() + ".";
-        var inlineColumns = declaredColumns.stream()
-                .filter(column -> column.metamodel().fieldPath().startsWith(prefix))
-                .toList();
+        String prefix = metamodel.field() + ".";
+        var inlineColumns = isRootedAt(type(), metamodel.root())
+                ? columns.stream()
+                        .filter(column -> column.metamodel().path().equals(metamodel.path())
+                                && column.metamodel().field().startsWith(prefix))
+                        .toList()
+                : List.<Column>of();
+        if (inlineColumns.isEmpty()) {
+            // The path leads to this table from another one.
+            inlineColumns = declaredColumns.stream()
+                    .filter(column -> column.metamodel().field().startsWith(prefix))
+                    .toList();
+        }
         if (inlineColumns.isEmpty()) {
             throw new SqlTemplateException("Column not found for inline metamodel: %s.".formatted(metamodel));
         }
@@ -818,7 +913,7 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         // compatibility in the case of data classes. In this case we need to add the primary key type to the metamodel.
         if (isRecord(value.getClass())) {
             for (var column : columns) {
-                consumer.accept(column, map(column, REFLECTION.getRecordValue(value, column.keyIndex() - 1)));
+                consumer.accept(column, map(column, extractComponentValue(value, column)));
             }
         } else {
             if (columns.size() != 1) {
@@ -847,11 +942,10 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         for (int i = 0; i < inlineFields.size(); i++) {
             fieldIndexMap.put(inlineFields.get(i).name(), i);
         }
-        String prefix = metamodel.fieldPath();
+        String prefix = metamodel.field();
         for (var column : columns) {
-            String columnFieldPath = column.metamodel().fieldPath();
             // Strip the inline prefix to get the relative field path within the inline record.
-            String relativeField = columnFieldPath.substring(prefix.length() + 1);
+            String relativeField = column.metamodel().field().substring(prefix.length() + 1);
             // The first segment of the relative field path is the component name.
             int dotIndex = relativeField.indexOf('.');
             String componentName = dotIndex >= 0 ? relativeField.substring(0, dotIndex) : relativeField;

@@ -33,6 +33,7 @@ import static st.orm.core.template.Templates.where;
 import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
 import static st.orm.core.template.impl.RecordReflection.findJoinedSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
+import static st.orm.core.template.impl.RecordReflection.findProjectionQuery;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
@@ -52,8 +53,10 @@ import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
+import static st.orm.core.template.impl.SqlParser.isRequiredCondition;
 import static st.orm.core.template.impl.SqlParser.removeComments;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
+import static st.orm.core.template.impl.SubtypeDiscriminator.isSingleTableSubtype;
 import static st.orm.spi.SqlOperation.DELETE;
 import static st.orm.spi.SqlOperation.INSERT;
 import static st.orm.spi.SqlOperation.SELECT;
@@ -65,21 +68,24 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.jspecify.annotations.Nullable;
 import st.orm.BindVars;
 import st.orm.Data;
+import st.orm.DbTable;
 import st.orm.DefaultJoinType;
 import st.orm.Element;
+import st.orm.Entity;
 import st.orm.FK;
 import st.orm.JoinType;
 import st.orm.Metamodel;
 import st.orm.Navigable;
 import st.orm.PK;
-import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.SelectMode;
 import st.orm.SqlFunction;
@@ -95,18 +101,22 @@ import st.orm.core.template.impl.Elements.Column;
 import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Delete;
+import st.orm.core.template.impl.Elements.DerivedSelect;
 import st.orm.core.template.impl.Elements.Expression;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Insert;
+import st.orm.core.template.impl.Elements.JoinedTables;
 import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.PathExpression;
 import st.orm.core.template.impl.Elements.PositionExpression;
 import st.orm.core.template.impl.Elements.RankingExpression;
 import st.orm.core.template.impl.Elements.SearchExpression;
 import st.orm.core.template.impl.Elements.Select;
+import st.orm.core.template.impl.Elements.SelectedRows;
 import st.orm.core.template.impl.Elements.Source;
 import st.orm.core.template.impl.Elements.Subquery;
+import st.orm.core.template.impl.Elements.SubtypeRows;
 import st.orm.core.template.impl.Elements.Table;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
@@ -289,18 +299,21 @@ class TemplatePreparation {
         assert !correlate || parentProcessor != null;
         var tableUse = new TableUse();
         var tableMapper = new TableMapper();
+        var queryTables = QueryTables.of(bindingContext.elements());
         var aliasMapper = new AliasMapper(
                 tableUse,
+                queryTables,
                 template.tableAliasResolver(),
                 template.tableNameResolver(),
                 template.schemaResolver(),
                 correlate ? parentProcessor.aliasMapper() : null
         );
-        var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), aliasMapper, tableMapper);
+        var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
+        requireSubtypeRows(bindingContext.fragments(), postProcessedElements);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
                 .toList();
-        var queryModel = queryModelFactory.getQueryModel(flattened, tableMapper, aliasMapper).orElse(null);
+        var queryModel = queryModelFactory.getQueryModel(flattened, queryTables, tableMapper, aliasMapper).orElse(null);
         TemplateProcessor processor;
         if (parentProcessor == null) {
             processor = new TemplateProcessor(template, this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel, facts);
@@ -501,7 +514,8 @@ class TemplatePreparation {
         return switch (operation) {
             case SELECT -> {
                 if (endsWithKeyword(previous, "FROM")) {
-                    boolean autoJoin = first instanceof Select select && isTypePresent(recordType, select.table());
+                    boolean autoJoin = first instanceof Select select
+                            && isTypePresent(recordType, QueryTables.of(recordType).heldType(select.table()));
                     yield from(recordType, autoJoin);
                 }
                 if (endsWithKeyword(previous, "JOIN")) {
@@ -559,79 +573,10 @@ class TemplatePreparation {
         Element first = null;
         for (int i = 0; i < values.size(); i++) {
             var v = values.get(i);
-            var p = fragments.get(i);
-            var n = fragments.get(i + 1);
-            Element element = switch (v) {
-                case Select ignore when sqlOperation != SELECT ->
-                        throw new SqlTemplateException("Select element is only allowed for select statements.");
-                case Insert ignore when sqlOperation != INSERT ->
-                        throw new SqlTemplateException("Insert element is only allowed for insert statements.");
-                case Update ignore when sqlOperation != UPDATE ->
-                        throw new SqlTemplateException("Update element is only allowed for update statements.");
-                case UpdateTarget ignore when sqlOperation != UPDATE ->
-                        throw new SqlTemplateException("Update target element is only allowed for update statements.");
-                case Delete ignore when sqlOperation != DELETE ->
-                        throw new SqlTemplateException("Delete element is only allowed for delete statements.");
-                case Select it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Insert it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Update it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Delete it when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'".formatted(it.table().getSimpleName()));
-                case Table t when !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'.".formatted(t.table().getSimpleName()));
-                case Class<?> c when isRecord(c) && !template.supportRecords() ->
-                        throw new SqlTemplateException("Records are not supported in this configuration: '%s'.".formatted(c.getSimpleName()));
-                case Select it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Select element is allowed.");
-                    }
-                    yield it;
-                }
-                case Insert it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Insert element is allowed.");
-                    }
-                    yield it;
-                }
-                case Update it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Update element is allowed.");
-                    }
-                    yield it;
-                }
-                case UpdateTarget it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Update target element is allowed.");
-                    }
-                    yield it;
-                }
-                case Delete it -> {
-                    if (first != null) {
-                        throw new SqlTemplateException("Only a single Delete element is allowed.");
-                    }
-                    yield it;
-                }
-                case Expression e -> new Cacheable(e);
-                case BindVars b -> resolveBindVarsElement(sqlOperation, p, b);
-                case Subqueryable t -> new Subquery(t.getSubquery(), true);
-                case Navigable<?, ?> m when m.isColumn() -> new Column(toColumnMetamodel(m), CASCADE);
-                case Navigable<?, ?> ignore -> throw new SqlTemplateException(
-                        "Path does not reference a column. Use a column-level path (e.g., User_.name) rather than a table-level path.");
-                case Object[] a -> resolveArrayElement(sqlOperation, p, a);
-                case Iterable<?> l -> resolveIterableElement(sqlOperation, p, l);
-                case Element e -> e;
-                case Class<?> c -> resolveTypeElement(sqlOperation, first, p, n, REFLECTION.getDataType(c));
-                case Object k when REFLECTION.isSupportedType(k) ->
-                        resolveTypeElement(sqlOperation, first, p, n, REFLECTION.getDataType(k));
-                case TemplateString ignore -> throw new SqlTemplateException("TemplateString not allowed as string template value.");
-                case Stream<?> ignore -> throw new SqlTemplateException("Stream not supported as string template value.");
-                case Query ignore -> throw new SqlTemplateException("Query not supported as string template value. Use QueryBuilder instead.");
-                case Object o -> resolveObjectElement(sqlOperation, p, o);
-                case null -> param(v);
-            };
+            // Most values of a built query are elements already.
+            Element element = v instanceof Element it
+                    ? requireAllowed(it, sqlOperation, first)
+                    : resolveValue(v, sqlOperation, first, fragments.get(i), fragments.get(i + 1));
             if (first == null && (element instanceof Select || element instanceof Insert || element instanceof Update
                     || element instanceof UpdateTarget || element instanceof Delete)) {
                 first = element;
@@ -642,6 +587,107 @@ class TemplatePreparation {
     }
 
     /**
+     * Returns the element when the statement allows it: the element that opens a statement belongs to one kind of
+     * statement and occurs once in it, except that a statement can select more than one record, and an element that
+     * names a record needs record support.
+     *
+     * @param element   the element.
+     * @param operation the SQL operation.
+     * @param first     the element that opens the statement, if already seen.
+     * @return the element.
+     * @throws SqlTemplateException if the statement does not allow the element.
+     */
+    private Element requireAllowed(Element element, SqlOperation operation, @Nullable Element first)
+            throws SqlTemplateException {
+        if (element instanceof Select it) {
+            requireOpening("Select", SELECT, operation);
+            requireRecordSupport(it.table());
+        } else if (element instanceof Insert it) {
+            requireOpening("Insert", INSERT, operation);
+            requireRecordSupport(it.table());
+            requireSingle("Insert", first);
+        } else if (element instanceof Update it) {
+            requireOpening("Update", UPDATE, operation);
+            requireRecordSupport(it.table());
+            requireSingle("Update", first);
+        } else if (element instanceof UpdateTarget) {
+            requireOpening("Update target", UPDATE, operation);
+            requireSingle("Update target", first);
+        } else if (element instanceof Delete it) {
+            requireOpening("Delete", DELETE, operation);
+            requireRecordSupport(it.table());
+            requireSingle("Delete", first);
+        } else if (element instanceof Table it) {
+            requireRecordSupport(it.table());
+        }
+        return element;
+    }
+
+    private static void requireOpening(String name, SqlOperation expected, SqlOperation operation)
+            throws SqlTemplateException {
+        if (operation != expected) {
+            throw new SqlTemplateException("%s element is only allowed for %s statements."
+                    .formatted(name, expected.name().toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    private static void requireSingle(String name, @Nullable Element first) throws SqlTemplateException {
+        if (first != null) {
+            throw new SqlTemplateException("Only a single %s element is allowed.".formatted(name));
+        }
+    }
+
+    private void requireRecordSupport(Class<?> type) throws SqlTemplateException {
+        if (!template.supportRecords()) {
+            throw new SqlTemplateException("Records are not supported in this configuration: '%s'."
+                    .formatted(type.getSimpleName()));
+        }
+    }
+
+    /**
+     * Resolves a raw template value into the element that stands for it.
+     *
+     * @param value            the raw template value.
+     * @param sqlOperation     the operation inferred from the template.
+     * @param first            the element that opens the statement, if already seen.
+     * @param previousFragment the fragment before the value.
+     * @param nextFragment     the fragment after the value.
+     * @return the resolved element.
+     * @throws SqlTemplateException if the value cannot be resolved.
+     */
+    private Element resolveValue(
+            @Nullable Object value,
+            SqlOperation sqlOperation,
+            @Nullable Element first,
+            String previousFragment,
+            String nextFragment
+    ) throws SqlTemplateException {
+        return switch (value) {
+            case Expression e -> new Cacheable(e);
+            case Navigable<?, ?> m when m.isColumn() -> new Column(toColumnMetamodel(m), CASCADE);
+            case Navigable<?, ?> ignore -> throw new SqlTemplateException(
+                    "Path does not reference a column. Use a column-level path (e.g., User_.name) rather than a table-level path.");
+            case Class<?> c -> {
+                if (isRecord(c)) {
+                    requireRecordSupport(c);
+                }
+                yield resolveTypeElement(sqlOperation, first, previousFragment, nextFragment, REFLECTION.getDataType(c));
+            }
+            case BindVars b -> resolveBindVarsElement(sqlOperation, previousFragment, b);
+            case Subqueryable t -> new Subquery(t.getSubquery(), true);
+            case Object[] a -> resolveArrayElement(sqlOperation, previousFragment, a);
+            case Iterable<?> l -> resolveIterableElement(sqlOperation, previousFragment, l);
+            case Object k when REFLECTION.isSupportedType(k) ->
+                    resolveTypeElement(sqlOperation, first, previousFragment, nextFragment, REFLECTION.getDataType(k));
+            case TemplateString ignore -> throw new SqlTemplateException("TemplateString not allowed as string template value.");
+            case Stream<?> ignore -> throw new SqlTemplateException("Stream not supported as string template value.");
+            case Query ignore -> throw new SqlTemplateException("Query not supported as string template value. Use QueryBuilder instead.");
+            case Object o -> resolveObjectElement(sqlOperation, previousFragment, o);
+            case null -> param(value);
+        };
+    }
+
+    /**
      * Post-processes elements to derive aliases, joins, and mapping availability.
      *
      * <p>This step mutates the element list. In particular, it may replace the FROM element by a {@link Wrapped} node
@@ -649,6 +695,7 @@ class TemplatePreparation {
      *
      * @param sqlOperation the statement operation.
      * @param elements     the resolved elements to post-process.
+     * @param queryTables  the tables the statement holds.
      * @param aliasMapper  alias mapper used for alias derivation and lookups.
      * @param tableMapper  table mapper used for primary key and foreign key mapping availability.
      * @return the mutated list of elements.
@@ -657,21 +704,22 @@ class TemplatePreparation {
     private List<Element> postProcessElements(
             SqlOperation sqlOperation,
             List<Element> elements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
         var mutableElements = new ArrayList<>(elements);
         if (postProcessWrittenTable(mutableElements, aliasMapper, tableMapper)) {
-            resolveColumns(mutableElements);
+            resolveColumns(mutableElements, queryTables);
             return mutableElements;
         }
         switch (sqlOperation) {
-            case SELECT -> postProcessSelect(mutableElements, aliasMapper, tableMapper);
-            case UPDATE -> postProcessUpdate(mutableElements, aliasMapper, tableMapper);
-            case DELETE -> postProcessDelete(mutableElements, aliasMapper, tableMapper);
-            default -> postProcessUndefined(mutableElements, aliasMapper, tableMapper);
+            case SELECT -> postProcessSelect(mutableElements, queryTables, aliasMapper, tableMapper);
+            case UPDATE -> postProcessUpdate(mutableElements, queryTables, aliasMapper, tableMapper);
+            case DELETE -> postProcessDelete(mutableElements, queryTables, aliasMapper, tableMapper);
+            default -> postProcessUndefined(mutableElements, queryTables, aliasMapper, tableMapper);
         }
-        resolveColumns(mutableElements);
+        resolveColumns(mutableElements, queryTables);
         return mutableElements;
     }
 
@@ -693,7 +741,8 @@ class TemplatePreparation {
      * individual element renders: the choice is a property of the statement, and asking for it during rendering
      * would mean reading state that rendering itself mutates.</p>
      */
-    private static void resolveColumns(List<Element> mutableElements) throws SqlTemplateException {
+    private static void resolveColumns(List<Element> mutableElements,
+                                       QueryTables queryTables) throws SqlTemplateException {
         Class<? extends Data> selected = mutableElements.stream()
                 .filter(Select.class::isInstance)
                 .map(Select.class::cast)
@@ -716,7 +765,7 @@ class TemplatePreparation {
             }
         }
         if (lastGrouping >= 0 && selected != null) {
-            completeGrouping(mutableElements, lastGrouping, grouped, selected);
+            completeGrouping(mutableElements, lastGrouping, grouped, selected, queryTables);
         }
     }
 
@@ -735,7 +784,8 @@ class TemplatePreparation {
     private static void completeGrouping(List<Element> mutableElements,
                                          int lastGrouping,
                                          List<Metamodel<?, ?>> grouped,
-                                         Class<? extends Data> selected) throws SqlTemplateException {
+                                         Class<? extends Data> selected,
+                                         QueryTables queryTables) throws SqlTemplateException {
         var groupedPaths = new HashSet<String>();
         for (var field : grouped) {
             // Only an identity grouping determines anything: grouping a value says nothing about other tables.
@@ -748,7 +798,7 @@ class TemplatePreparation {
             return;
         }
         var root = grouped.getFirst().root();
-        var prefix = selectedPathOf(root, selected);
+        var prefix = selectedPathOf(root, selected, queryTables);
         if (prefix == null) {
             return;
         }
@@ -821,14 +871,16 @@ class TemplatePreparation {
     }
 
     /** Returns the path of the selected table within the query root's selected graph, or {@code null} if ambiguous. */
-    private static @Nullable String selectedPathOf(Class<? extends Data> root, Class<? extends Data> selected)
-            throws SqlTemplateException {
+    private static @Nullable String selectedPathOf(Class<? extends Data> root,
+                                                   Class<? extends Data> selected,
+                                                   QueryTables queryTables) throws SqlTemplateException {
         if (root == selected) {
             return "";
         }
+        var held = queryTables.heldType(selected);
         String found = null;
         for (var occurrence : selectedOccurrences(root).entrySet()) {
-            if (occurrence.getValue() == selected) {
+            if (occurrence.getValue() == held) {
                 if (found != null) {
                     return null;    // The table occurs more than once; the grouping has to name the occurrences.
                 }
@@ -883,6 +935,7 @@ class TemplatePreparation {
      */
     private void postProcessSelect(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -899,7 +952,7 @@ class TemplatePreparation {
                 throw new SqlTemplateException("Cannot select from %1$s: its rows span the tables of the joined inheritance hierarchy %2$s, and a subtype reads its base table's columns only through the sealed type. Select %2$s and dispatch on %1$s."
                         .formatted(table.getSimpleName(), joinedParent.get().getSimpleName()));
             }
-            applySubtypeDiscriminator(table, mutableElements);
+            applySubtypeDiscriminator(rowType(table, mutableElements, queryTables), mutableElements);
             String path = "";
             String alias;
             if (from.alias().isEmpty()) {
@@ -908,43 +961,136 @@ class TemplatePreparation {
                 alias = from.alias();
                 aliasMapper.setAlias(table, alias, path);
             }
-            var projectionQuery = isRecord(table)
-                    ? getRecordType(table).getAnnotation(ProjectionQuery.class)
-                    : null;  // Sealed entity interfaces don't have ProjectionQuery.
-            Source source = projectionQuery != null
-                    ? new TemplateSource(TemplateString.of(projectionQuery.value()), table)
-                    : new TableSource(table);
-            effectiveFrom = new From(source, alias, from.autoJoin());
+            effectiveFrom = new From(sourceOf(table), alias, from.autoJoin());
             mutableElements.replaceAll(element -> element instanceof From ? effectiveFrom : element);
-            addJoins(table, mutableElements, effectiveFrom, aliasMapper, tableMapper);
+            addJoins(table, mutableElements, effectiveFrom, queryTables, aliasMapper, tableMapper);
         } else {
             addTableAliases(mutableElements, aliasMapper);
+            // The statement has no table of its own and no joins, so nothing carries the discriminator of a subtype.
+            for (var element : mutableElements) {
+                var selected = selectedType(element);
+                var held = selected == null ? null : queryTables.heldType(selected);
+                if (held != null && isSingleTableSubtype(held)) {
+                    throw discriminatorRequired(held);
+                }
+            }
         }
     }
 
     /**
-     * Marks the condition of a statement on a subtype of a single-table hierarchy with the discriminator, which
-     * selects the subtype's rows among the other subtypes' in the shared table. A statement without a condition has
-     * nowhere to carry it and is refused: the query builder and the repositories always supply one.
-     *
-     * @param table the statement's table.
-     * @param mutableElements the mutable element list, whose first WHERE element receives the discriminator.
-     * @throws SqlTemplateException if the table is a single-table subtype and the statement has no WHERE element.
+     * Returns the type an element selects, or the type whose rows it counts or tests, and {@code null} for any other
+     * element.
      */
-    private static void applySubtypeDiscriminator(Class<? extends Data> table, List<Element> mutableElements)
+    private static @Nullable Class<? extends Data> selectedType(Element element) {
+        return switch (element) {
+            case Select(var type, var ignore) -> type;
+            case SelectedRows(var select, var ignore) -> select.table();
+            default -> null;
+        };
+    }
+
+    /** Returns what the rows of a type are read from: the query of a projection, and the table of any other type. */
+    private static Source sourceOf(Class<? extends Data> type) {
+        return findProjectionQuery(type)
+                .<Source>map(query -> new TemplateSource(TemplateString.of(query.value()), type))
+                .orElseGet(() -> new TableSource(type));
+    }
+
+    /**
+     * Returns the type of the rows a query reads from its own table: the type of the table, or the subtype the query
+     * selects from the table of a single-table hierarchy.
+     *
+     * @param table the query's own table.
+     * @param elements the elements of the query.
+     * @param queryTables the tables the query holds.
+     * @throws SqlTemplateException if the query selects two subtypes, of which a row is one at most.
+     */
+    private static Class<? extends Data> rowType(Class<? extends Data> table,
+                                                 List<Element> elements,
+                                                 QueryTables queryTables) throws SqlTemplateException {
+        Class<? extends Data> rowType = table;
+        for (var element : elements) {
+            var selected = selectedType(element);
+            if (selected == null || selected == rowType || !queryTables.ownTableHolds(selected)) {
+                continue;
+            }
+            if (rowType != table) {
+                throw selectsBoth(rowType, selected, table);
+            }
+            rowType = selected;
+        }
+        return rowType;
+    }
+
+    /**
+     * Returns the refusal of a statement that selects two subtypes from one occurrence of the table their hierarchy
+     * shares.
+     */
+    private static SqlTemplateException selectsBoth(Class<? extends Data> first,
+                                                    Class<? extends Data> second,
+                                                    Class<? extends Data> hierarchy) {
+        return new SqlTemplateException("Cannot select both %1$s and %2$s: a row of %3$s is one of them. Select %3$s and dispatch on the subtype."
+                .formatted(first.getSimpleName(), second.getSimpleName(), hierarchy.getSimpleName()));
+    }
+
+    /**
+     * Returns the refusal of a statement that selects a subtype of a single-table hierarchy from a table it names as
+     * text. Only the WHERE clause of a statement on the hierarchy and the ON clause of a join element carry the
+     * discriminator, without which the statement would read the rows of every subtype.
+     */
+    private static SqlTemplateException discriminatorRequired(Class<? extends Data> subtype) {
+        return new SqlTemplateException("A statement that selects %1$s, a subtype of the single-table hierarchy %2$s, selects its rows by the discriminator, which the WHERE clause of a statement on %2$s or the ON clause of a join carries. Query %1$s through the query builder or its repository, or select it from %2$s with a from element and pass the condition as a where element."
+                .formatted(subtype.getSimpleName(), findSingleTableSealedParent(subtype).orElseThrow().getSimpleName()));
+    }
+
+    /**
+     * Marks the condition of a statement on a subtype of a single-table hierarchy with the discriminator, which
+     * selects the subtype's rows among the other subtypes' in the shared table. A statement with neither a condition
+     * nor an element in its place has nowhere to carry it and is refused: the query builder and the repositories
+     * always supply one.
+     *
+     * @param rowType the type of the rows the statement reads or writes.
+     * @param mutableElements the mutable element list, whose first WHERE element receives the discriminator.
+     * @throws SqlTemplateException if the type is a single-table subtype and the statement has no WHERE element.
+     */
+    private static void applySubtypeDiscriminator(Class<? extends Data> rowType, List<Element> mutableElements)
             throws SqlTemplateException {
-        var parent = findSingleTableSealedParent(table);
+        var parent = findSingleTableSealedParent(rowType);
         if (parent.isEmpty()) {
             return;
         }
         for (ListIterator<Element> it = mutableElements.listIterator(); it.hasNext(); ) {
-            if (it.next() instanceof Where where) {
-                it.set(where.withDiscriminator());
+            Element condition = switch (it.next()) {
+                case Where where -> where.withDiscriminator(rowType);
+                case SubtypeRows ignore -> new SubtypeRows(rowType);
+                default -> null;
+            };
+            if (condition != null) {
+                it.set(condition);
                 return;
             }
         }
         throw new SqlTemplateException("A statement on %1$s, a subtype of the single-table hierarchy %2$s, selects its rows by the discriminator, which its WHERE clause carries. Query %1$s through the query builder or its repository, or pass the condition as a where element."
-                .formatted(table.getSimpleName(), parent.get().getSimpleName()));
+                .formatted(rowType.getSimpleName(), parent.get().getSimpleName()));
+    }
+
+    /**
+     * Refuses a statement whose WHERE clause can be true without the condition that carries the discriminator, as with
+     * an OR beside it: the statement would read or write the rows of another subtype.
+     */
+    private void requireSubtypeRows(List<String> fragments, List<Element> elements) throws SqlTemplateException {
+        for (int i = 0; i < elements.size(); i++) {
+            if (!(elements.get(i) instanceof Where where) || where.subtype() == null) {
+                continue;
+            }
+            boolean whole = endsWithKeyword(fragments.get(i).stripTrailing(), "WHERE")
+                    && fragments.get(i + 1).isBlank() && i == elements.size() - 1;
+            if (!whole && !isRequiredCondition(fragments, i, template.dialect())) {
+                throw new SqlTemplateException("The WHERE clause of a statement on %1$s, a subtype of the single-table hierarchy %2$s, can be true without its where element, which selects the rows of %1$s by the discriminator. Write the whole condition in the where element, or join it to the rest by AND."
+                        .formatted(where.subtype().getSimpleName(), findSingleTableSealedParent(where.subtype()).orElseThrow().getSimpleName()));
+            }
+            return;
+        }
     }
 
     /**
@@ -965,6 +1111,7 @@ class TemplatePreparation {
             Class<? extends Data> fromTable,
             List<Element> mutableElements,
             From from,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -975,7 +1122,7 @@ class TemplatePreparation {
                 aliasMapper.setAlias(table, alias, null);
             } else if (element instanceof Join j) {
                 String path = "";
-                if (j instanceof Join(TableSource ts, var ignore1, var ignore2, var ignore3, var ignore4, boolean ignore5)) {
+                if (j.source() instanceof TableSource ts) {
                     String alias;
                     if (j.sourceAlias().isEmpty()) {
                         alias = aliasMapper.generateAlias(ts.table(), null, template.dialect());
@@ -984,11 +1131,7 @@ class TemplatePreparation {
                         aliasMapper.setAlias(ts.table(), j.sourceAlias(), null);
                     }
                     aliasMapper.addJoinAlias(ts.table(), alias);
-                    var projectionQuery = getRecordType(ts.table()).getAnnotation(ProjectionQuery.class);
-                    Source source = projectionQuery != null
-                            ? new TemplateSource(TemplateString.of(projectionQuery.value()), ts.table())
-                            : ts;
-                    customJoins.add(new Join(source, alias, j.target(), j.type(), false));
+                    customJoins.add(new Join(sourceOf(ts.table()), alias, j.target(), j.type()));
                     tableMapper.mapPrimaryKey(
                             fromTable,
                             ts.table(),
@@ -1007,8 +1150,8 @@ class TemplatePreparation {
             }
         }
         List<Join> joins = new ArrayList<>();
-        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins);
-        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, from.autoJoin());
+        ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, queryTables);
+        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, queryTables, from.autoJoin());
         // Always ensure joins exist for referenced metamodel paths (in SELECT, WHERE, ORDER BY, ...). With auto-join the
         // whole hydrated entity graph is joined eagerly; without it only the referenced foreign keys are joined on
         // demand, so a selected or filtered column beyond the root's own columns (in particular beyond a reference)
@@ -1016,24 +1159,134 @@ class TemplatePreparation {
         addAutoJoins(fromTable, fromTable, customJoins, aliasMapper, tableMapper, joins,
                 referenced.withJoined(redirectedPaths(joinedPaths)), !from.autoJoin());
         addJoinedPathJoins(fromTable, joinedPaths, aliasMapper, tableMapper, joins);
-        if (!joins.isEmpty()) {
-            mutableElements.stream()
-                .filter(Select.class::isInstance)
-                .map(Select.class::cast)
-                .findAny().ifPresent(select -> joins.replaceAll(join ->
-                    // The selected rows come from this join, so the row must exist and an outer join would produce
-                    // empty results. A join onto the table the query is rooted at is a different occurrence of that
-                    // table, and the selected rows come from the root occurrence instead, so it keeps its own type.
-                    join.source() instanceof TableSource(var joinTable)
-                        && joinTable == select.table() && joinTable != fromTable && join.type().isOuter()
-                        ? new Join(join.source(), join.sourceAlias(), join.target(), join.targetAlias(),
-                        DefaultJoinType.INNER, join.autoJoin())
-                        : join));
-            List<ElementNode> elementNodes = new ArrayList<>();
-            elementNodes.add(new ElementNode(from, false));
-            elementNodes.addAll(orderJoins(joins).stream().map(it -> new ElementNode(it, it.autoJoin())).toList());
-            mutableElements.replaceAll(element -> element instanceof From ? new Wrapped(elementNodes) : element);
+        boolean leading = true;
+        for (var element : mutableElements) {
+            var selected = selectedType(element);
+            if (selected != null) {
+                requireSelectedRows(fromTable, selected, element instanceof SelectedRows rows ? rows.leading() : leading,
+                        joins, queryTables, aliasMapper);
+                leading = false;
+            }
         }
+        var joinNodes = orderJoins(joins).stream().map(it -> new ElementNode(it, it.autoJoin())).toList();
+        boolean placed = mutableElements.stream().anyMatch(JoinedTables.class::isInstance);
+        mutableElements.replaceAll(element -> switch (element) {
+            case From ignore when !placed && !joinNodes.isEmpty() ->
+                    new Wrapped(Stream.concat(Stream.of(new ElementNode(from, false)), joinNodes.stream()).toList());
+            case JoinedTables ignore when !joinNodes.isEmpty() -> new Wrapped(joinNodes);
+            default -> element;
+        });
+    }
+
+    /**
+     * Makes the query return the rows of a selected type. The query has to hold the type, the source of a projection, or
+     * the hierarchy of a subtype. The rows come from one occurrence of the table, the one a select reads the columns of
+     * the type from.
+     *
+     * <p>The first record a query selects is there in each row of its result, so no join returns a row without it: the
+     * join of its occurrence is an inner join, unless it is a right join, which has a row of the table in each of its
+     * own, and a right join of another occurrence is an inner join too. The records after the first can be absent, so
+     * their joins keep their type.</p>
+     *
+     * <p>The join of a table that a single-table hierarchy shares matches the rows of the selected subtype, whether it
+     * names the subtype, the hierarchy, or is derived from a foreign key. A join of two subtypes at once matches no row,
+     * and is refused. A table the statement names as text has no join to carry the discriminator of a subtype, so the
+     * subtype is not selected from it.</p>
+     *
+     * @param fromTable the root FROM table.
+     * @param selected the selected type.
+     * @param leading whether the type is the first one the query selects.
+     * @param joins the joins of the statement, in which the join the rows are read from is replaced.
+     * @param queryTables the tables the statement holds.
+     * @param aliasMapper the alias mapper, in which the tables of the joins are registered.
+     * @throws SqlTemplateException if the query does not hold the selected type, holds it more than once, or cannot
+     *                              select its rows among those of the table it shares.
+     */
+    private static void requireSelectedRows(Class<? extends Data> fromTable,
+                                            Class<? extends Data> selected,
+                                            boolean leading,
+                                            List<Join> joins,
+                                            QueryTables queryTables,
+                                            AliasMapper aliasMapper) throws SqlTemplateException {
+        var held = queryTables.heldType(selected);
+        if (held == fromTable || queryTables.ownTableHolds(held)) {
+            return;
+        }
+        var subtype = isSingleTableSubtype(held) ? held : null;
+        var hierarchy = subtype == null ? null : queryTables.hierarchyOf(subtype);
+        var table = hierarchy == null ? held : hierarchy;
+        if (!aliasMapper.isRegistered(table) || queryTables.isRootSource(table)) {
+            throw notInQuery(selected, held, fromTable);
+        }
+        var alias = aliasMapper.withoutUse(() -> findSelectedAlias(table, aliasMapper)).orElse("");
+        boolean joined = false;
+        for (var it = joins.listIterator(); it.hasNext(); ) {
+            var join = it.next();
+            if (join.source().type() != table) {
+                continue;
+            }
+            if (!join.sourceAlias().equals(alias)) {
+                if (leading && join.type() == DefaultJoinType.RIGHT) {
+                    it.set(join.selecting(DefaultJoinType.INNER, join.subtype()));
+                }
+                continue;
+            }
+            joined = true;
+            if (!join.autoJoin() && findJoinedSealedParent(table).isPresent()) {
+                throw new SqlTemplateException("Cannot select %1$s from a join of %1$s: its rows span the tables of the joined inheritance hierarchy %2$s, and the join reads one of them. Join %2$s instead."
+                        .formatted(table.getSimpleName(), findJoinedSealedParent(table).get().getSimpleName()));
+            }
+            if (subtype != null && join.subtype() != null && join.subtype() != subtype) {
+                throw selectsBoth(join.subtype(), subtype, table);
+            }
+            boolean optional = leading && join.type().isOuter() && join.type() != DefaultJoinType.RIGHT;
+            if (optional || (subtype != null && join.subtype() == null)) {
+                it.set(join.selecting(optional ? DefaultJoinType.INNER : join.type(), subtype));
+                // The join decides which rows there are, so it is in use whether or not a column is read from it.
+                findSelectedAlias(table, aliasMapper);
+            }
+        }
+        if (subtype != null && !joined) {
+            throw discriminatorRequired(subtype);
+        }
+    }
+
+    /**
+     * Returns the refusal to select a type the query does not hold. It names the ways to select the type that apply to
+     * it: an entity and a type that names its table or query are not projections that miss their entity.
+     *
+     * @param selected the selected type.
+     * @param held the type the query would hold for it: the source of a projection, or the type itself.
+     * @param fromTable the root FROM table.
+     */
+    private static SqlTemplateException notInQuery(Class<? extends Data> selected,
+                                                   Class<? extends Data> held,
+                                                   Class<? extends Data> fromTable) {
+        if (held != selected) {
+            return new SqlTemplateException("Cannot select %1$s: it is a projection of %2$s, and %2$s is not part of this query rooted at %3$s. Join %2$s or select a projection of %3$s."
+                    .formatted(selected.getSimpleName(), held.getSimpleName(), fromTable.getSimpleName()));
+        }
+        boolean namesRows = Entity.class.isAssignableFrom(selected) || selected.isAnnotationPresent(DbTable.class)
+                || findProjectionQuery(selected).isPresent();
+        return new SqlTemplateException("Cannot select %1$s: %1$s is not part of this query rooted at %2$s. Join %1$s or select a type the query holds.%3$s A class that is no table of the query is filled by position from a select list of its own: select(%1$s, template) or selectFrom(%2$s, %1$s, template)."
+                .formatted(selected.getSimpleName(), fromTable.getSimpleName(),
+                        namesRows ? "" : " A projection of an entity names that entity with @ProjectionOf."));
+    }
+
+    /**
+     * Returns the alias of the occurrence the rows of a selected table are read from: the occurrence a select reads its
+     * columns from, or the extension table of a subtype in a joined hierarchy, which holds a row for each row of the
+     * subtype.
+     *
+     * @param table the table the rows are read from.
+     * @param aliasMapper the alias mapper, in which the table is registered.
+     * @throws SqlTemplateException if the query holds the table more than once.
+     */
+    private static Optional<String> findSelectedAlias(Class<? extends Data> table, AliasMapper aliasMapper)
+            throws SqlTemplateException {
+        return findJoinedSealedParent(table).isPresent()
+                ? aliasMapper.findAlias(table, null, INNER)
+                : aliasMapper.findAlias(table, table, "");
     }
 
     /**
@@ -1062,6 +1315,7 @@ class TemplatePreparation {
      * @param fromTable the root FROM table.
      * @param elements the statement elements, whose metamodels rooted at a joined table name the paths.
      * @param customJoins the explicit joins, with their aliases assigned.
+     * @param queryTables the tables the statement holds.
      * @param autoJoin whether the root's foreign key graph is derived in full.
      * @return the demand per explicitly joined table the query names a path from or selects.
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
@@ -1070,11 +1324,13 @@ class TemplatePreparation {
             Class<? extends Data> fromTable,
             List<Element> elements,
             List<Join> customJoins,
+            QueryTables queryTables,
             boolean autoJoin
     ) throws SqlTemplateException {
         var joinedPaths = new ArrayList<JoinedPaths>();
         for (Join join : customJoins) {
-            if (!(join.source() instanceof TableSource(var table)) || isSealedEntity(table)) {
+            var table = join.source().type();
+            if (table == null) {
                 continue;
             }
             Set<String> paths = new HashSet<>();
@@ -1083,7 +1339,14 @@ class TemplatePreparation {
                 collectReferencedTablePaths(table, element, paths, new HashSet<>(), hydratedTables, new HashSet<>());
             }
             boolean hydrated = hydratedTables.contains(table);
-            if (paths.isEmpty() && !hydrated) {
+            for (var selected : hydratedTables) {
+                if (selected != table && table != fromTable
+                        && (queryTables.heldType(selected) == table || queryTables.hierarchyOf(selected) == table)) {
+                    addForeignKeyPaths(getRecordType(selected), "", paths);
+                }
+            }
+            // The columns of a joined hierarchy are spread over its extension tables, so a column of its own needs a join.
+            if (paths.isEmpty() && !hydrated && !isJoinedEntity(table)) {
                 continue;
             }
             joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, autoJoin ? reusedKey(table, fromTable, join) : null));
@@ -1121,7 +1384,11 @@ class TemplatePreparation {
             }
             key = keys.getFirst();
         }
-        return getRecordType(table).fields().contains(key) ? key : null;
+        var declaredKey = key;
+        boolean declared = isSealedEntity(table)
+                ? getSealedFields(table).stream().anyMatch(it -> it.field().equals(declaredKey))
+                : getRecordType(table).fields().contains(key);
+        return declared ? key : null;
     }
 
     /**
@@ -1182,8 +1449,21 @@ class TemplatePreparation {
             }
             var context = new AutoJoinContext(fromTable, aliasMapper, tableMapper, joins,
                     new ReferencedPaths(joined.paths(), Set.of()), join.sourceAlias(), reused);
-            deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), join.type().isOuter(),
-                    !joined.hydrated(), context);
+            if (isSealedEntity(table)) {
+                // The query reads the extension tables of its own hierarchy, which another join of it leaves as they are.
+                Map<Class<?>, String> extensionAliases = Map.of();
+                if (isJoinedEntity(table) && table != fromTable) {
+                    // The extension tables follow the hierarchy's own table, so a join that follows can use them.
+                    var extensionJoins = new ArrayList<Join>();
+                    extensionAliases = addJoinedExtensionJoins(table, join.sourceAlias(), aliasMapper, extensionJoins);
+                    joins.addAll(joins.indexOf(join) + 1, extensionJoins);
+                }
+                deriveSealedAutoJoins(table, join.sourceAlias(), extensionAliases, join.type().isOuter(),
+                        !joined.hydrated(), context);
+            } else {
+                deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), join.type().isOuter(),
+                        !joined.hydrated(), context);
+            }
         }
     }
 
@@ -1253,10 +1533,13 @@ class TemplatePreparation {
             // A sealed entity has the fields of its subtypes. For JOINED inheritance, each extension table (permitted
             // subclass with its own table) is joined on the primary key first, so that the foreign keys of its fields
             // can start from it.
-            Map<Class<?>, String> extensionAliases = !requireOnly && isJoinedEntity(table)
-                    ? addJoinedExtensionJoins(table, aliasMapper, joins)
-                    : Map.of();
-            deriveSealedAutoJoins(table, extensionAliases, requireOnly, context);
+            Map<Class<?>, String> extensionAliases = Map.of();
+            if (isJoinedEntity(table)) {
+                String alias = aliasMapper.findAlias(table, "", INNER).orElseThrow(() -> new SqlTemplateException(
+                        "No alias found for base table %s.".formatted(table.getSimpleName())));
+                extensionAliases = addJoinedExtensionJoins(table, alias, aliasMapper, joins);
+            }
+            deriveSealedAutoJoins(table, null, extensionAliases, false, requireOnly, context);
         }
         joins.addAll(customJoins);
     }
@@ -1267,28 +1550,34 @@ class TemplatePreparation {
      * join is an outer join. In a joined hierarchy such a field lives in the declaring subtype's extension table,
      * from which its join starts; without the extension join the field is not reachable and derives no join.
      *
-     * @param sealedType the sealed entity, the FROM table.
+     * @param sealedType the sealed entity, the FROM table or an explicitly joined one.
+     * @param joinAlias the alias of the explicit join of the sealed entity, or {@code null} for the FROM table.
      * @param extensionAliases the aliases of the joined extension tables by subtype, empty when none were joined.
+     * @param outerJoin whether the sealed entity's row may be absent, as it may after an outer join.
      * @param beyondRef whether joins are demand-driven.
      * @param context the arguments that stay fixed across the recursion.
      */
     private void deriveSealedAutoJoins(
             Class<? extends Data> sealedType,
+            @Nullable String joinAlias,
             Map<Class<?>, String> extensionAliases,
+            boolean outerJoin,
             boolean beyondRef,
             AutoJoinContext context
     ) throws SqlTemplateException {
         boolean joined = isJoinedEntity(sealedType);
         for (var sealedField : getSealedFields(sealedType)) {
-            String fromAlias = null;
+            String fromAlias = joinAlias;
+            Class<? extends Data> fromTable = sealedType;
             if (joined && !sealedField.common() && !sealedField.field().isAnnotationPresent(PK.class)) {
+                fromTable = sealedField.owner();
                 fromAlias = extensionAliases.get(sealedField.owner());
                 if (fromAlias == null) {
                     continue;
                 }
             }
-            deriveAutoJoin(sealedField.field(), getRecordType(sealedField.owner()), sealedType, List.of(), fromAlias,
-                    !sealedField.common(), beyondRef, context);
+            deriveAutoJoin(sealedField.field(), getRecordType(sealedField.owner()), fromTable, List.of(), fromAlias,
+                    outerJoin || !sealedField.common(), beyondRef, context);
         }
     }
 
@@ -1297,14 +1586,15 @@ class TemplatePreparation {
      *
      * <p>Each permitted subclass with its own {@code @DbTable} gets a LEFT JOIN on the shared primary key, so that
      * extension columns are available in the result set. For example, for a sealed Vehicle with JoinedCar and
-     * JoinedTruck subtypes, this produces:</p>
+     * JoinedTruck subtypes, this produces the joins below. A join is pruned when no column of its table is read.</p>
      *
      * <pre>
      * LEFT JOIN joined_car jc ON jc.id = jv.id
      * LEFT JOIN joined_truck jt ON jt.id = jv.id
      * </pre>
      *
-     * @param sealedType  the sealed entity interface (the base/FROM table).
+     * @param sealedType  the sealed entity interface, the FROM table or an explicitly joined one.
+     * @param baseAlias   the alias of the hierarchy's own table.
      * @param aliasMapper alias mapper used for alias generation and registration.
      * @param joins       output list that receives the extension table joins.
      * @return the alias of each extension table by subtype.
@@ -1313,6 +1603,7 @@ class TemplatePreparation {
     @SuppressWarnings("unchecked")
     private Map<Class<?>, String> addJoinedExtensionJoins(
             Class<? extends Data> sealedType,
+            String baseAlias,
             AliasMapper aliasMapper,
             List<Join> joins
     ) throws SqlTemplateException {
@@ -1321,10 +1612,6 @@ class TemplatePreparation {
             return Map.of();
         }
         Map<Class<?>, String> extensionAliases = new HashMap<>();
-        // Get the base table alias (registered by postProcessSelect for the FROM table).
-        String baseAlias = aliasMapper.findAlias(sealedType, "", INNER)
-                .orElseThrow(() -> new SqlTemplateException(
-                        "No alias found for base table %s.".formatted(sealedType.getSimpleName())));
         // Get PK column name(s) from the sealed hierarchy.
         RecordField pkField = findPkField(sealedType).orElseThrow(
                 () -> new SqlTemplateException(
@@ -1332,7 +1619,7 @@ class TemplatePreparation {
         var pkColumnNames = getPrimaryKeys(pkField, template.foreignKeyResolver(), template.columnNameResolver());
         for (Class<?> subtype : permitted) {
             Class<? extends Data> extensionType = (Class<? extends Data>) subtype;
-            String extensionAlias = aliasMapper.generateAlias(extensionType, null, template.dialect());
+            String extensionAlias = aliasMapper.generateExtensionAlias(extensionType, sealedType, baseAlias, template.dialect());
             extensionAliases.put(subtype, extensionAlias);
             // Build ON clause: extensionAlias.pk = baseAlias.pk (supports compound PKs). The extension table's PK
             // doubles as the FK to the base table, so the FK side goes first, consistent with JoinProcessor.
@@ -1349,8 +1636,8 @@ class TemplatePreparation {
                     new TableSource(extensionType),
                     extensionAlias,
                     new TemplateTarget(TemplateString.of(onClause.toString())),
-                    DefaultJoinType.LEFT,
-                    true
+                    baseAlias,
+                    DefaultJoinType.LEFT
             ));
         }
         return extensionAliases;
@@ -1410,7 +1697,8 @@ class TemplatePreparation {
      *
      * @param field       the field.
      * @param type        the record type declaring the field.
-     * @param table       the table the field belongs to, which is the sealed entity for a field of its subtype.
+     * @param table       the table the field belongs to: the sealed entity for a field of its subtype, unless the
+     *                    subtype's extension table holds it.
      * @param path        the record field path to the field's record.
      * @param fkName      the alias to use as the join source, or {@code null} for the table's alias at {@code path}.
      * @param outerJoin   whether a join of the field must be an outer join due to a nullable ancestor, or because
@@ -1570,11 +1858,8 @@ class TemplatePreparation {
         // separately by schema validation. A foreign key that must neither filter nor join is modeled as a Ref, which
         // selects the foreign key column without a join.
         JoinType joinType = effectiveOuterJoin ? DefaultJoinType.LEFT : DefaultJoinType.INNER;
-        ProjectionQuery query = fieldType.getAnnotation(ProjectionQuery.class);
-        Source source = query == null
-                ? new TableSource(fieldType.requireDataType())
-                : new TemplateSource(TemplateString.of(query.value()), fieldType.requireDataType());
-        Target target = query == null
+        Source source = sourceOf(fieldType.requireDataType());
+        Target target = source instanceof TableSource
                 ? new TableTarget(table, null, field, null)
                 : getTemplateTarget(
                 fromAlias,
@@ -1585,7 +1870,7 @@ class TemplatePreparation {
                                 .formatted(fieldType.type().getSimpleName()))
                 )
         );
-        joins.add(new Join(source, alias, target, fromAlias, joinType, true));
+        joins.add(new Join(source, alias, target, fromAlias, joinType));
         return alias;
     }
 
@@ -1642,41 +1927,69 @@ class TemplatePreparation {
      */
     private ReferencedPaths collectReferencedTablePaths(Class<? extends Data> rootTable,
                                                         List<Element> elements,
-                                                        List<Join> customJoins) throws SqlTemplateException {
+                                                        List<Join> customJoins,
+                                                        QueryTables queryTables) throws SqlTemplateException {
         Set<String> paths = new HashSet<>();
         Set<Class<? extends Data>> tables = new LinkedHashSet<>();
         Set<Class<? extends Data>> hydratedTables = new LinkedHashSet<>();
-        Set<Class<? extends Data>> explicitTables = new HashSet<>();
         Set<String> hydratedPaths = new HashSet<>();
         for (Element element : elements) {
             collectReferencedTablePaths(rootTable, element, paths, tables, hydratedTables, hydratedPaths);
-            if (element instanceof Table(var table, var ignore)) {
-                explicitTables.add(table);
-            }
         }
-        // Custom joins are lifted out of the element list before this runs, so they are inspected here. A join's
-        // target names a table of the root's graph, while its source is the table the join itself brings in: that
-        // occurrence carries its own alias, so a type reference to it is already satisfied and deriving a second
-        // occurrence would make the type ambiguous.
+        // Custom joins are lifted out of the element list before this runs, so their targets are inspected here.
         for (Join join : customJoins) {
             if (join.target() instanceof TableTarget target) {
                 tables.add(target.table());
             }
-            if (join.source() instanceof TableSource(var table)) {
-                explicitTables.add(table);
-            }
         }
-        tables.removeAll(explicitTables);
-        hydratedTables.removeAll(explicitTables);
         Set<String> hydrated = new HashSet<>(hydratedPaths);
         for (Class<? extends Data> table : hydratedTables) {
-            addReferencedTypePaths(rootTable, table, hydrated);
+            var held = queryTables.heldType(table);
+            if (held == table) {
+                if (table != rootTable) {
+                    hydrated.addAll(queryTables.selectedPathsTo(table));
+                }
+            } else {
+                // The projection selects the foreign keys it holds, which can be fewer than its source selects, and
+                // can be a reference in the source.
+                for (String path : queryTables.selectedPathsTo(held)) {
+                    if (!path.isEmpty()) {
+                        paths.add(path);
+                    }
+                    addForeignKeyPaths(getRecordType(table), path, paths);
+                }
+            }
         }
         paths.addAll(hydrated);
         for (Class<? extends Data> table : tables) {
-            addReferencedTypePaths(rootTable, table, paths);
+            var held = queryTables.heldType(table);
+            if (held != rootTable) {
+                paths.addAll(queryTables.selectedPathsTo(held));
+            }
         }
         return new ReferencedPaths(paths, hydrated);
+    }
+
+    /**
+     * Records the paths of the foreign keys a record holds as records, whose tables a select of the record reads.
+     *
+     * @param type the record type.
+     * @param path the path the record is selected at, empty for the query's own table or an explicitly joined one.
+     * @param paths the paths to add to.
+     */
+    private void addForeignKeyPaths(RecordType type, String path, Set<String> paths) throws SqlTemplateException {
+        for (var field : type.fields()) {
+            if (!isRecord(field.type())) {
+                continue;
+            }
+            String fieldPath = path.isEmpty() ? field.name() : path + "." + field.name();
+            if (field.isAnnotationPresent(FK.class)) {
+                paths.add(fieldPath);
+                addForeignKeyPaths(getRecordType(field.type()), fieldPath, paths);
+            } else if (!field.isAnnotationPresent(PK.class) && getORMConverter(field).isEmpty()) {
+                addForeignKeyPaths(getRecordType(field.type()), fieldPath, paths);
+            }
+        }
     }
 
     private void collectReferencedTablePaths(Class<? extends Data> rootTable,
@@ -1703,6 +2016,15 @@ class TemplatePreparation {
             // A nested select materializes the table's record, so its own foreign keys are part of what is selected;
             // the other modes select columns of that table alone.
             case Select(var table, var mode) -> (mode == SelectMode.NESTED ? hydratedTables : tables).add(table);
+            // A statement that counts or tests the rows of a select holds the tables the select holds.
+            case SelectedRows(var select, var ignore) ->
+                    collectReferencedTablePaths(rootTable, select, paths, tables, hydratedTables, hydratedPaths);
+            case DerivedSelect(var table, var keys) -> {
+                hydratedTables.add(table);
+                for (var key : keys) {
+                    addReferencedTablePath(rootTable, MetamodelFactory.canonical(key), paths);
+                }
+            }
             // A resolved reference is materialized in its own right: the referenced table is joined, and the foreign
             // keys of the record it holds are joined with it. The element's paths are prefix-closed.
             case Fetch fetch -> hydratedPaths.addAll(fetch.paths());
@@ -1779,63 +2101,6 @@ class TemplatePreparation {
                         collectReferencedTablePaths(rootTable, nested, paths, tables, hydratedTables, hydratedPaths);
                 case null, default -> {
                 }
-            }
-        }
-    }
-
-    /**
-     * Records the paths at which {@code table} is reachable from {@code rootTable}, for a query element that names the
-     * table by type rather than by path. The root itself is not a path, and a type the root's graph does not reach
-     * contributes nothing: such a table is resolved by other means, or reported as unresolvable when its alias is
-     * looked up.
-     *
-     * <p>Every path is recorded when a type is reachable at more than one, because the query has not said which one it
-     * means. Alias resolution reports the ambiguity, and a derived join that ends up unreferenced is pruned by
-     * {@link JoinProcessor}.</p>
-     */
-    private void addReferencedTypePaths(Class<? extends Data> rootTable,
-                                        Class<? extends Data> table,
-                                        Set<String> paths) throws SqlTemplateException {
-        if (table == rootTable || isSealedEntity(rootTable)) {
-            return;
-        }
-        // A type already on the path terminates the walk: references may be cyclic, and a table repeated on one path
-        // is not aliased per occurrence, so a deeper occurrence would not be addressable anyway.
-        Set<Class<? extends Data>> visited = new HashSet<>();
-        visited.add(rootTable);
-        addReferencedTypePaths(getRecordType(rootTable), table, List.of(), visited, paths);
-    }
-
-    private void addReferencedTypePaths(RecordType type,
-                                        Class<? extends Data> table,
-                                        List<RecordField> path,
-                                        Set<Class<? extends Data>> visited,
-                                        Set<String> paths) throws SqlTemplateException {
-        for (var field : type.fields()) {
-            var list = new ArrayList<>(path);
-            list.add(field);
-            var copy = copyOf(list);
-            if (field.isAnnotationPresent(FK.class)) {
-                Class<? extends Data> target;
-                if (Ref.class.isAssignableFrom(field.type())) {
-                    target = getRefDataType(field);
-                } else if (isRecord(field.type())) {
-                    target = getRecordType(field.type()).requireDataType();
-                } else {
-                    continue;
-                }
-                if (target == table) {
-                    paths.add(toPathString(copy));
-                }
-                if (visited.add(target)) {
-                    addReferencedTypePaths(getRecordType(target), table, copy, visited, paths);
-                    visited.remove(target);
-                }
-            } else if (isRecord(field.type())
-                    && !field.isAnnotationPresent(PK.class)
-                    && getORMConverter(field).isEmpty()) {
-                // An inline record stays on the same table, so it extends the path without contributing a join.
-                addReferencedTypePaths(getRecordType(field.type()), table, copy, visited, paths);
             }
         }
     }
@@ -1975,6 +2240,7 @@ class TemplatePreparation {
      */
     private void postProcessUpdate(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -2016,7 +2282,7 @@ class TemplatePreparation {
                 effectiveFrom = from;
                 aliasMapper.setAlias(table, from.alias(), path);
             }
-            addJoins(table, mutableElements, effectiveFrom, aliasMapper, tableMapper);
+            addJoins(table, mutableElements, effectiveFrom, queryTables, aliasMapper, tableMapper);
             return;
         }
         if (update != null) {
@@ -2050,6 +2316,7 @@ class TemplatePreparation {
      */
     private void postProcessDelete(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
@@ -2095,7 +2362,7 @@ class TemplatePreparation {
                     }
                 }
             }
-            addJoins(table, mutableElements, effectiveFrom, aliasMapper, tableMapper);
+            addJoins(table, mutableElements, effectiveFrom, queryTables, aliasMapper, tableMapper);
         } else if (delete != null) {
             throw new SqlTemplateException("From element required when using Delete element.");
         } else {
@@ -2116,9 +2383,10 @@ class TemplatePreparation {
      */
     private void postProcessUndefined(
             List<Element> mutableElements,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper
     ) throws SqlTemplateException {
-        postProcessSelect(mutableElements, aliasMapper, tableMapper);
+        postProcessSelect(mutableElements, queryTables, aliasMapper, tableMapper);
     }
 }

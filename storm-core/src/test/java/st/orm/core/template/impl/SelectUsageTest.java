@@ -15,11 +15,17 @@
  */
 package st.orm.core.template.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.core.template.TemplateString.raw;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import st.orm.Metamodel;
+import st.orm.ResolveScope;
+import st.orm.core.model.City;
+import st.orm.core.template.Templates;
 
 /**
  * Whether the text of a select names a column decides whether an index that holds the columns the select names
@@ -54,5 +60,17 @@ public class SelectUsageTest {
         assertFalse(namesNoColumn("*"));
         assertFalse(namesNoColumn("c.*"));
         assertFalse(namesNoColumn("(SELECT COUNT(*) FROM pet)"));
+    }
+
+    /** A compiled statement is kept with what its select list names, and so without the values of one query. */
+    @Test
+    public void aSelectListIsKeptWithoutItsValues() {
+        var name = Metamodel.of(City.class, "name");
+        var named = SelectUsage.NamedColumns.of(raw("CAST(\0 AS VARCHAR), \0", new byte[1024], name));
+        assertEquals(new SelectUsage.NamedColumns(List.of("CAST(", " AS VARCHAR), ", ""), List.of(name), true), named);
+        var columns = new Elements.Columns(List.of(name), ResolveScope.CASCADE, Elements.Clause.ORDER_BY_ASCENDING);
+        assertEquals(new SelectUsage.NamedColumns(List.of("", ""), List.of(name), true), SelectUsage.NamedColumns.of(raw("\0", columns)));
+        assertFalse(SelectUsage.NamedColumns.of(raw("\0", new City(1, "Utrecht"))).complete());
+        assertFalse(SelectUsage.NamedColumns.of(raw("\0", Templates.select(City.class))).complete());
     }
 }

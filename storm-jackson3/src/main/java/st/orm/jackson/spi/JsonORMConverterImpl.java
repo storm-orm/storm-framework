@@ -17,13 +17,14 @@ package st.orm.jackson.spi;
 
 import static java.util.Objects.requireNonNull;
 import static tools.jackson.databind.DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES;
+import static tools.jackson.databind.DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES;
 import static tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES;
 
 import com.fasterxml.jackson.annotation.JsonTypeName;
 import st.orm.Json;
 import st.orm.core.spi.ORMConverter;
+import st.orm.core.template.impl.BoundedCache;
 import st.orm.core.template.impl.JsonConverterSupport;
-import st.orm.core.template.impl.SegmentedLruCache;
 import st.orm.jackson.StormModule;
 import st.orm.mapping.RecordField;
 import tools.jackson.core.type.TypeReference;
@@ -41,7 +42,7 @@ import tools.jackson.databind.module.SimpleModule;
  * serialization and deserialization.
  */
 public final class JsonORMConverterImpl extends JsonConverterSupport {
-    private static final SegmentedLruCache<MapperKey, JsonMapper> MAPPER_CACHE = new SegmentedLruCache<>(1024);
+    private static final BoundedCache<MapperKey, JsonMapper> MAPPER_CACHE = new BoundedCache<>(1024);
 
     private final TypeReference<?> typeReference;
     private final JsonMapper mapper;
@@ -67,10 +68,13 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
         var key = MapperKey.of(json, typeReference.getType(), serializerClass, deserializerClass);
         this.mapper = MAPPER_CACHE.getOrCompute(key, () -> {
             var builder = JsonMapper.builder();
+            // Added first, so the deserializers of the application and of the field come before it.
+            builder.addModule(new JsonOrderModule());
             builder.findAndAddModules();
             // Set, not left to the library's defaults, which differ between Jackson versions.
             builder.configure(FAIL_ON_UNKNOWN_PROPERTIES, json.failOnUnknown());
             builder.configure(FAIL_ON_MISSING_CREATOR_PROPERTIES, json.failOnMissing());
+            builder.configure(FAIL_ON_NULL_FOR_PRIMITIVES, false);
             for (var sealedType : key.sealedTypes()) {
                 builder.registerSubtypes(getPermittedSubtypes(sealedType));
             }

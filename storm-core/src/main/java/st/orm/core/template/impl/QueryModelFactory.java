@@ -74,6 +74,7 @@ final class QueryModelFactory {
      * only in supported contexts (currently validated for {@code WHERE}).</p>
      *
      * @param elements all elements that form the SQL statement
+     * @param queryTables the tables the statement holds
      * @param tableMapper mapper used to resolve table sources during model construction
      * @param aliasMapper mapper used to resolve aliases, including the primary alias for {@code SELECT}
      * @return a query model if a primary table can be determined, otherwise {@link Optional#empty()}
@@ -81,6 +82,7 @@ final class QueryModelFactory {
      * @since 1.8
      */
     Optional<QueryModel> getQueryModel(List<Element> elements,
+                                       QueryTables queryTables,
                                        TableMapper tableMapper,
                                        AliasMapper aliasMapper) throws SqlTemplateException{
         var mutableElements = new ArrayList<>(elements);
@@ -94,7 +96,7 @@ final class QueryModelFactory {
                 getTableName(primaryTable.table(), template.tableNameResolver(), template.schemaResolver()).qualified(template.dialect()),
                 primaryTable.alias().isEmpty() ? "" : primaryTable.alias());
         validateDataType(aliasedTable.type());
-        return Optional.of(new QueryModelImpl(template, modelBuilder, aliasedTable, tableMapper, aliasMapper));
+        return Optional.of(new QueryModelImpl(template, modelBuilder, aliasedTable, queryTables, tableMapper, aliasMapper));
     }
 
     /**

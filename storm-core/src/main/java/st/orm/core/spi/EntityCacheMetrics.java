@@ -19,7 +19,7 @@ import java.lang.management.ManagementFactory;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import org.slf4j.Logger;
@@ -50,19 +50,19 @@ public final class EntityCacheMetrics implements EntityCacheMetricsMXBean {
     }
 
     // Get counters.
-    private final AtomicLong gets = new AtomicLong();
-    private final AtomicLong getHits = new AtomicLong();
-    private final AtomicLong getMisses = new AtomicLong();
+    private final LongAdder gets = new LongAdder();
+    private final LongAdder getHits = new LongAdder();
+    private final LongAdder getMisses = new LongAdder();
 
     // Intern counters.
-    private final AtomicLong interns = new AtomicLong();
-    private final AtomicLong internHits = new AtomicLong();
-    private final AtomicLong internMisses = new AtomicLong();
+    private final LongAdder interns = new LongAdder();
+    private final LongAdder internHits = new LongAdder();
+    private final LongAdder internMisses = new LongAdder();
 
     // Mutation counters.
-    private final AtomicLong removals = new AtomicLong();
-    private final AtomicLong clears = new AtomicLong();
-    private final AtomicLong evictions = new AtomicLong();
+    private final LongAdder removals = new LongAdder();
+    private final LongAdder clears = new LongAdder();
+    private final LongAdder evictions = new LongAdder();
 
     // Per-entity configuration.
     private final ConcurrentMap<String, String> retentionPerEntity = new ConcurrentHashMap<>();
@@ -90,96 +90,96 @@ public final class EntityCacheMetrics implements EntityCacheMetricsMXBean {
     }
 
     public void recordGetHit() {
-        gets.incrementAndGet();
-        getHits.incrementAndGet();
+        gets.increment();
+        getHits.increment();
     }
 
     public void recordGetMiss() {
-        gets.incrementAndGet();
-        getMisses.incrementAndGet();
+        gets.increment();
+        getMisses.increment();
     }
 
     public void recordInternHit() {
-        interns.incrementAndGet();
-        internHits.incrementAndGet();
+        interns.increment();
+        internHits.increment();
     }
 
     public void recordInternMiss() {
-        interns.incrementAndGet();
-        internMisses.incrementAndGet();
+        interns.increment();
+        internMisses.increment();
     }
 
     public void recordRemoval() {
-        removals.incrementAndGet();
+        removals.increment();
     }
 
     public void recordClear() {
-        clears.incrementAndGet();
+        clears.increment();
     }
 
     public void recordEviction() {
-        evictions.incrementAndGet();
+        evictions.increment();
     }
 
     @Override
     public long getGets() {
-        return gets.get();
+        return gets.sum();
     }
 
     @Override
     public long getGetHits() {
-        return getHits.get();
+        return getHits.sum();
     }
 
     @Override
     public long getGetMisses() {
-        return getMisses.get();
+        return getMisses.sum();
     }
 
     @Override
     public long getGetHitRatioPercent() {
-        long h = getHits.get();
-        long m = getMisses.get();
+        long h = getHits.sum();
+        long m = getMisses.sum();
         long total = h + m;
         return total == 0 ? 0 : (h * 100 / total);
     }
 
     @Override
     public long getInterns() {
-        return interns.get();
+        return interns.sum();
     }
 
     @Override
     public long getInternHits() {
-        return internHits.get();
+        return internHits.sum();
     }
 
     @Override
     public long getInternMisses() {
-        return internMisses.get();
+        return internMisses.sum();
     }
 
     @Override
     public long getInternHitRatioPercent() {
-        long h = internHits.get();
-        long m = internMisses.get();
+        long h = internHits.sum();
+        long m = internMisses.sum();
         long total = h + m;
         return total == 0 ? 0 : (h * 100 / total);
     }
 
     @Override
     public long getRemovals() {
-        return removals.get();
+        return removals.sum();
     }
 
     @Override
     public long getClears() {
-        return clears.get();
+        return clears.sum();
     }
 
     @Override
     public long getEvictions() {
-        return evictions.get();
+        return evictions.sum();
     }
 
     @Override
@@ -189,14 +189,14 @@ public final class EntityCacheMetrics implements EntityCacheMetricsMXBean {
 
     @Override
     public void reset() {
-        gets.set(0);
-        getHits.set(0);
-        getMisses.set(0);
-        interns.set(0);
-        internHits.set(0);
-        internMisses.set(0);
-        removals.set(0);
-        clears.set(0);
-        evictions.set(0);
+        gets.reset();
+        getHits.reset();
+        getMisses.reset();
+        interns.reset();
+        internHits.reset();
+        internMisses.reset();
+        removals.reset();
+        clears.reset();
+        evictions.reset();
     }
 }

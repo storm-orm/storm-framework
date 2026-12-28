@@ -78,7 +78,7 @@ public final class EntityRepositoryImpl<E extends Entity<ID>, ID> implements Ent
     }
 
     @Override
-    public <R> QueryBuilder<E, R, ID> select(Class<R> selectType) {
+    public <R extends Data> QueryBuilder<E, R, ID> select(Class<R> selectType) {
         return new QueryBuilderImpl<>(core.select(selectType));
     }
 

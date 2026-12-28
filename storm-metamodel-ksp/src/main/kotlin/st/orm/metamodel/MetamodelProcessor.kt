@@ -275,16 +275,23 @@ class MetamodelProcessor(
      */
     private val defaultConvertedTypes = mutableSetOf<String>()
 
+    /** The rules of the projections that name their source. */
+    private val projectionSources = ProjectionSources(logger, ::getDeclaredProperties)
+
+    /** The classes checked against those rules, so an error prints once. */
+    private val checkedProjections = mutableSetOf<String>()
+
     override fun process(resolver: Resolver): List<KSAnnotated> {
         collectDefaultConverters(resolver)
         val deferred = mutableListOf<KSAnnotated>()
+        allClassDeclarations(resolver).filterNot { isInaccessible(it) }.forEach(projectionSources::checkUse)
         val symbols = resolver.getSymbolsWithAnnotation(GENERATE_METAMODEL)
             .plus(allClassDeclarations(resolver).filter { it.implementsInterface(DATA) })
             .filterIsInstance<KSClassDeclaration>()
             .filter { it.isDataClass() && !isInaccessible(it) }
 
         symbols.forEach { clazz ->
-            if (!clazz.validate()) {
+            if (!clazz.validate() || projectionSources.refersToMissingType(clazz)) {
                 deferred.add(clazz)
             } else {
                 try {
@@ -477,9 +484,12 @@ class MetamodelProcessor(
      * Returns the properties to include in the metamodel for the given class declaration.
      * For sealed interfaces, only abstract declared properties are included: a defaulted property has no column.
      * For data classes, the primary constructor defines the components: a body-declared or inherited property has
-     * no column, so it carries no metamodel field.
+     * no column, so it carries no metamodel field. Neither does a list of a projection, which holds rows of another table.
      */
-    private fun getModelProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration)) {
+    private fun getModelProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = getDeclaredProperties(classDeclaration).filterNot(projectionSources::isList)
+
+    /** Returns the properties a class declares as its components: columns, and the lists of a projection. */
+    private fun getDeclaredProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration)) {
         classDeclaration.getDeclaredProperties().filter { it.isAbstract() }
     } else {
         val properties = classDeclaration.getAllProperties().associateBy { it.simpleName.asString() }
@@ -499,7 +509,7 @@ class MetamodelProcessor(
     /** Returns whether the type is a data class that generated code cannot reach; see [isInaccessible]. */
     private fun KSTypeReference.isInaccessibleDataClass(): Boolean {
         return try {
-            val decl = resolve().declaration as? KSClassDeclaration ?: return false
+            val decl = actual().declaration as? KSClassDeclaration ?: return false
             decl.modifiers.contains(Modifier.DATA) && isInaccessible(decl)
         } catch (e: Exception) {
             logger.warn("Error checking data class accessibility: ${e.message}")
@@ -519,13 +529,11 @@ class MetamodelProcessor(
      * the answer of its first subclass.
      */
     private fun isConverted(prop: KSPropertyDeclaration): Boolean {
-        findAnnotation(prop, CONVERT)?.let { return isConversionEnabled(it) }
+        val mapping = projectionSources.mappingProperty(prop)
+        findAnnotation(mapping, CONVERT)?.let { return isConversionEnabled(it) }
+        findParameter(mapping)?.let { findAnnotation(it, CONVERT) }?.let { return isConversionEnabled(it) }
         val parent = prop.parentDeclaration as? KSClassDeclaration ?: return false
-        val param = parent.primaryConstructor?.parameters?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-        if (param != null) {
-            findAnnotation(param, CONVERT)?.let { return isConversionEnabled(it) }
-        }
-        if (prop.type.resolve().declaration.qualifiedName?.asString() in defaultConvertedTypes) return true
+        if (prop.type.actual().declaration.qualifiedName?.asString() in defaultConvertedTypes) return true
         if (isSealedInterface(parent)) {
             return parent.getSealedSubclasses().firstOrNull()?.getAllProperties()
                 ?.firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
@@ -550,7 +558,7 @@ class MetamodelProcessor(
 
     private fun KSTypeReference.isDataClass(): Boolean {
         return try {
-            val decl = resolve().declaration as? KSClassDeclaration ?: return false
+            val decl = actual().declaration as? KSClassDeclaration ?: return false
             decl.modifiers.contains(Modifier.DATA)
         } catch (e: Exception) {
             logger.warn("Error checking data class: ${e.message}")
@@ -558,11 +566,14 @@ class MetamodelProcessor(
         }
     }
 
+    /** Resolves the type of a component to the type it stands for, which is the one behind an alias. */
+    private fun KSTypeReference.actual(): KSType = actual(resolve())
+
     /**
      * Unwrap Ref<X> -> X for the metamodel generic E.
      */
     private fun unwrapRef(typeReference: KSTypeReference): KSTypeReference {
-        val resolved = typeReference.resolve()
+        val resolved = typeReference.actual()
         val qn = resolved.declaration.qualifiedName?.asString() ?: return typeReference
         if (qn != REF) return typeReference
         val arg = resolved.arguments.firstOrNull()?.type
@@ -570,14 +581,14 @@ class MetamodelProcessor(
     }
 
     /** Returns whether the property type is a `Ref<X>` foreign key reference. */
-    private fun isRefType(typeReference: KSTypeReference): Boolean = typeReference.resolve().declaration.qualifiedName?.asString() == REF
+    private fun isRefType(typeReference: KSTypeReference): Boolean = typeReference.actual().declaration.qualifiedName?.asString() == REF
 
     /**
      * Returns the base of the names generated for the property's type (see [generatedName]), qualified with the
      * type's package when it differs from [packageName]. A `Ref<X>` yields the base of `X`.
      */
     private fun generatedTypeName(typeReference: KSTypeReference, packageName: String): String = try {
-        val declaration = unwrapRef(typeReference).resolve().declaration
+        val declaration = unwrapRef(typeReference).actual().declaration
         val name = if (declaration is KSClassDeclaration) generatedName(declaration) else declaration.simpleName.asString()
         val typePackage = declaration.packageName.asString()
         if (typePackage.isEmpty() || typePackage == packageName) name else "$typePackage.$name"
@@ -609,13 +620,13 @@ class MetamodelProcessor(
             }
             return null
         }
-        read(prop)?.let { return it }
-        // Data class properties carry their annotations on the constructor parameter.
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return null
-        val param = parent.primaryConstructor?.parameters
-            ?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-        return param?.let { read(it) }
+        val mapping = projectionSources.mappingProperty(prop)
+        return read(mapping) ?: findParameter(mapping)?.let { read(it) }
     }
+
+    /** Returns the constructor parameter of a data class property, which carries its annotations. */
+    private fun findParameter(prop: KSPropertyDeclaration): KSValueParameter? = (prop.parentDeclaration as? KSClassDeclaration)
+        ?.primaryConstructor?.parameters?.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
 
     /**
      * Renders the Kotlin name of an addressed type, which carries no type arguments of its own.
@@ -667,7 +678,7 @@ class MetamodelProcessor(
     private fun getKotlinTypeName(typeReference: KSTypeReference, currentPackage: String): String {
         return try {
             val effective = unwrapRef(typeReference)
-            val resolvedType = effective.resolve()
+            val resolvedType = effective.actual()
             val decl = resolvedType.declaration
             val qualifiedName = decl.qualifiedName?.asString() ?: return "Any"
 
@@ -705,7 +716,7 @@ class MetamodelProcessor(
             val args = type.arguments
             val typeArgs = if (args.isNotEmpty()) {
                 args.joinToString(", ", prefix = "<", postfix = ">") { arg ->
-                    val t = arg.type?.resolve()
+                    val t = arg.type?.actual()
                     when {
                         arg.variance == Variance.STAR || t == null -> "*"
                         else -> render(t)
@@ -717,13 +728,13 @@ class MetamodelProcessor(
             val nullableSuffix = if (type.isMarkedNullable) "?" else ""
             return baseName + typeArgs + nullableSuffix
         }
-        return render(typeReference.resolve())
+        return render(typeReference.actual())
     }
 
     private fun getJavaTypeName(typeReference: KSTypeReference, currentPackage: String): String {
         return try {
             val effective = unwrapRef(typeReference)
-            val resolvedType = effective.resolve()
+            val resolvedType = effective.actual()
             val decl = resolvedType.declaration
             val qualifiedName = decl.qualifiedName?.asString() ?: return "java.lang.Object::class.java"
             renderJavaClassLiteral(qualifiedName, currentPackage)
@@ -760,13 +771,13 @@ class MetamodelProcessor(
 
     private fun isDataType(property: KSPropertyDeclaration): Boolean {
         return try {
-            if (isDataType(property.type.resolve())) return true
+            if (isDataType(property.type.actual())) return true
             val parentClass = property.parentDeclaration as? KSClassDeclaration
             if (parentClass != null && parentClass.modifiers.contains(Modifier.DATA)) {
                 val ctor = parentClass.primaryConstructor
                 val param = ctor?.parameters?.find { it.name?.asString() == property.simpleName.asString() }
                 if (param != null) {
-                    return isDataType(param.type.resolve())
+                    return isDataType(param.type.actual())
                 }
             }
             false
@@ -807,89 +818,44 @@ class MetamodelProcessor(
         return false
     }
 
-    private fun isPrimaryKey(prop: KSPropertyDeclaration): Boolean {
-        if (hasAnnotationOrMeta(prop, PRIMARY_KEY)) return true
+    private fun isPrimaryKey(prop: KSPropertyDeclaration): Boolean = isKey(prop, PRIMARY_KEY)
 
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return false
+    /** Returns whether the property is a unique key, which a primary key is as well. */
+    private fun isUniqueField(prop: KSPropertyDeclaration): Boolean = isKey(prop, UNIQUE_KEY)
 
-        // Check constructor parameter annotations (data classes).
-        val ctor = parent.primaryConstructor
-        if (ctor != null) {
-            val param = ctor.parameters.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-            if (param != null && hasAnnotationOrMeta(param, PRIMARY_KEY)) return true
-        }
+    /**
+     * Returns whether the property is a key of the given kind. A property of a projection is one when the property of its
+     * source is, and a sealed interface property takes the answer of its first subclass.
+     */
+    private fun isKey(prop: KSPropertyDeclaration, annotationQn: String): Boolean = declaresKey(prop, annotationQn) ||
+        projectionSources.keyProperty(prop)?.let { declaresKey(it, annotationQn) } == true ||
+        subclassProperty(prop)?.let { isKey(it, annotationQn) } == true
 
-        // Fallback for sealed interface properties: delegate to first sealed subclass.
-        if (isSealedInterface(parent)) {
-            return parent.getSealedSubclasses().firstOrNull()?.let { subclass ->
-                val matchingProp = subclass.getAllProperties()
-                    .firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
-                matchingProp != null && isPrimaryKey(matchingProp)
-            } ?: false
-        }
+    /** Returns whether the property or its constructor parameter has the annotation, directly or as a meta-annotation. */
+    private fun declaresKey(prop: KSPropertyDeclaration, annotationQn: String): Boolean = hasAnnotationOrMeta(prop, annotationQn) ||
+        findParameter(prop)?.let { hasAnnotationOrMeta(it, annotationQn) } == true
 
-        return false
-    }
-
-    private fun isUniqueField(prop: KSPropertyDeclaration): Boolean {
-        if (hasAnnotationOrMeta(prop, UNIQUE_KEY)) return true
-
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return false
-
-        val ctor = parent.primaryConstructor
-        if (ctor != null) {
-            val param = ctor.parameters.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-            if (param != null && hasAnnotationOrMeta(param, UNIQUE_KEY)) return true
-        }
-
-        // Fallback for sealed interface properties: delegate to first sealed subclass.
-        if (isSealedInterface(parent)) {
-            return parent.getSealedSubclasses().firstOrNull()?.let { subclass ->
-                val matchingProp = subclass.getAllProperties()
-                    .firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
-                matchingProp != null && isUniqueField(matchingProp)
-            } ?: false
-        }
-
-        return false
-    }
+    /** Returns the property of the first subclass that implements a sealed interface property, and `null` for any other. */
+    private fun subclassProperty(prop: KSPropertyDeclaration): KSPropertyDeclaration? = (prop.parentDeclaration as? KSClassDeclaration)
+        ?.takeIf { isSealedInterface(it) }?.getSealedSubclasses()?.firstOrNull()?.getAllProperties()
+        ?.firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
 
     private fun getNullsDistinct(prop: KSPropertyDeclaration): Boolean {
-        // Check property annotations.
-        for (ann in prop.annotations) {
-            val annDecl = ann.annotationType.resolve().declaration as? KSClassDeclaration ?: continue
-            val annQn = annDecl.qualifiedName?.asString()
-            if (annQn == UNIQUE_KEY) {
-                val argument = ann.arguments.firstOrNull { it.name?.asString() == "nullsDistinct" }
-                return argument?.value as? Boolean ?: true
-            }
+        val declaring = if (declaresKey(prop, UNIQUE_KEY)) prop else projectionSources.keyProperty(prop) ?: prop
+        val unique = findAnnotation(declaring, UNIQUE_KEY) ?: findParameter(declaring)?.let { findAnnotation(it, UNIQUE_KEY) }
+        return if (unique != null) {
+            unique.arguments.firstOrNull { it.name?.asString() == "nullsDistinct" }?.value as? Boolean ?: true
+        } else {
+            subclassProperty(prop)?.let(::getNullsDistinct) ?: true
         }
-        // Check constructor parameter annotations.
-        val parent = prop.parentDeclaration as? KSClassDeclaration ?: return true
-        val ctor = parent.primaryConstructor
-        if (ctor != null) {
-            val param = ctor.parameters.firstOrNull { it.name?.asString() == prop.simpleName.asString() }
-            if (param != null) {
-                for (ann in param.annotations) {
-                    val annDecl = ann.annotationType.resolve().declaration as? KSClassDeclaration ?: continue
-                    val annQn = annDecl.qualifiedName?.asString()
-                    if (annQn == UNIQUE_KEY) {
-                        val argument = ann.arguments.firstOrNull { it.name?.asString() == "nullsDistinct" }
-                        return argument?.value as? Boolean ?: true
-                    }
-                }
-            }
-        }
-        // Fallback for sealed interface properties: delegate to first sealed subclass.
-        if (isSealedInterface(parent)) {
-            return parent.getSealedSubclasses().firstOrNull()?.let { subclass ->
-                val matchingProp = subclass.getAllProperties()
-                    .firstOrNull { it.simpleName.asString() == prop.simpleName.asString() }
-                if (matchingProp != null) getNullsDistinct(matchingProp) else true
-            } ?: true
-        }
-        return true
     }
+
+    /**
+     * Returns whether a nullable unique key is reported on a property. A projection that leaves the key to its source
+     * leaves the warning about it there as well.
+     */
+    private fun reportsNullableKey(prop: KSPropertyDeclaration): Boolean = !isSuppressed(prop, NULLABLE_UNIQUE_KEY) &&
+        (declaresKey(prop, UNIQUE_KEY) || projectionSources.keyProperty(prop) == null)
 
     /**
      * Returns true if the field should be treated as a unique key for metamodel generation.
@@ -908,7 +874,7 @@ class MetamodelProcessor(
         // Primitive types are never null.
         if (primitiveKind(prop.type) != null) return false
         // Check if marked nullable in Kotlin.
-        return prop.type.resolve().isMarkedNullable
+        return prop.type.actual().isMarkedNullable
     }
 
     /**
@@ -922,7 +888,7 @@ class MetamodelProcessor(
                 if (typeRef.isInaccessibleDataClass()) return@forEach
                 if (!isDataType(prop)) {
                     // Inline sub-record: recurse into it.
-                    val decl = typeRef.resolve().declaration as? KSClassDeclaration
+                    val decl = typeRef.actual().declaration as? KSClassDeclaration
                     if (decl != null && hasNullableLeaf(decl)) return true
                 }
                 // FK (Data) fields: not part of compound key leaves; skip.
@@ -939,7 +905,7 @@ class MetamodelProcessor(
     private enum class PrimitiveKind { BOOLEAN, BYTE, SHORT, INT, LONG, CHAR, FLOAT, DOUBLE }
 
     private fun primitiveKind(typeRef: KSTypeReference): PrimitiveKind? {
-        val t = typeRef.resolve()
+        val t = typeRef.actual()
         if (t.isMarkedNullable) return null
 
         val qn = t.declaration.qualifiedName?.asString() ?: return null
@@ -957,14 +923,14 @@ class MetamodelProcessor(
     }
 
     private fun isNullableKotlinPrimitive(typeRef: KSTypeReference): Boolean {
-        val t = typeRef.resolve()
+        val t = typeRef.actual()
         if (!t.isMarkedNullable) return false
         val qn = t.declaration.qualifiedName?.asString() ?: return false
         return qn in KOTLIN_PRIMITIVE_QNS
     }
 
     private fun isValueBasedType(typeRef: KSTypeReference): Boolean {
-        val decl = typeRef.resolve().declaration as? KSClassDeclaration ?: return false
+        val decl = typeRef.actual().declaration as? KSClassDeclaration ?: return false
         val qn = decl.qualifiedName?.asString() ?: return false
         if (qn in VALUE_BASED_QNS) return true
 
@@ -974,7 +940,7 @@ class MetamodelProcessor(
     }
 
     private fun isKotlinArrayType(typeRef: KSTypeReference): Boolean {
-        val qn = typeRef.resolve().declaration.qualifiedName?.asString() ?: return false
+        val qn = typeRef.actual().declaration.qualifiedName?.asString() ?: return false
         return qn in KOTLIN_ARRAY_QNS
     }
 
@@ -1063,12 +1029,12 @@ class MetamodelProcessor(
             val fieldName = prop.simpleName.asString()
             val fieldRef = escaped(fieldName)
             val typeRef = prop.type
-            val propNullable = typeRef.resolve().isMarkedNullable
+            val propNullable = typeRef.actual().isMarkedNullable
             if (isEmbeddedDataClass(prop)) {
                 if (typeRef.isInaccessibleDataClass()) return@forEach
 
                 val typeBaseName = generatedTypeName(typeRef, packageName)
-                val referencedDecl = typeRef.resolve().declaration as? KSClassDeclaration
+                val referencedDecl = typeRef.actual().declaration as? KSClassDeclaration
                 if (referencedDecl != null) generateMetamodelArtifacts(referencedDecl, resolver)
 
                 val childMetaClass = if (propNullable) "${typeBaseName}NullableMetamodel" else "${typeBaseName}Metamodel"
@@ -1085,9 +1051,10 @@ class MetamodelProcessor(
             } else if (isRefType(typeRef)) {
                 val typeBaseName = generatedTypeName(typeRef, packageName)
                 val refMetaClassName = "${typeBaseName}RefMetamodel"
+                val valueKotlinTypeName = getKotlinValueTypeName(typeRef, packageName) // V (keep Ref)
                 builder.append("        /** Represents the $className.$fieldName reference. */\n")
                 builder.append(
-                    "        val $fieldRef: $refMetaClassName<$className> = " +
+                    "        val $fieldRef: $refMetaClassName<$className, $valueKotlinTypeName> = " +
                         "$modelRef.$fieldRef\n",
                 )
             } else {
@@ -1128,7 +1095,7 @@ class MetamodelProcessor(
         getModelProperties(classDeclaration).forEach { prop ->
             val fieldRef = escaped(prop.simpleName.asString())
             val typeRef = prop.type
-            val propNullable = typeRef.resolve().isMarkedNullable
+            val propNullable = typeRef.actual().isMarkedNullable
             if (isEmbeddedDataClass(prop)) {
                 if (typeRef.isInaccessibleDataClass()) return@forEach
                 val typeBaseName = generatedTypeName(typeRef, packageName)
@@ -1138,7 +1105,9 @@ class MetamodelProcessor(
                 builder.append("    val $fieldRef: $childType$unique<T>\n")
             } else if (isRefType(typeRef)) {
                 val typeBaseName = generatedTypeName(typeRef, packageName)
-                builder.append("    val $fieldRef: ${typeBaseName}RefMetamodel<T>\n")
+                val valueKotlinTypeName = getKotlinValueTypeName(typeRef, packageName) // V (keep Ref)
+                val v = if (forceNullableChain) ensureNullable(valueKotlinTypeName) else valueKotlinTypeName
+                builder.append("    val $fieldRef: ${typeBaseName}RefMetamodel<T, $v>\n")
             } else {
                 val override = metamodelTypeOverride(prop)
                 val kotlinTypeName = override?.let { kotlinTypeNameOf(it, packageName) }
@@ -1171,7 +1140,7 @@ class MetamodelProcessor(
             val fieldName = prop.simpleName.asString()
             val fieldRef = escaped(fieldName)
             val typeRef = prop.type
-            val propNullable = typeRef.resolve().isMarkedNullable
+            val propNullable = typeRef.actual().isMarkedNullable
 
             if (isEmbeddedDataClass(prop)) {
                 if (typeRef.isInaccessibleDataClass()) return@forEach
@@ -1195,12 +1164,12 @@ class MetamodelProcessor(
                 }
                 if (!isChildData && isEffectivelyUniqueField(prop)) {
                     val nullsDistinct = getNullsDistinct(prop)
-                    val referencedDecl = typeRef.resolve().declaration as? KSClassDeclaration
+                    val referencedDecl = typeRef.actual().declaration as? KSClassDeclaration
                     if (!forceNullableChain &&
                         nullsDistinct &&
                         referencedDecl != null &&
                         hasNullableLeaf(referencedDecl) &&
-                        !isSuppressed(prop, NULLABLE_UNIQUE_KEY)
+                        reportsNullableKey(prop)
                     ) {
                         logger.warn(
                             "Unique key field '$fieldName' has nullable constituent fields. " +
@@ -1226,7 +1195,7 @@ class MetamodelProcessor(
                 } else if (isUniqueForeignKey(classDeclaration, prop)) {
                     // A unique foreign key: the key variant, which takes whether the key admits duplicate NULLs.
                     val nullable = propNullable && getNullsDistinct(prop)
-                    if (!forceNullableChain && nullable && !isSuppressed(prop, NULLABLE_UNIQUE_KEY)) {
+                    if (!forceNullableChain && nullable && reportsNullableKey(prop)) {
                         logger.warn(
                             "Unique key field '$fieldName' is nullable. " +
                                 "Scrolling (scroll/scrollAfter/scrollBefore) will be rejected at runtime. " +
@@ -1302,7 +1271,7 @@ class MetamodelProcessor(
                     val nullable = isEffectivelyNullable(prop)
                     val nullsDistinct = getNullsDistinct(prop)
                     val result = nullable && nullsDistinct
-                    if (!forceNullableChain && result && !isSuppressed(prop, NULLABLE_UNIQUE_KEY)) {
+                    if (!forceNullableChain && result && reportsNullableKey(prop)) {
                         logger.warn(
                             "Unique key field '$fieldName' is nullable. " +
                                 "Scrolling (scroll/scrollAfter/scrollBefore) will be rejected at runtime. " +
@@ -1376,14 +1345,14 @@ class MetamodelProcessor(
 
             if (isRefType(typeRef)) {
                 // A Ref<X> field needs a reference metamodel for X and navigation-only metamodels beyond it.
-                val refTarget = unwrapRef(typeRef).resolve().declaration as? KSClassDeclaration ?: return@forEach
+                val refTarget = unwrapRef(typeRef).actual().declaration as? KSClassDeclaration ?: return@forEach
                 generateReferenceArtifacts(refTarget, resolver)
                 return@forEach
             }
             if (!isEmbeddedDataClass(prop)) return@forEach
             if (typeRef.isInaccessibleDataClass()) return@forEach
 
-            val referencedDecl = typeRef.resolve().declaration as? KSClassDeclaration ?: return@forEach
+            val referencedDecl = typeRef.actual().declaration as? KSClassDeclaration ?: return@forEach
             generateMetamodelArtifacts(referencedDecl, resolver)
         }
     }
@@ -1407,10 +1376,10 @@ class MetamodelProcessor(
             getModelProperties(classDeclaration).forEach { prop ->
                 val typeRef = prop.type
                 if (isRefType(typeRef)) {
-                    val child = unwrapRef(typeRef).resolve().declaration as? KSClassDeclaration ?: return@forEach
+                    val child = unwrapRef(typeRef).actual().declaration as? KSClassDeclaration ?: return@forEach
                     generateNavigableArtifacts(child, resolver)
                 } else if (isEmbeddedDataClass(prop) && !typeRef.isInaccessibleDataClass()) {
-                    val child = typeRef.resolve().declaration as? KSClassDeclaration ?: return@forEach
+                    val child = typeRef.actual().declaration as? KSClassDeclaration ?: return@forEach
                     generateNavigableArtifacts(child, resolver)
                 }
             }
@@ -1425,7 +1394,7 @@ class MetamodelProcessor(
      */
     private fun isCyclicNavChild(typeRef: KSTypeReference): Boolean {
         val target = if (isRefType(typeRef)) unwrapRef(typeRef) else typeRef
-        val qualifiedName = target.resolve().declaration.qualifiedName?.asString() ?: return false
+        val qualifiedName = target.actual().declaration.qualifiedName?.asString() ?: return false
         return navPath.contains(qualifiedName)
     }
 
@@ -1571,17 +1540,18 @@ class MetamodelProcessor(
                 |
                 |/**
                 | * Reference metamodel for $className: selects the foreign key column and navigates beyond the reference.
+                | * The value is nullable where the reference, or a record on the path to it, can be absent.
                 | */
                 |@Generated("${this::class.java.name}")
-                |class $metaClassName<T : st.orm.Data>(
+                |class $metaClassName<T : st.orm.Data, V : $refType?>(
                 |    path: String,
                 |    field: String,
                 |    inline: Boolean,
                 |    parent: Metamodel<T, *>,
-                |    private val getter: (T) -> $refType?,
-                |) : AbstractMetamodel<T, $className, $refType?>($className::class.java, path, field, inline, parent) {
+                |    private val getter: (T) -> V,
+                |) : AbstractMetamodel<T, $className, V>($className::class.java, path, field, inline, parent) {
                 |
-                |    override fun getValue(record: T): $refType? = getter(record)
+                |    override fun getValue(record: T): V = getter(record)
                 |
                 |    override fun isIdentical(a: T, b: T): Boolean = getter(a) === getter(b)
                 |
@@ -1614,7 +1584,7 @@ class MetamodelProcessor(
             getModelProperties(classDeclaration).forEach { prop ->
                 val typeRef = prop.type
                 if (!isEmbeddedDataClass(prop) || isRefType(typeRef) || typeRef.isInaccessibleDataClass()) return@forEach
-                val child = typeRef.resolve().declaration as? KSClassDeclaration ?: return@forEach
+                val child = typeRef.actual().declaration as? KSClassDeclaration ?: return@forEach
                 val childQualifiedName = child.qualifiedName?.asString() ?: return@forEach
                 if (childQualifiedName in recordCyclePath) {
                     val cycle = renderCycle(childQualifiedName)
@@ -1653,6 +1623,9 @@ class MetamodelProcessor(
     private fun generateMetamodelArtifacts(classDeclaration: KSClassDeclaration, resolver: Resolver) {
         val qualifiedName = classDeclaration.qualifiedName?.asString() ?: return
         checkRecordCycles(classDeclaration)
+        if (checkedProjections.add(qualifiedName)) {
+            projectionSources.check(classDeclaration)
+        }
 
         // Always generate classes (both variants) once.
         if (processedClasses.add(qualifiedName)) {
@@ -1691,8 +1664,11 @@ class MetamodelProcessor(
         val packageName = classDeclaration.packageName.asString()
         val className = nestedName(classDeclaration)
         val instantiatorName = "${generatedName(classDeclaration)}Instantiator"
+        // The type of a property holds the arguments of the type an alias stands for, the one of a parameter those of the alias.
+        val propertyTypes = classDeclaration.getDeclaredProperties().associate { it.simpleName.asString() to it.type }
         val arguments = primaryConstructor.parameters.mapIndexed { index, parameter ->
-            "        args[$index] as ${getKotlinValueTypeName(parameter.type, packageName)}"
+            val type = propertyTypes[parameter.name?.asString()] ?: parameter.type
+            "        args[$index] as ${getKotlinValueTypeName(type, packageName)}"
         }.joinToString(",\n")
         val componentNames = primaryConstructor.parameters.map { it.name?.asString() ?: return }
         val components = componentNames.joinToString(",\n") { "        instance.${escaped(it)}" }

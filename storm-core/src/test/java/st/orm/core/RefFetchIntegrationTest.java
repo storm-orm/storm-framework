@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
+import static st.orm.core.template.TemplateString.raw;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -288,7 +289,7 @@ public class RefFetchIntegrationTest {
         var orm = ORMTemplate.of(dataSource);
         // The query selects a projection of its own, so the paths name references of a record it does not return.
         var exception = assertThrows(PersistenceException.class,
-                () -> orm.entity(PetOwnerRef.class).select(String.class).fetch(PetOwnerRef_.owner));
+                () -> orm.entity(PetOwnerRef.class).select(String.class, raw("\0", PetOwnerRef_.name)).fetch(PetOwnerRef_.owner));
         assertTrue(exception.getMessage().contains("does not select"), exception.getMessage());
     }
 

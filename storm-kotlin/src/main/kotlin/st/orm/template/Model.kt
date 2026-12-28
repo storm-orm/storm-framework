@@ -16,6 +16,8 @@
 package st.orm.template
 
 import st.orm.Data
+import st.orm.Entity
+import st.orm.ProjectionOf
 import st.orm.SqlTemplateException
 import kotlin.reflect.KClass
 
@@ -60,6 +62,16 @@ public interface Model<E : Data, ID : Any> {
      * @return the type of the entity or projection.
      */
     public val type: KClass<E>
+
+    /**
+     * Returns the type whose rows this type reads: the source that a projection names with [ProjectionOf], and the type
+     * itself otherwise. A projection and its source have the same rows, so together with [id] it tells which row a
+     * record holds.
+     *
+     * @return the source of the projection, or [type] where the type names none.
+     * @since 1.18
+     */
+    public val source: KClass<out Data>
 
     /**
      * Returns the type of the primary key.
@@ -108,6 +120,22 @@ public interface Model<E : Data, ID : Any> {
      * @since 1.2
      */
     public fun isDefaultPrimaryKey(pk: ID?): Boolean
+
+    /**
+     * Returns the id of a record: the value that the id-based operations of a repository identify its row by.
+     *
+     * For an entity this is [Entity.id]. For a projection it is the value of its primary key, or the key of the row
+     * that this primary key refers to when it is a foreign key. The id of an entity with such a key is the row or the
+     * reference it declares, so there the ids of an entity and of its projection differ.
+     *
+     * The id is `null` for every record of a type that maps no primary key, which is when [primaryKeyType] is `Void`.
+     * An entity that is not stored yet has the default value of its key, which [isDefaultPrimaryKey] recognizes.
+     *
+     * @param record the record to return the id of.
+     * @return the id of the record, or `null` if the record holds none.
+     * @since 1.18
+     */
+    public fun id(record: E): ID?
 
     /**
      * Iterates over the values of the given columns for the supplied record.

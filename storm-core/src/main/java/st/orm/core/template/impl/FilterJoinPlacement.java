@@ -280,20 +280,20 @@ final class FilterJoinPlacement {
      * @param where the query's WHERE conditions, with their searches as stated, which the placement resolves.
      * @param clauses the query's other clauses, which may not name a filtered table.
      * @param branchOnAnchor whether a subquery may read the table a semi-join is joined on.
-     * @return the WHERE condition, or {@code null} for none.
+     * @return the WHERE condition.
      */
-    static @Nullable TemplateString where(QueryTemplate queryTemplate,
-                                          Class<? extends Data> fromType,
-                                          List<Join> joins,
-                                          List<Where> where,
-                                          List<TemplateString> clauses,
-                                          boolean branchOnAnchor) {
+    static TemplateString where(QueryTemplate queryTemplate,
+                                Class<? extends Data> fromType,
+                                List<Join> joins,
+                                List<Where> where,
+                                List<TemplateString> clauses,
+                                boolean branchOnAnchor) {
         var placement = new FilterJoinPlacement(queryTemplate, fromType, joins, branchOnAnchor);
         placement.verifyClauses(clauses);
         return placement.where(where);
     }
 
-    private @Nullable TemplateString where(List<Where> where) {
+    private TemplateString where(List<Where> where) {
         var conjuncts = new ArrayList<PredicateNode>();
         var searched = new HashSet<Class<? extends Data>>();
         for (var condition : where) {
@@ -331,7 +331,8 @@ final class FilterJoinPlacement {
         // A database that runs an IN over a UNION once per row tests the condition on the rows it found, as it does
         // a residual one, so the condition renders as the EXISTS per table a residual scope renders.
         var condition = condition(null, conjuncts, !queryTemplate.dialect().flattensInOverUnion());
-        return condition == null ? null : condition.toTemplate();
+        // Never empty: a filter join adds its own condition, or takes no part because of a search in the others.
+        return requireNonNull(condition).toTemplate();
     }
 
     /**

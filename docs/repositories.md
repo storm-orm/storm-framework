@@ -663,7 +663,35 @@ UserRepository userRepository = orm.repository(UserRepository.class);
 </TabItem>
 </Tabs>
 
-On Java 24 and up, `repository()` returns an instance of a class Storm writes for the interface the first time it is asked for, named after it with `$$Storm` and placed in its package. Each method calls the built-in repository or the interface's own method body directly, so stack traces show the interface's methods and no proxy frames, and in a [native image](graalvm.md) the class is written during the build. Nothing is written to your sources or build output. On Java 21 to 23 the repository is a JDK proxy, and the two behave the same. In a modular application, Storm writes the class only where the interface's package is open to it, `opens com.example.repository to storm.core;`; otherwise the repository stays a proxy.
+A repository is about one kind of row, and its methods return that row in the shape the caller needs: the entity, a [projection of it](projections.md#in-the-repository-of-the-entity), or a [result class](queries.md#selecting-another-type) for a count or a sum. A projection of an entity therefore needs no repository of its own:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+interface OwnerRepository : EntityRepository<Owner, Int> {
+
+    fun findViewById(id: Int): OwnerView? =
+        select(OwnerView::class).where(id).optionalResult
+}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+interface OwnerRepository extends EntityRepository<Owner, Integer> {
+
+    default Optional<OwnerView> findViewById(int id) {
+        return select(OwnerView.class).where(id).getOptionalResult();
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+On Java 24 and up, `repository()` returns an instance of a class Storm writes for the interface the first time it is asked for, named after it with `$$Storm` and placed in its package. Each method calls the built-in repository or the interface's own method body directly, so stack traces show the interface's methods and no proxy frames, and in a [native image](graalvm.md) the class is written during the build. Nothing is written to your sources or build output. On Java 21 to 23 the repository is a JDK proxy, and the two behave the same. In a modular application, Storm writes the class only where the interface's package is open to it, `opens com.example.repository to storm.core;`; otherwise the repository stays a proxy, which calls the methods of a public interface in an exported package.
 
 ---
 

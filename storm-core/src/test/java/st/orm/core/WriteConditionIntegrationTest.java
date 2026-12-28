@@ -35,6 +35,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Data;
 import st.orm.Match;
+import st.orm.Metamodel;
 import st.orm.Ref;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
@@ -45,6 +46,7 @@ import st.orm.core.model.PetOwnerRef_;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
+import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
 import st.orm.core.model.polymorphic.Cat_;
 import st.orm.core.template.ORMTemplate;
@@ -253,6 +255,13 @@ public class WriteConditionIntegrationTest {
     }
 
     // A subtype of a single-table hierarchy.
+
+    @Test
+    public void testsAConditionOnAFieldOfASubtypeOnTheRow() {
+        var animals = orm().entity(Animal.class);
+        assertEquals(new Written("UPDATE animal a SET name = ? WHERE a.indoor = ?", 1),
+                run(animals.update().set(Metamodel.of(Animal.class, "name"), "Renamed").where(Cat_.indoor, EQUALS, true)));
+    }
 
     @Test
     public void selectsTheRowsOfASubtypeByItsDiscriminator() {

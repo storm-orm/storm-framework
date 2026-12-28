@@ -8,7 +8,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import st.orm.*
 import st.orm.serialization.model.Address
+import st.orm.serialization.model.Owner
 import st.orm.serialization.model.Person
+import st.orm.serialization.model.Pet
 import st.orm.template.ORMTemplate
 import st.orm.test.StormTest
 import java.time.LocalDate
@@ -52,6 +54,21 @@ internal open class JsonIntegrationTest {
         Assertions.assertEquals("""{"id":1,"firstName":"Betty","lastName":"Davis","address":{"address":"638 Cardinal Ave.","city":"Sun Prairie"},"telephone":"6085551749"}""", json)
         val fromJson = jsonMapper.decodeFromString<SerializableOwner>(json)
         Assertions.assertEquals(owner, fromJson)
+    }
+
+    @Serializable
+    @ProjectionOf(Pet::class)
+    data class PetName(val name: String) : Data
+
+    @Serializable
+    @ProjectionOf(Owner::class)
+    data class OwnerWithPets(@PK val id: Int, val firstName: String, val pets: List<PetName>) : Projection<Int>
+
+    @Test
+    fun `projection with a list is written as nested JSON`() {
+        val owner = ORMTemplate.of(dataSource).projection(OwnerWithPets::class).getById(3)
+        val json = JsonMapper { serializersModule = StormSerializers }.encodeToString(owner)
+        Assertions.assertEquals("""{"id":3,"firstName":"Eduardo","pets":[{"name":"Rosy"},{"name":"Jewel"}]}""", json)
     }
 
     @Serializable

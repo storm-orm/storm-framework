@@ -465,6 +465,39 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a reference is as nullable as the path to it`() {
+        val compilation = compile(
+            """
+            package com.example
+
+            import st.orm.Entity
+            import st.orm.FK
+            import st.orm.PK
+            import st.orm.Ref
+            import st.orm.TypedMetamodel
+
+            data class Country(@PK val id: Int) : Entity<Int>
+
+            data class City(@PK val id: Int, @FK val country: Ref<Country>, @FK val former: Ref<Country>?) : Entity<Int>
+
+            data class User(@PK val id: Int, @FK val home: City, @FK val work: City?) : Entity<Int>
+
+            val country: TypedMetamodel<City, Country, Ref<Country>> = CityMetamodel<City>().country
+            val former: TypedMetamodel<City, Country, Ref<Country>?> = CityMetamodel<City>().former
+            val home: TypedMetamodel<User, Country, Ref<Country>> = UserMetamodel<User>().home.country
+            val work: TypedMetamodel<User, Country, Ref<Country>?> = UserMetamodel<User>().work.country
+
+            fun countryOf(city: City): Ref<Country> = CityMetamodel<City>().country.getValue(city)
+            """.trimIndent(),
+        )
+        val city = compilation.generatedSource("CityMetamodel.kt")
+        assertTrue("val country: CountryRefMetamodel<T, st.orm.Ref<Country>>" in city, city)
+        assertTrue("val former: CountryRefMetamodel<T, st.orm.Ref<Country>?>" in city, city)
+        val nullableCity = compilation.generatedSource("CityNullableMetamodel.kt")
+        assertTrue("val country: CountryRefMetamodel<T, st.orm.Ref<Country>?>" in nullableCity, nullableCity)
+    }
+
+    @Test
     fun `repeated query columns generate throwing fields`() {
         val compilation = compile(
             """
@@ -934,7 +967,7 @@ class MetamodelProcessorTest {
             "the nested metamodel mirrors the nesting and names its type qualified:\n$metamodelInterface"
         }
         assertTrue("val owner: Clinic_OwnerMetamodel<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
-        assertTrue("val vet: Clinic_VetRefMetamodel<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
+        assertTrue("val vet: Clinic_VetRefMetamodel<com.example.Clinic.Pet, st.orm.Ref<com.example.Clinic.Vet>" in metamodelInterface) { metamodelInterface }
         val instantiator = compilation.generatedSource("Clinic_PetInstantiator.kt")
         assertTrue("st.orm.mapping.Instantiator<Clinic.Pet>" in instantiator) { instantiator }
         val services = compilation.workingDir.walkTopDown().filter { it.isFile }
@@ -1156,5 +1189,648 @@ class MetamodelProcessorTest {
         assertTrue("com.example.Clinic\$Pet" in index.lines()) { "expected the binary name of the nested entity:\n$index" }
         assertTrue("com.example.Clinic\$Hidden" in index.lines()) { "a private nested class is listed:\n$index" }
         assertTrue("com.example.FileLocal" in index.lines()) { "a private top-level class is listed:\n$index" }
+    }
+
+    // Projections that name their source.
+
+    private val clinic = """
+        package fixtures
+
+        import st.orm.*
+
+        data class City(@PK val id: Int, val name: String) : Entity<Int>
+        data class Address(val street: String, @FK val city: City)
+        data class Owner(@PK val id: Int, val name: String, val address: Address) : Entity<Int>
+        data class PetType(@PK val id: Int, val name: String) : Entity<Int>
+        data class Pet(
+            @PK val id: Int, val name: String, @FK val type: Ref<PetType>, @FK val owner: Owner?, @Json val tags: List<String>,
+        ) : Entity<Int>
+        data class Transfer(@PK val id: Int, @FK val seller: Ref<Owner>, @FK val buyer: Ref<Owner>) : Entity<Int>
+
+        @ProjectionOf(Pet::class)
+        data class PetName(@PK val id: Int, val name: String) : Projection<Int>
+        @ProjectionOf(Transfer::class)
+        data class TransferView(@PK val id: Int) : Projection<Int>
+    """.trimIndent()
+
+    private fun assertClinicError(projections: String, vararg expected: String) {
+        val messages = compileExpectingError("$clinic\n$projections")
+        expected.forEach { assertTrue(it in messages, "Expected '$it' in: $messages") }
+    }
+
+    @Test
+    fun `a list of a projection has no path`() {
+        val compilation = compile(
+            clinic + """
+
+            @ProjectionOf(Pet::class)
+            data class PetView(@PK val id: Int, @FK val type: PetType, val tags: List<String>) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class OwnerView(@PK val id: Int, val name: String, val pets: List<PetView>) : Projection<Int>
+            @ProjectionOf(City::class)
+            data class CityView(@PK val id: Int, val owners: List<OwnerView>) : Projection<Int>
+            @ProjectionOf(Pet::class) data class PetData(val name: String) : Data
+            @ProjectionOf(Owner::class)
+            data class OwnerData(@PK val id: Int, val name: String, val pets: List<PetData>) : Data
+            """.trimIndent(),
+        )
+        assertTrue("val name" in compilation.generatedSource("OwnerView_.kt"))
+        assertFalse("val pets" in compilation.generatedSource("OwnerView_.kt"))
+        assertFalse("pets" in compilation.generatedSource("OwnerViewMetamodel.kt"))
+        assertTrue("val tags" in compilation.generatedSource("PetView_.kt"))
+        assertFalse("val owners" in compilation.generatedSource("CityView_.kt"))
+        assertTrue("val name" in compilation.generatedSource("OwnerData_.kt"))
+        assertFalse("val pets" in compilation.generatedSource("OwnerData_.kt"))
+    }
+
+    /** An entity, and a projection that maps a table or a query by itself, bring the foreign key of the list themselves. */
+    @Test
+    fun `a list holds entities and projections without a source`() {
+        val compilation = compile(
+            clinic + """
+
+            @ProjectionQuery("SELECT id, owner_id FROM pet WHERE id > 5")
+            data class LatePet(@PK val id: Int, @FK val owner: Ref<Owner>) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class OwnerWithPets(@PK val id: Int, val pets: List<Pet>, @Through(LatePet::class, joined = true) val latePets: List<LatePet>) : Projection<Int>
+            @ProjectionOf(City::class)
+            data class CityWithOwners(@PK val id: Int, val owners: List<OwnerWithPets>, val all: List<Owner>) : Projection<Int>
+            @ProjectionOf(Pet::class)
+            data class PetView(@PK val id: Int, @FK val owner: Ref<OwnerView>?) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class OwnerView(@PK val id: Int, val pets: List<PetView>) : Projection<Int>
+            """.trimIndent(),
+        )
+        assertTrue("val id" in compilation.generatedSource("OwnerWithPets_.kt"))
+        assertFalse("ets" in compilation.generatedSource("OwnerWithPetsMetamodel.kt").replace("OwnerWithPets", ""))
+        assertFalse("val owners" in compilation.generatedSource("CityWithOwners_.kt"))
+    }
+
+    /** A transfer refers to two owners. A list follows the key it names, and holds the transfers or the other owner. */
+    @Test
+    fun `a list follows the foreign key it names`() {
+        val compilation = compile(
+            clinic + """
+
+            @ProjectionOf(Owner::class)
+            data class Trader(
+                val id: Int,
+                @Through(Transfer::class, by = "seller") val sales: List<Transfer>,
+                @Through(Transfer::class, by = "buyer", joined = true) val purchases: List<TransferView>,
+                @Through(Transfer::class, by = "seller") val buyers: List<Owner>,
+                @Through(Pet::class) val pets: List<PetName>,
+            ) : Projection<Int>
+            data class Resident(@PK val id: Int, @Inline val address: Address, @FK val birthplace: Ref<City>) : Entity<Int>
+            @ProjectionOf(City::class)
+            data class CityView(
+                val id: Int,
+                @Through(Resident::class, by = "birthplace") val natives: List<Resident>,
+                @Through(Resident::class, by = "address.city") val residents: List<Resident>,
+            ) : Projection<Int>
+            """.trimIndent(),
+        )
+        assertTrue("val id" in compilation.generatedSource("Trader_.kt"))
+        assertTrue("val id" in compilation.generatedSource("CityView_.kt"))
+    }
+
+    /** A coupling table of another module can connect a list, and a class that may be a column can hold a second key. */
+    @Test
+    fun `a list that may be connected is left to the validation`() {
+        compile(
+            clinic + """
+
+            data class Standalone(@PK val id: Int) : Projection<Int>
+            data class Mover(@PK val id: Int, val address: Address, @FK val birthplace: City, @FK val pet: Pet) : Entity<Int>
+            @ProjectionOf(City::class) data class Moved(@PK val id: Int, @Through(Mover::class) val pets: List<Pet>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Owned(@PK val id: Int, val pets: List<Standalone>) : Projection<Int>
+            @ProjectionOf(City::class) data class Unconnected(@PK val id: Int, val pets: List<PetName>) : Projection<Int>
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `a projection that does not fit its entity is rejected`() {
+        assertClinicError(
+            """
+            @ProjectionOf(Owner::class) data class Plain(val id: Int)
+            @ProjectionOf(Owner::class) data class Own(@PK val id: Int) : Entity<Int>
+            @ProjectionOf(Owner::class) @DbTable("o") data class Table(@PK val id: Int) : Projection<Int>
+            sealed interface Animal : Entity<Int>
+            data class Cat(@PK val id: Int) : Animal
+            @ProjectionOf(Cat::class) data class CatView(@PK val id: Int) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Key(@PK val ownerId: Int) : Projection<Int>
+            @ProjectionOf(Pet::class)
+            data class Keys(@PK val id: Int, @FK val keeper: Owner, @FK val owner: City, val type: Int) : Projection<Int>
+            """.trimIndent(),
+            "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Plain.",
+            "@ProjectionOf must only be used on types that implement Projection or Data, and not on an entity: Own.",
+            "Table reads the rows of Owner, so @ProjectionOf cannot be combined with @DbTable.",
+            "CatView cannot be a projection of Cat",
+            "Key.ownerId is not the primary key of Owner. Name the component 'id', as Owner does.",
+            "Keys.keeper takes its column from the foreign key of the same name, and Pet declares no foreign key 'keeper'.",
+            "Keys.owner refers to City, but the foreign key Pet.owner refers to Owner. Use Owner, or a projection with @ProjectionOf(Owner).",
+            "Keys.type has type Int, but Pet.type is a foreign key to PetType. Use PetType, Ref<PetType>, or a projection with @ProjectionOf(PetType).",
+        )
+    }
+
+    /** A projection that leaves the keys to its source has the metamodel of one that repeats them. */
+    @Test
+    fun `the keys of the source are keys of the projection`() {
+        val compilation = compilation(
+            clinic + """
+
+            data class Region(val country: String, val state: String?)
+            data class Chip(
+                @PK val id: Int, @UK val region: Region, @UK val code: String, @UK(nullsDistinct = false) val label: String?, @UK val note: String?,
+                @UK @FK val pet: Pet, @UK @Json val codes: List<String>,
+            ) : Entity<Int>
+            @ProjectionOf(Chip::class)
+            data class ChipMarked(
+                @PK val id: Int, @UK val region: Region, @UK val code: String, @UK(nullsDistinct = false) val label: String?, @UK val note: String?,
+                @UK @FK val pet: Pet, @UK val codes: List<String>,
+            ) : Projection<Int>
+            @ProjectionOf(Chip::class)
+            data class ChipPlain(
+                val id: Int, val region: Region, val code: String, val label: String?, val note: String?, val pet: Pet, val codes: List<String>,
+            ) : Projection<Int>
+            @ProjectionOf(Pet::class) data class PetPlain(val id: Int, val owner: Ref<OwnerPlain>?) : Projection<Int>
+            @ProjectionOf(Owner::class) data class OwnerPlain(val id: Int, val pets: List<PetPlainName>) : Projection<Int>
+            @ProjectionOf(Pet::class) data class PetPlainName(val name: String) : Data
+            data class Scan(@PK val id: Int, @FK val chip: Chip) : Entity<Int>
+            @ProjectionOf(Scan::class) data class ScanView(val id: Int) : Data
+            @ProjectionOf(Chip::class) data class ChipScans(val id: Int, val note: List<ScanView>) : Projection<Int>
+            """.trimIndent(),
+        )
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        listOf("%s_.kt", "%sMetamodel.kt", "%sNullableMetamodel.kt").forEach { file ->
+            val marked = compilation.generatedSource(file.format("ChipMarked"))
+            assertEquals(marked.replace("ChipMarked", "ChipPlain"), compilation.generatedSource(file.format("ChipPlain")))
+        }
+        assertTrue("AbstractKeyMetamodel<ChipPlain, String" in compilation.generatedSource("ChipPlain_.kt"), compilation.generatedSource("ChipPlain_.kt"))
+        // A list with the name of a unique key holds rows, which are no key of the chip.
+        assertTrue("val note" !in compilation.generatedSource("ChipScans_.kt"), compilation.generatedSource("ChipScans_.kt"))
+        // The class that declares a nullable key reports it: the entity and the projection that repeats the key.
+        listOf("region", "note").forEach { field ->
+            assertEquals(2, result.messages.split("Unique key field '$field'").size - 1, result.messages)
+        }
+    }
+
+    @Test
+    fun `a foreign key to a type without a primary key is rejected`() {
+        assertClinicError(
+            """
+            @ProjectionOf(Owner::class) data class OwnerName(val name: String) : Data
+            @ProjectionOf(Pet::class) data class Inlined(@PK val id: Int, @FK val owner: OwnerName?) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Referred(@FK val owner: Ref<OwnerName>?) : Data
+            data class Reading(val temperature: Double) : Data
+            data class Alarm(@PK val id: Int, @FK val reading: Reading) : Entity<Int>
+            """.trimIndent(),
+            "Inlined.owner is a foreign key to OwnerName, which has no primary key. Declare the key of OwnerName with @PK.",
+            "Referred.owner is a foreign key to OwnerName, which has no primary key. Declare the key of OwnerName with @PK.",
+            "Alarm.reading is a foreign key to Reading, which has no primary key. Declare the key of Reading with @PK.",
+        )
+    }
+
+    /** A sealed type has the primary key of its subtypes. */
+    @Test
+    fun `a foreign key to a sealed type is accepted`() {
+        val compilation = compile(
+            clinic + """
+
+            sealed interface Animal : Entity<Int>
+            data class Cat(@PK val id: Int) : Animal
+            sealed interface Commentable : Data
+            data class Post(@PK val id: Int) : Commentable, Entity<Int>
+            data class Comment(@PK val id: Int, @FK val animal: Ref<Animal>, @FK val target: Ref<Commentable>, @FK val cat: Ref<Cat>) : Entity<Int>
+            """.trimIndent(),
+        )
+        assertTrue("val animal" in compilation.generatedSource("Comment_.kt"))
+    }
+
+    @Test
+    fun `a foreign key that is nullable on the source is nullable on the projection`() {
+        assertClinicError(
+            """
+            @ProjectionOf(Owner::class) data class OwnerName(@PK val id: Int, val name: String) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Inlined(@PK val id: Int, @FK val owner: OwnerName) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Referred(@PK val id: Int, @FK val owner: Ref<Owner>) : Projection<Int>
+            """.trimIndent(),
+            "Inlined.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+            "Referred.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.",
+        )
+    }
+
+    @Test
+    fun `a component declared through a type alias is typed by the type the alias stands for`() {
+        val compilation = compile(
+            clinic + """
+
+            typealias Tags = List<String>
+            typealias MaybeLabels = Set<String>?
+            typealias Items<T> = List<T>
+            typealias Name = String
+            typealias Label = Name
+            typealias Keeper = Owner
+            typealias KeeperRef = Ref<Owner>
+            data class Tagged(
+                @PK val id: Int, val name: Name, val label: Label?, @Json val tags: Tags, @Json val labels: MaybeLabels,
+                @Json val items: Items<Int>, @FK val keeper: Keeper, @FK val former: KeeperRef?,
+            ) : Entity<Int>
+            """.trimIndent(),
+        )
+        val metamodel = compilation.generatedSource("TaggedMetamodel.kt")
+        assertTrue("val name: AbstractMetamodel<T, String, String>" in metamodel, metamodel)
+        assertTrue("val label: AbstractMetamodel<T, String, String?>" in metamodel, metamodel)
+        assertTrue("val tags: AbstractMetamodel<T, String, kotlin.collections.List<String>>" in metamodel, metamodel)
+        // The alias is nullable, and so is the component.
+        assertTrue("val labels: AbstractMetamodel<T, String, kotlin.collections.Set<String>?>" in metamodel, metamodel)
+        assertTrue("val items: AbstractMetamodel<T, String, kotlin.collections.List<Int>>" in metamodel, metamodel)
+        assertTrue("val keeper: OwnerMetamodel<T>" in metamodel, metamodel)
+        assertTrue("val former: OwnerRefMetamodel<T, st.orm.Ref<Owner>?>" in metamodel, metamodel)
+    }
+
+    @Test
+    fun `a foreign key is nullable when the type its alias stands for is`() {
+        val messages = compileExpectingError(
+            clinic + """
+
+            typealias Keeper = Ref<Owner>?
+            typealias Holder = Keeper
+            data class Parcel(@PK val id: Int, @FK val sender: Holder) : Entity<Int>
+            @ProjectionOf(Parcel::class) data class Required(@PK val id: Int, @FK val sender: Ref<Owner>) : Projection<Int>
+            @ProjectionOf(Parcel::class) data class Aliased(@PK val id: Int, @FK val sender: Holder) : Projection<Int>
+            """.trimIndent(),
+        )
+        assertTrue("Required.sender is not nullable, but the foreign key Parcel.sender is. Declare it nullable." in messages, messages)
+        assertFalse("Aliased.sender is not nullable" in messages, messages)
+    }
+
+    @Test
+    fun `a component that the source does not have is rejected`() {
+        val messages = compileExpectingError(
+            clinic + """
+
+            data class Named(@PK val id: Int, val name: String) : Entity<Int> {
+                val label: String = name
+            }
+            @ProjectionOf(Named::class) data class Computed(@PK val id: Int, val label: String) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Misspelled(@PK val id: Int, val nmae: String) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Extra(@PK val id: Int, @DbColumn("n") val nick: String) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Pets(@PK val id: Int, @Json val pets: List<PetName>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Rows(@PK val id: Int, val pets: Set<PetName>) : Projection<Int>
+            """.trimIndent(),
+        )
+        listOf("Misspelled.nmae", "Extra.nick", "Pets.pets").forEach {
+            val expected = "$it is not a component of Owner. Use the name of a component of Owner, or map the column on Owner."
+            assertTrue(expected in messages, "Expected '$expected' in: $messages")
+        }
+        assertTrue("Computed.label is not a component of Named." in messages, messages)
+        assertFalse("Rows.pets is not a component" in messages, messages)
+    }
+
+    @Test
+    fun `a source without a primary key or with a source of its own is rejected`() {
+        assertClinicError(
+            """
+            data class Reading(val temperature: Double, @FK val owner: Ref<Owner>) : Data
+            @ProjectionOf(Reading::class) data class Temperature(val temperature: Double) : Data
+            @ProjectionOf(Reading::class) data class Keyed(@PK val temperature: Double) : Data
+            @ProjectionOf(Owner::class) data class OwnerView(@PK val id: Int, val readings: List<Temperature>) : Data
+            @ProjectionOf(PetName::class) data class Chained(val name: String) : Data
+            """.trimIndent(),
+            "Keyed.temperature is marked as @PK, but Reading has no primary key. Remove @PK.",
+            "OwnerView.readings cannot be read: Reading has no primary key, which orders the elements of a list.",
+            "Chained cannot be a projection of PetName, which is a projection of Pet itself. Use @ProjectionOf(Pet).",
+        )
+    }
+
+    @Test
+    fun `a component that differs from its entity is rejected`() {
+        assertClinicError(
+            """
+            data class CatId(val number: Int, val breed: String)
+            data class Named(
+                @PK("named_id") val id: Int, @DbColumn("full_name") val name: String, @FK("home") val city: Ref<City>,
+                @DbColumns(DbColumn("a"), DbColumn("b", escape = true)) val pair: CatId,
+                @Convert(disableConversion = true) val address: Address,
+            ) : Entity<Int>
+            @ProjectionOf(Named::class) data class Renamed(
+                @PK("id") val id: Int, @DbColumn(name = "name") val name: String, @FK("town") val city: Ref<City>,
+                @DbColumns(DbColumn("a"), DbColumn("b")) val pair: CatId, val address: Street,
+            ) : Projection<Int>
+            data class Passport(@PK(generation = GenerationStrategy.NONE) @FK val owner: Ref<Owner>) : Entity<Owner>
+            @ProjectionOf(Owner::class) data class Key(@PK val id: Long) : Projection<Long>
+            @ProjectionOf(Owner::class) data class KeyRecord(@PK val id: CatId) : Data
+            @ProjectionOf(Owner::class) data class Id(val name: String) : Projection<Long>
+            @ProjectionOf(Passport::class) data class PassportView(@PK @FK val owner: Ref<Owner>) : Projection<Owner>
+            data class Street(val street: String)
+            @ProjectionOf(Owner::class) data class Narrowed(@PK val id: Int, val address: Street) : Projection<Int>
+            """.trimIndent(),
+            "Renamed.id takes its column from Named.id. Remove the column name.",
+            "Renamed.name takes its column from Named.name. Remove the column name.",
+            "Renamed.city takes its column from Named.city. Remove the column name.",
+            "Renamed.pair takes its column from Named.pair. Remove the column name.",
+            "Renamed.address has type Street, but Named.address has type Address.",
+            "Key.id has type Long, but the primary key Owner.id has type Int.",
+            "KeyRecord.id has type CatId, but the primary key Owner.id has type Int.",
+            "Projection Key declares id type Long, but the primary key Owner.id identifies rows by Int.",
+            "Projection Id declares id type Long, but the primary key Owner.id identifies rows by Int.",
+            "Projection PassportView declares id type Owner, but the primary key Passport.owner identifies rows by Int.",
+            "Narrowed.address has type Street, but Owner.address has type Address. " +
+                "An inline record takes its columns from its own components, so both must have the same type.",
+        )
+    }
+
+    @Test
+    fun `a list through another type has no path`() {
+        val compilation = compile(
+            clinic + """
+
+            @ProjectionOf(Owner::class) data class OwnerName(val name: String) : Data
+            @ProjectionOf(PetType::class)
+            data class TypeView(
+                @PK val id: Int,
+                val name: String,
+                @Through(Pet::class) val owners: List<Owner>,
+                @Through(Pet::class, joined = true) val names: List<OwnerName>,
+            ) : Projection<Int>
+            """.trimIndent(),
+        )
+        assertTrue("val name" in compilation.generatedSource("TypeView_.kt"))
+        assertFalse("val owners" in compilation.generatedSource("TypeView_.kt"))
+        assertFalse("val names" in compilation.generatedSource("TypeView_.kt"))
+    }
+
+    @Test
+    fun `a type that is not known is left to the validation`() {
+        compile(
+            clinic + """
+
+            class Opaque : Data
+            @ProjectionOf(PetType::class)
+            data class ThroughOpaque(@PK val id: Int, @Through(Opaque::class) val owners: List<Owner>) : Projection<Int>
+            """.trimIndent(),
+        )
+        val messages = compileExpectingError(
+            clinic + """
+
+            @ProjectionOf(PetType::class)
+            data class ThroughMissing(@PK val id: Int, @Through(Missing::class) val owners: List<Owner>) : Projection<Int>
+            """.trimIndent(),
+        )
+        assertFalse("ThroughMissing.owners" in messages, messages)
+    }
+
+    @Test
+    fun `a list that cannot go through the type it names is rejected`() {
+        assertClinicError(
+            """
+            sealed interface Animal : Entity<Int>
+            data class Cat(@PK val id: Int, @FK val type: PetType, @FK val owner: Owner) : Animal
+            data class Keyless(@FK val type: PetType, @FK val owner: Owner) : Data
+            data class Handover(@PK val id: Int, @FK val type: PetType, @FK val from: Owner, @FK val to: Owner) : Entity<Int>
+            @ProjectionOf(PetType::class) data class OnColumn(@PK val id: Int, @Through(Pet::class) val name: String) : Projection<Int>
+            @ProjectionOf(PetType::class)
+            data class ThroughProjection(@PK val id: Int, @Through(PetName::class) val owners: List<Owner>) : Projection<Int>
+            @ProjectionOf(PetType::class)
+            data class ThroughSubtype(@PK val id: Int, @Through(Cat::class) val owners: List<Owner>) : Projection<Int>
+            @ProjectionOf(PetType::class)
+            data class ThroughKeyless(@PK val id: Int, @Through(Keyless::class) val owners: List<Owner>) : Projection<Int>
+            @ProjectionQuery("SELECT id, type_id, owner_id FROM pet")
+            data class PetLink(@PK val id: Int, @FK val type: PetType, @FK val owner: Owner) : Projection<Int>
+            @ProjectionOf(PetType::class)
+            data class ThroughQuery(@PK val id: Int, @Through(PetLink::class) val owners: List<Owner>) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class Unnamed(@PK val id: Int, @Through(Transfer::class) val buyers: List<Owner>) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class UnknownKey(@PK val id: Int, @Through(Transfer::class, by = "third") val sales: List<Transfer>) : Projection<Int>
+            @ProjectionOf(City::class)
+            data class UnknownOwnerKey(@PK val id: Int, @Through(Owner::class, by = "nope") val owners: List<Owner>) : Projection<Int>
+            @ProjectionOf(City::class)
+            data class NoKeyToParent(@PK val id: Int, @Through(Pet::class) val owners: List<Owner>) : Projection<Int>
+            @ProjectionOf(PetType::class)
+            data class NoKeyToElement(@PK val id: Int, @Through(Pet::class) val cities: List<City>) : Projection<Int>
+            @ProjectionOf(PetType::class)
+            data class AmbiguousElement(@PK val id: Int, @Through(Handover::class) val owners: List<Owner>) : Projection<Int>
+            """.trimIndent(),
+            "OnColumn.name is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through.",
+            "ThroughProjection.owners cannot go through PetName. @Through names a record or data class that maps a table or a query by " +
+                "itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf.",
+            "ThroughSubtype.owners cannot go through Cat. @Through names a record or data class",
+            "ThroughKeyless.owners cannot go through Keyless, which has no primary key. Declare the key of Keyless with @PK.",
+            "ThroughQuery.owners cannot go through PetLink, which reads a query. Declare a list of PetLink instead, or of a projection of it.",
+            "Unnamed.buyers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
+                "Name the one to follow: @Through(Transfer, by = \"seller\").",
+            "UnknownKey.sales names the foreign key 'third', but Transfer declares no such foreign key to Owner.",
+            "UnknownOwnerKey.owners names the foreign key 'nope', but Owner declares no such foreign key to City.",
+            "NoKeyToParent.owners cannot be read: Pet declares no foreign key to City.",
+            "NoKeyToElement.cities cannot be read: Pet declares no foreign key to City. The list holds rows of the type @Through names, or " +
+                "the rows they refer to.",
+            "AmbiguousElement.owners is ambiguous: Handover refers to Owner by more than one foreign key: Handover.from, Handover.to. " +
+                "Declare a list of Handover instead, or of a projection of it, which holds the keys it shows.",
+        )
+    }
+
+    @Test
+    fun `a list that cannot be read is rejected`() {
+        assertClinicError(
+            """
+            sealed interface Animal : Entity<Int>
+            data class Cat(@PK val id: Int, @FK val owner: Ref<Owner>) : Animal
+            @ProjectionOf(Owner::class) data class Sealed(@PK val id: Int, val animals: List<Animal>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Subtype(@PK val id: Int, val cats: List<Cat>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Column(@DbColumn("p") val pets: List<PetName>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Ambiguous(@PK val id: Int, val transfers: List<TransferView>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class AmbiguousEntity(val id: Int, val transfers: List<Transfer>) : Data
+            """.trimIndent(),
+            "Sealed.animals is a list of Animal. The element of a list is an entity or a projection that is a record or data class, " +
+                "and not a sealed entity or one of its subtypes.",
+            "Subtype.cats is a list of Cat. The element of a list is an entity or a projection",
+            "Column.pets is a list of PetName, which holds rows of Pet and has no column. Remove @DbColumn.",
+            "Column declares the list Column.pets, so it must map its primary key",
+            "Ambiguous.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
+                "Name the one to follow: @Through(Transfer, by = \"seller\").",
+            "AmbiguousEntity.transfers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
+                "Name the one to follow: @Through(Transfer, by = \"seller\").",
+        )
+    }
+
+    @Test
+    fun `a list outside a projection with a source is rejected`() {
+        assertClinicError(
+            """
+            data class Holder(@PK val id: Int, val pets: List<Pet>) : Entity<Int>
+            @ProjectionOf(Pet::class) data class PetData(val name: String) : Data
+            data class Holding(@PK val id: Int, val pets: List<PetData>) : Entity<Int>
+            data class Joining(@PK val id: Int, @Through(Pet::class, joined = true) val pets: List<PetName>) : Entity<Int>
+            data class Sourceless(@PK val id: Int, val pets: List<PetName>) : Projection<Int>
+            data class Details(val text: String, val pets: List<Pet>)
+            data class Inlining(@PK val id: Int, @Inline val details: Details) : Entity<Int>
+            data class Node(val text: String, @Inline val next: Node?, val pets: List<Pet>)
+            data class Cyclic(@PK val id: Int, @Inline val node: Node) : Entity<Int>
+            """.trimIndent(),
+            "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have. " +
+                "Declare a List on such a projection, or map it to a column with @Json.",
+            "Holding.pets holds rows of PetData, which only a projection with @ProjectionOf can have.",
+            "Joining.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
+            "Sourceless.pets holds rows of PetName, which only a projection with @ProjectionOf can have.",
+            "Details.pets holds rows of Pet, which only a projection with @ProjectionOf can have.",
+            "Node.pets holds rows of Pet, which only a projection with @ProjectionOf can have.",
+        )
+    }
+
+    @Test
+    fun `rows are read as a List only`() {
+        assertClinicError(
+            """
+            @ProjectionOf(Owner::class) data class Unique(@PK val id: Int, val pets: Set<PetName>) : Projection<Int>
+            @ProjectionOf(Owner::class) data class Any(@PK val id: Int, @Through(Pet::class, joined = true) val pets: Collection<PetName>) : Data
+            @ProjectionOf(Owner::class) data class Keyed(@PK val id: Int, val pets: Map<Int, PetName>) : Data
+            @ProjectionOf(Owner::class) data class Fixed(@PK val id: Int, val pets: Array<PetName>) : Data
+            @ProjectionOf(Owner::class) data class Mutable(@PK val id: Int, val pets: MutableList<PetName>) : Data
+            data class Holder(@PK val id: Int, val pets: Set<Pet>) : Entity<Int>
+            """.trimIndent(),
+            "Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>.",
+            "Any.pets holds rows of PetName, which are read as a List.",
+            "Keyed.pets holds rows of PetName, which are read as a List.",
+            "Fixed.pets holds rows of PetName, which are read as a List.",
+            "Mutable.pets holds rows of PetName, which are read as a List.",
+            "Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have.",
+        )
+    }
+
+    @Test
+    fun `a mutable collection is rejected on an entity, a projection and an inline record`() {
+        val remedy = "but a collection in a record is a value: it is replaced, not changed. Declare it as"
+        assertClinicError(
+            """
+            typealias Names = MutableList<String>
+            data class Tagged(
+                @PK val id: Int, @Json val tags: MutableList<String>, @Json val labels: MutableSet<String>?,
+                @Json val settings: MutableMap<String, MutableList<Int>>, @Json val aliases: MutableCollection<String?>,
+                @Json val names: Names,
+            ) : Entity<Int>
+            data class Summary(@PK val id: Int, @Json val tags: MutableList<String>) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Tags(@PK val id: Int, val tags: MutableList<String>) : Data
+            data class Preferences(@Json val labels: MutableSet<String>)
+            data class Holder(@PK val id: Int, @Inline val preferences: Preferences) : Entity<Int>
+            """.trimIndent(),
+            "Tagged.tags is a MutableList, $remedy List<String>.",
+            "Tagged.labels is a MutableSet, $remedy Set<String>?.",
+            "Tagged.settings is a MutableMap, $remedy Map<String, MutableList<Int>>.",
+            "Tagged.aliases is a MutableCollection, $remedy Collection<String?>.",
+            "Tagged.names is a MutableList, $remedy List<String>.",
+            "Summary.tags is a MutableList, $remedy List<String>.",
+            "Tags.tags is a MutableList, $remedy List<String>.",
+            "Preferences.labels is a MutableSet, $remedy Set<String>.",
+        )
+    }
+
+    @Test
+    fun `a mutable collection is rejected on a projection of a Java record`() {
+        val result = compilation(
+            SourceFile.java(
+                "Account.java",
+                """
+                package fixtures;
+                import st.orm.*;
+                public record Account(@PK Integer id, @Json java.util.List<String> tags) implements Entity<Integer> {}
+                """.trimIndent(),
+            ),
+            SourceFile.kotlin(
+                "Views.kt",
+                """
+                package fixtures
+
+                import st.orm.*
+
+                @ProjectionOf(Account::class) data class AccountTags(@PK val id: Int, val tags: MutableList<String>) : Projection<Int>
+                """.trimIndent(),
+            ),
+        ).compile()
+        assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+        assertTrue("AccountTags.tags is a MutableList, but a collection in a record is a value" in result.messages, result.messages)
+    }
+
+    @Test
+    fun `a mutable collection of rows is reported once, with the list to declare`() {
+        val messages = compileExpectingError(
+            clinic + """
+
+            @ProjectionOf(Owner::class) data class Mutable(@PK val id: Int, val pets: MutableList<PetName>) : Data
+            @ProjectionOf(Owner::class) data class Unique(@PK val id: Int, val pets: MutableSet<PetName>) : Data
+            data class Holder(@PK val id: Int, val pets: MutableList<Pet>) : Entity<Int>
+            data class Envelope<T>(@PK val id: Int, @Json val content: T) : Entity<Int>
+            """.trimIndent(),
+        )
+        assertFalse("Envelope" in messages, messages)
+        assertTrue("Mutable.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>." in messages, messages)
+        assertTrue("Unique.pets holds rows of PetName, which are read as a List. Declare it as List<PetName>." in messages, messages)
+        assertTrue("Holder.pets holds rows of Pet, which only a projection with @ProjectionOf can have." in messages, messages)
+        assertFalse("a collection in a record is a value" in messages, messages)
+    }
+
+    @Test
+    fun `a list that is a column, is computed or is filled by the caller is left alone`() {
+        compile(
+            clinic + """
+
+            class PetsConverter : Converter<String, List<Pet>> {
+                override fun toDatabase(value: List<Pet>?): String? = null
+                override fun fromDatabase(dbValue: String?): List<Pet>? = null
+            }
+            data class Litter(val pets: List<Pet>)
+            class LitterConverter : Converter<String, Litter> {
+                override fun toDatabase(value: Litter?): String? = null
+                override fun fromDatabase(dbValue: String?): Litter? = null
+            }
+            data class Columns(
+                @PK val id: Int,
+                @Json val json: List<Pet>,
+                @Convert(converter = PetsConverter::class) val converted: List<Pet>,
+                @Convert(converter = LitterConverter::class) val litter: Litter,
+                @Json val tags: Set<String>,
+                @Json val named: Map<String, Pet>,
+                val image: ByteArray,
+            ) : Entity<Int> {
+                val computed: List<Pet> get() = json + converted
+            }
+            @ProjectionOf(Columns::class) data class ColumnsView(@PK val id: Int, val json: List<Pet>) : Projection<Int>
+            data class Filled(@FK val owner: Owner, val pets: List<Pet>) : Data
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `joined is rejected where it cannot apply`() {
+        assertClinicError(
+            """
+            data class Plain(@PK val id: Int, @Through(Pet::class, joined = true) val name: String) : Entity<Int>
+            @ProjectionOf(Owner::class) data class Column(@PK val id: Int, @Through(Pet::class, joined = true) @Json val pets: List<PetName>) : Projection<Int>
+            @ProjectionOf(Owner::class)
+            data class Twice(
+                @PK val id: Int,
+                @Through(Pet::class, joined = true) val pets: List<PetName>,
+                @Through(Pet::class, joined = true) val others: List<PetName>,
+            ) : Projection<Int>
+            """.trimIndent(),
+            "Plain.name is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through.",
+            "Column.pets is not a list of a projection with @ProjectionOf",
+            "Twice.pets and Twice.others are joined to the same rows of Twice, and would multiply each other's rows.",
+        )
+    }
+
+    @Test
+    fun `a list that reads itself or is part of another row is rejected`() {
+        assertClinicError(
+            """
+            @ProjectionOf(Owner::class) data class Keeper(@PK val id: Int, val pets: List<Kept>) : Projection<Int>
+            @ProjectionOf(Pet::class) data class Kept(@PK val id: Int, @FK val owner: Keeper) : Projection<Int>
+            @ProjectionOf(City::class) data class Town(@PK val id: Int, val owners: List<Keeper>) : Projection<Int>
+            """.trimIndent(),
+            "Keeper reads itself without end: Keeper.pets -> Kept.owner -> Keeper.",
+            "Kept.owner refers to Keeper, which has a list.",
+        )
     }
 }

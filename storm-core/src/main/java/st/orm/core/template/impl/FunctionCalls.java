@@ -17,6 +17,7 @@ package st.orm.core.template.impl;
 
 import java.util.function.UnaryOperator;
 import st.orm.Metamodel;
+import st.orm.Navigable;
 import st.orm.SqlFunction;
 import st.orm.SqlFunction.Call;
 
@@ -29,6 +30,17 @@ import st.orm.SqlFunction.Call;
 final class FunctionCalls {
 
     private FunctionCalls() {
+    }
+
+    /**
+     * Returns whether the path is a function call, directly or as the key it is viewed as.
+     */
+    static boolean isCall(Navigable<?, ?> path) {
+        return switch (path) {
+            case Call<?, ?> ignore -> true;
+            case Metamodel.KeyDelegate<?, ?> key -> isCall(key.delegate());
+            default -> false;
+        };
     }
 
     /**

@@ -87,14 +87,14 @@ final class ModelFactory {
     /**
      * The cached models per record type, keyed by the builder and the references the statement resolves. The
      * builder's resolvers name the table, its schema and its columns, and the plan changes the column list, so a
-     * model built for one template or plan cannot serve another. The builders are held in a bounded LRU, so the
+     * model built for one template or plan cannot serve another. The builders are held in a bounded cache, so the
      * models of templates that are no longer used are evicted. {@link ClassValue} ties the models to the lifetime of
      * the record type, so they never pin the type or its class loader.
      */
-    private static final ClassValue<SegmentedLruCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>>> MODEL_CACHE = new ClassValue<>() {
+    private static final ClassValue<BoundedCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>>> MODEL_CACHE = new ClassValue<>() {
         @Override
-        protected SegmentedLruCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>> computeValue(Class<?> type) {
-            return new SegmentedLruCache<>(BUILDERS_PER_TYPE);
+        protected BoundedCache<ModelBuilderImpl, ConcurrentMap<FetchPlan, Model<?, ?>>> computeValue(Class<?> type) {
+            return new BoundedCache<>(BUILDERS_PER_TYPE);
         }
     };
 
@@ -139,11 +139,14 @@ final class ModelFactory {
         List<Column> queryColumns = new ArrayList<>();
         List<SubtypeRelation> subtypeRelations = new ArrayList<>();
         try {
-            BuildContext ctx = new BuildContext(builder, columns, fields, queryColumns, subtypeRelations, Metamodel.root(type), new AtomicInteger(1), fetchPlan);
+            BuildContext ctx = new BuildContext(builder, columns, fields, queryColumns, subtypeRelations, type, new AtomicInteger(1), fetchPlan);
             for (var field : recordType.fields()) {
-                createColumns(ctx, ctx.rootMetamodel(), field, false, null, KeyScope.none(), PkContext.none(), null, false);
+                if (ProjectionLists.isList(field)) {
+                    continue;   // Rows of another table, which the statement on this one does not select.
+                }
+                createColumns(ctx, "", field, false, null, KeyScope.none(), PkContext.none(), null, false);
             }
-            createQueryColumns(ctx, ctx.rootMetamodel(), type, false);
+            createQueryColumns(ctx, "", type, false);
             var tableName = getTableName(type, builder.tableNameResolver(), builder.schemaResolver());
             // For permitted subclasses of a JOINED sealed entity, adjust columns so that
             // base non-PK fields are not insertable/updatable (they belong to the base table),
@@ -271,9 +274,9 @@ final class ModelFactory {
         try {
             for (SealedField sealedField : getSealedFields(sealedType)) {
                 RecordField field = sealedField.field();
-                var ctx = new BuildContext(builder, columns, fields, queryColumns, subtypeRelations, Metamodel.root(sealedField.owner()), index, FetchPlan.NONE);
+                var ctx = new BuildContext(builder, columns, fields, queryColumns, subtypeRelations, sealedField.owner(), index, FetchPlan.NONE);
                 int start = columns.size();
-                createColumns(ctx, ctx.rootMetamodel(), field, sealedField.nullable(), null, KeyScope.none(), PkContext.none(), null, false);
+                createColumns(ctx, "", field, sealedField.nullable(), null, KeyScope.none(), PkContext.none(), null, false);
                 // The columns of a joined extension field are written to the extension table through the subtype's
                 // own model, not through the base table's.
                 if (pattern == SealedPattern.JOINED && !sealedField.common() && !field.isAnnotationPresent(PK.class)) {
@@ -294,8 +297,8 @@ final class ModelFactory {
             var queryColumnNames = new HashSet<String>();
             for (Class<?> subtype : permitted) {
                 var subtypeQueryColumns = new ArrayList<Column>();
-                var ctx = new BuildContext(builder, columns, fields, subtypeQueryColumns, subtypeRelations, Metamodel.root((Class<? extends Data>) subtype), index, FetchPlan.NONE);
-                createQueryColumns(ctx, ctx.rootMetamodel(), (Class<? extends Data>) subtype, false);
+                var ctx = new BuildContext(builder, columns, fields, subtypeQueryColumns, subtypeRelations, (Class<? extends Data>) subtype, index, FetchPlan.NONE);
+                createQueryColumns(ctx, "", (Class<? extends Data>) subtype, false);
                 for (var queryColumn : subtypeQueryColumns) {
                     if (queryColumnNames.add(queryColumn.name().toLowerCase(ROOT))) {
                         queryColumns.add(queryColumn);
@@ -316,7 +319,20 @@ final class ModelFactory {
      * column; {@code queryColumns} holds the columns the query side knows and the record does not carry, which have
      * no field; {@code subtypeRelations} holds the expanded relations whose discriminator the select list carries.
      */
-    record BuildContext(ModelBuilder builder, List<Column> columns, List<RecordField> fields, List<Column> queryColumns, List<SubtypeRelation> subtypeRelations, Metamodel<?, ?> rootMetamodel, AtomicInteger index, FetchPlan fetchPlan) {
+    record BuildContext(ModelBuilder builder, List<Column> columns, List<RecordField> fields, List<Column> queryColumns, List<SubtypeRelation> subtypeRelations, Class<? extends Data> root, AtomicInteger index, FetchPlan fetchPlan) {
+
+        /**
+         * Returns the metamodel of the field at a path from the root. The path of the primary key beyond a foreign key
+         * names the foreign key itself, so a table reached through such a key is told by its path alone.
+         */
+        @SuppressWarnings("unchecked")
+        Metamodel<Data, ?> metamodel(String path) {
+            return (Metamodel<Data, ?>) Metamodel.of(root, path);
+        }
+    }
+
+    private static String childPath(String parentPath, String name) {
+        return parentPath.isEmpty() ? name : parentPath + "." + name;
     }
 
     record ColumnSpec(boolean primaryKey,
@@ -343,7 +359,7 @@ final class ModelFactory {
     }
 
     private static void createColumns(BuildContext ctx,
-                                      Metamodel<?, ?> parentMetamodel,
+                                      String parentPath,
                                       RecordField field,
                                       boolean parentNullable,
                                       @Nullable Persist inheritedPersist,
@@ -352,19 +368,17 @@ final class ModelFactory {
                                       @Nullable Metamodel<Data, ?> keyMetamodel,
                                       boolean expandingRelation) {
         try {
+            String path = childPath(parentPath, field.name());
             boolean pkAnnotation = field.isAnnotationPresent(PK.class);
             boolean fkAnnotation = field.isAnnotationPresent(FK.class);
             if (expandingRelation && pkAnnotation) {
-                if (fkAnnotation && isRecord(field.type()) && Data.class.isAssignableFrom(field.type())) {
+                if (fkAnnotation) {
                     // The parent's FK column already provides this entity's PK value, but we still
                     // need to expand the referenced entity's non-PK fields via a join.
-                    @SuppressWarnings("unchecked")
-                    Metamodel<Data, ?> ownMetamodel = (Metamodel<Data, ?>) Metamodel.of(
-                            (Class<? extends Data>) parentMetamodel.root(),
-                            parentMetamodel.fieldPath().isEmpty() ? field.name() : parentMetamodel.fieldPath() + "." + field.name()
-                    );
-                    boolean nullable = parentNullable || field.nullable();
-                    expandForeignRelation(ctx, ownMetamodel, field, nullable, field.type());
+                    boolean ref = Ref.class.isAssignableFrom(field.type());
+                    if (!ref || ctx.fetchPlan().fetches(path)) {
+                        expandForeignRelation(ctx, path, field, parentNullable || field.nullable(), ref ? getRefDataType(field) : field.type());
+                    }
                 }
                 return;
             }
@@ -374,15 +388,15 @@ final class ModelFactory {
             if (pkAnnotation || fkAnnotation) {
                 keyScope = KeyScope.start(true);
             }
-            @SuppressWarnings("unchecked")
-            Metamodel<Data, ?> ownMetamodel = (Metamodel<Data, ?>) Metamodel.of(
-                    (Class<? extends Data>) parentMetamodel.root(),
-                    parentMetamodel.fieldPath().isEmpty() ? field.name() : parentMetamodel.fieldPath() + "." + field.name()
-            );
+            Metamodel<Data, ?> ownMetamodel = ctx.metamodel(path);
             Metamodel<Data, ?> columnMetamodel = keyMetamodel != null ? keyMetamodel : ownMetamodel;
             Metamodel<Data, ?> nextKeyMetamodel = keyMetamodel;
             if (pkAnnotation && isRecord(field.type()) && !fkAnnotation) {
-                nextKeyMetamodel = ownMetamodel;
+                // A key with a foreign key among its components is resolved component by component, as the columns of
+                // that foreign key are those of the row it refers to.
+                boolean foreignKeyComponent = getRecordType(field.type()).fields().stream()
+                        .anyMatch(component -> component.isAnnotationPresent(FK.class));
+                nextKeyMetamodel = foreignKeyComponent ? null : ownMetamodel;
                 columnMetamodel = ownMetamodel;
             }
             var converter = getORMConverter(field).orElse(null);
@@ -410,7 +424,7 @@ final class ModelFactory {
                 var nested = getRecordType(field.type());
                 for (var child : nested.fields()) {
                     createColumns(ctx,
-                            ownMetamodel,
+                            path,
                             child,
                             nullable,
                             effectivePersist,
@@ -428,10 +442,7 @@ final class ModelFactory {
                 if (!spec.ref()) {
                     var pkField = findPkField(field.type()).orElseThrow(
                             () -> new SqlTemplateException("No primary key found for type: %s".formatted(field.type().getSimpleName())));
-                    //noinspection unchecked
-                    secondaryMetamodel = (Metamodel<Data, ?>) Metamodel.of(
-                            (Class<? extends Data>) ownMetamodel.root(),
-                            ownMetamodel.fieldPath().isEmpty() ? field.name() : ownMetamodel.fieldPath() + "." + pkField.name());
+                    secondaryMetamodel = ctx.metamodel(childPath(path, pkField.name()));
                 }
                 var leaves = getFkLeaves(field);
                 List<Class<?>> persistedTypes = leaves != null && leaves.size() == fkNames.size()
@@ -439,12 +450,12 @@ final class ModelFactory {
                         : nCopies(fkNames.size(), spec.dataType());
                 emitColumns(ctx, field, ownMetamodel, secondaryMetamodel, spec, keyScope, fkNames, nCopies(fkNames.size(), spec.dataType()), persistedTypes);
                 if (!spec.ref()) {
-                    expandForeignRelation(ctx, ownMetamodel, field, spec.nullable(), field.type());
-                } else if (ctx.fetchPlan().fetches(ownMetamodel.fieldPath())) {
+                    expandForeignRelation(ctx, path, field, spec.nullable(), field.type());
+                } else if (ctx.fetchPlan().fetches(path)) {
                     // A resolved reference is laid out exactly as an entity foreign key: the foreign key column
                     // carries the target's primary key, and the target's remaining columns follow from its joined
                     // table. That symmetry is what lets the row mapper reuse its nested-record path here.
-                    expandForeignRelation(ctx, ownMetamodel, field, spec.nullable(), getRefDataType(field));
+                    expandForeignRelation(ctx, path, field, spec.nullable(), getRefDataType(field));
                 }
                 return;
             }
@@ -461,7 +472,7 @@ final class ModelFactory {
     }
 
     private static void expandForeignRelation(BuildContext ctx,
-                                              Metamodel<Data, ?> foreignMetamodel,
+                                              String foreignPath,
                                               RecordField foreignField,
                                               boolean nullableDueToJoin,
                                               Class<?> relationType) {
@@ -472,13 +483,13 @@ final class ModelFactory {
         Class<? extends Data> targetType = (Class<? extends Data>) relationType;
         RecordType targetRecordType = getRecordType(targetType);
         for (var child : targetRecordType.fields()) {
-            createColumns(ctx, foreignMetamodel, child, nullableDueToJoin, null, KeyScope.none(), PkContext.none(), null, true);
+            createColumns(ctx, foreignPath, child, nullableDueToJoin, null, KeyScope.none(), PkContext.none(), null, true);
         }
-        createQueryColumns(ctx, foreignMetamodel, targetType, nullableDueToJoin);
+        createQueryColumns(ctx, foreignPath, targetType, nullableDueToJoin);
         if (SubtypeDiscriminator.isSingleTableSubtype(targetType)) {
             // The join matches the row on its primary key, whichever subtype it is; the discriminator that follows
             // the relation's columns tells which.
-            ctx.subtypeRelations().add(new SubtypeRelation(ctx.columns().size(), targetType, foreignMetamodel));
+            ctx.subtypeRelations().add(new SubtypeRelation(ctx.columns().size(), targetType, ctx.root(), foreignPath));
         }
     }
 
@@ -488,7 +499,7 @@ final class ModelFactory {
      * position among the model's columns and no record field.
      */
     private static void createQueryColumns(BuildContext ctx,
-                                           Metamodel<?, ?> parentMetamodel,
+                                           String parentPath,
                                            Class<? extends Data> type,
                                            boolean parentNullable) {
         List<QueryColumn> queryColumns = getQueryColumns(type);
@@ -498,9 +509,8 @@ final class ModelFactory {
         try {
             var componentNames = getRecordType(type).fields().stream().map(RecordField::name).collect(toSet());
             // The columns the fields of this table map, as emitted: a query column cannot name one of them.
-            var tablePath = parentMetamodel.fieldPath();
             var fieldColumns = ctx.columns().stream()
-                    .filter(column -> column.metamodel().table().fieldPath().equals(tablePath))
+                    .filter(column -> column.metamodel().table().fieldPath().equals(parentPath))
                     .collect(toMap(column -> column.name().toLowerCase(ROOT), column -> column.metamodel().field(), (first, second) -> first));
             var declared = new HashSet<String>();
             var declaredColumns = new HashSet<String>();
@@ -516,10 +526,7 @@ final class ModelFactory {
                     throw new SqlTemplateException("Query column '%s' of %s is declared twice.".formatted(fieldName, type.getSimpleName()));
                 }
                 RecordField field = getQueryColumnField(type, queryColumn);
-                @SuppressWarnings("unchecked")
-                Metamodel<Data, ?> metamodel = (Metamodel<Data, ?>) Metamodel.of(
-                        (Class<? extends Data>) parentMetamodel.root(),
-                        parentMetamodel.fieldPath().isEmpty() ? fieldName : parentMetamodel.fieldPath() + "." + fieldName);
+                Metamodel<Data, ?> metamodel = ctx.metamodel(childPath(parentPath, fieldName));
                 ColumnName columnName = queryColumn.column().isEmpty()
                         ? new ColumnName(ctx.builder().columnNameResolver().resolveColumnName(field))
                         : new ColumnName(queryColumn.column());

@@ -25,6 +25,7 @@ import st.orm.core.model.Pet_;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialtyPK;
 import st.orm.core.model.Visit;
+import st.orm.core.template.impl.MetamodelFactory;
 
 /**
  * Tests that exercise {@code MetamodelHelper} (via its public entry points
@@ -325,6 +326,18 @@ public class MetamodelHelperTest {
         // into the referenced entity's columns.
         assertEquals(List.of(model), flattened,
                 "Flattening a FK metamodel should yield the FK node itself");
+    }
+
+    @Test
+    public void testPrimaryKeyThroughForeignKeyResolvesToTheForeignKey() {
+        Metamodel<Visit, ?> key = Metamodel.of(Visit.class, "pet.owner.id");
+        Metamodel<?, ?> foreignKey = MetamodelFactory.canonical(key);
+        assertEquals("pet.owner", foreignKey.fieldPath());
+        assertSame(foreignKey, MetamodelFactory.canonical(key));
+        // Every other path is its own canonical form.
+        Metamodel<Visit, ?> name = Metamodel.of(Visit.class, "pet.owner.firstName");
+        assertSame(name, MetamodelFactory.canonical(name));
+        assertSame(Metamodel.root(Visit.class), MetamodelFactory.canonical(Metamodel.root(Visit.class)));
     }
 
     // canonical() (uses MetamodelHelper.of() internally)

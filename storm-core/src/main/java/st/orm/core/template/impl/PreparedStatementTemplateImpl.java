@@ -67,6 +67,7 @@ import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.PreparedStatementTemplate;
 import st.orm.core.template.Query;
 import st.orm.core.template.QueryPlan;
+import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.Sql;
 import st.orm.core.template.SqlArray;
 import st.orm.core.template.SqlDialect;
@@ -137,6 +138,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
     private final ModelBuilder modelBuilder;
     private final TableAliasResolver tableAliasResolver;
     private final Predicate<Provider> providerFilter;
+    private final QueryTemplate queryTemplate;
     private final RefFactory refFactory;
     private final IntegrationStrategies strategies;
     private final SqlTemplate sqlTemplate;
@@ -314,7 +316,8 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
         this.modelBuilder = modelBuilder;
         this.tableAliasResolver = tableAliasResolver;
         this.providerFilter = providerFilter;
-        this.refFactory = new RefFactoryImpl(this, modelBuilder, providerFilter);
+        this.queryTemplate = new ORMTemplateImpl(this, modelBuilder, providerFilter);
+        this.refFactory = new RefFactoryImpl(queryTemplate);
         this.strategies = strategies;
         this.config = config;
         this.integrityViolations = new IntegrityViolations(dialect, dataSource, modelBuilder);
@@ -804,6 +807,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
         // Advice and index usage travels with Storm's own statements; a statement an interceptor built carries none.
         var impl = sql instanceof SqlImpl it ? it : null;
         var environment = new QueryImpl.Environment(
+                queryTemplate,
                 refFactory,
                 strategies.transactionTemplateProvider(),
                 strategies.queryObserver(),

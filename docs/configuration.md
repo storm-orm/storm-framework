@@ -630,7 +630,7 @@ Storm compiles SQL templates into reusable prepared statement shapes. This compi
 
 ### storm.template_cache.size
 
-Sets the maximum number of compiled templates to keep in the cache. When the cache is full, the least recently used templates are evicted.
+Sets the maximum number of compiled templates to keep in the cache. When the cache is full, the templates that were not used recently are evicted first.
 
 The default of 2048 is sufficient for most applications. A typical application uses a few hundred distinct query patterns. Increase this value if you have many distinct query patterns (for example, from dynamically constructed queries) and observe cache eviction in your metrics. Each cached entry is small (the compiled SQL structure and metadata), so increasing the limit has minimal memory impact.
 

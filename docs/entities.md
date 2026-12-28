@@ -58,7 +58,7 @@ record User(@PK Integer id,
 
 ## Entity Interface
 
-Implementing the `Entity<ID>` interface is optional but required for using `EntityRepository` with built-in CRUD operations. The type parameter specifies the primary key type. Without this interface, you can still use Storm's SQL template features and query builder, but you lose the convenience methods like `findById`, `insert`, `update`, and `remove`. If you only need read access, consider using `Projection<ID>` instead (see [Projections](projections.md)).
+Implementing the `Entity<ID>` interface is optional but required for using `EntityRepository` with built-in CRUD operations. The type parameter specifies the primary key type. Without this interface, you can still use Storm's SQL template features and query builder, but you lose the convenience methods like `findById`, `insert`, `update`, and `remove`. If you only need read access, consider using `Projection<ID>` instead. A [projection of an entity](projections.md#projection-of-an-entity) reads the same table in another shape, such as an owner with a list of their pets, and takes its mapping from the entity.
 
 Storm also supports polymorphic entity hierarchies using sealed interfaces. A sealed interface extending `Entity` can define multiple record subtypes, enabling Single-Table or Joined Table inheritance with compile-time exhaustive pattern matching. See [Polymorphism](polymorphism.md) for details.
 
@@ -217,8 +217,8 @@ data class UserRolePk(
 
 data class UserRole(
     @PK val userRolePk: UserRolePk,
-    @FK val user: User,
-    @FK val role: Role
+    @FK @Persist(insertable = false, updatable = false) val user: User,
+    @FK @Persist(insertable = false, updatable = false) val role: Role
 ) : Entity<UserRolePk>
 ```
 
@@ -229,13 +229,15 @@ data class UserRole(
 record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
-                @FK User user,
-                @FK Role role
+                @FK @Persist(insertable = false, updatable = false) User user,
+                @FK @Persist(insertable = false, updatable = false) Role role
 ) implements Entity<UserRolePk> {}
 ```
 
 </TabItem>
 </Tabs>
+
+The foreign keys share their columns with the key. The key writes them, and `@Persist(insertable = false, updatable = false)` keeps the foreign keys out of the INSERT and UPDATE statements, so that no column is written twice. See [Many-to-Many](relationships.md#many-to-many) for how to query such an entity.
 
 ---
 
@@ -268,7 +270,7 @@ record User(@PK Integer id,
 </Tabs>
 
 :::tip When to use `Ref<T>` vs the full entity type
-Use the full entity type (e.g., `@FK val city: City`) when you always want the related entity loaded. Use `Ref<T>` (e.g., `@FK val city: Ref<City>`) when you only sometimes need the related entity, when the relationship is optional, or to prevent circular dependencies. See [Refs](refs.md) for details.
+Use the full entity type (e.g., `@FK val city: City`) when you always want the related entity loaded. Use `Ref<T>` (e.g., `@FK val city: Ref<City>`) when you only sometimes need the related entity, when the relationship is optional, or to prevent circular dependencies. A read that needs the related entity anyway names it with `fetch(...)`, or declares a [projection](projections.md#projection-with-foreign-keys) that holds it inline. See [Refs](refs.md) for details.
 :::
 
 ---
@@ -788,6 +790,27 @@ var other = Visit_.builder().pet(petId).visitDate(today).build();
 The key has the type the target declares, `Integer` for a `Pet` that is an `Entity<Integer>`, so an id of another type does not compile. A `@Nullable` reference is cleared with a `null` of any of the three types; a literal `null` names the one it means, as in `.pet((Pet) null)`.
 
 The builder is generated on the `_` interface of every record the processor handles: an entity's `User_` holds it next to the metamodel paths, and an inline record such as `Address` gets an `Address_` with only the builder. A record nested in another type has its `_` nested the same way, as `Clinic_.Owner_.builder()` for `Clinic.Owner`.
+
+A collection in a record is a value as well: it is replaced, not changed. Inside a transaction, an update compares the entity with the record that was read. That record holds the same collection, so a change made in place would not be seen or written. A [`@Json` collection](json.md#changing-a-collection) is therefore read as an unmodifiable collection, and the Kotlin metamodel processor reports a `MutableList`, `MutableSet`, `MutableMap` or `MutableCollection` in an entity, a projection or an `@Inline` record as a compile error.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+users.update(user.copy(tags = user.tags + "vip"))
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+var tags = new ArrayList<>(user.tags());
+tags.add("vip");
+users.update(User_.builder(user).tags(tags).build());
+```
+
+</TabItem>
+</Tabs>
 
 :::note Your choice
 Storm reads and writes records however they are created, so the generated builder is an option, not a requirement: the canonical constructor, Lombok's builder or your own approach work just as well. Java has also proposed derived record creation ([JEP 468](https://openjdk.org/jeps/468)), `user with { email = "new@example.com"; }`, which copies a record in the language itself; once it is available in a released JDK, the examples that copy a record move to it. See the [FAQ](faq.md#how-do-i-modify-a-java-record-entity).

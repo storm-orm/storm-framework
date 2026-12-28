@@ -37,10 +37,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -179,6 +181,18 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private Types typeUtils;
     private boolean jspecifyAvailable;
 
+    /** The rules of the projections that name their source. */
+    private ProjectionSources projectionSources;
+
+    /** The records checked against those rules, so an error prints once. */
+    private final Set<String> checkedProjections = new HashSet<>();
+
+    /** The top-level types of this compilation, by qualified name. */
+    private final Set<String> compiledTypes = new HashSet<>();
+
+    /** The top-level types that refer to a type another processor is yet to generate, by qualified name. */
+    private final Set<String> deferredTypes = new LinkedHashSet<>();
+
     public MetamodelProcessor() {
         this.generatedMetamodelClasses = new HashSet<>();
         this.generatedMetamodelInterfaces = new HashSet<>();
@@ -198,6 +212,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
         this.elementUtils = processingEnv.getElementUtils();
         this.typeUtils = processingEnv.getTypeUtils();
         this.jspecifyAvailable = elementUtils.getTypeElement("org.jspecify.annotations.Nullable") != null;
+        this.projectionSources = new ProjectionSources(processingEnv.getMessager(), typeUtils, this::findKeyType,
+                this::isCompiled);
     }
 
     /**
@@ -249,6 +265,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return elementUtils.getTypeElement(packageName.isEmpty() ? name : packageName + "." + name) != null;
     }
 
+    /** Returns whether a type is part of this compilation, rather than read from a class file. */
+    private boolean isCompiled(TypeElement type) {
+        Element topLevel = type;
+        while (topLevel.getEnclosingElement() instanceof TypeElement enclosing) {
+            topLevel = enclosing;
+        }
+        return compiledTypes.contains(((TypeElement) topLevel).getQualifiedName().toString());
+    }
+
     /** Returns whether the type, or a type it is nested in, is private. */
     private static boolean isInaccessible(Element element) {
         for (Element enclosing = element; enclosing instanceof TypeElement;
@@ -293,16 +318,40 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * constructor parameter, with conversion not disabled, or a type a default converter maps.
      */
     private boolean isConvertedField(Element recordElement, String fieldName) {
-        if (recordElement.getKind() == RECORD && recordElement instanceof TypeElement typeElement) {
-            for (RecordComponentElement component : typeElement.getRecordComponents()) {
-                if (component.getSimpleName().toString().equals(fieldName)) {
-                    AnnotationMirror convert = findAnnotation(component, CONVERT);
-                    if (convert != null) {
-                        return isConversionEnabled(convert);
-                    }
-                }
-            }
-        }
+        AnnotationMirror convert = findComponentAnnotation(mappingElement(recordElement, fieldName), fieldName, CONVERT);
+        return convert != null
+                ? isConversionEnabled(convert)
+                : isDefaultConverted(getDeclaredTypeElement(recordElement, fieldName));
+    }
+
+    /** Returns the annotation of a component, on the component itself or on the parameter of the constructor. */
+    @Nullable
+    private AnnotationMirror findComponentAnnotation(Element recordElement, String fieldName, String annotationFqn) {
+        Stream<? extends Element> components = recordElement.getKind() == RECORD && recordElement instanceof TypeElement type
+                ? type.getRecordComponents().stream().filter(component -> component.getSimpleName().contentEquals(fieldName))
+                : Stream.empty();
+        return Stream.concat(components, findParameters(recordElement, fieldName).stream())
+                .map(element -> findAnnotation(element, annotationFqn))
+                .filter(Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * Returns the type whose component of the given name says how the value is read, which is the source for a
+     * projection that leaves it to the entity.
+     */
+    private Element mappingElement(Element recordElement, String fieldName) {
+        return recordElement instanceof TypeElement type ? projectionSources.mappingType(type, fieldName) : recordElement;
+    }
+
+    /**
+     * Returns the constructor parameters of the given name.
+     *
+     * <p>The canonical constructor defines the component types. A convenience constructor may reuse a component name for a
+     * parameter of another type, such as a record holding a {@code Ref<City>} taking the {@code City} it refers to, so
+     * the other constructors count only for a type without a canonical one.</p>
+     */
+    private List<VariableElement> findParameters(Element recordElement, String fieldName) {
         var canonicalConstructor = findCanonicalConstructor(recordElement);
         var constructors = canonicalConstructor != null
                 ? List.<Element>of(canonicalConstructor)
@@ -310,17 +359,11 @@ public final class MetamodelProcessor extends AbstractProcessor {
                         .stream()
                         .filter(enclosed -> enclosed.getKind() == CONSTRUCTOR)
                         .toList();
-        for (var constructor : constructors) {
-            for (VariableElement parameter : ((ExecutableElement) constructor).getParameters()) {
-                if (parameter.getSimpleName().toString().equals(fieldName)) {
-                    AnnotationMirror convert = findAnnotation(parameter, CONVERT);
-                    if (convert != null) {
-                        return isConversionEnabled(convert);
-                    }
-                }
-            }
-        }
-        return isDefaultConverted(getDeclaredTypeElement(recordElement, fieldName));
+        return constructors.stream()
+                .flatMap(constructor -> ((ExecutableElement) constructor).getParameters().stream())
+                .<VariableElement>map(parameter -> parameter)
+                .filter(parameter -> parameter.getSimpleName().contentEquals(fieldName))
+                .toList();
     }
 
     private boolean isConvertedOnSubclass(TypeElement sealedInterface, String fieldName) {
@@ -364,12 +407,17 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return false;
     }
 
-    private static Optional<TypeMirror> getRecordComponentType(Element element) {
+    /**
+     * Returns the type of a component that maps columns, or empty for any other element. A list of a projection holds
+     * rows of another table, so the metamodel has no path for it.
+     */
+    private Optional<TypeMirror> getRecordComponentType(Element element) {
         // Using FIELD here instead of RECORD_COMPONENT to support both Java and Kotlin classes.
-        if (element.getKind() == FIELD) {
-            return ofNullable(element.asType());
+        if (element.getKind() != FIELD
+                || projectionSources.isList((TypeElement) element.getEnclosingElement(), element.getSimpleName().toString())) {
+            return empty();
         }
-        return empty();
+        return ofNullable(element.asType());
     }
 
     private static String extractNameIfRef(String input) {
@@ -699,6 +747,22 @@ public final class MetamodelProcessor extends AbstractProcessor {
                            RoundEnvironment roundEnv) {
         collectDefaultConverters(roundEnv);
         for (Element element : roundEnv.getRootElements()) {
+            if (element instanceof TypeElement type) {
+                compiledTypes.add(type.getQualifiedName().toString());
+            }
+        }
+        // An element belongs to one round, so a deferred type is looked up again.
+        List<Element> elements = new ArrayList<>(deferredTypes.stream().map(elementUtils::getTypeElement)
+                .filter(Objects::nonNull).toList());
+        deferredTypes.clear();
+        elements.addAll(roundEnv.getRootElements());
+        for (Element element : elements) {
+            // The last round takes a type as it is, and the compiler reports what is missing.
+            if (!roundEnv.processingOver() && element instanceof TypeElement type
+                    && projectionSources.refersToMissingType(type)) {
+                deferredTypes.add(type.getQualifiedName().toString());
+                continue;
+            }
             try {
                 processType(element);
             } catch (Exception e) {
@@ -721,10 +785,14 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * Generates the metamodel of a type and of the types nested in it, at any depth: a record that implements
      * {@code Data} or carries {@code @GenerateMetamodel}, and a sealed {@code Data} interface. A private type, or one
      * nested in a private type, is skipped: generated code in its package cannot reach it. So is a generic record,
-     * whose components a metamodel cannot type.
+     * whose components a metamodel cannot type. A {@code @ProjectionOf} is checked on every type that is not skipped as
+     * private, since it can be on one that gets no metamodel.
      */
     private void processType(Element element) {
         if (isInaccessible(element)) return;
+        if (element instanceof TypeElement type) {
+            projectionSources.checkUse(type);
+        }
         if (isRecord(element) && ((TypeElement) element).getTypeParameters().isEmpty()) {
             if (hasGenerateMetamodel(element) || implementsData(element)) {
                 generateMetamodelArtifacts(element);
@@ -954,6 +1022,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
         TypeElement typeElement = asTypeElement(recordElement.asType());
         if (typeElement == null || isGeneratedElsewhere(typeElement, "Metamodel")) return;
         checkRecordCycles(typeElement);
+        if (checkedProjections.add(typeElement.getQualifiedName().toString())) {
+            projectionSources.check(typeElement);
+        }
 
         String qn = typeElement.getQualifiedName().toString();
         boolean isData = implementsData(recordElement);
@@ -1047,26 +1118,16 @@ public final class MetamodelProcessor extends AbstractProcessor {
     @Nullable
     private TypeMirror getTypeElement(Element recordElement, String fieldName,
                                       boolean applyMetamodelType) {
-        // The canonical constructor defines the component types. A convenience constructor may reuse a component name
-        // for a parameter of another type — a record holding a Ref<City> taking the City it refers to, say — so
-        // scanning every constructor would resolve the field to whichever one is enclosed first.
-        var canonicalConstructor = findCanonicalConstructor(recordElement);
-        var constructors = canonicalConstructor != null
-                ? List.<Element>of(canonicalConstructor)
-                : recordElement.getEnclosedElements()
-                        .stream()
-                        .filter(enclosed -> enclosed.getKind() == CONSTRUCTOR)
-                        .toList();
-        for (var constructor : constructors) {
-            var parameters = ((ExecutableElement) constructor).getParameters();
-            for (var parameter : parameters) {
-                if (parameter.getSimpleName().toString().equals(fieldName)) {
-                    TypeMirror type = parameter.asType();
-                    return applyMetamodelType ? getMetamodelType(parameter).orElse(type) : type;
-                }
-            }
+        var parameters = findParameters(recordElement, fieldName);
+        if (parameters.isEmpty()) {
+            return null;
         }
-        return null;
+        TypeMirror type = parameters.getFirst().asType();
+        return applyMetamodelType
+                ? findParameters(mappingElement(recordElement, fieldName), fieldName).stream()
+                        .flatMap(parameter -> getMetamodelType(parameter).stream())
+                        .findFirst().orElse(type)
+                : type;
     }
 
     private boolean isDataType(Element recordElement, String fieldName) {
@@ -1167,15 +1228,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     /**
-     * Returns {@code true} if the field with the given name on the record element has a {@code @Unique}
-     * annotation (directly or as a meta-annotation, e.g. via {@code @PK}).
+     * Returns {@code true} if the component with the given name on the record element has the given annotation, directly
+     * or as a meta-annotation, as {@code @PK} has {@code @UK}.
      */
-    private static boolean isUniqueField(Element recordElement, String fieldName) {
+    private static boolean declaresKey(Element recordElement, String fieldName, String annotationFqn) {
         // Check record components (Java records).
         if (recordElement.getKind() == RECORD && recordElement instanceof TypeElement te) {
             for (RecordComponentElement rc : te.getRecordComponents()) {
                 if (rc.getSimpleName().toString().equals(fieldName)) {
-                    return hasAnnotationOrMeta(rc, UNIQUE_KEY);
+                    return hasAnnotationOrMeta(rc, annotationFqn);
                 }
             }
         }
@@ -1184,11 +1245,25 @@ public final class MetamodelProcessor extends AbstractProcessor {
             if (enclosed.getKind() != CONSTRUCTOR) continue;
             for (VariableElement param : ((ExecutableElement) enclosed).getParameters()) {
                 if (param.getSimpleName().toString().equals(fieldName)) {
-                    return hasAnnotationOrMeta(param, UNIQUE_KEY);
+                    return hasAnnotationOrMeta(param, annotationFqn);
                 }
             }
         }
         return false;
+    }
+
+    /**
+     * Returns the type whose component of the given name declares the key: the source of a projection that does not
+     * repeat the annotation, and the record itself otherwise.
+     */
+    private static Element keyElement(Element recordElement, String fieldName, String annotationFqn) {
+        TypeElement source = ProjectionSources.source(recordElement);
+        return source == null || declaresKey(recordElement, fieldName, annotationFqn) ? recordElement : source;
+    }
+
+    /** Returns {@code true} if the field is a unique key, which a primary key is as well. */
+    private static boolean isUniqueField(Element recordElement, String fieldName) {
+        return declaresKey(keyElement(recordElement, fieldName, UNIQUE_KEY), fieldName, UNIQUE_KEY);
     }
 
     /** Nullable markers, matching the runtime contract (JetBrains covers Kotlin kapt stubs). */
@@ -1231,7 +1306,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * (class, enclosing classes, package, module). Without a marker the scope is null-marked: this mirrors the
      * runtime contract, where models are null-marked by default.
      */
-    private static boolean isNullUnmarkedScope(Element element) {
+    static boolean isNullUnmarkedScope(Element element) {
         for (Element enclosing = element; enclosing != null; enclosing = enclosing.getEnclosingElement()) {
             for (AnnotationMirror am : enclosing.getAnnotationMirrors()) {
                 String name = am.getAnnotationType().toString();
@@ -1247,22 +1322,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     private static boolean isPrimaryKeyField(Element recordElement, String fieldName) {
-        if (recordElement.getKind() == RECORD && recordElement instanceof TypeElement te) {
-            for (RecordComponentElement rc : te.getRecordComponents()) {
-                if (rc.getSimpleName().toString().equals(fieldName)) {
-                    return hasAnnotationOrMeta(rc, PRIMARY_KEY);
-                }
-            }
-        }
-        for (Element enclosed : recordElement.getEnclosedElements()) {
-            if (enclosed.getKind() != CONSTRUCTOR) continue;
-            for (VariableElement param : ((ExecutableElement) enclosed).getParameters()) {
-                if (param.getSimpleName().toString().equals(fieldName)) {
-                    return hasAnnotationOrMeta(param, PRIMARY_KEY);
-                }
-            }
-        }
-        return false;
+        return declaresKey(keyElement(recordElement, fieldName, PRIMARY_KEY), fieldName, PRIMARY_KEY);
     }
 
     /**
@@ -1376,7 +1436,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return true; // default
     }
 
-    private static boolean getNullsDistinct(Element recordElement, String fieldName) {
+    private static boolean getNullsDistinct(Element declaringElement, String fieldName) {
+        Element recordElement = keyElement(declaringElement, fieldName, UNIQUE_KEY);
         // Check record components.
         if (recordElement.getKind() == RECORD && recordElement instanceof TypeElement te) {
             for (RecordComponentElement rc : te.getRecordComponents()) {
@@ -1397,7 +1458,20 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return true; // default
     }
 
+    /**
+     * Returns the name of the primary key field, which a projection has as well when it leaves the annotation to its
+     * source.
+     */
     private Optional<String> findPrimaryKeyFieldName(Element recordElement) {
+        TypeElement source = ProjectionSources.source(recordElement);
+        Optional<String> declared = findDeclaredPrimaryKeyFieldName(recordElement);
+        return source == null || declared.isPresent()
+                ? declared
+                : findDeclaredPrimaryKeyFieldName(source)
+                        .filter(name -> getTypeElement(recordElement, name) != null);
+    }
+
+    private Optional<String> findDeclaredPrimaryKeyFieldName(Element recordElement) {
         // Java record components.
         if (recordElement.getKind() == RECORD && recordElement instanceof TypeElement te) {
             for (RecordComponentElement rc : te.getRecordComponents()) {
@@ -1706,7 +1780,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
             boolean primitive = type.getKind().isPrimitive();
             boolean optional = primitive
                     || isNullableField(recordElement, name)
-                    || isGeneratedPrimaryKey(component)
+                    || isGeneratedPrimaryKey(recordElement, component)
                     || hasAnnotationOrMeta(component, VERSION);
             String fieldType = primitive ? typeName : nullableReturnType(typeName);
             String parameterType = primitive || !isNullableField(recordElement, name) ? typeName : fieldType;
@@ -1849,9 +1923,10 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     /** Whether the component is a primary key the database generates: {@code @PK} without {@code generation = NONE}. */
-    private boolean isGeneratedPrimaryKey(RecordComponentElement component) {
+    private boolean isGeneratedPrimaryKey(TypeElement recordElement, RecordComponentElement component) {
         if (isRecord(component.asType())) return false; // A compound key is never generated.
-        AnnotationMirror primaryKey = findAnnotation(component, PRIMARY_KEY);
+        String name = component.getSimpleName().toString();
+        AnnotationMirror primaryKey = findComponentAnnotation(keyElement(recordElement, name, PRIMARY_KEY), name, PRIMARY_KEY);
         return primaryKey != null && !"NONE".equals(String.valueOf(annotationAttribute(primaryKey, "generation")));
     }
 
@@ -2035,7 +2110,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 if (inline && isEffectivelyUniqueField(recordElement, fieldName)) {
                     boolean nullsDistinct = getNullsDistinct(recordElement, fieldName);
                     if (!nullableChain && nullsDistinct && hasNullableLeaf(asTypeElement(fieldType))
-                            && !isSuppressed(enclosed, NULLABLE_UNIQUE_KEY)) {
+                            && reportsNullableKey(recordElement, enclosed)) {
                         processingEnv.getMessager().printMessage(
                                 WARNING,
                                 "Unique key field '" + fieldName + "' on " + recordName + " has nullable constituent fields. "
@@ -2055,7 +2130,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 } else if (isUniqueForeignKey(recordElement, fieldName, inline)) {
                     boolean nullable = isNullableUniqueField(recordElement, fieldName)
                             && getNullsDistinct(recordElement, fieldName);
-                    if (!nullableChain && nullable && !isSuppressed(enclosed, NULLABLE_UNIQUE_KEY)) {
+                    if (!nullableChain && nullable && reportsNullableKey(recordElement, enclosed)) {
                         processingEnv.getMessager().printMessage(
                                 WARNING,
                                 "Unique key field '" + fieldName + "' on " + recordName + " is nullable. "
@@ -2112,7 +2187,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     boolean nullable = isNullableUniqueField(recordElement, fieldName);
                     boolean nullsDistinct = getNullsDistinct(recordElement, fieldName);
                     effectivelyNullable = nullable && nullsDistinct;
-                    if (!nullableChain && effectivelyNullable && !isSuppressed(enclosed, NULLABLE_UNIQUE_KEY)) {
+                    if (!nullableChain && effectivelyNullable && reportsNullableKey(recordElement, enclosed)) {
                         processingEnv.getMessager().printMessage(
                                 WARNING,
                                 "Unique key field '" + fieldName + "' on " + recordName + " is nullable. "
@@ -3017,6 +3092,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
         writeSourceFile(packageName, metaClassName, sealedInterface,
                 renderMetamodelClassSource(packageName, typeName, metaClassName, isData, nullableChain,
                         rootIsSameBody, classFields.toString(), initFields.toString(), flattenMethod.toString(), ""));
+    }
+
+    /**
+     * Returns whether a nullable unique key is reported on a component. A projection that leaves the key to its source
+     * leaves the warning about it there as well.
+     */
+    private static boolean reportsNullableKey(Element recordElement, Element component) {
+        return declaresKey(recordElement, component.getSimpleName().toString(), UNIQUE_KEY)
+                && !isSuppressed(component, NULLABLE_UNIQUE_KEY);
     }
 
     /**

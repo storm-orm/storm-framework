@@ -74,6 +74,7 @@ public class FetchSizeTest {
                                                boolean streamOnlyFetchSize,
                                                boolean streamingRequiresTransaction) {
         var environment = new QueryImpl.Environment(
+                null,
                 DETACHED_REF_FACTORY,
                 st.orm.core.spi.Providers.getTransactionTemplateProvider(),
                 st.orm.spi.QueryObserver.noop(),

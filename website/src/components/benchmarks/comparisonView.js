@@ -2,7 +2,7 @@ import {highlightJava, highlightKotlin} from '../tutorial/tutorialTheme';
 import {MODELS, QUERIES, countLines} from './comparison';
 
 // The same code in Storm and in another library, side by side. The landing page shows one query; /comparison shows
-// the five tables and all ten queries. The code itself is in comparison.js, which scripts/comparison.mjs writes.
+// the eight tables and all eleven queries. The code itself is in comparison.js, which scripts/comparison.mjs writes.
 
 export const LIBRARIES = {
   hibernate: {label: 'Hibernate'},
@@ -123,7 +123,7 @@ const modelFoot = (key, form) => javaModel(key, form) === LOMBOK
 export function modelsHtml(selected) {
   return `<div class="models" id="models">
     <div class="models-head">
-      <h2>The same five tables</h2>
+      <h2>The same eight tables</h2>
       <p>The entity models of the benchmark suite, copied from its repository. Imports, comments and blank lines are not numbered.<span class="only-java"> ${JAVA_NOTE}</span><span class="only-kotlin"> ${KOTLIN_NOTE}</span></p>
     </div>
     <div class="mside us"><div class="mhead">${inBoth(stormModelHead)}</div><div class="mbody">${inBoth((key) => listingHtml(MODELS[key]))}</div></div>
@@ -140,10 +140,11 @@ const JAVA_NOTE = 'The suite runs Storm from Kotlin. The Java shown here is the 
 const QUERY_ORDER = [
   ['singleRowById', 'One row', 'One visit by its id.'],
   ['joinWithMapping', 'Join', 'The pets in a range of ids, each with its owner and the city of that owner.'],
-  ['projection', 'Projection', 'Three columns from three tables, for the pets of one city.'],
+  ['selectedColumns', 'Selected columns', 'Three columns from three tables, for the pets of one city.'],
   ['dynamic', 'Optional filters', 'The pets of one city, filtered by birth date and by type only when those are given.'],
   ['keyset', 'Next page', 'The twenty pets after a given one, with owner and city.'],
-  ['objectGraph', 'Owners with pets', 'The owners of one city, each with a list of pets.'],
+  ['objectGraph', 'Owners with pets', 'The owners of one city, ordered by id, each with a list of pets. In Storm the result is a projection of the owner, listed with the entities above.'],
+  ['manyToMany', 'Many-to-many', 'The vets of one city, ordered by id, each with a list of specialties. A table of its own connects the two. In Storm the result is a projection of the vet, listed with the entities above.'],
   ['updateById', 'Update', 'Read an owner and write a new telephone number, and only that column. Owner in Storm always loads its city, so Storm uses a second type here that holds the city as a Ref. The other libraries can leave the city out with the type they already have.'],
   ['batchInsert', 'Batch insert', 'A hundred visits, returning the generated ids.'],
   ['multiStatement', 'Insert and update', 'Insert a visit, then update it, in one transaction.'],
@@ -171,7 +172,7 @@ const queryBody = (key, name) => {
   return listingHtml({language, source: own}) +
     (helpers ? `<p class="mhelp">Helper methods it uses</p>${listingHtml({language, source: helpers})}` : '');
 };
-const queryFoot = (key) => `All ten together take <span class="only-kotlin">${QUERIES.storm.total}</span><span class="only-java">${QUERIES.stormJava.total}</span> lines in Storm and ${inBothOf(key, (name) => QUERIES[name].total, 'span')} in ${esc(LIBRARIES[key].label)}, with a helper method counted once.`;
+const queryFoot = (key) => `All eleven together take <span class="only-kotlin">${QUERIES.storm.total}</span><span class="only-java">${QUERIES.stormJava.total}</span> lines in Storm and ${inBothOf(key, (name) => QUERIES[name].total, 'span')} in ${esc(LIBRARIES[key].label)}, with a helper method counted once.`;
 const queryPanes = (selected) => `<div class="mside us"><div class="mhead"><b>Storm</b><div class="lv" id="qfile-us">${inBoth((key) => queryHead(key, QUERY_DEFAULT))}</div></div><div class="mbody" id="qbody-us">${inBoth((key) => queryBody(key, QUERY_DEFAULT))}</div></div>
     <div class="mside them"><div class="mhead" id="qhead"><select class="qlib" id="qlib" aria-label="Library next to Storm">${libraryOptions(selected)}</select><div class="lv" id="qfile">${inBothOf(selected, (name) => queryHead(name, QUERY_DEFAULT))}</div></div><div class="mbody" id="qbody">${inBothOf(selected, (name) => queryBody(name, QUERY_DEFAULT))}</div></div>`;
 export function queriesHtml(selected) {
@@ -179,8 +180,8 @@ export function queriesHtml(selected) {
     `<button type="button" data-query="${key}" aria-pressed="${key === QUERY_DEFAULT}">${label}</button>`).join('');
   return `<div class="models queries" id="queries">
     <div class="models-head">
-      <h2>The same ten queries</h2>
-      <p>Every query of the suite, copied the same way. The code that only runs the benchmark is left out. The suite measures the join at three sizes, which makes twelve workloads.</p>
+      <h2>The same eleven queries</h2>
+      <p>Every query of the suite, copied the same way. The code that only runs the benchmark is left out. The suite measures the join at three sizes, which makes thirteen workloads.</p>
       <div class="vs-chips qtabs" role="group" aria-label="Query">${tabs}</div>
       <p class="qwhat" id="qwhat" aria-live="polite">${queryWhat(QUERY_DEFAULT)}</p>
     </div>
@@ -189,14 +190,14 @@ export function queriesHtml(selected) {
   </div>`;
 }
 
-/** One query of the ten, for a page that shows the code of a library without going through all of it. */
+/** One query of the eleven, for a page that shows the code of a library without going through all of it. */
 export const queryHtml = (selected) => `<div class="models queries" id="queries">
     <div class="models-head">
       <h2>The same query</h2>
       <p>${queryWhat(QUERY_DEFAULT)} Both sides are copied from source files that run against a database.</p>
     </div>
     ${queryPanes(selected)}
-    <p class="mfoot"><a class="tl" id="qall" href="/comparison?with=${selected}#side-by-side">All five tables and ten queries</a></p>
+    <p class="mfoot"><a class="tl" id="qall" href="/comparison?with=${selected}#side-by-side">All eight tables and eleven queries</a></p>
   </div>`;
 
 /** The tabs that pick the library next to Storm. */

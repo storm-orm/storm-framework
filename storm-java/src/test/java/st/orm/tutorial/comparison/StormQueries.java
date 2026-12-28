@@ -24,13 +24,17 @@ class StormQueries {
     private final ORMTemplate orm;
     private final EntityRepository<Visit, Long> visits;
     private final EntityRepository<Pet, Long> pets;
-    private final EntityRepository<OwnerCityRef, Long> owners;
+    private final EntityRepository<Owner, Long> owners;
+    private final EntityRepository<OwnerCityRef, Long> ownerCityRefs;
+    private final EntityRepository<Vet, Long> vets;
 
     StormQueries(ORMTemplate orm) {
         this.orm = orm;
         this.visits = orm.entity(Visit.class);
         this.pets = orm.entity(Pet.class);
-        this.owners = orm.entity(OwnerCityRef.class);
+        this.owners = orm.entity(Owner.class);
+        this.ownerCityRefs = orm.entity(OwnerCityRef.class);
+        this.vets = orm.entity(Vet.class);
     }
 
     // snippet: singleRowById
@@ -48,18 +52,18 @@ class StormQueries {
     // snippet: updateById
     OwnerCityRef updateById(long id) {
         return transaction(tx -> {
-            var owner = owners.getById(id);
+            var owner = ownerCityRefs.getById(id);
             var updated = OwnerCityRef_.builder(owner)
                     .telephone(Params.toggleTelephone(owner.telephone()))
                     .build();
-            owners.update(updated);
+            ownerCityRefs.update(updated);
             return updated;
         });
     }
     // end
 
-    // snippet: projection
-    List<PetRow> projection(long cityId) {
+    // snippet: selectedColumns
+    List<PetRow> selectedColumns(long cityId) {
         return pets.select(PetRow.class, sql("${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"))
                 .where(Pet_.owner.city.id, EQUALS, cityId)
                 .getResultList();
@@ -80,14 +84,20 @@ class StormQueries {
     // end
 
     // snippet: objectGraph
-    List<OwnerWithPets> objectGraph(long cityId) {
-        return pets.select()
-                .where(Pet_.owner.city.id, EQUALS, cityId)
-                .orderBy(Pet_.owner)
-                .getResultGroupedBy(Pet_.owner)
-                .entrySet().stream()
-                .map(entry -> new OwnerWithPets(entry.getKey(), entry.getValue()))
-                .toList();
+    List<OwnerView> objectGraph(long cityId) {
+        return owners.select(OwnerView.class)
+                .where(Owner_.city.id, EQUALS, cityId)
+                .orderBy(Owner_.id)
+                .getResultList();
+    }
+    // end
+
+    // snippet: manyToMany
+    List<VetView> manyToMany(long cityId) {
+        return vets.select(VetView.class)
+                .where(Vet_.city.id, EQUALS, cityId)
+                .orderBy(Vet_.id)
+                .getResultList();
     }
     // end
 

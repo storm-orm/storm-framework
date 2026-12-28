@@ -1172,15 +1172,35 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * @since 1.14
      */
     public final Slice<R> slice(Pageable pageable) {
-        List<R> content = pageContent(pageable, pageable.pageSize() + 1);
-        boolean hasNext = content.size() > pageable.pageSize();
-        return Slice.of(hasNext ? content.subList(0, pageable.pageSize()) : content, hasNext, pageable.pageNumber() > 0);
+        return paged(pageable).readSlice(pageable.pageSize(), pageable.pageNumber() > 0);
+    }
+
+    /**
+     * Executes the query and returns its first results, with whether there are more. One row beyond them is read to
+     * know; it is not part of the slice.
+     *
+     * @param size the maximum number of results in the slice.
+     * @param hasPrevious whether results exist before the slice.
+     * @return the slice.
+     * @since 1.18
+     */
+    protected Slice<R> readSlice(int size, boolean hasPrevious) {
+        List<R> content = limit(size + 1).getResultList();
+        boolean hasNext = content.size() > size;
+        return Slice.of(hasNext ? content.subList(0, size) : content, hasNext, hasPrevious);
     }
 
     /**
      * Fetches the content for the requested page, applying the pageable's sort orders and offset, and the limit.
      */
     private List<R> pageContent(Pageable pageable, int limit) {
+        return paged(pageable).limit(limit).getResultList();
+    }
+
+    /**
+     * Applies the pageable's sort orders and offset.
+     */
+    private QueryBuilder<T, R, ID> paged(Pageable pageable) {
         // Forbid combining explicit orderBy with Pageable sort orders for consistency with scroll, which also
         // manages ORDER BY internally and forbids explicit orderBy calls.
         if (hasOrderBy() && !pageable.orders().isEmpty()) {
@@ -1191,7 +1211,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
             // The Pageable's sort field may be rooted anywhere in the query, so the column is named directly.
             sorted = sorted.orderBy(wrap(new Columns(List.of(order.field()), CASCADE, order.descending() ? ORDER_BY_DESCENDING : ORDER_BY_ASCENDING)));
         }
-        return sorted.offset((int) pageable.offset()).limit(limit).getResultList();
+        return sorted.offset((int) pageable.offset());
     }
 
     /**

@@ -113,7 +113,7 @@ public interface Navigable<T extends Data, E> {
     default String fieldPath() {
         String path = path();
         String field = field();
-        return path.isEmpty() ? field : field.isEmpty() ? path : "%s.%s".formatted(path, field);
+        return path.isEmpty() ? field : field.isEmpty() ? path : path + "." + field;
     }
 
     /**

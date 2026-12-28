@@ -205,6 +205,7 @@ class AbstractMetamodelTest {
         TestMetamodel parent = new TestMetamodel(TestData.class);
         FieldMetamodel child = new FieldMetamodel("entity", "id", false, parent);
         assertEquals("entity.id", child.fieldPath());
+        assertSame(child.fieldPath(), child.fieldPath(), "the path is cached");
     }
 
     @Test

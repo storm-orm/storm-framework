@@ -90,7 +90,8 @@ final class ColumnSkipper {
         Object read(int index) throws SQLException;
     }
 
-    private final List<SkipRegion> regions;
+    /** Walked for every row, so held as an array. */
+    private final SkipRegion[] regions;
     private final WeakInterner interner;
     @Nullable
     private final QueryEntityCaches caches;
@@ -116,7 +117,7 @@ final class ColumnSkipper {
                   @Nullable QueryEntityCaches caches,
                   @Nullable EntityCache<Entity<?>, ?> topLevelCache,
                   boolean topLevelCacheReadEnabled) {
-        this.regions = regions;
+        this.regions = regions.toArray(SkipRegion[]::new);
         this.interner = interner;
         this.caches = caches;
         this.topLevelCache = topLevelCache;

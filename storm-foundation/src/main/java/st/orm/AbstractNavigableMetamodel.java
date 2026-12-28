@@ -15,10 +15,7 @@
  */
 package st.orm;
 
-import static java.util.Optional.ofNullable;
-
 import java.util.Objects;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,8 +35,9 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     private final String path;
     private final String field;
     private final boolean inline;
-    private final Navigable<T, ?> parent;
+    private final @Nullable Navigable<T, ?> parent;
     private final boolean isColumn;
+    private @Nullable String fieldPath;
     private int hash;
 
     public AbstractNavigableMetamodel(Class<E> fieldType,
@@ -64,12 +62,8 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
         this.isColumn = isColumn;
     }
 
-    private Optional<Navigable<T, ?>> parent() {
-        return ofNullable(parent);
-    }
-
     /**
-     * Equality is based on {@link #tableType()}, {@link #path()} and {@link #field()}, matching
+     * Equality is based on {@link #root()}, {@link #tableType()}, {@link #path()} and {@link #field()}, matching
      * {@link AbstractMetamodel}, so a navigation-only node and a full metamodel that reach the same field through the
      * same path compare equal.
      */
@@ -77,16 +71,17 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     public final boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Navigable<?, ?> other)) return false;
-        return Objects.equals(this.table().fieldType(), other.table().fieldType())
-                && Objects.equals(this.path, other.path())
-                && Objects.equals(this.field, other.field());
+        return Objects.equals(this.path, other.path())
+                && Objects.equals(this.field, other.field())
+                && Objects.equals(this.table().fieldType(), other.table().fieldType())
+                && Objects.equals(this.root(), other.root());
     }
 
     @Override
     public final int hashCode() {
         int cached = hash;
         if (cached == 0) {
-            cached = Objects.hash(table().fieldType(), path, field);
+            cached = Objects.hash(root(), table().fieldType(), path, field);
             hash = cached;
         }
         return cached;
@@ -100,15 +95,12 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     @Override
     @SuppressWarnings("unchecked")
     public Class<T> root() {
-        return parent()
-                .map(Navigable::root)
-                .orElseGet(() -> (Class<T>) fieldType());
+        return parent == null ? (Class<T>) fieldType() : parent.root();
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public Navigable<T, ? extends Data> table() {
-        var parent = parent().orElse(null);
         if (parent == null) {
             return (Navigable<T, ? extends Data>) this;
         }
@@ -136,6 +128,19 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     @Override
     public String field() {
         return field;
+    }
+
+    /**
+     * The path is cached, as {@link AbstractMetamodel#fieldPath()} caches it.
+     */
+    @Override
+    public String fieldPath() {
+        String cached = fieldPath;
+        if (cached == null) {
+            cached = Navigable.super.fieldPath();
+            fieldPath = cached;
+        }
+        return cached;
     }
 
     @Override

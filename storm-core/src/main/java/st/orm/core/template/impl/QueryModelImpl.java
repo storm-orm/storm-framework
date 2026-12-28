@@ -16,19 +16,22 @@
 package st.orm.core.template.impl;
 
 import static java.util.Arrays.asList;
+import static java.util.stream.Collectors.joining;
 import static st.orm.ResolveScope.CASCADE;
 import static st.orm.ResolveScope.INNER;
 import static st.orm.ResolveScope.OUTER;
 import static st.orm.core.template.Templates.alias;
 import static st.orm.core.template.Templates.param;
+import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorType;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
 import static st.orm.core.template.impl.RecordReflection.hasDiscriminator;
-import static st.orm.core.template.impl.RecordReflection.isCommonField;
+import static st.orm.core.template.impl.RecordReflection.isExtensionField;
 import static st.orm.core.template.impl.RecordReflection.isJoinedEntity;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -85,6 +88,7 @@ final class QueryModelImpl implements QueryModel {
     private final InListShape.Mode inListMode;
     private final ModelBuilder modelBuilder;
     private final AliasedTable table;
+    private final QueryTables queryTables;
     private final TableMapper tableMapper;
     private final AliasMapper aliasMapper;
 
@@ -96,6 +100,7 @@ final class QueryModelImpl implements QueryModel {
      * @param template     the SQL template driving compilation and dialect behavior.
      * @param modelBuilder the model builder used to resolve entity metadata.
      * @param table        the root aliased table of the query.
+     * @param queryTables  the tables the query holds.
      * @param tableMapper  mapper tracking table usage and uniqueness.
      * @param aliasMapper  mapper responsible for resolving table aliases.
      * @throws SqlTemplateException if the root model cannot be built.
@@ -104,12 +109,14 @@ final class QueryModelImpl implements QueryModel {
             SqlTemplate template,
             ModelBuilder modelBuilder,
             AliasedTable table,
+            QueryTables queryTables,
             TableMapper tableMapper,
             AliasMapper aliasMapper) throws SqlTemplateException {
         this.template = template;
         this.inListMode = InListShape.Mode.of(template.config());
         this.modelBuilder = modelBuilder;
         this.table = table;
+        this.queryTables = queryTables;
         this.tableMapper = tableMapper;
         this.aliasMapper = aliasMapper;
         this.model = modelBuilder.build(table.type(), false);
@@ -180,14 +187,30 @@ final class QueryModelImpl implements QueryModel {
                     ? model
                     : modelBuilder.build(table, false, effectivePlan);
             return switch (mode) {
-                case PK -> m.declaredColumns().stream().filter(Column::primaryKey).map(this::toColumnExpression).toList();
-                case DECLARED -> m.declaredColumns().stream().map(this::toColumnExpression).toList();
+                case PK -> m.declaredColumns().stream().filter(Column::primaryKey)
+                        .map(column -> toColumnExpression(column, table, null)).toList();
+                case DECLARED -> m.declaredColumns().stream()
+                        .map(column -> toColumnExpression(column, table, null)).toList();
                 case NESTED -> withSubtypeDiscriminators((ModelImpl<?, ?>) m,
-                        m.columns().stream().map(this::toColumnExpression).toList());
+                        m.columns().stream().map(column -> toColumnExpression(column, table, null)).toList());
             };
         } catch (SqlTemplateException e) {
             throw new UncheckedSqlTemplateException(e);
         }
+    }
+
+    /**
+     * Requires that the query holds every column a select of the specified table type reads, without reading one.
+     *
+     * @param table the table type whose columns the select reads.
+     * @param mode  the selection mode that controls which columns are included.
+     * @param fetchPlan the references the query resolves as part of the statement.
+     * @throws SqlTemplateException if the query does not hold a table the columns belong to, or holds it more than once.
+     */
+    @Override
+    public void requireColumns(Class<? extends Data> table, SelectMode mode, FetchPlan fetchPlan)
+            throws SqlTemplateException {
+        aliasMapper.withoutUse(() -> getColumns(table, mode, fetchPlan));
     }
 
     /**
@@ -209,7 +232,7 @@ final class QueryModelImpl implements QueryModel {
         for (var relation : relations) {
             result.addAll(columns.subList(next, relation.position()));
             next = relation.position();
-            result.add(discriminatorExpression(relation));
+            result.add(discriminatorExpression(relation, model.type()));
         }
         result.addAll(columns.subList(next, columns.size()));
         return result;
@@ -219,12 +242,13 @@ final class QueryModelImpl implements QueryModel {
      * Returns the discriminator column of the table a relation to a subtype of a single-table entity joins, at the
      * alias the relation's own columns are read from.
      */
-    private ColumnExpression discriminatorExpression(SubtypeRelation relation) throws SqlTemplateException {
+    private ColumnExpression discriminatorExpression(SubtypeRelation relation, Class<? extends Data> source)
+            throws SqlTemplateException {
         var discriminator = SubtypeDiscriminator.of(relation.subtype()).orElseThrow();
         String columnName = discriminator.columnName(template.dialect());
         // A column of the subtype's own table, joined at the relation's path.
-        String path = relation.metamodel().fieldPath();
-        String alias = resolveAlias(relation.metamodel().root(), relation.subtype(), path, path, null, columnName);
+        String path = relation.path();
+        String alias = resolveAlias(source, relation.root(), relation.subtype(), path, path, null, columnName);
         return new ColumnExpression(discriminator.value().getClass(), columnName, alias, 0);
     }
 
@@ -255,7 +279,7 @@ final class QueryModelImpl implements QueryModel {
                         || (isJoinedEntity(type) && type.isAssignableFrom(model.type()))) {
                     // Also works for sealed entities and for Ref<SealedParent> used against a concrete
                     // subtype table in joined table inheritance.
-                    return model.getPrimaryKeyMetamodel().orElseThrow();
+                    return getPrimaryKeyMetamodel();
                 }
                 if (tableMapper.isUnique(type)) {
                     var m = model.findMetamodel(type);
@@ -269,19 +293,39 @@ final class QueryModelImpl implements QueryModel {
                     // Entity-typed primary key: the object is the root's primary key value (e.g., a junction
                     // table keyed by an entity whose table also appears elsewhere in the join graph). Mirrors
                     // the primary-key fallback for scalar values below.
-                    return model.getPrimaryKeyMetamodel().orElseThrow();
+                    return getPrimaryKeyMetamodel();
                 }
                 throw new SqlTemplateException("Cannot uniquely identify object in expression: multiple matches found for type %s. Ensure the expression resolves to a single, unambiguous metamodel path.".formatted(type.getSimpleName()));
             }
+            var primaryKey = getPrimaryKeyMetamodel();
             if (isPrimaryKeyValue(object, model.primaryKeyType())) {
-                return model.getPrimaryKeyMetamodel().orElseThrow();
+                return primaryKey;
             }
             throw new SqlTemplateException("Cannot identify object in expression: no matching metamodel path found for %s. Ensure the expression references a valid field or relationship defined in the entity model.".formatted(object.getClass().getSimpleName()));
         }
         // We cannot check the metamodel in case of an empty list. In this case, we return a root metamodel and deal
         // with the empty list later.
-        return model.getPrimaryKeyMetamodel()
-                .orElseThrow(() -> new SqlTemplateException("Cannot identify object in expression: no matching metamodel path found. Ensure the expression references a valid field or relationship defined in the entity model."));
+        return getPrimaryKeyMetamodel();
+    }
+
+    /**
+     * Returns the metamodel of the primary key, by which a record, a ref or an id identifies a row of the root table.
+     *
+     * @return the metamodel of the primary key.
+     * @throws SqlTemplateException if the root table is read by a type that maps no primary key.
+     */
+    private Metamodel<?, ?> getPrimaryKeyMetamodel() throws SqlTemplateException {
+        var primaryKey = model.getPrimaryKeyMetamodel();
+        if (primaryKey.isPresent()) {
+            return primaryKey.get();
+        }
+        String type = model.type().getSimpleName();
+        String source = model.source().getSimpleName();
+        throw new SqlTemplateException(findPkField(model.source())
+                .map(key -> "%s does not map its primary key, so a record or an id cannot identify its rows. Add the component '%s', the primary key of %s."
+                        .formatted(type, key.name(), source))
+                .orElseGet(() -> "%s has no primary key, so a record or an id cannot identify its rows. Declare the key of %s with @PK."
+                        .formatted(type, source)));
     }
 
     /**
@@ -520,6 +564,10 @@ final class QueryModelImpl implements QueryModel {
         // joined occurrence rather than the root one beyond a reference, the occurrence the path from an explicitly
         // joined table reaches otherwise.
         Metamodel<?, ?> navigated = isOwnModel(resolved) ? null : resolved;
+        // The values of a list name the same columns, so each column is resolved once however long the list is.
+        var qualifiedColumns = new IdentityHashMap<Column, String>();
+        Function<Column, String> qualified =
+                it -> qualifiedColumns.computeIfAbsent(it, k -> toFullyQualifiedColumn(k, navigated));
         List<SequencedMap<String, Object>> multiValues = new ArrayList<>();
         List<Object> values = new ArrayList<>();
         String column = null;
@@ -528,7 +576,7 @@ final class QueryModelImpl implements QueryModel {
             SequencedMap<String, Object> valueMap = new LinkedHashMap<>();
             if (o == null) {
                 // A NULL among the values of a list binds as NULL, which matches no row, as it does in SQL.
-                valueMap.put(toFullyQualifiedColumn(model.getSingleColumn(metamodel), navigated), null);
+                valueMap.put(qualified.apply(model.getSingleColumn(metamodel)), null);
             } else {
                 var derivedObject = switch (o) {
                     case Ref<?> ref -> ref.id();
@@ -537,7 +585,7 @@ final class QueryModelImpl implements QueryModel {
                 };
                 //noinspection unchecked
                 model.forEachValue((Metamodel<Data, ?>) metamodel, derivedObject,
-                        (k, v) -> valueMap.put(toFullyQualifiedColumn(k, navigated), v));
+                        (k, v) -> valueMap.put(qualified.apply(k), v));
             }
             if (compiler.isVersionAware()) {
                 if (o instanceof Data data) {
@@ -546,7 +594,7 @@ final class QueryModelImpl implements QueryModel {
                             .findFirst()
                             .orElseThrow();
                     model.forEachValue(List.of(versionColumn), data,
-                            (k, v) -> valueMap.put(toFullyQualifiedColumn(k, navigated), v));
+                            (k, v) -> valueMap.put(qualified.apply(k), v));
                 } else {
                     throw new SqlTemplateException("Data object expected for version-aware statement. When using optimistic locking, the WHERE clause value must be a Data instance that contains the version field.");
                 }
@@ -568,7 +616,16 @@ final class QueryModelImpl implements QueryModel {
             }
         }
         if (multiValues.isEmpty() && column == null) {
-            column = toFullyQualifiedColumn(model.getSingleColumn(metamodel), navigated);
+            var columns = model.getColumns(metamodel);
+            if (columns.size() > 1 && path == metamodel) {
+                if (operator == Operator.IS_NULL || operator == Operator.IS_NOT_NULL) {
+                    return nullCheck(operator, columns, qualified);
+                }
+                if (operator instanceof Operator.Membership) {
+                    return operator.format(qualified.apply(columns.getFirst()));   // The empty list names no column.
+                }
+            }
+            column = qualified.apply(model.getSingleColumn(metamodel));
         }
         if (path != metamodel) {
             if (!multiValues.isEmpty()) {
@@ -587,6 +644,7 @@ final class QueryModelImpl implements QueryModel {
             // An IN list keeps one shape whatever its length: bound as one array, or padded to a power of two. A
             // template that inlines its parameters renders the values as literals and keeps every one of them.
             if (InListShape.applies(operator) && !template.inlineParameters()) {
+                int length = Math.max(values.size(), multiValues.size());
                 if (!multiValues.isEmpty()) {
                     multiValues = InListShape.padRows(inListMode, multiValues, multiValues.getFirst().size(),
                             compiler.dialect());
@@ -599,6 +657,10 @@ final class QueryModelImpl implements QueryModel {
                                 operator == Operator.NOT_IN);
                     }
                     values = shape.values();
+                }
+                // The key of a longer list does not hold its length.
+                if (length > CacheableProcessor.MAX_ARITY) {
+                    compiler.setLengthDependent();
                 }
             }
             List<String> placeholders = new ArrayList<>(values.size());
@@ -719,6 +781,18 @@ final class QueryModelImpl implements QueryModel {
             }
             return map;
         }
+    }
+
+    /**
+     * Renders the test for null of a value in more than one column, as Storm reads it: a foreign key refers to no row
+     * when one of its columns is null, and a record without a table of its own is null when all of them are.
+     */
+    private static String nullCheck(Operator operator, List<Column> columns, Function<Column, String> qualified) {
+        boolean foreignKey = columns.stream().allMatch(Column::foreignKey);
+        String separator = foreignKey == (operator == Operator.IS_NULL) ? " OR " : " AND ";
+        return columns.stream()
+                .map(column -> operator.format(qualified.apply(column)))
+                .collect(joining(separator, "(", ")"));
     }
 
     /**
@@ -991,7 +1065,7 @@ final class QueryModelImpl implements QueryModel {
      */
     @Override
     public ColumnExpression toColumnExpression(Column column) {
-        return toColumnExpression(column, null);
+        return toColumnExpression(column, model.type(), null);
     }
 
     /**
@@ -1010,16 +1084,18 @@ final class QueryModelImpl implements QueryModel {
      * is correlated on that query's row. It never resolves to the query's own table, nor to a table of the same type
      * reached another way, since the row at the navigated path is a different one.</p>
      */
-    private ColumnExpression toColumnExpression(Column column, @Nullable Metamodel<?, ?> navigated) {
+    private ColumnExpression toColumnExpression(Column column, Class<? extends Data> source,
+                                                @Nullable Metamodel<?, ?> navigated) {
         try {
             var metamodel = column.metamodel();
-            String alias = resolveAlias(metamodel.root(), metamodel.tableType(), metamodel.path(), metamodel.fieldPath(),
+            var held = isRootedAt(source, metamodel.root()) ? source : metamodel.root();
+            String alias = resolveAlias(held, metamodel.root(), metamodel.tableType(), metamodel.path(), metamodel.fieldPath(),
                     navigated, column.qualifiedName(template.dialect()));
             // For JOINED sealed entities without a discriminator, the discriminator column (index 1)
             // is replaced by a CASE expression that resolves the concrete type from extension table PKs.
-            if (column.index() == 1 && !column.insertable() && model.type().isSealed()
-                    && isJoinedEntity(model.type()) && !hasDiscriminator(model.type())) {
-                String caseExpression = buildDiscriminatorCaseExpression(model.type());
+            if (column.index() == 1 && !column.insertable() && navigated == null
+                    && isJoinedEntity(source) && !hasDiscriminator(source)) {
+                String caseExpression = buildDiscriminatorCaseExpression(source, alias);
                 return new ColumnExpression(column.type(), column.qualifiedName(template.dialect()), alias, column.index(), caseExpression);
             }
             return new ColumnExpression(column.type(), column.qualifiedName(template.dialect()), alias, column.index());
@@ -1030,8 +1106,10 @@ final class QueryModelImpl implements QueryModel {
 
     /**
      * Resolves the alias of the table a column is read from, as
-     * {@link #toColumnExpression(Column, Metamodel)} states.
+     * {@link #toColumnExpression(Column, Class, Metamodel)} states.
      *
+     * @param source the type whose rows the column belongs to: the sealed entity for a column rooted at the subtype
+     *               declaring its field, and the type the column's path starts at otherwise.
      * @param root the type the column's path starts at.
      * @param tableType the table the column belongs to.
      * @param path the path from {@code root} to {@code tableType}.
@@ -1041,15 +1119,15 @@ final class QueryModelImpl implements QueryModel {
      * @return the alias.
      * @throws SqlTemplateException if the query holds no table for the column.
      */
-    private String resolveAlias(Class<? extends Data> root, Class<? extends Data> tableType, String path,
-                                String fieldPath, @Nullable Metamodel<?, ?> navigated, String columnName)
-            throws SqlTemplateException {
+    private String resolveAlias(Class<? extends Data> source, Class<? extends Data> root,
+                                Class<? extends Data> tableType, String path, String fieldPath,
+                                @Nullable Metamodel<?, ?> navigated, String columnName) throws SqlTemplateException {
         String alias = null;
         if (navigated != null) {
             if (!isRootedAt(model.type(), navigated.root())) {
-                alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path()).orElse(null);
+                alias = aliasMapper.findAlias(navigated, INNER).orElse(null);
                 if (alias == null) {
-                    alias = aliasMapper.findAlias(navigated.root(), navigated.tableType(), navigated.path(), OUTER).orElse(null);
+                    alias = aliasMapper.findAlias(navigated, OUTER).orElse(null);
                 }
                 if (alias == null) {
                     throw new SqlTemplateException("Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
@@ -1058,41 +1136,58 @@ final class QueryModelImpl implements QueryModel {
             } else if (!navigated.path().isEmpty()) {
                 alias = aliasMapper.findAlias(navigated.tableType(), navigated.path(), INNER).orElse(null);
             }
-        }
-        boolean isRootTable = root == model.type();
-        if (!isRootTable && isRootedAt(model.type(), root)) {
-            // A column of a sealed entity is rooted at the subtype declaring its field. In a single-table
-            // hierarchy it is a column of the root table. In a joined hierarchy a field only some subtypes
-            // declare lives in the declaring subtype's extension table, so its own columns resolve to that
-            // table's alias; a column reached through such a field resolves by its path, as any joined column.
-            // The discriminator, which maps no field, is a column of the root table.
-            if (isJoinedEntity(model.type()) && path.isEmpty() && !fieldPath.isEmpty()
-                    && !isCommonField(model.type(), fieldPath)) {
-                alias = aliasMapper.findAlias(root, null, INNER).orElse(null);
-            } else {
-                isRootTable = true;
+            if (alias != null) {
+                return alias;
             }
         }
-        if (alias != null) {
-            // Resolved at the reference-crossing path above.
-        } else if (isRootTable && path.isEmpty()) {
-            alias = table.alias();
-        } else if (!isRootTable && root != model.type()) {
+        boolean ownTable = isRootedAt(model.type(), root);
+        var held = ownTable || navigated != null ? root : queryTables.heldType(root);
+        if (held != root) {
+            // A projection the query selects from the rows of its source.
+            return path.isEmpty() && held == model.type()
+                    ? table.alias()
+                    : aliasMapper.findSourceAlias(held, tableType, path)
+                            .orElseThrow(() -> aliasNotFound(columnName, tableType));
+        }
+        if (ownTable) {
+            alias = path.isEmpty()
+                    ? fieldAlias(model.type(), table.alias(), root, fieldPath)
+                    : aliasMapper.findAlias(tableType, path, INNER).orElse(null);
+        } else if (source != root) {
+            // A sealed entity the query joins, whose columns are rooted at the subtypes declaring their fields.
+            alias = path.isEmpty()
+                    ? fieldAlias(source, aliasMapper.findAlias(source, source, path).orElse(null), root, fieldPath)
+                    : aliasMapper.findAlias(source, tableType, path).orElse(null);
+        } else {
             // The column's metamodel is rooted at a different table than the query model root: the SELECT
             // target differs from the FROM table, or the root is joined explicitly. The alias mapper places the
             // path from the query model root, or from the join.
-            alias = aliasMapper.findAlias(root, tableType, path).orElse(null);
-        } else {
-            alias = aliasMapper.findAlias(tableType, path, INNER).orElse(null);
+            alias = aliasMapper.findAlias(root, tableType, path, fieldPath, INNER).orElse(null);
         }
         if (alias == null) {
             alias = aliasMapper.findAlias(tableType, null, INNER).orElse(null);
         }
         if (alias == null) {
-            throw new SqlTemplateException("Cannot find alias for column %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
-                    columnName, tableType.getSimpleName(), model.type().getSimpleName()));
+            throw aliasNotFound(columnName, tableType);
         }
         return alias;
+    }
+
+    /**
+     * Returns the alias of the table that holds a field of a type: the alias of the type's own table, or of the
+     * extension table of the declaring subtype for a field only some subtypes of a joined hierarchy declare. The
+     * discriminator maps no field, and is a column of the hierarchy's own table.
+     */
+    private @Nullable String fieldAlias(Class<? extends Data> type, @Nullable String alias,
+                                        Class<? extends Data> subtype, String fieldPath) throws SqlTemplateException {
+        return alias != null && isExtensionField(type, fieldPath)
+                ? aliasMapper.findExtensionAlias(subtype, alias, INNER).orElse(null)
+                : alias;
+    }
+
+    private SqlTemplateException aliasNotFound(String columnName, Class<? extends Data> tableType) {
+        return new SqlTemplateException("Cannot find alias for column %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                columnName, tableType.getSimpleName(), model.type().getSimpleName()));
     }
 
     /**
@@ -1100,8 +1195,11 @@ final class QueryModelImpl implements QueryModel {
      * discriminator column. The expression checks which extension table has a matching row via LEFT JOIN.
      *
      * <p>Example output: {@code CASE WHEN jc.id IS NOT NULL THEN 'JoinedCat' WHEN jd.id IS NOT NULL THEN 'JoinedDog' END}</p>
+     *
+     * @param sealedType the sealed entity.
+     * @param alias the alias of the sealed entity's own table.
      */
-    private String buildDiscriminatorCaseExpression(Class<?> sealedType) throws SqlTemplateException {
+    private String buildDiscriminatorCaseExpression(Class<?> sealedType, String alias) throws SqlTemplateException {
         Class<?>[] permitted = sealedType.getPermittedSubclasses();
         if (permitted == null || permitted.length == 0) {
             throw new SqlTemplateException("Sealed type %s has no permitted subclasses.".formatted(sealedType.getSimpleName()));
@@ -1112,9 +1210,7 @@ final class QueryModelImpl implements QueryModel {
             // Find the alias for this subtype's extension table.
             @SuppressWarnings("unchecked")
             Class<? extends Data> subtypeData = (Class<? extends Data>) subtype;
-            // In JOINED inheritance, extension columns use a metamodel path like "subtypeFieldName" where
-            // the root is the subtype. Try to find the alias for the extension table.
-            String extAlias = aliasMapper.findAlias(subtypeData, null, INNER).orElse(null);
+            String extAlias = aliasMapper.findExtensionAlias(subtypeData, alias, INNER).orElse(null);
             if (extAlias == null) {
                 throw new SqlTemplateException("Cannot find alias for extension table of subtype: %s.".formatted(subtype.getSimpleName()));
             }
@@ -1147,6 +1243,6 @@ final class QueryModelImpl implements QueryModel {
     }
 
     private String toFullyQualifiedColumn(Column column, @Nullable Metamodel<?, ?> navigated) {
-        return toColumnExpression(column, navigated).toSql();
+        return toColumnExpression(column, model.type(), navigated).toSql();
     }
 }

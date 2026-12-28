@@ -75,7 +75,7 @@ class StaticCacheUnloadingTest {
 
         // Metamodel caches: root metamodel and path-based metamodel.
         assertNotNull(MetamodelFactory.root(dataType));
-        assertNotNull(MetamodelFactory.of(dataType, "name"));
+        assertNotNull(MetamodelFactory.canonical(MetamodelFactory.of(dataType, "name")));
 
         // Validation and sealed pattern caches.
         assertDoesNotThrow(() -> RecordValidation.validateDataType(dataType, true));

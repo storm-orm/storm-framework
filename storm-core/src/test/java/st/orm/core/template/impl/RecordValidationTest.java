@@ -183,6 +183,13 @@ class RecordValidationTest {
             @Version int version2
     ) implements Entity<Integer> {}
 
+    // Ref that does not name its type
+    @SuppressWarnings("rawtypes")
+    private record RawRefFk(
+            @PK Integer id,
+            @FK Ref ref
+    ) implements Entity<Integer> {}
+
     // Ref without FK
 
     private record RefWithoutFk(
@@ -322,6 +329,10 @@ class RecordValidationTest {
             ReferencedEntity entity
     ) implements Data {}
 
+    public record DataWrappingProjection(
+            SimpleProjection projection
+    ) implements Data {}
+
     // Non-Data type
 
     public record NotData(Integer id) {}
@@ -453,6 +464,12 @@ class RecordValidationTest {
     }
 
     @Test
+    void testRawRefFkFails() {
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(RawRefFk.class));
+        assertTrue(exception.getMessage().startsWith("Ref must specify a Data type"), exception.getMessage());
+    }
+
+    @Test
     void testRefWithoutFkFails() {
         assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(RefWithoutFk.class));
     }
@@ -474,7 +491,13 @@ class RecordValidationTest {
 
     @Test
     void testProjectionInsideProjectionFails() {
-        assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ProjectionInsideProjection.class));
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ProjectionInsideProjection.class));
+        assertEquals("Projections inside projections must be marked as @FK or @Inline: ProjectionInsideProjection.nested.", exception.getMessage());
+    }
+
+    @Test
+    void testDataWrappingProjection() {
+        assertDoesNotThrow(() -> RecordValidation.validateDataType(DataWrappingProjection.class));
     }
 
     @Test

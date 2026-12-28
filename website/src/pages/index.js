@@ -719,7 +719,7 @@ const VS = {
     speed: ['9 of 12', 'workloads faster than Hibernate', 'Level on the other three; Storm is behind on none of the twelve, and leads by up to 1.7x.'],
   },
   jooq: {
-    speed: ['9 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the projection and the dynamic query are level; Storm leads the other nine, including all four writes.'],
+    speed: ['9 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the selected columns and the dynamic query are level; Storm leads the other nine, including all four writes.'],
   },
   exposed: {
     speed: ['10 of 12', 'workloads faster than Exposed', 'Level on the other two; Storm is behind on none of the twelve, and leads by up to 1.9x.'],
@@ -971,7 +971,7 @@ ${stormFieldHtml('home')}
     </div>
     <div class="point">
       <h3>Queries come from the model</h3>
-      <p>Entities give you one-line, type-safe queries across relations, with the whole graph loaded in one statement. When that is not enough you write SQL, and the tables and columns in it stay typed.</p>
+      <p>Entities give you one-line, type-safe queries across relations, with the whole graph loaded in one statement. A screen that needs another shape, such as owners with a list of their pets, declares it as a <a class="tl" href="/docs/projections">projection</a> of the entity. When that is not enough you write SQL, and the tables and columns in it stay typed.</p>
     </div>
     <div class="point">
       <h3>Left out on purpose</h3>

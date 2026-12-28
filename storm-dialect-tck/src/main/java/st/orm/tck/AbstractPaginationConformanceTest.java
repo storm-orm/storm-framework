@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import st.orm.Metamodel;
@@ -34,6 +35,7 @@ import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.Window;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
 import st.orm.core.template.SqlInterceptor;
 import st.orm.core.template.TemplateString;
 import st.orm.tck.model.Owner;
@@ -67,6 +69,8 @@ public abstract class AbstractPaginationConformanceTest {
     private static final Metamodel<Owner, Object> OWNER_FIRST_NAME = Metamodel.of(Owner.class, "firstName");
     private static final Metamodel.Key<Pet, Object> PET_ID = Metamodel.key(Metamodel.of(Pet.class, "id"));
     private static final Metamodel<Pet, Object> PET_TYPE = Metamodel.of(Pet.class, "type");
+    private static final Metamodel<Pet, Object> PET_NAME = Metamodel.of(Pet.class, "name");
+    private static final Metamodel<Pet, Object> PET_TYPE_NAME = Metamodel.of(Pet.class, "type.name");
     private static final Metamodel.Key<VetSpecialty, Object> VET_SPECIALTY_ID =
             Metamodel.key(Metamodel.of(VetSpecialty.class, "id"));
 
@@ -354,5 +358,46 @@ public abstract class AbstractPaginationConformanceTest {
         assertTrue(vets.existsById(1));
         assertFalse(vets.existsById(-1));
         assertTrue(vets.exists());
+    }
+
+    record Names(@Nullable String first, @Nullable String second) {}
+
+    record TypeCount(@Nullable String type, long count) {}
+
+    @Test
+    public void rowsOfATemplateAreCountedWhenItsColumnsShareAName() {
+        // A derived table refuses two columns of one name, and on some databases a column without any.
+        var orm = ORMTemplate.of(dataSource);
+        var pets = orm.entity(Pet.class);
+        var names = pets.select(Names.class, TemplateString.raw("\0, \0", PET_NAME, PET_TYPE_NAME));
+        assertCounted(names);
+        assertCounted(names.distinct());
+        assertCounted(names.limit(3));
+        assertCounted(names.orderBy(PET_NAME).offset(2));
+        assertCounted(names.distinct().orderBy(PET_NAME).offset(2));
+        assertCounted(names.distinct().offset(2).limit(3));
+        assertCounted(names.offset(1000));
+        assertCounted(pets.select(Names.class, TemplateString.raw("DISTINCT \0, UPPER(\0)", PET_NAME, PET_NAME)));
+        assertCounted(pets.select(Names.class, TemplateString.raw("MIN(\0), MAX(\0)", PET_NAME, PET_NAME)));
+        assertCounted(pets.select().distinct().orderBy(PET_NAME).offset(2));
+        assertCounted(pets.select().distinct().offset(2));
+        assertCounted(pets.select().distinct().offset(1000));
+    }
+
+    @Test
+    public void groupsOfATemplateAreCounted() {
+        var pets = ORMTemplate.of(dataSource).entity(Pet.class);
+        var types = pets.select(TypeCount.class, TemplateString.raw("\0, COUNT(*)", PET_TYPE_NAME)).groupBy(PET_TYPE_NAME);
+        assertCounted(types);
+        assertCounted(types.having(TemplateString.of("COUNT(*) > 1")));
+        assertCounted(types.having(TemplateString.of("COUNT(*) > 1000")));
+        assertCounted(types.limit(2));
+    }
+
+    /** Asserts that a query counts the rows it returns, and that it exists if it returns any. */
+    private static void assertCounted(QueryBuilder<?, ?, ?> query) {
+        int expected = query.getResultList().size();
+        assertEquals(expected, query.getResultCount());
+        assertEquals(expected > 0, query.exists());
     }
 }

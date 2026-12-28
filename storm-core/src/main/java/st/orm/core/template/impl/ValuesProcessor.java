@@ -47,7 +47,7 @@ final class ValuesProcessor implements ElementProcessor<Values> {
     @Override
     public Object getCompilationKey(Values values) {
         if (values.records() != null) {
-            if (hasAtMostOneElement(values.records())) {
+            if (hasOneElement(values.records())) {
                 // Only cache when record-count is 1.
                 return new Values(EMPTY_DATA, null, values.ignoreAutoGenerate());
             }
@@ -149,13 +149,13 @@ final class ValuesProcessor implements ElementProcessor<Values> {
         }
     }
 
-    private static boolean hasAtMostOneElement(Iterable<?> iterable) {
+    private static boolean hasOneElement(Iterable<?> iterable) {
         Iterator<?> it = iterable.iterator();
         if (!it.hasNext()) {
-            return true; // 0.
+            return false;
         }
         it.next();
-        return !it.hasNext(); // True if exactly 1.
+        return !it.hasNext();
     }
 
     private CompiledElement compileValues(Values values, TemplateCompiler compiler) throws SqlTemplateException {

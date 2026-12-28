@@ -21,6 +21,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import st.orm.Metamodel;
 import st.orm.core.template.TemplateString;
+import st.orm.core.template.impl.SelectUsage.NamedColumns;
 
 /**
  * What a builder asserts about the statement it builds, beside the template: facts the compiler cannot read from the
@@ -33,14 +34,14 @@ import st.orm.core.template.TemplateString;
  * @param advisories the advice the builder decided, reported with the statement.
  * @param sortedBy the columns a limited result is sorted by, which an index read in their order serves; recorded as
  *                 an index use.
- * @param select the select list built from a template, whose columns an index can hold, or {@code null} for a
+ * @param select what a select list built from a template names, whose columns an index can hold, or {@code null} for a
  *               select of an entity; left out of equality, as the statement's own key covers the select clause.
  * @param unconditional whether an UPDATE or DELETE holds no condition, whatever WHERE clause it renders.
  * @since 1.16
  */
 public record StatementFacts(List<String> advisories,
                              List<Metamodel<?, ?>> sortedBy,
-                             @Nullable TemplateString select,
+                             @Nullable NamedColumns select,
                              boolean unconditional) {
 
     /** A statement that asserts nothing. */
@@ -58,7 +59,7 @@ public record StatementFacts(List<String> advisories,
     @Override
     public boolean equals(Object other) {
         return other instanceof StatementFacts(
-            List<String> advisories_, List<Metamodel<?, ?>> by, TemplateString select_, boolean unconditional_
+            List<String> advisories_, List<Metamodel<?, ?>> by, NamedColumns select_, boolean unconditional_
         )
                 && advisories.equals(advisories_)
                 && sortedBy.equals(by)
@@ -77,7 +78,7 @@ public record StatementFacts(List<String> advisories,
     static final class Collector {
         private @Nullable List<String> advisories;
         private List<Metamodel<?, ?>> sortedBy = List.of();
-        private @Nullable TemplateString select;
+        private @Nullable NamedColumns select;
         private boolean unconditional;
 
         void advise(String advisory) {
@@ -92,7 +93,7 @@ public record StatementFacts(List<String> advisories,
         }
 
         void select(TemplateString select) {
-            this.select = select;
+            this.select = NamedColumns.of(select);
         }
 
         void unconditional() {

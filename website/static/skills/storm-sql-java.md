@@ -99,7 +99,7 @@ All interpolated values become bind parameters, so templates are SQL injection s
 **Note:** `Query.getResultList()` (no type parameter) returns `List<Object[]>`. For typed results, use `query.getResultList(T.class)`. This differs from QueryBuilder's `.getResultList()`, which returns `List<R>` already typed to the query's result type.
 
 Critical rules:
-- **Metamodel navigation depth**: the root entity allows multiple levels of navigation, but joined (non-root) entities navigate only one level deep. For deeper navigation from a joined entity, explicitly join the intermediate entity.
+- **Metamodel navigation depth**: multiple levels of navigation are allowed on the root entity and on an explicitly joined entity alike. A path from a joined table joins the tables it reaches on demand, at any depth.
 
 **Close any ResultStream from a custom query,** with try-with-resources around `getResultStream()`. While rows remain unread its connection is consume-only: inside a transaction, a query or write from the loop throws, on every database. A template query cannot be windowed (no key): consume it, or express the query with the builder and use `windows(size)`.
 

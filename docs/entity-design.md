@@ -304,3 +304,5 @@ A wide graph that reads fast is never advised, and an entity within the budget i
 4. **Never cut a lookup table.** A table with no foreign keys of its own has a cost that cannot grow.
 5. **Cut optional relationships first.** A nullable foreign key is a `LEFT JOIN` whose width buys you nulls on the rows that lack the reference.
 6. **A `Ref` is not a smaller relationship.** It stays filterable, orderable, and selectable through the metamodel. See [Refs](refs.md).
+7. **Give an exceptional read its own shape.** One screen that needs a wider graph is no reason to widen the entity. Read it as a [projection of the entity](projections.md#projection-of-an-entity), which takes its mapping from the entity.
+8. **Give the children one place as well.** The lists that belong to an entity go in [one view](projections.md#one-view-per-entity) next to it, such as `OwnerView` with the pets, and every read that needs them uses that class.

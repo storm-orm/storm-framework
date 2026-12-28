@@ -15,10 +15,7 @@
  */
 package st.orm;
 
-import static java.util.Optional.ofNullable;
-
 import java.util.Objects;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,8 +32,9 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     private final String path;
     private final String field;
     private final boolean inline;
-    private final Metamodel<T, ?> parent;
+    private final @Nullable Metamodel<T, ?> parent;
     private final boolean isColumn;
+    private @Nullable String fieldPath;
 
     public AbstractMetamodel(Class<E> fieldType) {
         this(fieldType, "", "", false, null, false);
@@ -70,7 +68,8 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     }
 
     /**
-     * Equality is based on {@link #fieldType()} of {@link #table()}, {@link #path()} and {@link #field()}. A
+     * Equality is based on {@link #root()}, {@link #fieldType()} of {@link #table()}, {@link #path()} and
+     * {@link #field()}. The root tells apart two tables of a query that lead to a third by the same path. A
      * {@link SqlFunction} call on the same field is a different expression and never equal, and neither is the field
      * named in an enclosing query through {@link Metamodel#outer(Navigable)}.
      */
@@ -78,13 +77,15 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     public final boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Metamodel<?, ?> other) || SqlFunction.isCall(other) || Metamodel.Outer.isOuter(other)) return false;
-        return Objects.equals(this.table().fieldType(), other.table().fieldType())
-                && Objects.equals(this.path, other.path())
-                && Objects.equals(this.field, other.field());
+        return Objects.equals(this.path, other.path())
+                && Objects.equals(this.field, other.field())
+                && Objects.equals(this.table().fieldType(), other.table().fieldType())
+                && Objects.equals(this.root(), other.root());
     }
 
     /**
-     * Hash code is based on {@link #fieldType()} of {@link #table()}, {@link #path()} and {@link #field()}.
+     * Hash code is based on {@link #root()}, {@link #fieldType()} of {@link #table()}, {@link #path()} and
+     * {@link #field()}.
      *
      * <p>The hash is cached: metamodel instances are immutable and are hashed on every compilation-key lookup. The
      * benign race follows the {@link String#hashCode()} pattern, recomputing only when the hash happens to be zero.</p>
@@ -93,7 +94,7 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     public final int hashCode() {
         int cached = hash;
         if (cached == 0) {
-            cached = Objects.hash(table().fieldType(), path, field);
+            cached = Objects.hash(root(), table().fieldType(), path, field);
             hash = cached;
         }
         return cached;
@@ -122,9 +123,7 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     @Override
     public Class<T> root() {
         //noinspection unchecked
-        return parent()
-                .map(Metamodel::root)
-                .orElseGet(() -> (Class<T>) fieldType());
+        return parent == null ? (Class<T>) fieldType() : parent.root();
     }
 
     /**
@@ -136,7 +135,6 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
      */
     @Override
     public Metamodel<T, ? extends Data> table() {
-        var parent = parent().orElse(null);
         if (parent == null) {
             //noinspection unchecked
             return (Metamodel<T, ? extends Data>) this;
@@ -146,10 +144,6 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
         }
         //noinspection unchecked
         return (Metamodel<T, ? extends Data>) parent;
-    }
-
-    private Optional<Metamodel<T, ?>> parent() {
-        return ofNullable(parent);
     }
 
     /**
@@ -190,6 +184,24 @@ public abstract class AbstractMetamodel<T extends Data, E, V extends @Nullable O
     @Override
     public String field() {
         return field;
+    }
+
+    /**
+     * Returns the field path.
+     *
+     * <p>The path is cached: metamodel instances are immutable and every query that names the field asks for it. The
+     * benign race is the one of {@link #hashCode()}.</p>
+     *
+     * @return field path.
+     */
+    @Override
+    public String fieldPath() {
+        String cached = fieldPath;
+        if (cached == null) {
+            cached = TypedMetamodel.super.fieldPath();
+            fieldPath = cached;
+        }
+        return cached;
     }
 
     @Override

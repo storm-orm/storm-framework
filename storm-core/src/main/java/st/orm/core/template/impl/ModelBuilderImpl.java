@@ -46,6 +46,18 @@ record ModelBuilderImpl(
     }
 
     /**
+     * Returns the hash of the resolvers. Every lookup of a model hashes its builder, and the hash that is generated for
+     * a record is many times slower on a virtual machine that does not compile it inline.
+     */
+    @Override
+    public int hashCode() {
+        int hash = tableNameResolver.hashCode();
+        hash = 31 * hash + schemaResolver.hashCode();
+        hash = 31 * hash + columnNameResolver.hashCode();
+        return 31 * hash + foreignKeyResolver.hashCode();
+    }
+
+    /**
      * Sets the table name resolver for the model.
      *
      * @param tableNameResolver the table name resolver.

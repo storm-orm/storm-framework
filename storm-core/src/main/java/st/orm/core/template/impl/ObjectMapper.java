@@ -45,6 +45,20 @@ public interface ObjectMapper<T> {
     }
 
     /**
+     * Returns the component the column at the given index is read for, such as {@code PetRow.birthDate}, or
+     * {@code null} if there is no component to name. A value that cannot be read is reported with it.
+     *
+     * @param column the zero-based index of the column.
+     * @return the component, or {@code null} if there is none to name.
+     * @throws SqlTemplateException if the component could not be determined.
+     * @since 1.18
+     */
+    @Nullable
+    default String componentOf(int column) throws SqlTemplateException {
+        return null;
+    }
+
+    /**
      * Creates a new instance of the type.
      *
      * @param args the arguments to pass to the constructor.

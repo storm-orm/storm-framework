@@ -20,21 +20,26 @@ import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import st.orm.Data;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.Inline;
 import st.orm.Json;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.jackson.model.Address;
 import st.orm.jackson.model.Owner;
 import st.orm.jackson.model.Owner_;
+import st.orm.jackson.model.Pet;
 import st.orm.jackson.model.Specialty;
 import st.orm.jackson.model.Vet;
 import st.orm.jackson.model.VetSpecialty;
 import st.orm.test.StormTest;
+import tools.jackson.databind.json.JsonMapper;
 
 @StormTest(scripts = "/data.sql")
 public class JsonORMConverterIntegrationTest {
@@ -739,5 +744,48 @@ public class JsonORMConverterIntegrationTest {
                 .build();
         var inserted = repository.insertAndFetch(owner);
         assertEquals(persons, inserted.address());
+    }
+
+    @ProjectionOf(Pet.class)
+    public record PetName(@PK Integer id, String name) implements Projection<Integer> {}
+
+    /** The address takes its JSON mapping from the entity. */
+    @ProjectionOf(Owner.class)
+    public record OwnerAddress(@PK Integer id, Address address, List<PetName> pets) implements Projection<Integer> {}
+
+    @DbTable("owner")
+    public record OwnerPetsRow(@PK Integer id, @Json List<PetName> pets) implements Data {}
+
+    /** A JSON list is a column, although its elements could be read as a list of the projection. */
+    @ProjectionOf(OwnerPetsRow.class)
+    public record OwnerWithJsonPets(@PK Integer id, @Json List<PetName> pets) implements Projection<Integer> {}
+
+    @Test
+    public void projectionTakesTheJsonMappingOfItsEntity() {
+        var orm = of(dataSource);
+        var owner = orm.entity(Owner.class).getById(3);
+        var view = orm.projection(OwnerAddress.class).getById(3);
+        assertEquals(owner.address(), view.address());
+        assertEquals(2, view.pets().size());
+        assertEquals(view, orm.projection(OwnerAddress.class).select().distinct().where(3).getSingleResult());
+    }
+
+    @ProjectionOf(Owner.class)
+    public record OwnerWithPets(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
+
+    @Test
+    public void projectionWithAListIsWrittenAsNestedJson() {
+        var owner = of(dataSource).projection(OwnerWithPets.class).getById(3);
+        assertEquals("{\"id\":3,\"firstName\":\"Eduardo\",\"pets\":[{\"id\":3,\"name\":\"Rosy\"},{\"id\":4,\"name\":\"Jewel\"}]}",
+                JsonMapper.builder().addModule(new StormModule()).build().writeValueAsString(owner));
+    }
+
+    @Test
+    public void jsonListOfProjectionsStaysAColumn() {
+        var orm = of(dataSource);
+        assertEquals(List.of("id", "pets"),
+                orm.model(OwnerWithJsonPets.class).columns().stream().map(column -> column.name()).toList());
+        var query = orm.query("SELECT 1, JSON_ARRAY(JSON_OBJECT('id' VALUE 7, 'name' VALUE 'Leo'))");
+        assertEquals(new OwnerWithJsonPets(1, List.of(new PetName(7, "Leo"))), query.getSingleResult(OwnerWithJsonPets.class));
     }
 }

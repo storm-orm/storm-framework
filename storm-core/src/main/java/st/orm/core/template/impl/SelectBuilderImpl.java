@@ -16,16 +16,21 @@
 package st.orm.core.template.impl;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
+import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IN;
 import static st.orm.SelectMode.NESTED;
 import static st.orm.SelectMode.PK;
 import static st.orm.core.template.TemplateString.wrap;
 import static st.orm.core.template.Templates.from;
 import static st.orm.core.template.Templates.select;
 import static st.orm.core.template.impl.ExceptionHelper.getExceptionTransformer;
+import static st.orm.core.template.impl.LinkJoinType.LINK;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -39,6 +44,7 @@ import st.orm.NoResultException;
 import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
 import st.orm.Ref;
+import st.orm.Slice;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.Model;
 import st.orm.core.template.Query;
@@ -48,11 +54,16 @@ import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
+import st.orm.core.template.impl.Elements.DerivedSelect;
 import st.orm.core.template.impl.Elements.Fetch;
+import st.orm.core.template.impl.Elements.JoinedTables;
+import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.Select;
 import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.Where;
+import st.orm.core.template.impl.JoinedLists.SortKey;
+import st.orm.core.template.impl.ProjectionLists.ProjectionList;
 import st.orm.spi.SqlOperation;
 
 /**
@@ -251,7 +262,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     private static boolean selectsEntity(TemplateString selectClause) {
         for (var value : selectClause.values()) {
-            if (value instanceof Select || value instanceof Class<?>) {
+            if (value instanceof Select || value instanceof DerivedSelect || value instanceof Class<?>) {
                 return true;
             }
         }
@@ -285,13 +296,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @Override
     @SuppressWarnings("unchecked")
-    List<KeyedQuery.Row<R>> getKeyedResultList(List<Metamodel<T, ?>> columns, List<TemplateString> expressions) {
-        var select = TemplateString.combine(selectClause(), wrap(new Cursor(List.copyOf(columns), expressions)));
-        var facts = new StatementFacts.Collector();
-        var query = QueryTemplateImpl.query(queryTemplate, statement(toTemplateString(select, true, facts)), facts.build());
-        if (!(query instanceof KeyedQuery keyed)) {
-            throw new PersistenceException("The query template does not support reading cursor columns.");
-        }
+    KeyedQuery.Rows<R> getKeyedRows(List<Metamodel<T, ?>> columns, List<TemplateString> expressions, int size) {
         Class<?>[] types = new Class<?>[columns.size() + expressions.size()];
         for (int i = 0; i < columns.size(); i++) {
             types[i] = cursorValueType(columns.get(i));
@@ -300,20 +305,175 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         for (int i = columns.size(); i < types.length; i++) {
             types[i] = Integer.class;
         }
+        var facts = new StatementFacts.Collector();
+        var lists = joinedLists(columns, facts);
+        var query = keyedQuery(lists, columns, expressions, facts);
         if (refType != null) {
             assert pkType != null : "Primary key type must be specified for ref queries.";
-            return (List<KeyedQuery.Row<R>>) (List<?>) keyed.getKeyedRefList(refType, pkType, types);
+            return (KeyedQuery.Rows<R>) (KeyedQuery.Rows<?>) query.getKeyedRefRows(refType, pkType, types, size);
         }
-        return keyed.getKeyedResultList(selectType, types);
+        return query.getKeyedRows(selectType, lists, types, size);
+    }
+
+    /**
+     * Creates the query of the statement that joins the given lists, or of the one that selects the rows of this
+     * builder with the given columns and expressions alongside them.
+     */
+    private KeyedQuery keyedQuery(@Nullable JoinedLists lists, List<Metamodel<T, ?>> columns,
+                                  List<TemplateString> expressions, StatementFacts.Collector facts) {
+        TemplateString template;
+        if (lists != null) {
+            template = lists.statement();
+        } else {
+            var select = columns.isEmpty() && expressions.isEmpty()
+                    ? selectClause()
+                    : TemplateString.combine(selectClause(), wrap(new Cursor(List.copyOf(columns), expressions)));
+            template = toTemplateString(select, true, facts);
+        }
+        // The rows are read within the call, which gains nothing from fetching them in parts.
+        var query = QueryTemplateImpl.query(queryTemplate, statement(template), facts.build()).withoutFetchSize();
+        if (!(query instanceof KeyedQuery keyed)) {
+            throw new PersistenceException(selectsLists()
+                    ? "The query template does not support reading %s.".formatted(ProjectionLists.of(selectType).getFirst())
+                    : "The query template does not support reading cursor columns.");
+        }
+        return keyed;
+    }
+
+    /** Returns whether the result is a projection with lists, which is read as a whole rather than row by row. */
+    private boolean selectsLists() {
+        return refType == null && !ProjectionLists.of(selectType).isEmpty();
+    }
+
+    /**
+     * Builds the statement that reads the result together with its joined lists, or returns {@code null} when the
+     * lists are read by statements of their own.
+     *
+     * <p>The rows of the query become a derived table, in which a primary key stands for one record. That holds for a
+     * query that selects the projection as it is and orders it by columns: a query that shapes its rows, locks them,
+     * joins a table that can repeat them, orders them by an expression or hints how its statement is run stays the
+     * statement it is.</p>
+     *
+     * @param columns the columns to read alongside each row.
+     * @param facts collects what the query asserts beside its statement.
+     */
+    private @Nullable JoinedLists joinedLists(List<Metamodel<T, ?>> columns, StatementFacts.Collector facts) {
+        if (!selectsLists() || !isNestedSelectOf(selectType) || distinct
+                || !groupBy.isEmpty() || !having.isEmpty() || !hints.isEmpty() || !fetchPaths.isEmpty()
+                || !join.isEmpty() || hasLockHint()) {
+            return null;
+        }
+        var order = sortKeys().orElse(null);
+        if (order == null) {
+            return null;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            var projection = (Class<? extends Data>) selectType;
+            var lists = JoinedLists.joined(projection);
+            // A row of the result has to be a row of the query's own table, read as its type or as a projection of it.
+            if (lists.isEmpty() || QueryTables.of(fromType).heldType(projection) != fromType) {
+                return null;
+            }
+            if (!readsFewRows()) {
+                facts.advise(Advice.JOINED_LIST.format(lists.stream().map(Object::toString).collect(joining(" and "))));
+            }
+            // A derived table has no order, so the query orders its rows only to choose which ones it returns.
+            boolean paged = limit != null || offset != null;
+            return JoinedLists.of(queryTemplate, projection, lists, (list, select) -> list == null
+                    ? toTemplateString(select, paged, facts)
+                    : selectElements(queryTemplate, list).toTemplateString(select, false, facts), order, columns);
+        } catch (SqlTemplateException e) {
+            throw new PersistenceException(e);
+        }
+    }
+
+    /**
+     * Returns whether the query is known to read at most {@link Advice#JOINED_LIST_ROWS} rows, by its limit or by the
+     * keys it selects. It holds for a query without joins, which reads a row once.
+     */
+    private boolean readsFewRows() {
+        if (limit != null && limit <= Advice.JOINED_LIST_ROWS) {
+            return true;
+        }
+        return where.stream().anyMatch(condition ->
+                condition.expression() instanceof ObjectExpression(var path, var operator, var value)
+                        && (path == null || path instanceof Metamodel.Key && path.path().isEmpty())
+                        && (operator == EQUALS || operator == IN && value instanceof Collection<?> keys
+                                && keys.size() <= Advice.JOINED_LIST_ROWS));
+    }
+
+    /**
+     * Returns the paths the query orders by, or empty when it orders by an expression of its own.
+     */
+    private Optional<List<SortKey>> sortKeys() {
+        var keys = new ArrayList<SortKey>();
+        for (var clause : orderBy) {
+            boolean columnsOnly = clause.fragments().stream().allMatch(fragment -> fragment.isEmpty() || fragment.equals(", "))
+                    && clause.values().stream().allMatch(Columns.class::isInstance);
+            if (!columnsOnly) {
+                return Optional.empty();
+            }
+            for (var value : clause.values()) {
+                var columns = (Columns) value;
+                columns.fields().forEach(path -> keys.add(new SortKey(path, columns.clause().isDescending())));
+            }
+        }
+        return Optional.of(keys);
+    }
+
+    /**
+     * Returns the query that selects the elements of a list, before a condition or an order.
+     *
+     * @param template the template the query runs on.
+     * @param type the projection the list holds, which may leave out its primary key.
+     */
+    static <E extends Data> SelectBuilderImpl<E, E, ?> selectElements(QueryTemplate template, Class<E> type) {
+        return new SelectBuilderImpl<>(template, type, type, wrap(select(type)), false, () -> template.model(type, false));
+    }
+
+    /**
+     * Returns the query that selects the elements of a list, before a condition or an order. A list that goes through
+     * a link joins the rows of the link, which hold the foreign key to the rows of the projection.
+     *
+     * @param template the template the query runs on.
+     * @param list the list.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static <E extends Data> SelectBuilderImpl<E, E, ?> selectElements(QueryTemplate template, ProjectionList list) {
+        var elements = selectElements(template, (Class<E>) list.elementType());
+        var link = list.link();
+        if (link == null) {
+            return elements;
+        }
+        // The keys are those of the sources, so the join does not depend on what the elements map.
+        Metamodel linkedKey = link.elementKey();
+        Metamodel elementKey = list.elementKey();
+        return (SelectBuilderImpl<E, E, ?>) elements.join(LINK, link.type(), "")
+                .on(ignore -> PredicateBuilderFactory.compareWithId(linkedKey, EQUALS, elementKey));
+    }
+
+    @Override
+    protected Slice<R> readSlice(int size, boolean hasPrevious) {
+        if (!selectsLists()) {
+            return super.readSlice(size, hasPrevious);
+        }
+        var rows = ((SelectBuilderImpl<T, R, ID>) limit(size + 1)).getKeyedRows(List.of(), List.of(), size);
+        return Slice.of(rows.content().stream().map(KeyedQuery.Row::value).toList(), rows.more(), hasPrevious);
     }
 
     /**
      * Returns the type a cursor column's value decodes to. A reference field's column carries the referenced
-     * table's key, so the value takes that key's type rather than the field's own.
+     * table's key, so the value takes that key's type rather than the field's own. A key that is a reference itself
+     * carries the key of the table it refers to in turn.
      */
     private static Class<?> cursorValueType(Metamodel<?, ?> column) {
-        var referencedKey = MetamodelFactory.referencedKey(column);
-        return referencedKey != null ? referencedKey.fieldType() : column.fieldType();
+        Metamodel<?, ?> key = column;
+        for (var referenced = MetamodelFactory.referencedKey(key); referenced != null;
+                referenced = MetamodelFactory.referencedKey(key)) {
+            key = referenced;
+        }
+        return key.fieldType();
     }
 
     /**
@@ -383,38 +543,32 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         template = TemplateString.combine(template, selectClause, TemplateString.raw("\nFROM \0", from(fromType, true)));
         boolean hasLock = hasLockHint();
         if (hasLock && queryTemplate.dialect().applyLockHintAfterFrom()) {
-            template = TemplateString.combine(template, TemplateString.of("\n"), forLock);
+            template = TemplateString.combine(template, TemplateString.of("\n"), forLock, wrap(new JoinedTables()));
         }
         template = appendJoinsAndWhere(template);
         if (!groupBy.isEmpty()) {
-            TemplateString groupByClause = groupBy.stream()
-                    .reduce((a, b) -> TemplateString.combine(a, TemplateString.of(", "), b))
-                    .orElseThrow();
-            template = TemplateString.combine(template, TemplateString.of("\nGROUP BY "), groupByClause);
+            template = TemplateString.combine(template, TemplateString.of("\nGROUP BY "), TemplateString.join(", ", groupBy));
         }
         if (!having.isEmpty()) {
             if (having.size() == 1) {
                 template = TemplateString.combine(template, TemplateString.of("\nHAVING "), having.getFirst());
             } else {
-                TemplateString havingClause = having.stream()
+                var operands = having.stream()
                         .map(h -> TemplateString.combine(TemplateString.of("("), h, TemplateString.of(")")))
-                        .reduce((a, b) -> TemplateString.combine(a, TemplateString.of("\n  AND "), b))
-                        .orElseThrow();
-                template = TemplateString.combine(template, TemplateString.of("\nHAVING "), havingClause);
+                        .toList();
+                template = TemplateString.combine(template, TemplateString.of("\nHAVING "), TemplateString.join("\n  AND ", operands));
             }
         }
         if (withOrderBy && !orderBy.isEmpty()) {
-            TemplateString orderByClause = orderBy.stream()
-                    .reduce((a, b) -> TemplateString.combine(a, TemplateString.of(", "), b))
-                    .orElseThrow();
-            template = TemplateString.combine(template, TemplateString.of("\nORDER BY "), orderByClause);
+            template = TemplateString.combine(template, TemplateString.of("\nORDER BY "), TemplateString.join(", ", orderBy));
         }
-        if (withOrderBy && orderBy.isEmpty() && offset != null) {
+        if ((!withOrderBy || orderBy.isEmpty()) && offset != null) {
             // An offset on an unordered result is refused by some databases; the dialect says what ordering, if
-            // any, satisfies them.
+            // any, satisfies them. A distinct result is only ordered by what it selects.
             String orderByForOffset = queryTemplate.dialect().orderByForOffset();
             if (orderByForOffset != null) {
-                template = TemplateString.combine(template, TemplateString.of("\n"), TemplateString.of(orderByForOffset));
+                template = TemplateString.combine(template, TemplateString.of("\n"),
+                        TemplateString.of(distinct ? "ORDER BY 1" : orderByForOffset));
             }
         }
         if (!queryTemplate.dialect().applyLimitAfterSelect()) {
@@ -454,23 +608,33 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
 
     @Override
     public TemplateString getSubquery() {
-        return subquery(selectClause());
+        return subquery(selectClause(), true);
     }
 
     @Override
     public TemplateString getExistsSubquery() {
         // The database only tests for a row, so the record's columns are replaced by a constant, which lets it answer
-        // from an index on the joining key; a select list of the query's own is kept.
-        return subquery(selectedRecordType() == null ? selectClause() : TemplateString.of("1"));
+        // from an index on the joining key; a select list of the query's own is kept, and so are the columns that
+        // tell apart the distinct rows an offset skips.
+        boolean decidesRows = selectedRecordType() == null || (distinct && offset != null);
+        // The order does not decide whether there is a row, nor do duplicates, unless an offset skips them.
+        return with(distinct && offset != null, limit, offset)
+                .subquery(decidesRows ? selectClause() : selectList().rows("1"), false);
     }
 
-    private TemplateString subquery(TemplateString selectClause) {
+    private TemplateString subquery(TemplateString selectClause, boolean withOrderBy) {
         if (!hintAtEnd().isEmpty()) {
             throw new PersistenceException("%s takes optimizer hints once per statement, at its end, so a subquery cannot carry one. Put the hint on the outer query."
                     .formatted(queryTemplate.dialect().name()));
         }
         // A subquery asserts nothing to the statement that embeds it.
-        return toTemplateString(selectClause, true, new StatementFacts.Collector());
+        return toTemplateString(selectClause, withOrderBy, new StatementFacts.Collector());
+    }
+
+    /** Returns this query with the given limit and offset, selecting distinct rows or not. */
+    private SelectBuilderImpl<T, R, ID> with(boolean distinct, @Nullable Integer limit, @Nullable Integer offset) {
+        return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
+                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
     }
 
     /**
@@ -482,8 +646,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @Override
     public QueryBuilder<T, R, ID> offset(int offset) {
-        return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+        return with(distinct, limit, offset);
     }
 
     /**
@@ -495,8 +658,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @Override
     public QueryBuilder<T, R, ID> limit(int limit) {
-        return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+        return with(distinct, limit, offset);
     }
 
     /**
@@ -599,19 +761,19 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         };
     }
 
+    /** Returns the select list of this query, as far as it decides which rows the query returns. */
+    private SelectList selectList() {
+        return SelectList.of(selectTemplate, fromType, queryTemplate.dialect());
+    }
+
     /**
      * Returns the count query for this builder, or {@code null} when no count query can express this query's result
      * count and the results must be fetched and counted instead.
      *
-     * <p>A select of a record's column set without row-shaping clauses counts the rows of its own FROM/JOIN/WHERE
-     * shape, so the select clause is replaced by {@code COUNT(*)}. Row-shaping clauses (DISTINCT, GROUP BY, HAVING,
-     * limit and offset) and custom select clauses determine what a row is, so those queries are counted as a derived
-     * table instead. Inside the derived table, a record column set is replaced: every select
-     * mode includes the record's primary key and the primary key determines the remaining columns, so a DISTINCT
-     * select counts distinct primary keys, and any other select counts a constant. Both replacements keep the derived
-     * table free of duplicate column names, which not every database accepts. ORDER BY does not affect a count and is
-     * omitted, except inside a derived table with a limit or offset, where dialects rendering OFFSET/FETCH require
-     * it.</p>
+     * <p>A select of records and fields without row-shaping clauses counts the rows of its own FROM/JOIN/WHERE shape,
+     * so the select clause is replaced by {@code COUNT(*)}. Row-shaping clauses (DISTINCT, GROUP BY, HAVING, limit and
+     * offset) and SQL a template writes in the select clause determine what a row is, so those queries are counted as a
+     * derived table instead. ORDER BY does not affect a count and is omitted.</p>
      */
     @Nullable
     private TemplateString toCountTemplateString(@Nullable String advisory, StatementFacts.Collector facts) {
@@ -624,31 +786,35 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
 
     @Nullable
     private TemplateString toCountTemplateString(StatementFacts.Collector facts) {
-        Class<? extends Data> recordType = selectedRecordType();
-        boolean rowShape = distinct || limit != null || offset != null
-                || !groupBy.isEmpty() || !having.isEmpty();
-        if (recordType != null && !rowShape) {
-            return statement(toTemplateString(TemplateString.of("COUNT(*)"), false, facts));
+        var selectList = selectList();
+        if (selectsEachRow(selectList) && limit == null && offset == null) {
+            return statement(toTemplateString(selectList.rows("COUNT(*)"), false, facts));
         }
-        TemplateString innerSelect;
-        if (recordType == null) {
-            innerSelect = selectTemplate;
-        } else if (distinct) {
-            Class<?> primaryKeyType = queryTemplate.model(recordType, false).primaryKeyType();
-            if (primaryKeyType == Void.class) {
-                // Without a primary key there is no reduced column set that preserves the distinct row identity.
-                return null;
-            }
-            innerSelect = wrap(select(recordType, PK));
-        } else {
-            // Named, since SQL Server refuses a derived table column without a name.
-            innerSelect = TemplateString.of("1 AS one");
-        }
-        boolean withOrderBy = limit != null || offset != null;
-        return statement(TemplateString.combine(
+        TemplateString derived = derivedTable(selectList, facts);
+        return derived == null ? null : statement(TemplateString.combine(
                 TemplateString.of("SELECT COUNT(*)\nFROM (\n"),
-                toTemplateString(innerSelect, withOrderBy, facts),
+                derived,
                 TemplateString.of("\n) c")));
+    }
+
+    /**
+     * Returns whether every row of the FROM/JOIN/WHERE shape that has the selected records is a row of this query,
+     * apart from its limit and offset.
+     */
+    private boolean selectsEachRow(SelectList selectList) {
+        return !distinct && groupBy.isEmpty() && having.isEmpty() && selectList.keepsRows();
+    }
+
+    /**
+     * Returns this query as a derived table that has its rows, selecting no more than decides which rows there are,
+     * or {@code null} if no select list tells its distinct rows apart. It has no order, which decides on no row.
+     */
+    @Nullable
+    private TemplateString derivedTable(SelectList selectList, StatementFacts.Collector facts) {
+        TemplateString selectClause = selectsEachRow(selectList)
+                ? selectList.rows(SelectList.CONSTANT)
+                : selectList.derived(distinct, queryTemplate.dialect());
+        return selectClause == null ? null : toTemplateString(selectClause, false, facts);
     }
 
     /**
@@ -670,11 +836,12 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * Returns whether this query has a result by executing a statement derived from this builder that stops at the
      * first matching row.
      *
-     * <p>A select of a record's column set selects a constant instead, limited to one row, so the database stops at
-     * the first matching row and may answer from an index alone. DISTINCT does not decide whether a row exists and is
-     * left out. GROUP BY, HAVING, limit, offset and a custom select clause do, so those queries are tested as a
-     * derived table, limited to one row. Queries that lock rows read the first result instead, so the requested locks
-     * are acquired.</p>
+     * <p>A select of records and fields selects a constant instead, limited to one row, so the database stops at the
+     * first matching row and may answer from an index alone. DISTINCT does not decide whether a row exists and is left
+     * out. GROUP BY, HAVING, limit, offset and SQL a template writes in the select clause do, so those queries are
+     * tested as a derived table, limited to one row. Queries that lock rows read the first result instead, so the
+     * requested locks are acquired, as does the rare shape no such table can express (a DISTINCT select of a record
+     * without a primary key, after an offset).</p>
      *
      * @return {@code true} if the query has at least one result.
      * @throws PersistenceException if the query operation fails due to underlying database issues, such as
@@ -685,11 +852,13 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         if (subquery) {
             throw new PersistenceException("Cannot build a query from a subquery.");
         }
-        if (hasLockHint()) {
-            return super.exists();
-        }
         var facts = new StatementFacts.Collector();
-        TemplateString existsTemplate = toExistsTemplateString(facts);
+        TemplateString existsTemplate = hasLockHint() ? null : toExistsTemplateString(facts);
+        if (existsTemplate == null) {
+            try (var rows = getRowsWithoutLists()) {
+                return rows.findAny().isPresent();
+            }
+        }
         // Read to its end, which the one-row limit makes the first row, so the execution reports how many rows it
         // produced.
         return QueryTemplateImpl.query(queryTemplate, existsTemplate, facts.build()).withoutFetchSize()
@@ -700,46 +869,46 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * Returns the statement that tests whether this query has a result: the query itself selecting a constant,
      * limited to one row, or the query as a derived table when its shape decides whether a row comes back.
      */
+    @Nullable
     private TemplateString toExistsTemplateString(StatementFacts.Collector facts) {
+        var selectList = selectList();
         boolean rowShape = limit != null || offset != null || !groupBy.isEmpty() || !having.isEmpty();
-        if (selectedRecordType() != null && !rowShape) {
-            var first = new SelectBuilderImpl<>(queryTemplate, fromType, selectType, false, join, where, 1, null,
-                    forLock, selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType,
-                    fetchPaths, modelSupplier);
-            return statement(first.toTemplateString(TemplateString.of("1"), false, facts));
+        if (!rowShape && selectList.keepsRows()) {
+            return statement(with(false, 1, null).toTemplateString(selectList.rows("1"), false, facts));
         }
-        // Named, since SQL Server refuses a derived table column without a name.
-        TemplateString innerSelect = selectedRecordType() == null ? selectTemplate : TemplateString.of("1 AS one");
-        boolean withOrderBy = limit != null || offset != null;
+        TemplateString derived = derivedTable(selectList, facts);
+        if (derived == null) {
+            return null;
+        }
         var dialect = queryTemplate.dialect();
         String limitAfterSelect = dialect.applyLimitAfterSelect() ? dialect.limit(1) + " " : "";
         String limitAtEnd = dialect.applyLimitAfterSelect() ? "" : "\n" + dialect.limit(1);
         return statement(TemplateString.combine(
                 TemplateString.of("SELECT " + limitAfterSelect + "1\nFROM (\n"),
-                toTemplateString(innerSelect, withOrderBy, facts),
+                derived,
                 TemplateString.of("\n) e" + limitAtEnd)));
     }
 
     /**
      * Counts the results for a page, as {@link #getResultCount()} does, with advice for the slow statement log that
-     * the count serves a page, and that a slice reads the same page without one.
+     * the count serves a page, and that a slice reads the same page without one. A page has a limit and an offset of
+     * its own, which replace those of this query.
      */
     @Override
     protected long getPageTotal() {
-        return count(Advice.PAGE_COUNT.format());
+        return with(distinct, null, null).count(Advice.PAGE_COUNT.format());
     }
 
     private long count(@Nullable String advisory) {
         if (subquery) {
             throw new PersistenceException("Cannot build a query from a subquery.");
         }
-        if (hasLockHint()) {
-            return super.getResultCount();
-        }
         var facts = new StatementFacts.Collector();
-        TemplateString countTemplate = toCountTemplateString(advisory, facts);
+        TemplateString countTemplate = hasLockHint() ? null : toCountTemplateString(advisory, facts);
         if (countTemplate == null) {
-            return super.getResultCount();
+            try (var rows = getRowsWithoutLists()) {
+                return rows.count();
+            }
         }
         return QueryTemplateImpl.query(queryTemplate, countTemplate, facts.build()).withoutFetchSize()
                 .getSingleResult(Long.class);
@@ -789,6 +958,9 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @Override
     public Stream<R> getResultStream() {
+        if (refType == null) {
+            ProjectionLists.requireStreamable(selectType);
+        }
         return getResultStream(build(), false);
     }
 
@@ -798,7 +970,18 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @Override
     protected Stream<R> getMaterializedResultStream() {
+        if (selectsLists()) {
+            return getKeyedRows(List.of(), List.of(), Integer.MAX_VALUE).content().stream().map(KeyedQuery.Row::value);
+        }
         return getResultStream(build().withoutFetchSize(), true);
+    }
+
+    /**
+     * Returns the rows of the query without the lists of a projection, which locking and counting the rows does not
+     * need.
+     */
+    private Stream<?> getRowsWithoutLists() {
+        return selectsLists() ? build().withoutFetchSize().getResultStream() : getResultStream();
     }
 
     /**
@@ -822,30 +1005,30 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
 
     @Override
     protected R singleResultInternal() {
-        if (refType != null) {
-            // Ref results are produced through getRefStream, which the single-row query path does not cover.
-            return singleRef(true).orElseThrow();
+        if (refType != null || selectsLists()) {
+            // Neither a ref nor a record with lists is read by the single-row query path.
+            return singleOfStream(true).orElseThrow();
         }
         return build().withoutFetchSize().getSingleResult(selectType);
     }
 
     @Override
     protected Optional<R> optionalResultInternal() {
-        if (refType != null) {
-            // Ref results are produced through getRefStream, which the single-row query path does not cover.
-            return singleRef(false);
+        if (refType != null || selectsLists()) {
+            // Neither a ref nor a record with lists is read by the single-row query path.
+            return singleOfStream(false);
         }
         return build().withoutFetchSize().getOptionalResult(selectType);
     }
 
     /**
-     * Reads the single ref of the materialized result, reading a second only to enforce uniqueness. A missing or
+     * Reads the single value of the materialized result, reading a second only to enforce uniqueness. A missing or
      * non-unique result is a failure Storm detects after the statement ran, and passes through the template's
      * exception mapper like a failure the database reported.
      *
-     * @param required whether a missing ref is a failure rather than an empty result.
+     * @param required whether a missing value is a failure rather than an empty result.
      */
-    private Optional<R> singleRef(boolean required) {
+    private Optional<R> singleOfStream(boolean required) {
         // A select affects no type, as the context of a failure the database reported for a select names none.
         var failure = getExceptionTransformer(queryTemplate, SqlOperation.SELECT, null);
         try (var stream = getMaterializedResultStream()) {

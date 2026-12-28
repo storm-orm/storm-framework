@@ -37,7 +37,6 @@ import st.orm.Data;
 import st.orm.Metamodel;
 import st.orm.PersistenceException;
 import st.orm.Ref;
-import st.orm.SqlFunction;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
@@ -204,22 +203,11 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
     }
 
     /**
-     * Returns whether the field is a function call, directly or as the key it is viewed as.
-     */
-    private static boolean isCall(Metamodel<?, ?> field) {
-        return switch (field) {
-            case SqlFunction.Call<?, ?> ignore -> true;
-            case Metamodel.KeyDelegate<?, ?> key -> isCall(key.delegate());
-            default -> false;
-        };
-    }
-
-    /**
      * Returns the columns the field maps to on the updated table, refusing a field an UPDATE cannot set.
      */
     private List<Column> columnsOf(Metamodel<? extends T, ?> field) {
         requireNonNull(field, "field");
-        if (isCall(field)) {
+        if (FunctionCalls.isCall(field)) {
             throw new PersistenceException("Cannot set %s: an UPDATE sets a column, not a function of one.".formatted(field));
         }
         if (field.root() != fromType) {
@@ -337,11 +325,7 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
                 }
             }
         }
-        var set = parts.getFirst();
-        for (int i = 1; i < parts.size(); i++) {
-            set = TemplateString.combine(set, TemplateString.of(", "), parts.get(i));
-        }
-        return set;
+        return TemplateString.join(", ", parts);
     }
 
     /**
@@ -466,7 +450,7 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
     }
 
     @Override
-    List<KeyedQuery.Row<Object>> getKeyedResultList(List<Metamodel<T, ?>> columns, List<TemplateString> expressions) {
+    KeyedQuery.Rows<Object> getKeyedRows(List<Metamodel<T, ?>> columns, List<TemplateString> expressions, int size) {
         throw new PersistenceException("An update query cannot be scrolled.");
     }
 

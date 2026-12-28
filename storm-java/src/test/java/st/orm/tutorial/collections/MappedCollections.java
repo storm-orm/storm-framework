@@ -10,6 +10,8 @@ import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
 import st.orm.Persist;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.template.ORMTemplate;
 
 record Owner(@PK Integer id, String name) implements Entity<Integer> {}
@@ -38,6 +40,29 @@ record UserRole(
 ) implements Entity<UserRolePk> {}
 // end
 
+// snippet: owners-with-pets
+// The view of an owner, for every read that shows the pets
+@ProjectionOf(Owner.class)
+record OwnerView(
+    Integer id,
+    String name,
+    List<PetView> pets
+) implements Projection<Integer> {}
+
+@ProjectionOf(Pet.class)
+record PetView(Integer id, String name) implements Projection<Integer> {}
+// end
+
+// snippet: users-with-roles
+// The list holds the roles, which Storm reads through the join entity
+@ProjectionOf(User.class)
+record UserView(
+    Integer id,
+    String name,
+    List<Role> roles
+) implements Projection<Integer> {}
+// end
+
 /** The Java examples of the tutorial on mapped collections. */
 class MappedCollections {
 
@@ -57,10 +82,23 @@ class MappedCollections {
             .limit(10)
             .getResultList();
 
-        // The pets of many owners in one query, grouped per owner
+        // The pets of these owners as entities, grouped per owner
         Map<Owner, List<Pet>> petsByOwner = orm.entity(Pet.class).select()
             .where(Pet_.owner, IN, owners)
             .getResultGroupedBy(Pet_.owner);
+        // end
+    }
+
+    void ownersWithPets(ORMTemplate orm) {
+        // snippet: owners-with-pets-use
+        // Every owner, with the pets or with an empty list
+        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
+        // end
+    }
+
+    void usersWithRoles(ORMTemplate orm) {
+        // snippet: users-with-roles-use
+        var users = orm.entity(User.class).select(UserView.class).getResultList();
         // end
     }
 

@@ -48,8 +48,13 @@ import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Vet;
+import st.orm.core.model.polymorphic.Animal;
+import st.orm.core.model.polymorphic.Animal_;
+import st.orm.core.model.polymorphic.Cat;
+import st.orm.core.model.polymorphic.Cat_;
 import st.orm.core.model.polymorphic.Checkup;
 import st.orm.core.model.polymorphic.Checkup_;
 import st.orm.core.model.polymorphic.JoinedCheckup;
@@ -367,6 +372,114 @@ public class SealedForeignKeyIntegrationTest {
         assertEquals(11, withoutCheckup.size());
     }
 
+    // Single-Table: a subtype selected from the sealed type.
+
+    @Test
+    public void selectOfASubtypeReadsItsOwnRows() {
+        var treatments = orm().entity(Treatment.class);
+        var expected = orm().entity(Surgery.class).findAll();
+        assertEquals(2, expected.size());
+        var surgeries = treatments.select(Surgery.class);
+        assertEquals(expected, capture(surgeries::getResultList));
+        assertTrue(statement().endsWith("WHERE t.kind = ?"), statement());
+        assertEquals(2, capture(surgeries::getResultCount));
+        assertEquals("SELECT COUNT(*) FROM treatment t WHERE t.kind = ?", statement());
+        assertEquals(2, surgeries.distinct().getResultCount());
+        assertEquals(1, surgeries.limit(1).getResultCount());
+        assertTrue(surgeries.exists());
+        assertEquals(List.of(3, 4), treatments.selectRef(Surgery.class).getResultList().stream().map(Ref::id).toList());
+        assertEquals(orm().entity(Checkup.class).findAll(), treatments.select(Checkup.class).getResultList());
+        // The rows of every subtype are read without a condition.
+        assertEquals(4, capture(() -> treatments.select().getResultList()).size());
+        assertFalse(statement().contains("WHERE"), statement());
+        assertEquals(4, treatments.count());
+    }
+
+    @Test
+    public void selectOfASubtypeCombinesTheDiscriminatorWithAnyCondition() {
+        var treatments = orm().entity(Treatment.class);
+        var ofLeo = treatments.select(Surgery.class).where(Surgery_.pet.name, EQUALS, "Leo");
+        assertEquals(List.of(45), capture(ofLeo::getResultList).stream().map(Surgery::duration).toList());
+        assertTrue(statement().contains("WHERE t.kind = ? AND ("), statement());
+        assertEquals(1, ofLeo.getResultCount());
+        var either = treatments.select(Surgery.class)
+                .where(it -> it.where(Surgery_.pet.name, EQUALS, "Leo").or(it.where(Surgery_.pet.name, EQUALS, "Basil")));
+        assertEquals(1, either.getResultList().size());
+        var withPet = treatments.select(Surgery.class)
+                .semiJoin(Pet.class).on(Treatment.class, it -> it.where(Pet_.name, EQUALS, "Leo"));
+        assertEquals(ofLeo.getResultList(), withPet.getResultList());
+        assertFalse(treatments.select(Surgery.class).where(Surgery_.pet.name, EQUALS, "Basil").exists());
+    }
+
+    @Test
+    public void selectOfASubtypeAmongOtherColumnsReadsItsOwnRows() {
+        record SurgeryAndDay(Surgery surgery, LocalDate day) {}
+        var treatments = orm().entity(Treatment.class);
+        var rows = treatments.select(SurgeryAndDay.class, raw("\0, \0.treatment_date", Surgery.class, Treatment.class));
+        assertEquals(orm().entity(Surgery.class).findAll(), rows.getResultList().stream().map(SurgeryAndDay::surgery).toList());
+        assertEquals(List.of(LocalDate.of(2024, 3, 12), LocalDate.of(2024, 4, 13)),
+                rows.getResultList().stream().map(SurgeryAndDay::day).toList());
+    }
+
+    @Test
+    public void joinOntoASubtypeOfTheTableIsAnotherOccurrence() {
+        var surgeries = orm().entity(Treatment.class).select(Surgery.class);
+        var samePet = raw("\0.pet_id = \0.pet_id AND \0.duration > 60", Surgery.class, Treatment.class, Surgery.class);
+        // The rows are the query's own, of which the join matches one. A left join keeps the other.
+        var matched = surgeries.innerJoin(Surgery.class).on(samePet);
+        assertEquals(List.of(3), matched.getResultList().stream().map(Surgery::id).toList());
+        assertEquals(1, matched.getResultCount());
+        var all = surgeries.leftJoin(Surgery.class).on(samePet);
+        assertEquals(List.of(3, 4), all.getResultList().stream().map(Surgery::id).sorted().toList());
+        assertEquals(2, all.getResultCount());
+    }
+
+    @Test
+    public void selectOfTwoSubtypesIsRefused() {
+        record Both(Surgery surgery, Checkup checkup) {}
+        var both = orm().entity(Treatment.class).select(Both.class, raw("\0, \0", Surgery.class, Checkup.class));
+        var exception = assertThrows(PersistenceException.class, both::getResultList);
+        assertTrue(exception.getMessage().contains(
+                "Cannot select both Surgery and Checkup: a row of Treatment is one of them."), exception.getMessage());
+    }
+
+    @Test
+    public void templateThatSelectsASubtypeWithoutAWhereElementIsRefused() {
+        var orm = orm();
+        var exception = assertThrows(PersistenceException.class, () -> orm.query(raw("SELECT \0 FROM \0", Surgery.class, Templates.from(Treatment.class, true)))
+                .getResultList(Surgery.class));
+        assertTrue(exception.getMessage().contains("subtype of the single-table hierarchy Treatment"), exception.getMessage());
+        var surgeries = orm.query(raw("SELECT \0 FROM \0 WHERE \0", Surgery.class, Templates.from(Treatment.class, true),
+                Templates.where(Surgery_.duration, GREATER_THAN, 60))).getResultList(Surgery.class);
+        assertEquals(List.of(3), surgeries.stream().map(Surgery::id).toList());
+    }
+
+    @Test
+    public void templateThatSelectsASubtypeOfATableNamedAsTextIsRefused() {
+        var orm = orm();
+        // Pet and animal rows share their ids, which makes a relation between tables that hold no key to each other.
+        for (var cats : List.of(
+                raw("SELECT \0 FROM \0 INNER JOIN \0 ON a.id = p.id", Templates.select(Cat.class), Templates.from(Pet.class, "p", false), Templates.table(Animal.class, "a")),
+                raw("SELECT \0 FROM \0 INNER JOIN \0 ON a.id = p.id", Templates.select(Cat.class), Templates.from(Pet.class, "p", false), Templates.table(Cat.class, "a")),
+                raw("SELECT \0 FROM \0", Templates.select(Cat.class), Templates.table(Animal.class, "a")),
+                raw("SELECT \0 FROM \0", Templates.select(Cat.class), Templates.table(Cat.class, "a")))) {
+            var exception = assertThrows(PersistenceException.class, () -> capture(() -> orm.query(cats).getResultList(Cat.class)));
+            assertTrue(exception.getMessage().contains("A statement that selects Cat, a subtype of the single-table hierarchy Animal, selects its rows by the discriminator"),
+                    exception.getMessage());
+            assertEquals(List.of(), statements);
+        }
+        // A table named as text supplies the rows of a type that is no subtype.
+        var types = orm.query(raw("SELECT \0 FROM \0 INNER JOIN \0 ON pt.id = p.type_id", Templates.select(PetType.class),
+                Templates.from(Pet.class, "p", false), Templates.table(PetType.class, "pt"))).getResultList(PetType.class);
+        assertEquals(orm.entity(Pet.class).count(), types.size());
+        // The join of the query builder carries the discriminator, as the where element of a statement on the hierarchy does.
+        var joined = orm.entity(Pet.class).select(Cat.class).innerJoin(Animal.class).on(raw("\0 = \0", Animal_.id, Pet_.id));
+        assertEquals(List.of("Luna", "Whiskers"), joined.getResultList().stream().map(Cat::name).sorted().toList());
+        var ofHierarchy = orm.query(raw("SELECT \0 FROM \0 INNER JOIN pet p ON p.id = \0 WHERE \0", Templates.select(Cat.class),
+                Templates.from(Animal.class, "a", false), Animal_.id, Templates.where(Cat_.indoor, EQUALS, true))).getResultList(Cat.class);
+        assertEquals(List.of("Whiskers"), ofHierarchy.stream().map(Cat::name).toList());
+    }
+
     @Test
     public void subtypeRepositoryInsertWritesTheDiscriminator() {
         var surgeries = orm().entity(Surgery.class);
@@ -444,7 +557,7 @@ public class SealedForeignKeyIntegrationTest {
         var pets = capture(() -> orm().entity(Pet.class).select()
                 .innerJoin(Surgery.class).on(Pet.class)
                 .getResultList());
-        assertTrue(statement().contains("JOIN treatment") && statement().contains(".kind = ?"), statement());
+        assertTrue(statement().contains("INNER JOIN treatment s ON s.pet_id = p.id AND s.kind = 'Surgery'"), statement());
         assertEquals(List.of("Leo", "Rosy"), pets.stream().map(Pet::name).sorted().toList());
         var checkedUp = orm().entity(Pet.class).select()
                 .innerJoin(Checkup.class).on(Pet.class)

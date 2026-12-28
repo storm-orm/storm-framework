@@ -703,7 +703,7 @@ public class RepositoryPreparedStatementIntegrationTest {
         // data.sql inserts 13 pets total.
         record Wrapper(Pet pet) {}
         var pets = ORMTemplate.of(dataSource)
-                .selectFrom(Pet.class, Wrapper.class)
+                .selectFrom(Pet.class, Wrapper.class, wrap(Pet.class))
                 .getResultList();
         assertEquals(13, pets.size());
     }
@@ -713,7 +713,7 @@ public class RepositoryPreparedStatementIntegrationTest {
         // data.sql: pet 13 (Sly) has NULL owner_id, so owner should be null.
         record LocalWrapper(Pet pet) {}
         var wrapper = ORMTemplate.of(dataSource)
-                .selectFrom(Pet.class, LocalWrapper.class)
+                .selectFrom(Pet.class, LocalWrapper.class, wrap(Pet.class))
                 .where(Pet_.id, EQUALS, 13)
                 .getSingleResult();
         assertEquals(13, wrapper.pet().id());
@@ -724,7 +724,7 @@ public class RepositoryPreparedStatementIntegrationTest {
     public void testSelectWithWrapperNullOwner() {
         // data.sql: pet 13 (Sly) has NULL owner_id, so owner should be null.
         var wrapper = ORMTemplate.of(dataSource)
-                .selectFrom(Pet.class, Wrapper.class)
+                .selectFrom(Pet.class, Wrapper.class, wrap(Pet.class))
                 .where(Pet_.id, EQUALS, 13)
                 .getSingleResult();
         assertEquals(13, wrapper.pet().id());
@@ -738,9 +738,9 @@ public class RepositoryPreparedStatementIntegrationTest {
                 @PK Integer id,
                 OwnerWrapper owner
         ) implements Entity<Integer> {}
-        record Wrapper(Pet pet) implements Data {}
+        record Wrapper(Pet pet) {}
         var wrapper = ORMTemplate.of(dataSource)
-                .selectFrom(Pet.class, Wrapper.class)
+                .selectFrom(Pet.class, Wrapper.class, wrap(Pet.class))
                 .where(raw("\0.id = \0", Pet.class, 13))
                 .getSingleResult();
         assertEquals(13, wrapper.pet().id());

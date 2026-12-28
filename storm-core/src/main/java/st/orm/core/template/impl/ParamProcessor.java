@@ -15,12 +15,14 @@
  */
 package st.orm.core.template.impl;
 
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Providers;
+import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.Param;
 
 final class ParamProcessor implements ElementProcessor<Param> {
@@ -41,8 +43,26 @@ final class ParamProcessor implements ElementProcessor<Param> {
      * @return an immutable key for caching, or {@code null} if the element (or its compilation) cannot be cached.
      */
     @Override
-    public Object getCompilationKey(Param param) {
-        return new Param(param.name(), null);
+    public @Nullable Object getCompilationKey(Param param) throws SqlTemplateException {
+        return key(param, false);
+    }
+
+    /**
+     * Returns the shape key: the compilation key with the number of values of a list erased.
+     */
+    @Override
+    public @Nullable Object getShapeKey(Param param, Function<TemplateString, @Nullable Object> keyGenerator)
+            throws SqlTemplateException {
+        return key(param, true);
+    }
+
+    /**
+     * Returns the parameter with the shape of its value instead of the value itself: a list renders a placeholder for
+     * each of its values, and a condition on a record or a ref compares the key of its type.
+     */
+    private static @Nullable Param key(Param param, boolean ignoreArity) throws SqlTemplateException {
+        var shape = CacheableProcessor.getValueShape(param.dbValue(), ignoreArity);
+        return shape == null ? null : new Param(param.name(), shape);
     }
 
     /**

@@ -171,6 +171,14 @@ interface TemplateCompiler {
     void setVersionAware();
 
     /**
+     * Marks the compiled template as specific to the length of the lists it was compiled with: it renders a
+     * placeholder per value of a list whose length is not part of the compilation key, so it is not kept.
+     *
+     * @since 1.18
+     */
+    void setLengthDependent();
+
+    /**
      * Configures generated keys for the compiled template.
      *
      * @param generatedKeys the generated key column names.

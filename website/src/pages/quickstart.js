@@ -242,6 +242,7 @@ ${navHtml('')}
     <a href="/tutorials/build-a-rest-api">Build a REST API from scratch</a>
     <a href="/docs/first-query">First Query</a>
     <a href="/docs/entities">Entities</a>
+    <a href="/docs/projections">Projections</a>
     <a href="/templates/">Starter templates</a>
     <a href="/examples/">Example apps</a>
     <a href="/comparison">How Storm compares</a>

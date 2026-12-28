@@ -3,7 +3,6 @@ package st.orm.core.template;
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
 
-import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -65,18 +64,45 @@ public record TemplateString(List<String> fragments, List<@Nullable Object> valu
         String[] combinedFragments = new String[size + 1];
         @Nullable Object[] combinedValues = new Object[size];
         combinedFragments[0] = "";
-        int fragmentIndex = 1;
-        int valueIndex = 0;
+        int index = 0;
         for (TemplateString st : sts) {
-            Iterator<String> iterator = st.fragments().iterator();
-            combinedFragments[fragmentIndex - 1] += iterator.next();
-            while (iterator.hasNext()) {
-                combinedFragments[fragmentIndex++] = iterator.next();
-            }
-            for (@Nullable Object value : st.values()) {
-                combinedValues[valueIndex++] = value;
+            var fragments = st.fragments();
+            var values = st.values();
+            // The text around a boundary between two templates is one fragment of the result.
+            combinedFragments[index] = concat(combinedFragments[index], fragments.getFirst());
+            for (int i = 0, count = values.size(); i < count; i++) {
+                combinedValues[index++] = values.get(i);
+                combinedFragments[index] = fragments.get(i + 1);
             }
         }
         return new TemplateString(combinedFragments, combinedValues);
+    }
+
+    /**
+     * Joins the templates with the given text between them.
+     *
+     * @param delimiter the text between two templates.
+     * @param sts the templates to join.
+     * @return the joined template, empty when there are no templates.
+     * @since 1.18
+     */
+    public static TemplateString join(String delimiter, List<TemplateString> sts) {
+        if (sts.size() < 2) {
+            return combine(sts);
+        }
+        var separator = of(delimiter);
+        var parts = new TemplateString[sts.size() * 2 - 1];
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = i % 2 == 0 ? sts.get(i / 2) : separator;
+        }
+        return combine(parts);
+    }
+
+    /**
+     * Concatenates two texts, keeping the instance where the other text is empty: the text of a template is hashed
+     * and compared for every statement built from it, which an instance seen before makes cheap.
+     */
+    private static String concat(String first, String second) {
+        return first.isEmpty() ? second : second.isEmpty() ? first : first + second;
     }
 }

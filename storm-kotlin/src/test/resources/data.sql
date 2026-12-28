@@ -5,6 +5,7 @@ drop table if exists owner CASCADE;
 drop table if exists pet CASCADE;
 drop table if exists pet_type CASCADE;
 drop table if exists specialty CASCADE;
+drop table if exists clinic_visit CASCADE;
 drop table if exists vet CASCADE;
 drop table if exists vet_specialty CASCADE;
 drop table if exists visit CASCADE;
@@ -13,6 +14,7 @@ create table city (id integer auto_increment, name varchar(255) not null, primar
 create table owner (id integer auto_increment, first_name varchar(255) not null, last_name varchar(255) not null, address varchar(255), city_id integer, telephone varchar(255), primary key (id), version integer default 0 not null, last_name_folded varchar(255) generated always as (lower(last_name)) not null);
 create table pet (id integer auto_increment, name varchar(255) not null, birth_date date not null, owner_id integer, type_id integer not null, primary key (id));
 create table pet_type (id integer, name varchar(255) not null, primary key (id));
+create table clinic_visit (id integer auto_increment, visit_date date not null, vet_id integer not null, assistant_id integer, primary key (id));
 create table specialty (id integer auto_increment, name varchar(255), primary key (id));
 create table vet (id integer auto_increment, first_name varchar(255) not null, last_name varchar(255) not null, primary key (id));
 create table vet_specialty (vet_id integer, specialty_id integer not null, primary key (vet_id, specialty_id));

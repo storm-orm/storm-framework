@@ -15,8 +15,11 @@
  */
 package st.orm.template.impl;
 
+import static st.orm.core.template.impl.LazySupplier.lazy;
+
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.SqlTemplateException;
@@ -29,21 +32,23 @@ import st.orm.template.Model;
 public class ModelImpl<E extends Data, ID> implements Model<E, ID> {
 
     private final st.orm.core.template.impl.ModelImpl<E, ID> core;
-    private final List<Column> columns;
-    private final List<Column> declaredColumns;
-    private final List<Column> queryColumns;
+    private final Supplier<List<Column>> columns;
+    private final Supplier<List<Column>> declaredColumns;
+    private final Supplier<List<Column>> queryColumns;
 
+    /**
+     * Creates a model that converts its columns once they are asked for, which keeps it cheap to look up a model for
+     * the id or the source of a single record.
+     */
     public ModelImpl(st.orm.core.template.impl.ModelImpl<E, ID> core) {
         this.core = core;
-        this.columns = core.columns().stream()
-                .map(ColumnImpl::new)
-                .map(Column.class::cast)
-                .toList();
-        this.declaredColumns = core.declaredColumns().stream()
-                .map(ColumnImpl::new)
-                .map(Column.class::cast)
-                .toList();
-        this.queryColumns = core.queryColumns().stream()
+        this.columns = lazy(() -> convert(core.columns()));
+        this.declaredColumns = lazy(() -> convert(core.declaredColumns()));
+        this.queryColumns = lazy(() -> convert(core.queryColumns()));
+    }
+
+    private static List<Column> convert(List<st.orm.core.template.Column> columns) {
+        return columns.stream()
                 .map(ColumnImpl::new)
                 .map(Column.class::cast)
                 .toList();
@@ -94,6 +99,16 @@ public class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         return core.type();
     }
 
+    @Override
+    public Class<? extends Data> source() {
+        return core.source();
+    }
+
+    @Override
+    public @Nullable ID id(E record) {
+        return core.id(record);
+    }
+
     /**
      * Returns the type of the primary key.
      *
@@ -118,7 +133,7 @@ public class ModelImpl<E extends Data, ID> implements Model<E, ID> {
      */
     @Override
     public List<Column> columns() {
-        return columns;
+        return columns.get();
     }
 
     /**
@@ -134,12 +149,12 @@ public class ModelImpl<E extends Data, ID> implements Model<E, ID> {
      */
     @Override
     public List<Column> declaredColumns() {
-        return declaredColumns;
+        return declaredColumns.get();
     }
 
     @Override
     public List<Column> queryColumns() {
-        return queryColumns;
+        return queryColumns.get();
     }
 
     /**

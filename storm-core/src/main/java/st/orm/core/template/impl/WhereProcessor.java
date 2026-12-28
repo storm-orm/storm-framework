@@ -34,7 +34,7 @@ import st.orm.core.template.impl.Elements.Where;
 final class WhereProcessor implements ElementProcessor<Where> {
     /**
      * @param columns the identifying columns a bind-vars condition compares, empty for an expression.
-     * @param discriminator the discriminator of the statement's table, a subtype of a single-table hierarchy, whose
+     * @param discriminator the discriminator of the subtype of a single-table hierarchy the statement reads, whose
      *                      value is bound before the condition's parameters; {@code null} when the condition carries
      *                      none. The hint holds it because a condition inside a subquery, such as a semi-join's, is
      *                      bound by the outer statement's session, whose query model is the outer table's.
@@ -76,7 +76,7 @@ final class WhereProcessor implements ElementProcessor<Where> {
             return new Where(null, null, where.bindVarsKey());
         }
         // A condition without expression and bind variables holds the discriminator of a single-table subtype alone,
-        // which the statement's table decides.
+        // which the statement's table and what it selects decide.
         return DISCRIMINATOR_KEY;
     }
 
@@ -108,7 +108,7 @@ final class WhereProcessor implements ElementProcessor<Where> {
     @Override
     public CompiledElement compile(Where where, TemplateCompiler compiler) throws SqlTemplateException {
         // The discriminator comes first, so its parameter precedes the condition's in the bind order.
-        SubtypeDiscriminator discriminator = where.discriminator() ? getDiscriminator(compiler) : null;
+        SubtypeDiscriminator discriminator = where.subtype() == null ? null : SubtypeDiscriminator.of(where.subtype()).orElseThrow();
         String discriminatorSql = discriminator == null
                 ? null
                 : discriminator.predicate(compiler.getQueryModel().getTable().alias(), compiler);
@@ -129,15 +129,6 @@ final class WhereProcessor implements ElementProcessor<Where> {
         var hint = (WhereBindHint) condition.bindHint();
         return new CompiledElement(() -> "%s AND (%s)".formatted(discriminatorSql, condition.get()),
                 new WhereBindHint(hint.columns(), discriminator));
-    }
-
-    /**
-     * Returns the discriminator of the statement's table, a subtype of a single-table hierarchy.
-     */
-    private static SubtypeDiscriminator getDiscriminator(TemplateCompiler compiler) throws SqlTemplateException {
-        var table = compiler.getQueryModel().getTable();
-        return SubtypeDiscriminator.of(table.type()).orElseThrow(
-                () -> new SqlTemplateException("%s is not a subtype of a single-table hierarchy, so its condition carries no discriminator.".formatted(table.type().getSimpleName())));
     }
 
     /**

@@ -82,6 +82,22 @@ public class ExistsIntegrationTest {
     }
 
     @Test
+    public void testAJoinedTypeThatIsAbsentDoesNotExist() {
+        var orm = ORMTemplate.of(dataSource);
+        var owners = orm.entity(Pet.class).select(Owner.class);
+        assertTrue(owners.exists());
+        assertTrue(owners.where(1).exists());
+        // This pet has no owner.
+        assertFalse(owners.where(13).exists());
+        assertFalse(owners.where(13).distinct().exists());
+        assertFalse(owners.where(13).limit(5).exists());
+        assertFalse(orm.selectFrom(City.class)
+                .where(it -> it.exists(orm.subquery(Pet.class, Owner.class).where(Ref.of(Pet.class, 13)))).exists());
+        assertTrue(orm.selectFrom(City.class)
+                .where(it -> it.exists(orm.subquery(Pet.class, Owner.class).where(Ref.of(Pet.class, 1)))).exists());
+    }
+
+    @Test
     public void testDistinctAndOrderByAreLeftOut() {
         var orm = ORMTemplate.of(dataSource);
         String statement = single(() -> assertTrue(orm.selectFrom(Pet.class)

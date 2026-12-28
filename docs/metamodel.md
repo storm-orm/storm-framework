@@ -221,7 +221,7 @@ val users = orm.entity(User::class).select {
 
 The short form `Country_.name` works here because Storm first establishes `User` as the root entity, then looks up `Country` in User's entity graph. Since there's only one path to `Country` (via `city.country`), it's unambiguous.
 
-**Where each form is accepted:** the chained builder is typed to the root until a join, so before any join its `where()` takes root paths only — a `Country`-typed predicate does not compile there. Short form is accepted wherever the query is not root-typed: inside the `select { }` block, on the chained builder from the first join onward, and after an explicit `widen()` — the opt-in for short-form references on a query that joins nothing. A nested path (`User_.city.country.name`) starts at the root, so it is accepted everywhere.
+**Where each form is accepted:** the chained builder is typed to the root until a join, so before any join its `where()` takes root paths only — a `Country`-typed predicate does not compile there. Short form is accepted wherever the query is not root-typed: inside the `select { }` block, on the chained builder from the first join onward, and after an explicit `widen()`, which lets a query that joins nothing take paths that start at another type. The same holds for the [columns a projection leaves out](projections.md#columns-the-projection-leaves-out), whose paths start at the entity. A nested path (`User_.city.country.name`) starts at the root, so it is accepted everywhere.
 
 **Type safety considerations:**
 

@@ -15,8 +15,6 @@
  */
 package st.orm.core.template.impl;
 
-import static st.orm.core.template.impl.ObjectMapperFactory.getObjectMapper;
-
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -112,9 +110,7 @@ final class PreparedQueryImpl extends QueryImpl implements PreparedQuery {
             boolean close = true;
             try {
                 int columnCount = resultSet.getMetaData().getColumnCount();
-                var mapper = getObjectMapper(columnCount, type, refFactory, environment.fetchPlanFor(type),
-                        environment.config())
-                        .orElseThrow(() -> new PersistenceException("No suitable constructor found for %s.".formatted(type.getName())));
+                var mapper = objectMapper(columnCount, type);
                 close = false;
                 var keys = StreamSupport.stream(rowSpliterator(resultSet, columnCount, mapper), false)
                         .onClose(() -> close(resultSet, lease));

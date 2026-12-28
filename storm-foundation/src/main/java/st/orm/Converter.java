@@ -57,8 +57,12 @@ public interface Converter<D, E> {
     /**
      * Converts a database column value to an entity value.
      *
+     * <p>The value becomes part of a record, so it must not change after it is returned: a record replaces a value
+     * and never changes it. A change made inside the value of an entity is not seen when the entity is updated in
+     * the transaction that read it, so it is not written. The value is used as it is returned, without a copy.</p>
+     *
      * @param dbValue the column value read from the database, possibly {@code null}.
-     * @return the converted entity value, possibly {@code null}.
+     * @return the converted entity value, possibly {@code null}; it must not change after it is returned.
      */
     E fromDatabase(@Nullable D dbValue);
 }
