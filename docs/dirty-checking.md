@@ -133,16 +133,14 @@ To keep the number of statements small, at most five combinations of changed col
 
 `storm.update.max_shapes` sets another number. A higher number writes fewer columns, a lower number sends fewer statements. It applies to batches only: an update of one entity always writes the columns that changed.
 
-The rows are written per statement, and so not always in the order of the list. Two transactions that update the same rows in batches at the same time can therefore end in a [deadlock](error-handling.md#deadlocks-and-serialization-failures), also when both sort their list. The database then ends one of them, and `retries` runs that transaction again:
+A batch whose rows all change the same columns takes one statement and writes the rows in the order of the list. With more statements the rows are written per statement. Two transactions that update the same rows in such batches at the same time can therefore end in a [deadlock](error-handling.md#deadlocks-and-serialization-failures), also when both sort their list. The database then ends one of them, and `retries` runs that transaction again, with the rows as they are by then:
 
 ```kotlin
 transaction(retries = 2) {
-    val batch = owners.findAllById(ownerIds)
-    owners.update(batch.map { it.copy(telephone = telephones.getValue(it.id)) })
+    val batch = owners.findAllById(corrections.keys)
+    owners.update(batch.map { corrections.getValue(it.id).applyTo(it) })
 }
 ```
-
-When such batches meet often, use `@DynamicUpdate(ENTITY)` on the entity and sort the list by id. The rows then take one statement, in the order of the list, so one transaction waits for the other.
 
 ### Values Changed in Place
 
@@ -178,7 +176,6 @@ Use it for:
 
 - **An entity whose columns belong together and that has no `@Version`.** The row always holds what one transaction wrote. The last transaction still overwrites the others without an error, so a `@Version` is the better choice where you can add one.
 - **Large batches in which the rows change many different columns.** One statement for all rows can be faster than a statement for each combination.
-- **Batches that often update the same rows at the same time.** One statement writes the rows in the order of the list, so a list sorted by id prevents deadlocks.
 
 ---
 
