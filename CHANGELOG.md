@@ -71,6 +71,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - With kotlinx.serialization and Jackson on the class path, a `@Json` component of a type such as `List<*>` or `SortedSet<Int>` failed (#1087). Jackson converts it now. Without Jackson it is refused when the entity is first used, and no longer on the first write.
 - The Kotlin metamodel gives a `Ref` field its declared nullability (#1077), and compiles for a component declared through a type alias. Both processors take a foreign key to a type that another processor generates in the same build.
 - `model.values(record)[column]` returned null in Kotlin.
+- The generated metamodel compiles for more models (#1079): a component or an entity can have a name that the generated code uses itself, such as `getter` or `Key`, a Kotlin class can be `internal`, a component can have a generic type such as `Range<Int>`, and a Java `Data` record can have a list that the caller fills.
+- A component with a Kotlin value class as its type is refused, by the compiler and at startup (#1079). Declare it with the type that the value class wraps. A value class inside a `@Json` value is supported.
 
 ## [1.17.0] - 2026-12-27
 

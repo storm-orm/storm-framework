@@ -151,7 +151,7 @@ Generation rules:
    - **A field you scroll by must be non-nullable**, the key and the sort fields alike. Keyset comparisons never hold for NULL, so such a row falls out of every window, and Storm refuses the query with a `PersistenceException`. Settle this while modelling the field: a nullable timestamp is the usual trap, since a date is the usual sort field.
 
 11. Embedded components, enums, optimistic locking:
-   - **Embedded components are a separate record** (no `@PK`, no `Entity` interface) whose fields become columns of the parent table. Inlining is implicit, so `@Inline` never needs to be written. Where `@Inline` is used, the field must be an inline (embedded) type, not a scalar or entity.
+   - **Embedded components are a separate record** (no `@PK`, no `Entity` interface) whose fields become columns of the parent table. Inlining is implicit, so `@Inline` never needs to be written. Where `@Inline` is used, the field must be an inline (embedded) type, not a scalar or entity. A generic one (`Range<Integer>`) has a path as a whole (`Pet_.weight`), not to its fields.
    - **Enums are stored by name (string) by default.** `@DbEnum(ORDINAL)` stores them as integers (import `st.orm.EnumType.ORDINAL`; the `EnumType` constants are `NAME` and `ORDINAL`).
    - **Use `@Version int version` on an entity users edit through a form or a full-object update**, read in one request and written back in another. The version travels to the client with the record and comes back with the edit, so a stale write fails with `OptimisticLockException` instead of overwriting the other edit.
    - **Never add `@Version` to an entity no one edits concurrently**, such as reference data or rows a single process owns.

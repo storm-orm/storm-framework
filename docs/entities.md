@@ -393,6 +393,10 @@ record Owner(@PK Integer id,
 </TabItem>
 </Tabs>
 
+An embedded component may be generic, such as a `Range` with a `low` and a `high` of the same type. Its fields are columns like those of any other embedded component. The metamodel addresses the component as a whole: `Pet_.weight` is a path, `Pet_.weight.low` is not. See [Generic Components](metamodel.md#generic-components).
+
+A Kotlin value class (`@JvmInline value class`) cannot be the type of a field. Declare the field with the type that the value class wraps. A value class inside a `@Json` value, such as the elements of a `List<Tag>`, is supported.
+
 ### `@Persist` Propagation on Embedded Components
 
 When `@Persist` is placed on an embedded component field, it propagates to all child fields within that component. This is useful when the embedded component's columns overlap with other fields on the entity and should not be persisted separately. Child fields can override the inherited `@Persist` with their own annotation.

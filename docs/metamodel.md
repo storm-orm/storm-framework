@@ -822,6 +822,44 @@ List<Metamodel<Owner, ?>> leafColumns = Owner_.address.flatten();
 </TabItem>
 </Tabs>
 
+### Generic Components
+
+A component whose type is generic, such as `Range<Integer>`, is a value of its own in the metamodel. The path names all its columns, and there are no generated paths to its fields.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class Range<T>(val low: T, val high: T)
+
+data class Pet(
+    @PK val id: Int = 0,
+    val weight: Range<Int>
+) : Entity<Int>
+
+val pets = orm.entity<Pet>().select()
+    .where(Pet_.weight eq Range(2, 5))   // compares both columns
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record Range<T>(T low, T high) {}
+
+record Pet(@PK Integer id,
+           Range<Integer> weight
+) implements Entity<Integer> {}
+
+List<Pet> pets = orm.entity(Pet.class).select()
+    .where(Pet_.weight, EQUALS, new Range<>(2, 5))   // compares both columns
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
 ### Canonical Form for Equality Checks
 
 `Metamodel.canonical()` returns a path-independent form of a metamodel that captures only the table type and field name. Two metamodels that refer to the same underlying field (but are reached through different paths in the entity graph) will have equal canonical forms. This is useful for programmatic comparison of metamodels.

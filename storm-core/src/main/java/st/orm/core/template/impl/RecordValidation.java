@@ -58,6 +58,8 @@ import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.Version;
+import st.orm.core.spi.ORMReflection;
+import st.orm.core.spi.Providers;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.SqlTemplate.Parameter;
@@ -72,6 +74,7 @@ import st.orm.mapping.RecordType;
 final class RecordValidation {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("st.orm.validation");
+    private static final ORMReflection REFLECTION = Providers.getORMReflection();
 
     private RecordValidation() {
     }
@@ -223,6 +226,10 @@ final class RecordValidation {
         var dataGraph = validateDataGraph(dataType);
         if (dataGraph.isPresent()) {
             return dataGraph.get();
+        }
+        var valueClasses = validateValueClasses(type);
+        if (valueClasses.isPresent()) {
+            return valueClasses.get();
         }
         try {
             String mapping = ProjectionMapping.validate(dataType, type);
@@ -605,6 +612,31 @@ final class RecordValidation {
         }
         // Remove the current record type from the path after processing.
         currentPath.remove(recordType);
+        return empty();
+    }
+
+    /**
+     * Validates that no component is declared with a value class, neither of the record nor of the records it embeds. The
+     * constructor and the accessors of the record have the type the value class wraps, under other names. What a converted
+     * value holds is up to its converter, and the record a foreign key refers to is validated by itself.
+     *
+     * @param recordType the record class to validate, which has no cycles.
+     * @return an empty optional if the components are valid, otherwise an optional containing an error message.
+     */
+    private static Optional<String> validateValueClasses(RecordType recordType) {
+        for (RecordField field : recordType.fields()) {
+            var valueClass = REFLECTION.findValueClass(field);
+            if (valueClass.isPresent()) {
+                return Optional.of("%1$s.%2$s has the value class %3$s as its type, which a component cannot have. Declare it with the type that %3$s wraps."
+                        .formatted(recordType.type().getSimpleName(), field.name(), valueClass.get().getSimpleName()));
+            }
+            if (isRecord(field.type()) && !field.isAnnotationPresent(FK.class) && getORMConverter(field).isEmpty()) {
+                var embedded = validateValueClasses(getRecordType(field.type()));
+                if (embedded.isPresent()) {
+                    return embedded;
+                }
+            }
+        }
         return empty();
     }
 

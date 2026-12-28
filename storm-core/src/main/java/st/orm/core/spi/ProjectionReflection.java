@@ -163,6 +163,11 @@ final class ProjectionReflection implements ORMReflection {
     }
 
     @Override
+    public Optional<Class<?>> findValueClass(RecordField field) {
+        return delegate.findValueClass(field);
+    }
+
+    @Override
     public boolean isSupportedType(Object o) {
         return delegate.isSupportedType(o);
     }

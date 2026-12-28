@@ -19,6 +19,7 @@ import st.orm.Entity
 import st.orm.PK
 import st.orm.PersistenceException
 import st.orm.Ref
+import st.orm.mapping.RecordField
 import st.orm.template.impl.ORMReflectionImpl
 import st.orm.template.model.*
 import java.lang.invoke.MethodHandles
@@ -144,6 +145,32 @@ internal open class ORMReflectionImplTest(
         second.isPresent.shouldBeTrue()
         // Should be the same cached instance
         first.get() shouldBe second.get()
+    }
+
+    // findValueClass
+
+    @JvmInline
+    value class Email(val value: String)
+
+    data class Contact<T>(val email: Email, val former: Email?, val size: UInt, val phone: String, val emails: List<Email>, val note: T)
+
+    @Test
+    fun `findValueClass should return the value class a component is declared with`() {
+        val fields = reflection.getRecordType(Contact::class.java).fields()
+        fields.associate { it.name to reflection.findValueClass(it).orElse(null) } shouldBe mapOf(
+            "email" to Email::class.java,
+            "former" to Email::class.java,
+            "size" to UInt::class.java,
+            "phone" to null,
+            "emails" to null,
+            "note" to null,
+        )
+    }
+
+    @Test
+    fun `findValueClass should return empty for a component of a Java record`() {
+        val fields = reflection.getRecordType(RecordField::class.java).fields()
+        fields.any { reflection.findValueClass(it).isPresent }.shouldBeFalse()
     }
 
     // getId
