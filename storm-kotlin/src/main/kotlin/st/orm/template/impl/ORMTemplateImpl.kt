@@ -22,6 +22,7 @@ import st.orm.Projection
 import st.orm.WriteSet
 import st.orm.core.spi.ORMReflection
 import st.orm.core.spi.Providers
+import st.orm.core.template.impl.ORMTemplateImpl.findGenericType
 import st.orm.core.template.impl.RepositoryClasses
 import st.orm.repository.EntityRepository
 import st.orm.repository.ProjectionRepository
@@ -31,7 +32,6 @@ import st.orm.repository.impl.ProjectionRepositoryImpl
 import st.orm.template.ORMTemplate
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
-import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Proxy
 import kotlin.reflect.KClass
 
@@ -153,29 +153,15 @@ internal class ORMTemplateImpl(private val core: st.orm.core.template.ORMTemplat
     private fun createProjectionRepository(type: KClass<*>): ProjectionRepository<*, *>? = dataClassFor(type, ProjectionRepository::class.java, "projection")?.let { projection(it.kotlin as KClass<Projection<Any>>) }
 
     /**
-     * Resolves the data type of a proxied repository interface from its type argument for the given repository
-     * type, or returns null when the interface does not extend the given repository type.
+     * Returns the data type of a repository interface: the first type argument it supplies for the given repository
+     * type, directly or through the interfaces it extends. Returns null when the interface does not extend the given
+     * repository type.
      */
     private fun dataClassFor(type: KClass<*>, repositoryInterface: Class<*>, kind: String): Class<*>? {
         if (!repositoryInterface.isAssignableFrom(type.java)) return null
-        var dataClass: Class<*>? = null
-        for (iface in type.java.genericInterfaces) {
-            if (iface is ParameterizedType &&
-                (iface.rawType as? Class<*>)?.let {
-                    repositoryInterface.isAssignableFrom(it)
-                } == true
-            ) {
-                val arg = iface.actualTypeArguments[0]
-                if (arg is Class<*>) {
-                    dataClass = arg
-                    break
-                }
-            }
-        }
-        requireNotNull(dataClass) {
+        return requireNotNull(findGenericType(type.java, repositoryInterface, 0).orElse(null) as? Class<*>) {
             "Could not determine $kind class for repository: ${type.simpleName}."
         }
-        return dataClass
     }
 
     private fun createRepository(): Repository = object : Repository {

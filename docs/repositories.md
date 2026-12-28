@@ -691,6 +691,8 @@ interface OwnerRepository extends EntityRepository<Owner, Integer> {
 </TabItem>
 </Tabs>
 
+A repository can also extend an interface of your own that extends `EntityRepository`, so repositories can share methods. Storm follows the type arguments to the entity, wherever that interface declares them.
+
 On Java 24 and up, `repository()` returns an instance of a class Storm writes for the interface the first time it is asked for, named after it with `$$Storm` and placed in its package. Each method calls the built-in repository or the interface's own method body directly, so stack traces show the interface's methods and no proxy frames, and in a [native image](graalvm.md) the class is written during the build. Nothing is written to your sources or build output. On Java 21 to 23 the repository is a JDK proxy, and the two behave the same. In a modular application, Storm writes the class only where the interface's package is open to it, `opens com.example.repository to storm.core;`; otherwise the repository stays a proxy, which calls the methods of a public interface in an exported package.
 
 ---
