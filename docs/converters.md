@@ -41,6 +41,8 @@ Both methods receive a possibly-null value and may return null. This allows conv
 
 ### Requirements
 
+A primary key has no converter, and neither has a component of a compound key: a foreign key, a `Ref` and a lookup by id use the values of the key columns as they are. Declare the key with the types of its columns. When a default converter applies to such a type, add `@Convert(disableConversion = true)` to the key component.
+
 Every converter class must provide a **public no-argument constructor**. Storm instantiates converters via classpath scanning and cannot inject dependencies. If your converter needs external state, use a static configuration pattern or a lookup in the constructor.
 
 ---

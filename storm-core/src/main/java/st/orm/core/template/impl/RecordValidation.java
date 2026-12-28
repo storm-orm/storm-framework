@@ -197,6 +197,15 @@ final class RecordValidation {
     }
 
     /**
+     * Returns the message for a converter on a primary key or on a component of one. A key identifies a row in foreign
+     * keys, refs and caches by the value of its columns, so it is declared with the types of those columns.
+     */
+    private static String convertedKeyMessage(String component) {
+        return "Converted field must not be part of a primary key: %s. Declare it with the type of its column, and with @Convert(disableConversion = true) when a default converter applies to that type."
+                .formatted(component);
+    }
+
+    /**
      * Validates the provided record type for ORM mapping, together with the types it refers to and holds lists of.
      *
      * @param dataType the record type to validate.
@@ -238,7 +247,10 @@ final class RecordValidation {
                 continue;
             }
             if (getORMConverter(field).isPresent()) {
-                for (var annotation : List.of(PK.class, FK.class, Inline.class)) {
+                if (field.isAnnotationPresent(PK.class)) {
+                    return convertedKeyMessage("%s.%s".formatted(dataType.getSimpleName(), field.name()));
+                }
+                for (var annotation : List.of(FK.class, Inline.class)) {
                     if (field.isAnnotationPresent(annotation)) {
                         return "Converted field must not be @%s: %s.%s.".formatted(annotation.getSimpleName(), dataType.getSimpleName(), field.name());
                     }
@@ -266,6 +278,9 @@ final class RecordValidation {
                 if (isRecord(field.type())) {
                     if (fk == null) {
                         for (var nestedField : getRecordType(field.type()).fields()) {
+                            if (getORMConverter(nestedField).isPresent()) {
+                                return convertedKeyMessage("%s.%s.%s".formatted(dataType.getSimpleName(), field.name(), nestedField.name()));
+                            }
                             if (!isValidPrimaryKeyType(nestedField.type())) {
                                 return "Invalid primary key type %s.%s.%s.".formatted(dataType.getSimpleName(), field.name(), nestedField.name());
                             }
