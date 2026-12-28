@@ -59,6 +59,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - A nullable foreign key to an entity without a key value was stored as null for a `Ref` (#1083). It is refused, as a foreign key to an unsaved entity with a default key is.
 - An entity with a `Ref` to a row whose key is a foreign key could not be written back, and `fetch` failed on such a `Ref`.
 - An update failed for an entity without a column outside its key, and for a joined sealed entity whose base table holds only the key (#1080). The first now sends no statement, and the second writes the table of the subtype.
+- A converter on a component of a compound key is refused at startup, as one on a primary key of one column is (#1085). The first insert failed with a `ClassCastException`.
 - A query that names a type failed with "Record type expected" when an entity it reads has a `Ref` to a sealed type.
 - The default methods of a repository interface in a named module failed with an `IllegalAccessException` on Java 21 to 23.
 - A text in a `@Json` component of a wider type, such as `Any`, was stored without quotes and could not be read again.

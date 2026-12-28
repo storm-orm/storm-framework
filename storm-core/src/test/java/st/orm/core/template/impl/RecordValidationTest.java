@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import st.orm.Convert;
+import st.orm.Converter;
 import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
@@ -93,6 +95,43 @@ class RecordValidationTest {
             @PK Double id,
             String name
     ) implements Entity<Double> {}
+
+    // Converters on keys
+
+    public static class TrimConverter implements Converter<String, String> {
+        @Override
+        public @Nullable String toDatabase(@Nullable String value) {
+            return value;
+        }
+
+        @Override
+        public @Nullable String fromDatabase(@Nullable String dbValue) {
+            return dbValue == null ? null : dbValue.trim();
+        }
+    }
+
+    private record ConvertedPkEntity(
+            @PK(generation = GenerationStrategy.NONE) @Convert(converter = TrimConverter.class) String code,
+            String name
+    ) implements Entity<String> {}
+
+    public record ConvertedComponentPk(@Convert(converter = TrimConverter.class) String code, Integer number) {}
+
+    private record ConvertedComponentPkEntity(
+            @PK(generation = GenerationStrategy.NONE) ConvertedComponentPk id,
+            String name
+    ) implements Entity<ConvertedComponentPk> {}
+
+    private record ConvertedComponentPkProjection(
+            @PK ConvertedComponentPk id
+    ) implements Projection<ConvertedComponentPk> {}
+
+    public record PlainComponentPk(@Convert(disableConversion = true) String code, Integer number) {}
+
+    public record PlainComponentPkEntity(
+            @PK(generation = GenerationStrategy.NONE) PlainComponentPk id,
+            @Convert(converter = TrimConverter.class) String name
+    ) implements Entity<PlainComponentPk> {}
 
     // Temporal PK types
 
@@ -876,4 +915,22 @@ class RecordValidationTest {
                 exception.getMessage());
     }
 
+    @Test
+    void converterOnAKeyIsRefused() {
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ConvertedPkEntity.class, true));
+        assertEquals("Converted field must not be part of a primary key: ConvertedPkEntity.code. Declare it with the type of its column, and with @Convert(disableConversion = true) when a default converter applies to that type.", exception.getMessage());
+    }
+
+    @Test
+    void converterOnAComponentOfACompoundKeyIsRefused() {
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ConvertedComponentPkEntity.class, true));
+        assertEquals("Converted field must not be part of a primary key: ConvertedComponentPkEntity.id.code. Declare it with the type of its column, and with @Convert(disableConversion = true) when a default converter applies to that type.", exception.getMessage());
+        exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ConvertedComponentPkProjection.class, false));
+        assertEquals("Converted field must not be part of a primary key: ConvertedComponentPkProjection.id.code. Declare it with the type of its column, and with @Convert(disableConversion = true) when a default converter applies to that type.", exception.getMessage());
+    }
+
+    @Test
+    void componentOfACompoundKeyWithoutConversionIsAccepted() {
+        assertDoesNotThrow(() -> RecordValidation.validateDataType(PlainComponentPkEntity.class, true));
+    }
 }
