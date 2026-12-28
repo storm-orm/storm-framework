@@ -54,6 +54,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - An `EXISTS` subquery kept the order and the `DISTINCT` of its query, which a database can reject.
 - `forUpdate()` and `forShare()` placed the lock hint of SQL Server after the joins instead of after the table.
 - A join by a foreign key that only a subtype of a Joined Table hierarchy declares read the key from the base table, which the database rejected.
+- Subtypes of a Joined Table hierarchy that declare a field of the same name, while another subtype does not, read it from the table of the first one (#1084). A read failed or returned the wrong value, and a condition on `Dog_.weight` compared cats. Each subtype now uses its own table, for foreign keys as well.
+- A subtype of a Joined Table hierarchy whose own fields are all null could not be read (#1084).
 - A foreign key of more than one column can be tested for null, and a component of its key can be used in a condition.
 - An entity whose key component is not named `id` could not be inserted with a null key: it failed with "No PK found" (#1083). `id()` returns null for it.
 - A nullable foreign key to an entity without a key value was stored as null for a `Ref` (#1083). It is refused, as a foreign key to an unsaved entity with a default key is.

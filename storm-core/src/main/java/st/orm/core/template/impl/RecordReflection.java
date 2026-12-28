@@ -1734,8 +1734,10 @@ final class RecordReflection {
     };
 
     /**
-     * A field of a sealed entity hierarchy: the union of the subtypes' fields holds one entry per field name, in the
-     * order the subtypes and their fields are declared.
+     * A field of a sealed entity hierarchy: the union of the subtypes' fields holds one entry per column of the
+     * hierarchy, in the order the subtypes and their fields are declared. Subtypes that declare a field of the same name
+     * share its column in a single-table hierarchy, and in a joined hierarchy when every subtype declares it. Otherwise
+     * each subtype of a joined hierarchy has the field in its own table, and an entry of its own.
      *
      * @param field the field, as the first subtype declaring it declares it.
      * @param owner the first subtype declaring the field; its metamodel roots the field's columns.
@@ -1754,10 +1756,12 @@ final class RecordReflection {
             if (permitted == null) {
                 return List.of();
             }
-            var fields = new LinkedHashMap<String, SealedField>();
+            boolean joined = isJoinedEntity(sealedType);
+            var fields = new ArrayList<SealedField>();
+            var sharedNames = new HashSet<String>();
             for (Class<?> subtype : permitted) {
                 for (RecordField field : REFLECTION.getRecordType(subtype).fields()) {
-                    if (fields.containsKey(field.name())) {
+                    if (sharedNames.contains(field.name())) {
                         continue;
                     }
                     boolean common = true;
@@ -1772,15 +1776,18 @@ final class RecordReflection {
                             nullable = true;
                         }
                     }
-                    fields.put(field.name(), new SealedField(field, (Class<? extends Data>) subtype, common, nullable || !common));
+                    if (common || !joined) {
+                        sharedNames.add(field.name());
+                    }
+                    fields.add(new SealedField(field, (Class<? extends Data>) subtype, common, nullable || !common));
                 }
             }
-            return List.copyOf(fields.values());
+            return List.copyOf(fields);
         }
     };
 
     /**
-     * Returns the fields of a sealed entity hierarchy: the union of its subtypes' fields, one per name.
+     * Returns the fields of a sealed entity hierarchy: the union of its subtypes' fields, as {@link SealedField} states.
      *
      * @param sealedType the sealed entity interface.
      * @return the fields, in declaration order of the subtypes and their fields.

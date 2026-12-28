@@ -321,10 +321,11 @@ final class JoinProcessor implements ElementProcessor<Join> {
         var matches = findRecordFields(getFkFields(fkSide).toList(), targetSide);
         if (matches.size() > 1) {
             throw new SqlTemplateException(
-                    "Failed to join %1$s with %2$s: multiple foreign keys reference %2$s (fields: %3$s). Name the one to join on: on(%1$s_.%4$s.%5$s eq %2$s_.%5$s).".formatted(
+                    "Failed to join %1$s with %2$s: multiple foreign keys reference %2$s (fields: %3$s). Name the one to join on: on(%4$s_.%5$s.%6$s eq %2$s_.%6$s).".formatted(
                             fkSide.getSimpleName(),
                             targetSide.getSimpleName(),
-                            matches.stream().map(RecordField::name).collect(joining(", ")),
+                            keyNames(fkSide, matches),
+                            keyHolder(fkSide, matches.getFirst()).getSimpleName(),
                             matches.getFirst().name(),
                             primaryKeyName(targetSide)));
         }
@@ -350,15 +351,40 @@ final class JoinProcessor implements ElementProcessor<Join> {
         var matches = findRecordFieldsByTable(getFkFields(fkSide).toList(), tableSide, tableNameResolver);
         if (matches.size() > 1) {
             throw new SqlTemplateException(
-                    "Failed to join %1$s with %2$s: multiple foreign keys reference table '%3$s' (fields: %4$s). Name the one to join on: on(%1$s_.%5$s.%6$s eq %2$s_.%6$s).".formatted(
+                    "Failed to join %1$s with %2$s: multiple foreign keys reference table '%3$s' (fields: %4$s). Name the one to join on: on(%5$s_.%6$s.%7$s eq %2$s_.%7$s).".formatted(
                             fkSide.getSimpleName(),
                             tableSide.getSimpleName(),
                             getTableName(tableSide, tableNameResolver).table(),
-                            matches.stream().map(RecordField::name).collect(joining(", ")),
+                            keyNames(fkSide, matches),
+                            keyHolder(fkSide, matches.getFirst()).getSimpleName(),
                             matches.getFirst().name(),
                             primaryKeyName(tableSide)));
         }
         return matches.stream().findFirst();
+    }
+
+    /**
+     * Returns the type a path to a foreign key starts at: the subtype of a joined hierarchy that has the key in its own
+     * table, or the type itself.
+     */
+    static Class<? extends Data> keyHolder(Class<? extends Data> table, RecordField key) {
+        return findExtensionOwner(table, key).orElse(table);
+    }
+
+    /**
+     * Returns the path to a foreign key for a message, from the type it starts at: {@code Pet.owner}.
+     */
+    static String keyPath(Class<? extends Data> table, RecordField key) {
+        return "%s.%s".formatted(keyHolder(table, key).getSimpleName(), key.name());
+    }
+
+    /**
+     * Returns the names of the foreign keys of a type for a message, with the subtype for a key that a subtype holds.
+     */
+    static String keyNames(Class<? extends Data> table, List<RecordField> keys) {
+        return keys.stream()
+                .map(key -> keyHolder(table, key) == table ? key.name() : keyPath(table, key))
+                .collect(joining(", "));
     }
 
     /**

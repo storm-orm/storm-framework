@@ -1134,7 +1134,7 @@ final class QueryModelImpl implements QueryModel {
                             columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
                 }
             } else if (!navigated.path().isEmpty()) {
-                alias = aliasMapper.findAlias(navigated.tableType(), navigated.path(), INNER).orElse(null);
+                alias = aliasMapper.findOwnAlias(navigated.root(), navigated.tableType(), navigated.path()).orElse(null);
             }
             if (alias != null) {
                 return alias;
@@ -1152,12 +1152,12 @@ final class QueryModelImpl implements QueryModel {
         if (ownTable) {
             alias = path.isEmpty()
                     ? fieldAlias(model.type(), table.alias(), root, fieldPath)
-                    : aliasMapper.findAlias(tableType, path, INNER).orElse(null);
+                    : aliasMapper.findOwnAlias(root, tableType, path).orElse(null);
         } else if (source != root) {
             // A sealed entity the query joins, whose columns are rooted at the subtypes declaring their fields.
             alias = path.isEmpty()
                     ? fieldAlias(source, aliasMapper.findAlias(source, source, path).orElse(null), root, fieldPath)
-                    : aliasMapper.findAlias(source, tableType, path).orElse(null);
+                    : aliasMapper.findSubtypeAlias(source, root, tableType, path).orElse(null);
         } else {
             // The column's metamodel is rooted at a different table than the query model root: the SELECT
             // target differs from the FROM table, or the root is joined explicitly. The alias mapper places the
