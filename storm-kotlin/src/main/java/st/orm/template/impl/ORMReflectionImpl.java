@@ -84,14 +84,14 @@ public class ORMReflectionImpl implements ORMReflection {
     }
 
     @Override
-    public Object getId(Data data) {
-        return PK_FIELD_CACHE.computeIfAbsent(data.getClass(), ignore ->
+    public @Nullable Object getId(Data data) {
+        var primaryKey = PK_FIELD_CACHE.computeIfAbsent(data.getClass(), ignore ->
                         getRecordType(data.getClass()).fields().stream()
                                 .filter(field -> field.isAnnotationPresent(PK.class))
                                 .findFirst()
                 )
-                .map(field -> invoke(field, data))
                 .orElseThrow(() -> new PersistenceException("No PK found for %s.".formatted(data.getClass().getName())));
+        return invoke(primaryKey, data);
     }
 
     @Override

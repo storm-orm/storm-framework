@@ -32,6 +32,7 @@ import st.orm.Inline;
 import st.orm.Json;
 import st.orm.PK;
 import st.orm.Persist;
+import st.orm.PersistenceException;
 import st.orm.ProjectionOf;
 import st.orm.Through;
 import st.orm.UK;
@@ -150,10 +151,10 @@ final class ProjectionReflection implements ORMReflection {
     }
 
     @Override
-    public Object getId(Data data) {
-        return primaryKeys.get(data.getClass())
-                .map(field -> delegate.invoke(field, data))
-                .orElseGet(() -> delegate.getId(data));     // Refuses a record without an id.
+    public @Nullable Object getId(Data data) {
+        var primaryKey = primaryKeys.get(data.getClass())
+                .orElseThrow(() -> new PersistenceException("No PK found for %s.".formatted(data.getClass().getName())));
+        return delegate.invoke(primaryKey, data);
     }
 
     @Override

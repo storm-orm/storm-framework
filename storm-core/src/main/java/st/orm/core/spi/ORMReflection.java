@@ -42,10 +42,10 @@ public interface ORMReflection {
      * to retrieve the value. The result is cached per class for subsequent lookups.</p>
      *
      * @param data the data instance to extract the primary key from.
-     * @return the primary key value.
+     * @return the primary key value, or {@code null} when the instance has none, as a row that is not saved.
      * @throws PersistenceException if no {@code @PK}-annotated field is found.
      */
-    Object getId(Data data);
+    @Nullable Object getId(Data data);
 
     /**
      * Returns the value of the record component at the specified index.

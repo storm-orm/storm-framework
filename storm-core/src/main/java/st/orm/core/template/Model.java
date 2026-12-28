@@ -275,11 +275,11 @@ public interface Model<E extends Data, ID> {
     }
 
     /**
-     * Validates that foreign key columns in the given record do not contain default primary key values.
+     * Validates that the rows the foreign keys of the given record refer to have a primary key value.
      *
-     * <p>A default primary key value (such as {@code 0} for {@code Integer}) on a foreign key reference typically
-     * indicates that the referenced entity has not been persisted yet. This method should be called before inserting
-     * or updating a record.</p>
+     * <p>A reference without a primary key value, or with a default one (such as {@code 0} for {@code Integer}) for a
+     * key that is generated, typically indicates that the referenced entity has not been persisted yet. This method
+     * should be called before inserting or updating a record.</p>
      *
      * @param columns the columns to validate.
      * @param record the record to validate.

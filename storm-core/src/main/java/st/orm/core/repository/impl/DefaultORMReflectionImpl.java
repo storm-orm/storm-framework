@@ -96,10 +96,10 @@ public final class DefaultORMReflectionImpl implements ORMReflection {
     };
 
     @Override
-    public Object getId(Data data) {
-        return PK_FIELD_CACHE.get(data.getClass())
-                .map(field -> invoke(field, data))
+    public @Nullable Object getId(Data data) {
+        var primaryKey = PK_FIELD_CACHE.get(data.getClass())
                 .orElseThrow(() -> new PersistenceException("No PK found for %s.".formatted(data.getClass().getName())));
+        return invoke(primaryKey, data);
     }
 
     @Override
