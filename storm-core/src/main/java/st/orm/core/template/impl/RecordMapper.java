@@ -35,6 +35,7 @@ import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
 import static st.orm.core.template.impl.RecordReflection.normalizeDiscriminatorValue;
 import static st.orm.core.template.impl.RecordReflection.resolveConcreteType;
+import static st.orm.core.template.impl.RecordValidation.validateResultType;
 
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
@@ -501,6 +502,9 @@ final class RecordMapper {
         try {
             return COMPILED.get(type.type()).computeIfAbsent(fetchPlan, t -> {
                 try {
+                    if (!Data.class.isAssignableFrom(type.type())) {
+                        validateResultType(type);
+                    }
                     PkInfo pkInfo = Entity.class.isAssignableFrom(type.type())
                             ? calculatePkInfo(type, fetchPlan)
                             : PkInfo.NONE;

@@ -32,11 +32,8 @@ final class PositionHelper {
             Class<?> factoryClass = Class.forName("st.orm.core.spi.PositionFactory");
             POSITION_METHOD = factoryClass.getMethod("position", List.class, boolean.class);
         } catch (ReflectiveOperationException e) {
-            var ex = new ExceptionInInitializerError(
-                    "Failed to initialize position building. "
-                            + "Please ensure that storm-core is present in the classpath.");
-            ex.initCause(e);
-            throw ex;
+            throw new LinkageError("Failed to initialize position building. "
+                    + "Please ensure that storm-core is present in the classpath.", e);
         }
     }
 

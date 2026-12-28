@@ -397,6 +397,8 @@ An embedded component may be generic, such as a `Range` with a `low` and a `high
 
 A Kotlin value class (`@JvmInline value class`) cannot be the type of a field. Declare the field with the type that the value class wraps. A value class inside a `@Json` value, such as the elements of a `List<Tag>`, is supported.
 
+In Java, a private nested record or enum cannot be the type of a component. The generated code names that type, so the processor refuses it. Make the type package-private.
+
 ### `@Persist` Propagation on Embedded Components
 
 When `@Persist` is placed on an embedded component field, it propagates to all child fields within that component. This is useful when the embedded component's columns overlap with other fields on the entity and should not be persisted separately. Child fields can override the inherited `@Persist` with their own annotation.

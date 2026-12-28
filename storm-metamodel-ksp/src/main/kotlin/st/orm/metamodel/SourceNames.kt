@@ -55,14 +55,19 @@ internal class SourceNames(
     /** Returns the name of a type the file imports, which is its full name where the file declares a type of that name. */
     fun imported(qualifiedName: String): String = if (isDeclared(qualifiedName)) qualifiedName else simpleName(qualifiedName)
 
-    /** Returns the name of a type where a type is expected, without type arguments. */
-    fun type(qualifiedName: String): String {
-        val name = kotlinName(qualifiedName)
-        val simpleName = simpleName(name)
-        return when (name) {
+    /**
+     * Returns the name of a type where a type is expected, without type arguments. A type of Java that Kotlin has a type
+     * for is named as that type.
+     */
+    fun type(qualifiedName: String): String = declaredType(kotlinName(qualifiedName))
+
+    /** Returns the name of a type where the type is expected that the model declares, without type arguments. */
+    fun declaredType(qualifiedName: String): String {
+        val simpleName = simpleName(qualifiedName)
+        return when (qualifiedName) {
             DEFAULT_TYPES[simpleName] -> simpleName
             qualify(simpleName) -> local(simpleName)
-            else -> name
+            else -> qualifiedName
         }
     }
 

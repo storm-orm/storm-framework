@@ -582,24 +582,25 @@ class MetamodelProcessor(
     }
 
     /**
-     * Returns whether the property embeds a data class: an inline record or a foreign key, so not a converted value.
-     * A converted data class is stored as its own column, as the runtime metamodel resolves it. A data class with type
-     * parameters has one metamodel for all its uses, and there its components have no type, so a component of such a type
-     * is a value without paths into it.
+     * Returns whether the property embeds a data class: an inline record or a foreign key, so not a value in a column of
+     * its own (see [isColumnValue]). A data class with type parameters has one metamodel for all its uses, and there its
+     * components have no type, so a component of such a type is a value without paths into it.
      */
-    private fun isEmbeddedDataClass(prop: KSPropertyDeclaration): Boolean = prop.type.isDataClassWithPaths() && !isConverted(prop)
+    private fun isEmbeddedDataClass(prop: KSPropertyDeclaration): Boolean = prop.type.isDataClassWithPaths() && !isColumnValue(prop)
+
+    /**
+     * Returns whether the property is stored as a column of its own, whatever its type: a converted value, or one that is
+     * addressed as another type, such as a `@Json` column.
+     */
+    private fun isColumnValue(prop: KSPropertyDeclaration): Boolean = isConverted(prop) || metamodelTypeOverride(prop) != null
 
     /**
      * Returns whether a property that paths cannot lead into is an inline record all the same, of a data class with type
-     * parameters: its path stands for the columns of the record. A sealed interface property takes the answer of its
-     * first subclass.
+     * parameters: its path stands for the columns of the record.
      */
     private fun isInlineValue(prop: KSPropertyDeclaration): Boolean {
         val type = prop.type.actual().declaration as KSClassDeclaration
-        if (!type.isDataClass() || prop.type.isDataClassWithPaths() || isDataType(prop)) return false
-        val parent = prop.parentDeclaration as KSClassDeclaration
-        if (isSealedInterface(parent)) return findSubclassProperty(parent, prop)?.let { isInlineValue(it) } ?: false
-        return !isConverted(prop) && metamodelTypeOverride(prop) == null
+        return type.isDataClass() && !prop.type.isDataClassWithPaths() && !isDataType(prop) && !isColumnValue(prop)
     }
 
     /** Returns the property of the first subclass of a sealed interface that implements the given one. */
@@ -681,7 +682,8 @@ class MetamodelProcessor(
      * A field can be stored as one type and held as another: a `@Json` column is text in the database while the record
      * holds a list or a record. `@MetamodelType`, carried directly or through an annotation such as `@Json`, names the
      * stored type. A predicate compares against that type, so it is the type the metamodel's `E` parameter carries;
-     * the value the record holds keeps its declared type in `V`.
+     * the value the record holds keeps its declared type in `V`. A sealed interface property takes the answer of its
+     * first subclass.
      */
     private fun metamodelTypeOverride(prop: KSPropertyDeclaration): KSType? {
         fun read(annotated: KSAnnotated): KSType? {
@@ -699,8 +701,17 @@ class MetamodelProcessor(
             return null
         }
         val mapping = projectionSources.mappingProperty(prop)
-        return read(mapping) ?: findParameter(mapping)?.let { read(it) }
+        val parent = prop.parentDeclaration as KSClassDeclaration
+        return read(mapping)
+            ?: findParameter(mapping)?.let { read(it) }
+            ?: if (isSealedInterface(parent)) findSubclassProperty(parent, prop)?.let { metamodelTypeOverride(it) } else null
     }
+
+    /** Returns the name of the type the property is addressed as, which is the `E` of its metamodel. */
+    private fun addressedTypeName(prop: KSPropertyDeclaration, names: SourceNames): String = metamodelTypeOverride(prop)?.let { kotlinTypeNameOf(it, names) } ?: getKotlinTypeName(prop.type, names)
+
+    /** Returns the expression for the runtime class of the type the property is addressed as. */
+    private fun addressedClass(prop: KSPropertyDeclaration, names: SourceNames): String = metamodelTypeOverride(prop)?.let { javaTypeNameOf(it, names) } ?: getJavaTypeName(prop.type, names)
 
     /** Returns the constructor parameter of a data class property, which carries its annotations. */
     private fun findParameter(prop: KSPropertyDeclaration): KSValueParameter? = (prop.parentDeclaration as? KSClassDeclaration)
@@ -746,7 +757,7 @@ class MetamodelProcessor(
                     }
                 }
             }
-            return kotlinTypeNameOf(type, names) + typeArguments + if (type.isMarkedNullable) "?" else ""
+            return names.declaredType(qualifiedNameOf(type)) + typeArguments + if (type.isMarkedNullable) "?" else ""
         }
         return render(typeReference.actual())
     }
@@ -1040,9 +1051,7 @@ class MetamodelProcessor(
                         "$modelRef.$fieldRef\n",
                 )
             } else {
-                val override = metamodelTypeOverride(prop)
-                val kotlinTypeName = override?.let { kotlinTypeNameOf(it, names) }
-                    ?: getKotlinTypeName(typeRef, names) // E (unwrap Ref)
+                val kotlinTypeName = addressedTypeName(prop, names) // E (unwrap Ref)
                 val valueKotlinTypeName = getKotlinValueTypeName(typeRef, names) // V (keep Ref)
                 val unique = isEffectivelyUniqueField(prop)
                 val baseClass = leafClassName(unique, names)
@@ -1089,9 +1098,7 @@ class MetamodelProcessor(
                 val v = if (forceNullableChain) ensureNullable(valueKotlinTypeName) else valueKotlinTypeName
                 builder.append("    val $fieldRef: $refMetaClassName<T, $v>\n")
             } else {
-                val override = metamodelTypeOverride(prop)
-                val kotlinTypeName = override?.let { kotlinTypeNameOf(it, names) }
-                    ?: getKotlinTypeName(typeRef, names) // E
+                val kotlinTypeName = addressedTypeName(prop, names) // E
                 val valueKotlinTypeName = getKotlinValueTypeName(typeRef, names) // V
                 val v = if (forceNullableChain) ensureNullable(valueKotlinTypeName) else valueKotlinTypeName
                 val unique = isEffectivelyUniqueField(prop)
@@ -1211,11 +1218,8 @@ class MetamodelProcessor(
                         "subPath, fieldBase + \"${literal(fieldName)}\", false, this, $refGetterExpr)\n",
                 )
             } else {
-                val override = metamodelTypeOverride(prop)
-                val javaTypeName = override?.let { javaTypeNameOf(it, names) }
-                    ?: getJavaTypeName(typeRef, names) // E (unwrap Ref)
-                val kotlinTypeName = override?.let { kotlinTypeNameOf(it, names) }
-                    ?: getKotlinTypeName(typeRef, names) // E (unwrap Ref)
+                val javaTypeName = addressedClass(prop, names) // E (unwrap Ref)
+                val kotlinTypeName = addressedTypeName(prop, names) // E (unwrap Ref)
                 val valueKotlinTypeName = getKotlinValueTypeName(typeRef, names) // V (keep Ref)
                 val v = if (forceNullableChain) ensureNullable(valueKotlinTypeName) else valueKotlinTypeName
 
@@ -1394,7 +1398,7 @@ class MetamodelProcessor(
                 builder.append("    val $fieldRef: $navClassName<T>\n")
             } else {
                 // Scalar column, or a cyclic navigation edge broken to a leaf.
-                val kotlinTypeName = getKotlinTypeName(typeRef, names)
+                val kotlinTypeName = addressedTypeName(prop, names)
                 builder.append("    val $fieldRef: st.orm.AbstractNavigableMetamodel<T, $kotlinTypeName>\n")
             }
         }
@@ -1423,8 +1427,8 @@ class MetamodelProcessor(
                 )
             } else {
                 // Scalar column, or a cyclic navigation edge broken to a leaf so eager construction terminates.
-                val javaTypeName = getJavaTypeName(typeRef, names)
-                val kotlinTypeName = getKotlinTypeName(typeRef, names)
+                val javaTypeName = addressedClass(prop, names)
+                val kotlinTypeName = addressedTypeName(prop, names)
                 builder.append(
                     "        this.$fieldRef = object : st.orm.AbstractNavigableMetamodel<T, $kotlinTypeName>(" +
                         "$javaTypeName, subPath, fieldBase + \"${literal(fieldName)}\", ${isInlineValue(prop)}, this) {}\n",
@@ -1557,7 +1561,7 @@ class MetamodelProcessor(
                         "which a component cannot have. Declare it with the type that $typeName wraps.",
                     prop,
                 )
-            } else if (isEmbeddedDataClass(prop) && metamodelTypeOverride(prop) == null) {
+            } else if (isEmbeddedDataClass(prop)) {
                 checkValueClasses(type)
             }
         }

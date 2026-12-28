@@ -32,6 +32,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - **Breaking:** the Kotlin metamodel processor reports a `MutableList`, `MutableSet`, `MutableMap` or `MutableCollection` component as a compile error (#1069).
 - **Breaking:** `selectFrom(A, B)` without a template selects the columns of `B`, as `select(B)` does. It filled `B` with the columns of `A` by position.
 - **Breaking:** `select(type)` and `selectFrom(from, type)` without a template take a `Data` type only. Another class needs a template that names its columns.
+- **Breaking:** in Kotlin, `Owner_.address` of a `@Json` component with a data class is compared as the stored text (#1100), as in Java and as a `@Json` list is. The paths into it, such as `Owner_.address.city`, are gone. They compiled, but a query with one failed, since the table has no such column.
 - A list, map or array of entities or projections is refused on an entity, on an inline record, and on a projection without `@ProjectionOf`, unless `@Json` maps it. Such a component could never be read.
 - A foreign key to a type without a primary key is a compile error that names the type to annotate.
 - A SQL template that selects a subtype from its Single-Table hierarchy names the table by its type and has its condition as a `where` element, which adds the discriminator. A template that could reach the rows of another subtype is refused.
@@ -72,7 +73,12 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - The Kotlin metamodel gives a `Ref` field its declared nullability (#1077), and compiles for a component declared through a type alias. Both processors take a foreign key to a type that another processor generates in the same build.
 - `model.values(record)[column]` returned null in Kotlin.
 - The generated metamodel compiles for more models (#1079): a component or an entity can have a name that the generated code uses itself, such as `getter` or `Key`, a Kotlin class can be `internal`, a component can have a generic type such as `Range<Int>`, and a Java `Data` record can have a list that the caller fills.
-- A component with a Kotlin value class as its type is refused, by the compiler and at startup (#1079). Declare it with the type that the value class wraps. A value class inside a `@Json` value is supported.
+- A component with a Kotlin value class as its type is refused, by the compiler and at startup (#1079). Declare it with the type that the value class wraps. A value class inside a `@Json` value is supported. A record that a query returns is refused with the same message (#1100), where it failed with an `IndexOutOfBoundsException`.
+- A Java record component with a private type is refused with a message that names the type (#1100). The generated code did not compile.
+- A Kotlin component can be declared with a type of Java that Kotlin has a type for, such as `java.lang.Integer` (#1100).
+- A path to a `@Json` component has the type of the stored text beyond a `Ref` in Kotlin, and on a sealed interface in both languages (#1100).
+- The metamodel compares a `@Json` array by its elements in Java (#1100).
+- Without `storm-core` on the class path, the first use of a metamodel, a cursor or a position names the missing module (#1100).
 
 ## [1.17.0] - 2026-12-27
 

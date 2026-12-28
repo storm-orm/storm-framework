@@ -1,6 +1,7 @@
 package st.orm.template
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -91,6 +92,31 @@ internal open class RecordValidationTest(
         message(DurationColumn::class) shouldBe "DurationColumn.stay has the value class Duration $reason Duration wraps."
         message(InlineValueClass::class) shouldBe "Contact.email has the value class Email $reason Email wraps."
         message(ReferringToValueClass::class) shouldBe "ValueClassColumn.email has the value class Email $reason Email wraps."
+    }
+
+    data class VisitContact(val visit: Int, val contact: Contact)
+
+    data class ContactRow(@Convert(converter = ContactConverter::class) val contact: Contact)
+
+    @Test
+    fun `component of a value class in a result type should be refused`() {
+        fun message(resultType: KClass<*>) = assertThrows<PersistenceException> {
+            orm.query("SELECT 1, '555', 'betty@clinic.org'").getResultList(resultType)
+        }.message
+        val expected = "Contact.email has the value class Email as its type, which a component cannot have. Declare it with the type that Email wraps."
+        message(VisitContact::class) shouldContain expected
+        message(Contact::class) shouldContain expected
+    }
+
+    @Test
+    fun `value class inside a converted value of a result type should be accepted`() {
+        orm.query("SELECT '555 betty@clinic.org'").getSingleResult(ContactRow::class) shouldBe
+            ContactRow(Contact("555", Email("betty@clinic.org")))
+    }
+
+    @Test
+    fun `value class as a result type should take the value it wraps`() {
+        orm.query("SELECT 'betty@clinic.org'").getSingleResult(Email::class) shouldBe Email("betty@clinic.org")
     }
 
     @Test

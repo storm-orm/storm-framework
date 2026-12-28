@@ -19,9 +19,8 @@ class MetamodelHelper {
             FLATTEN_METHOD = factoryClass.getMethod("flatten", Navigable.class);
             IS_NULLABLE_METHOD = factoryClass.getMethod("isNullable", Metamodel.class);
         } catch (ReflectiveOperationException e) {
-            var ex = new ExceptionInInitializerError("Failed to initialize Metamodel. Please ensure that storm-core is present in the classpath.");
-            ex.initCause(e);
-            throw ex;
+            throw new LinkageError("Failed to initialize Metamodel. "
+                    + "Please ensure that storm-core is present in the classpath.", e);
         }
     }
 
