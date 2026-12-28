@@ -840,7 +840,7 @@ function plateHtml() {
     `<line class="prule" x1="0" y1="${head}" x2="${width}" y2="${head}"/>` +
     reaches +
     `<text x="0" y="${foot + 30}"><tspan class="pk">WHERE</tspan> c.name = <tspan class="pq">?</tspan></text>` +
-    `<text class="pline" x="${width}" y="${height - 50}">ONE CALL.</text>` +
+    `<text class="pline" x="${width}" y="${height - 50}">ONE GRAPH.</text>` +
     `<text class="pline ol" x="${width}" y="${height - 6}">ONE STATEMENT.</text>` +
     `</svg></div>`;
 }
