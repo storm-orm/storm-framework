@@ -27,6 +27,7 @@ import static st.orm.core.template.impl.RecordReflection.getDiscriminatorValue;
 import static st.orm.core.template.impl.RecordReflection.getFkLeaves;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
+import static st.orm.core.template.impl.RecordReflection.isExtensionField;
 import static st.orm.core.template.impl.RecordReflection.isJoinedEntity;
 import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
@@ -283,7 +284,8 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             for (var path : pathsBeyondKey(column, keyPaths[column.index() - 1])) {
                 map.computeIfAbsent(Metamodel.of(column.metamodel().root(), path).canonical(), ignore -> new ArrayList<>()).add(column);
             }
-            if (!sealedRoots.isEmpty() && column.metamodel().path().isEmpty()) {
+            if (!sealedRoots.isEmpty() && column.metamodel().path().isEmpty()
+                    && !isExtensionField(sealedRoots.getFirst(), column.metamodel().fieldPath())) {
                 String fieldPath = column.metamodel().fieldPath();
                 for (var root : sealedRoots) {
                     if (root != column.metamodel().root() && declaresField(root, fieldPath)) {
@@ -378,6 +380,9 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
                 String fieldPath = metamodel.fieldPath();
                 int dot = fieldPath.indexOf('.');
                 String topLevel = dot < 0 ? fieldPath : fieldPath.substring(0, dot);
+                if (metamodel.root() != subtype && isExtensionField(typeOverride, topLevel)) {
+                    continue;   // The column is in the table of another subtype.
+                }
                 if (!fieldNames.contains(topLevel)) {
                     continue;   // The subtype lacks the field, so the column holds NULL in its rows.
                 }
@@ -706,7 +711,9 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             // Get fully qualified matches. A foreign key column is registered under the key it carries as well, so
             // a path naming that key ("movie.id") matches the column through its secondary metamodel, and each of
             // two foreign keys to one table resolves to its own column.
-            var matches = isRootedAt(type(), metamodel.root()) ? getColumns(columns, metamodel.fieldPath()) : List.<Column>of();
+            var matches = isRootedAt(type(), metamodel.root())
+                    ? getColumns(columns, metamodel.fieldPath()).stream().filter(column -> isColumnOf(metamodel.root(), column)).toList()
+                    : List.<Column>of();
             if (matches.isEmpty()) {
                 // The path leads to this table from another one. Its canonical form ends at the column of this table.
                 matches = getColumns(columns, MetamodelFactory.canonical(metamodel).field());
@@ -714,11 +721,19 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             if (!matches.isEmpty()) {
                 return matches;
             }
-            if (columns.stream().map(Column::metamodel).map(Metamodel::fieldPath).distinct().count() > 1) {
+            if (columns.stream().map(Column::metamodel).map(path -> List.of(path.root(), path.fieldPath())).distinct().count() > 1) {
                 throw new SqlTemplateException("Ambiguous column mapping for metamodel: %s.".formatted(metamodel));
             }
         }
         return columns;
+    }
+
+    /**
+     * Returns whether a path that starts at a type of this model can name a column. A field that some subtypes of a
+     * joined hierarchy declare has a column per subtype, which a path of that subtype names alone.
+     */
+    private boolean isColumnOf(Class<? extends Data> root, Column column) {
+        return column.metamodel().root() == root || !isExtensionField(type(), column.metamodel().fieldPath());
     }
 
     private List<Column> getColumns(List<Column> columns, String fieldPath) {
@@ -777,7 +792,8 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         var inlineColumns = isRootedAt(type(), metamodel.root())
                 ? columns.stream()
                         .filter(column -> column.metamodel().path().equals(metamodel.path())
-                                && column.metamodel().field().startsWith(prefix))
+                                && column.metamodel().field().startsWith(prefix)
+                                && isColumnOf(metamodel.root(), column))
                         .toList()
                 : List.<Column>of();
         if (inlineColumns.isEmpty()) {

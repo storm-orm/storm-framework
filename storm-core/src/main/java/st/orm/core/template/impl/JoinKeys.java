@@ -19,6 +19,7 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
+import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.RecordReflection.isTableJoinCandidate;
 
 import java.util.ArrayList;
@@ -132,8 +133,8 @@ final class JoinKeys {
                                        Class<? extends Data> fromType,
                                        PathExpression expression) {
         try {
-            var left = key(expression.path());
-            var right = key(expression.other());
+            var left = key(source, expression.path());
+            var right = key(source, expression.other());
             if (left == null || right == null) {
                 return null;
             }
@@ -176,6 +177,14 @@ final class JoinKeys {
                     : null;
         }
         return null;
+    }
+
+    /**
+     * Returns the key a path names, as {@link #key(Navigable)} does. The joined table holds the keys of its subtypes.
+     */
+    private static @Nullable Key key(Class<? extends Data> source, Navigable<?, ?> path) throws SqlTemplateException {
+        var key = key(path);
+        return key != null && isRootedAt(source, key.holder()) ? new Key(source, key.field(), key.referenced()) : key;
     }
 
     /**

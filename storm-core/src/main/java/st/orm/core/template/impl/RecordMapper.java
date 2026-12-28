@@ -30,7 +30,7 @@ import static st.orm.core.template.impl.RecordReflection.getDiscriminatorValue;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.getRefPkType;
-import static st.orm.core.template.impl.RecordReflection.isJoinedEntity;
+import static st.orm.core.template.impl.RecordReflection.isExtensionField;
 import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
 import static st.orm.core.template.impl.RecordReflection.normalizeDiscriminatorValue;
@@ -40,11 +40,9 @@ import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -291,9 +289,9 @@ final class RecordMapper {
                 for (int i = 0; i < info.columnOffsets().length; i++) {
                     subtypeArgs[i] = args[info.columnOffsets()[i]];
                 }
-                // For joined-table inheritance, verify that extension-specific columns are not all
-                // null. If they are, the extension table row is likely missing (data corruption).
-                if (sealedCompiled.joined() && info.extensionColumnIndices().length > 0) {
+                // The table of a subtype that requires a value holds one for each of its rows. Without any, the row is
+                // likely missing (data corruption).
+                if (info.extensionColumnIndices().length > 0) {
                     boolean allExtensionColumnsNull = true;
                     for (int idx : info.extensionColumnIndices()) {
                         if (subtypeArgs[idx] != null) {
@@ -320,7 +318,6 @@ final class RecordMapper {
             Class<?>[] parameterTypes,
             int totalColumnCount,
             int discriminatorOffset,
-            boolean joined,
             Map<Object, SubtypeInfo> subtypeInfo
     ) {}
 
@@ -332,7 +329,7 @@ final class RecordMapper {
             Object discriminatorValue,
             int columnCount,
             int[] columnOffsets,  // Maps subtype column index -> union column index
-            int[] extensionColumnIndices  // Subtype column indices that are extension-specific (not common)
+            int[] extensionColumnIndices  // Subtype column indices of its own table in a joined hierarchy, if one requires a value
     ) {}
 
     /**
@@ -383,14 +380,14 @@ final class RecordMapper {
         // Build the union column list. For single-table, the union is:
         // [discriminator] + [union of all subtype fields]
         // For each subtype, compute its columns and their offsets in the union.
-        // First, build a map of fieldName -> union offset. Fields shared by multiple subtypes occupy the same offset.
+        // First, build a map of field -> union offset. Fields shared by multiple subtypes occupy the same offset.
         List<String> unionFieldNames = new ArrayList<>();
         List<Class<?>> unionFieldTypes = new ArrayList<>();
         // Add discriminator column first.
         unionFieldNames.add(RecordReflection.getDiscriminatorColumn(sealedType));
         unionFieldTypes.add(getDiscriminatorColumnJavaType(sealedType));
         int discriminatorOffset = 0;
-        // Track field name to union index mapping.
+        // Track field to union index mapping.
         Map<String, Integer> fieldToUnionIndex = new HashMap<>();
         for (Class<?> subtype : subtypes) {
             RecordType subRecordType = getRecordType(subtype);
@@ -400,7 +397,7 @@ final class RecordMapper {
             for (RecordField field : fields) {
                 int fieldColumnCount = getFieldColumnCount(field, FetchPlan.NONE);
                 for (int col = 0; col < fieldColumnCount; col++) {
-                    String key = field.name() + (fieldColumnCount > 1 ? "." + col : "");
+                    String key = unionKey(sealedType, subtype, field, col);
                     if (!fieldToUnionIndex.containsKey(key)) {
                         fieldToUnionIndex.put(key, unionFieldNames.size());
                         unionFieldNames.add(key);
@@ -408,21 +405,6 @@ final class RecordMapper {
                     }
                     flatIndex++;
                 }
-            }
-        }
-        // Compute common field names (fields present in ALL subtypes) for extension row validation.
-        boolean joined = isJoinedEntity(sealedType);
-        Map<String, Integer> fieldOccurrenceCount = new HashMap<>();
-        for (Class<?> subtype : subtypes) {
-            RecordType subRecordType = getRecordType(subtype);
-            for (var field : subRecordType.fields()) {
-                fieldOccurrenceCount.merge(field.name(), 1, Integer::sum);
-            }
-        }
-        Set<String> commonFieldNames = new HashSet<>();
-        for (var entry : fieldOccurrenceCount.entrySet()) {
-            if (entry.getValue() == subtypes.size()) {
-                commonFieldNames.add(entry.getKey());
             }
         }
         // Now build SubtypeInfo for each subtype.
@@ -434,13 +416,14 @@ final class RecordMapper {
             List<RecordField> fields = subRecordType.fields();
             int[] offsets = new int[subtypeParamTypes.length];
             List<Integer> extensionIndices = new ArrayList<>();
+            boolean valueRequired = false;
             int flatIndex = 0;
             for (RecordField field : fields) {
                 int fieldColumnCount = getFieldColumnCount(field, FetchPlan.NONE);
-                boolean isExtension = !commonFieldNames.contains(field.name());
+                boolean isExtension = isExtensionField(sealedType, field.name());
+                valueRequired |= isExtension && requiresValue(field);
                 for (int col = 0; col < fieldColumnCount; col++) {
-                    String key = field.name() + (fieldColumnCount > 1 ? "." + col : "");
-                    offsets[flatIndex] = fieldToUnionIndex.get(key);
+                    offsets[flatIndex] = fieldToUnionIndex.get(unionKey(sealedType, subtype, field, col));
                     if (isExtension) {
                         extensionIndices.add(flatIndex);
                     }
@@ -449,14 +432,33 @@ final class RecordMapper {
             }
             subtypeInfoMap.put(discriminatorValue, new SubtypeInfo(
                     subRecordType, discriminatorValue, subtypeParamTypes.length, offsets,
-                    extensionIndices.stream().mapToInt(Integer::intValue).toArray()));
+                    valueRequired ? extensionIndices.stream().mapToInt(Integer::intValue).toArray() : new int[0]));
         }
         return new SealedCompiled(
                 unionFieldTypes.toArray(new Class<?>[0]),
                 unionFieldNames.size(),
                 discriminatorOffset,
-                joined,
                 Map.copyOf(subtypeInfoMap));
+    }
+
+    /**
+     * Returns the key of a column in the union of the subtypes' columns. Subtypes share the column of a field, unless
+     * each has the field in its own table.
+     */
+    private static String unionKey(Class<?> sealedType, Class<?> subtype, RecordField field, int column) {
+        String key = "%s.%d".formatted(field.name(), column);
+        return isExtensionField(sealedType, field.name()) ? "%s.%s".formatted(subtype.getName(), key) : key;
+    }
+
+    /**
+     * Returns whether a row always holds a value for a field. An inline record requires one when a component of it does.
+     */
+    private static boolean requiresValue(RecordField field) {
+        if (field.nullable()) {
+            return false;
+        }
+        return !isRecord(field.type()) || field.isAnnotationPresent(FK.class) || getORMConverter(field).isPresent()
+                || getRecordType(field.type()).fields().stream().anyMatch(RecordMapper::requiresValue);
     }
 
     /**

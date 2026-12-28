@@ -769,7 +769,7 @@ Each extension table's primary key references the base table. This foreign key c
 
 ### Field Partitioning
 
-Storm automatically determines which fields belong to the base table and which belong to extension tables by comparing the fields across all subtypes. The rule is straightforward: fields that appear with the same name and type in every subtype go to the base table, while fields unique to a single subtype go to that subtype's extension table. The primary key is always in the base table.
+Storm automatically determines which fields belong to the base table and which belong to extension tables by comparing the fields across all subtypes. The rule is straightforward: fields that appear with the same name and type in every subtype go to the base table, and a field that only some subtypes declare goes to the extension table of each of them. The primary key is always in the base table.
 
 | Field | Cat | Dog | Location |
 |-------|-----|-----|----------|
@@ -777,6 +777,8 @@ Storm automatically determines which fields belong to the base table and which b
 | `name` (String) | Yes | Yes | Base table |
 | `indoor` (boolean) | Yes | No | `cat` extension |
 | `weight` (int) | No | Yes | `dog` extension |
+
+Two subtypes can declare a field of the same name while a third does not, such as a `weight` for cats and dogs but not for birds. Each of the two has its own `weight` column, so a condition on `Dog_.weight` compares dogs only. In a Single-Table hierarchy the two share one column.
 
 This partitioning is computed once per sealed type and cached. You do not need to annotate fields to indicate which table they belong to; Storm infers it from the type structure. If a subtype has no extension-specific fields (all its fields are shared) and a `@Discriminator` is present, no extension table is needed for that subtype. Without `@Discriminator`, every subtype always requires an extension table (even if it only contains the primary key), because the extension table row serves as the type marker.
 
@@ -997,7 +999,7 @@ The [`update()` and `delete()` query builders](queries.md#deleting-rows-by-condi
 
 ### Foreign Keys in the Hierarchy
 
-A subtype declares foreign keys as it does in a Single-Table hierarchy. A foreign key every subtype declares lives in the base table and is joined from it; a foreign key only some subtypes declare lives in the declaring subtype's extension table, which Storm joins first, and is joined from that table with a LEFT JOIN. `JoinedPet_.owner` and `JoinedDog_.kennel` are the paths to filter by.
+A subtype declares foreign keys as it does in a Single-Table hierarchy. A foreign key every subtype declares lives in the base table and is joined from it; a foreign key only some subtypes declare lives in the declaring subtype's extension table, which Storm joins first, and is joined from that table with a LEFT JOIN. `JoinedPet_.owner` and `JoinedDog_.kennel` are the paths to filter by. Where cats have a kennel as well, `JoinedDog_.kennel` follows the key of the dogs, and a join that could use either key asks which one with a message that names both.
 
 A subtype of a Joined Table hierarchy is not an entity of its own: its rows span the base table and its extension table, which the sealed type reads and writes as one. `orm.entity(JoinedDog::class)` and a select from the subtype are refused with a message naming the sealed type.
 

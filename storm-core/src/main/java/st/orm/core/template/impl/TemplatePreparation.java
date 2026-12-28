@@ -95,6 +95,7 @@ import st.orm.core.spi.Providers;
 import st.orm.core.template.Query;
 import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.TemplateString;
+import st.orm.core.template.impl.AliasMapper.Place;
 import st.orm.core.template.impl.Elements.Alias;
 import st.orm.core.template.impl.Elements.Clause;
 import st.orm.core.template.impl.Elements.Column;
@@ -1448,7 +1449,7 @@ class TemplatePreparation {
                 }
             }
             var context = new AutoJoinContext(fromTable, aliasMapper, tableMapper, joins,
-                    new ReferencedPaths(joined.paths(), Set.of()), join.sourceAlias(), reused);
+                    new ReferencedPaths(joined.paths(), Set.of()), join.sourceAlias(), reused, null);
             if (isSealedEntity(table)) {
                 // The query reads the extension tables of its own hierarchy, which another join of it leaves as they are.
                 Map<Class<?>, String> extensionAliases = Map.of();
@@ -1526,7 +1527,7 @@ class TemplatePreparation {
     ) throws SqlTemplateException {
         // When requireOnly is set, only referenced foreign keys are joined (the hydrated graph is not expanded), so
         // the recursion starts already beyond the eager region.
-        var context = new AutoJoinContext(rootTable, aliasMapper, tableMapper, joins, referenced, null, Set.of());
+        var context = new AutoJoinContext(rootTable, aliasMapper, tableMapper, joins, referenced, null, Set.of(), null);
         if (!isSealedEntity(table)) {
             deriveAutoJoins(getRecordType(table), table, List.of(), null, false, requireOnly, context);
         } else {
@@ -1569,15 +1570,17 @@ class TemplatePreparation {
         for (var sealedField : getSealedFields(sealedType)) {
             String fromAlias = joinAlias;
             Class<? extends Data> fromTable = sealedType;
+            var fieldContext = context;
             if (joined && !sealedField.common() && !sealedField.field().isAnnotationPresent(PK.class)) {
                 fromTable = sealedField.owner();
                 fromAlias = extensionAliases.get(sealedField.owner());
                 if (fromAlias == null) {
                     continue;
                 }
+                fieldContext = context.startingAt(sealedField.owner());
             }
             deriveAutoJoin(sealedField.field(), getRecordType(sealedField.owner()), fromTable, List.of(), fromAlias,
-                    outerJoin || !sealedField.common(), beyondRef, context);
+                    outerJoin || !sealedField.common(), beyondRef, fieldContext);
         }
     }
 
@@ -1647,9 +1650,10 @@ class TemplatePreparation {
      * The arguments of an auto-join derivation that stay fixed across the recursion: the root the mappings are
      * registered against, the mappers that receive them, the output join list, the referenced paths the derivation
      * serves, the origin of the derived occurrences: the alias of the explicitly joined table the paths start
-     * from, or {@code null} for the paths from the root, and the paths of the foreign keys the join equates to the
-     * query's own table, which are not joined again. Bundling them leaves the genuinely varying traversal state
-     * visible in the recursive signature.
+     * from, or {@code null} for the paths from the root, the paths of the foreign keys the join equates to the
+     * query's own table, which are not joined again, and the subtype of a joined hierarchy whose extension table the
+     * paths start at, or {@code null}. Bundling them leaves the genuinely varying traversal state visible in the
+     * recursive signature.
      */
     private record AutoJoinContext(
             Class<? extends Data> rootTable,
@@ -1658,7 +1662,13 @@ class TemplatePreparation {
             List<Join> joins,
             ReferencedPaths referenced,
             @Nullable String origin,
-            Set<String> reused) {
+            Set<String> reused,
+            @Nullable Class<? extends Data> subtype) {
+
+        /** Returns the arguments for the fields a subtype has in its extension table. */
+        AutoJoinContext startingAt(Class<? extends Data> subtype) {
+            return new AutoJoinContext(rootTable, aliasMapper, tableMapper, joins, referenced, origin, reused, subtype);
+        }
     }
 
     /**
@@ -1843,8 +1853,8 @@ class TemplatePreparation {
         var aliasMapper = context.aliasMapper();
         var tableMapper = context.tableMapper();
         var joins = context.joins();
-        String alias = aliasMapper.generateAlias(fieldType.requireDataType(), pkPath, context.origin(), table, fromAlias,
-                template.dialect());
+        String alias = aliasMapper.generateAlias(fieldType.requireDataType(),
+                new Place(pkPath, context.origin(), context.subtype()), table, fromAlias, template.dialect());
         tableMapper.mapForeignKey(table, fieldType.requireDataType(), fromAlias, field, rootTable, fkPath);
         // The join type encodes the declared cardinality of the foreign key. A non-null foreign key asserts that the
         // relationship always resolves, so it is joined with INNER; a nullable foreign key, or any foreign key beneath

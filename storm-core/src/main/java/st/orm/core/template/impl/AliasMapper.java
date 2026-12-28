@@ -61,25 +61,69 @@ final class AliasMapper {
     private boolean recordsUse = true;
 
     /**
-     * A registered occurrence of a table. The path is the record field path the occurrence was reached by from the
-     * table it was derived from: the query's own table, or, when the occurrence has an origin, the explicitly joined
-     * table whose alias the origin names. An occurrence registered without a path is addressed by its type. The extension
-     * table of a subtype in a joined hierarchy has the empty path, and the alias of the hierarchy's table as its origin.
+     * The place of an occurrence of a table in a query. The extension table of a subtype in a joined hierarchy has the
+     * empty path, and the alias of the hierarchy's table as its origin.
+     *
+     * @param path the record field path that reaches the occurrence from the table it is derived from, or {@code null}
+     *             for an occurrence addressed by its type.
+     * @param origin the alias of the explicitly joined table the path starts from, or {@code null} for a path from the
+     *               query's own table.
+     * @param subtype the subtype the path starts at, when its extension table holds the first field: another subtype
+     *                can have a field of the same name in its own table. {@code null} for any other path.
      */
-    record TableAlias(Class<? extends Data> table, @Nullable String path, String alias, @Nullable String origin) {}
+    record Place(@Nullable String path, @Nullable String origin, @Nullable Class<? extends Data> subtype) {
+
+        /** The place of an occurrence addressed by its type. */
+        static final Place BY_TYPE = new Place(null, null, null);
+
+        /** The place of the query's own table. */
+        static final Place OWN_TABLE = new Place("", null, null);
+
+        /** Returns the place at a path from the query's own table, or the one by type without a path. */
+        static Place at(@Nullable String path) {
+            return path == null ? BY_TYPE : new Place(path, null, null);
+        }
+
+        /** Returns this place for a path that starts at the subtype. */
+        Place startingAt(Class<? extends Data> subtype) {
+            return new Place(path, origin, subtype);
+        }
+
+        /** Returns whether a lookup of this place finds an occurrence at the other one. By type, it finds any. */
+        boolean finds(Place other) {
+            return path == null || path.equals(other.path) && Objects.equals(origin, other.origin)
+                    && (subtype == null || other.subtype == null || subtype == other.subtype);
+        }
+
+        /** Returns the path as a query names it, which starts with the subtype if there is one. */
+        @Nullable String qualifiedPath() {
+            return subtype == null ? path : "%s.%s".formatted(subtype.getSimpleName(), path);
+        }
+    }
 
     /**
-     * Alias entry with the path and origin it was registered under and its nesting level: 0=current, 1=parent, etc.
+     * A registered occurrence of a table.
      */
-    private record AliasEntry(String alias, @Nullable String path, @Nullable String origin, int level) {}
+    private record TableAlias(Class<? extends Data> table, Place place, String alias) {}
+
+    /**
+     * Alias entry with the place it was registered at and its nesting level: 0=current, 1=parent, etc.
+     */
+    private record AliasEntry(String alias, Place place, int level) {}
 
     /**
      * Where a path rooted at a table starts among the registrations: the path prefix that reaches the table from the
      * query's own table, or the origin of the occurrences derived from the explicit join of the table, with the nesting
-     * level that holds the join.
+     * level that holds the join. A path rooted at a subtype starts at the table of its hierarchy, and names the subtype.
      */
-    private record Placement(String prefix, @Nullable String origin, @Nullable AliasMapper level) {
-        static final Placement ROOT = new Placement("", null, null);
+    private record Placement(String prefix, @Nullable String origin, @Nullable AliasMapper level,
+                             @Nullable Class<? extends Data> subtype) {
+        static final Placement ROOT = new Placement("", null, null, null);
+
+        /** Returns the place at a path from the root. */
+        Place resolve(String path) {
+            return new Place(prefix.isEmpty() ? path : prefix + "." + path, origin, subtype);
+        }
     }
 
     /**
@@ -144,12 +188,12 @@ final class AliasMapper {
     }
 
     /**
-     * Recursively collects all alias entries for a given table and optional component path,
+     * Recursively collects all alias entries for a given table and place,
      * tagging each with its nesting depth (0 = current level, 1 = parent, etc.).
      *
      * <p>At each level it will:</p>
      * <ol>
-     *   <li>Include any locally registered aliases whose path and origin match (or all if {@code path} is null)</li>
+     *   <li>Include any locally registered aliases the place finds</li>
      *   <li>Recurse into the parent mapper (incrementing {@code level} by 1)</li>
      * </ol></p>
      *
@@ -157,25 +201,20 @@ final class AliasMapper {
      * so callers can apply their own filtering (e.g. only outer or only inner levels).</p>
      *
      * @param table the record type whose aliases are being collected.
-     * @param path optional component path; if <code>null</code>, matches all aliases.
-     * @param origin the alias of the explicitly joined table the path starts from, or {@code null} for a path from
-     *               the query's own table; ignored when {@code path} is null.
+     * @param place the place to look at.
      * @param level the current nesting depth: 0=current, 1=parent, etc.
      */
-    private Stream<AliasEntry> collectAliasEntries(Class<? extends Data> table,
-                                                   @Nullable String path,
-                                                   @Nullable String origin,
-                                                   int level) {
+    private Stream<AliasEntry> collectAliasEntries(Class<? extends Data> table, Place place, int level) {
         // Current level matches.
         var local = Stream.concat(
                 aliasMap.getOrDefault(table, List.of()).stream()
-                        .filter(ta -> path == null || (Objects.equals(path, ta.path()) && Objects.equals(origin, ta.origin())))
-                        .map(ta -> new AliasEntry(ta.alias(), ta.path(), ta.origin(), level)),
-                redirectedAliasEntries(table, path, origin, level));
+                        .filter(ta -> place.finds(ta.place()))
+                        .map(ta -> new AliasEntry(ta.alias(), ta.place(), level)),
+                redirectedAliasEntries(table, place, level));
         // Recurse to parent if present.
         var parentStream = parent == null
                 ? Stream.<AliasEntry>empty()
-                : parent.collectAliasEntries(table, path, origin, level + 1);
+                : parent.collectAliasEntries(table, place, level + 1);
         return Stream.concat(local, parentStream);
     }
 
@@ -183,19 +222,17 @@ final class AliasMapper {
      * Returns the entries a redirect at this level yields for the path from the explicitly joined table: the query's
      * own table for the foreign key the join equates, and the occurrences the query's own paths reach beneath it.
      */
-    private Stream<AliasEntry> redirectedAliasEntries(Class<? extends Data> table,
-                                                      @Nullable String path,
-                                                      @Nullable String origin,
-                                                      int level) {
-        if (path == null || origin == null) {
+    private Stream<AliasEntry> redirectedAliasEntries(Class<? extends Data> table, Place place, int level) {
+        var path = place.path();
+        if (path == null || place.origin() == null) {
             return Stream.empty();
         }
         return redirects.stream()
-                .filter(redirect -> redirect.origin().equals(origin))
+                .filter(redirect -> redirect.origin().equals(place.origin()))
                 .flatMap(redirect -> {
                     if (path.equals(redirect.prefix())) {
                         return redirect.table() == table
-                                ? Stream.of(new AliasEntry(redirect.alias(), path, origin, level))
+                                ? Stream.of(new AliasEntry(redirect.alias(), place, level))
                                 : Stream.empty();
                     }
                     if (!path.startsWith(redirect.prefix() + ".")) {
@@ -203,30 +240,26 @@ final class AliasMapper {
                     }
                     var rest = path.substring(redirect.prefix().length() + 1);
                     return aliasMap.getOrDefault(table, List.of()).stream()
-                            .filter(ta -> rest.equals(ta.path()) && ta.origin() == null)
-                            .map(ta -> new AliasEntry(ta.alias(), path, origin, level));
+                            .filter(ta -> Place.at(rest).finds(ta.place()))
+                            .map(ta -> new AliasEntry(ta.alias(), place, level));
                 });
     }
 
-    private SqlTemplateException multipleFoundException(Class<? extends Data> table,
-                                                        @Nullable String path,
-                                                        ResolveScope resolveMode) {
-        if (resolveMode != INNER) {
-            if (path != null) {
-                return new SqlTemplateException("Multiple aliases found for: %s at path: '%s'. Use INNER scope to limit alias resolution to the current scope.".formatted(table.getSimpleName(), path));
-            }
-            var paths = collectAliasEntries(table, null, null, 0).map(AliasEntry::path).toList();
-            return multiplePathsFoundException(table, paths);
+    /**
+     * Returns the exception for a lookup that finds more than one occurrence, which names the paths to choose from.
+     */
+    private static SqlTemplateException multipleFoundException(Class<? extends Data> table,
+                                                               @Nullable String path,
+                                                               List<AliasEntry> entries) {
+        if (path != null && entries.stream().allMatch(entry -> entry.place().subtype() == null)) {
+            return new SqlTemplateException("Multiple aliases found for: %s at path: '%s'. Use INNER scope to limit alias resolution to the current scope.".formatted(table.getSimpleName(), path));
         }
-        var paths = aliasMap.get(table).stream()
-                .map(TableAlias::path)
-                .toList();
-        return multiplePathsFoundException(table, paths);
+        return multiplePathsFoundException(table, entries.stream().map(entry -> entry.place().qualifiedPath()).toList());
     }
 
     public String useAlias(Class<? extends Data> table,
                            String alias) throws SqlTemplateException {
-        if (collectAliasEntries(table, null, null, 0)
+        if (collectAliasEntries(table, Place.BY_TYPE, 0)
                 .filter(e -> e.alias().equals(alias))
                 .findAny()
                 .isEmpty()) {
@@ -312,14 +345,13 @@ final class AliasMapper {
                 // A type the query reads from the join that names it is that join, whichever occurrences a path registers.
                 return use(table.fieldType(), placement.origin(), requireNonNull(placement.level()));
             }
-            return getAlias(table.fieldType(), null, null, scope, dialect, exceptionSupplier);
+            return getAlias(table.fieldType(), Place.BY_TYPE, scope, dialect, exceptionSupplier);
         }
         var placement = placementBeyond(metamodel.root(), scope);
         if (placement == null) {
             throw exceptionSupplier.get();
         }
-        return getAlias(table.fieldType(), placement.prefix().isEmpty() ? path : placement.prefix() + "." + path,
-                placement.origin(), scope, dialect, exceptionSupplier);
+        return getAlias(table.fieldType(), placement.resolve(path), scope, dialect, exceptionSupplier);
     }
 
     /**
@@ -343,12 +375,13 @@ final class AliasMapper {
         }
         var hierarchy = mapper.hierarchyOf(root);
         var table = hierarchy == null ? root : hierarchy;
+        var subtype = hierarchy == null ? null : root;
         if (mapper.isOwnTable(table)) {
-            return Placement.ROOT;
+            return subtype == null ? Placement.ROOT : new Placement("", null, null, subtype);
         }
         var paths = mapper.queryTables.selectedPathsTo(table);
         if (paths.size() == 1) {
-            return new Placement(paths.iterator().next(), null, null);
+            return new Placement(paths.iterator().next(), null, null, subtype);
         }
         if (!paths.isEmpty()) {
             return Placement.ROOT;
@@ -357,7 +390,7 @@ final class AliasMapper {
         if (joined.size() > 1) {
             throw new SqlTemplateException("Multiple joins found for %s: %s. Reference the table through a path from the query root or join it once.".formatted(table.getSimpleName(), String.join(", ", joined)));
         }
-        return new Placement("", joined.isEmpty() ? null : joined.getFirst(), mapper);
+        return new Placement("", joined.isEmpty() ? null : joined.getFirst(), mapper, subtype);
     }
 
     /**
@@ -378,14 +411,14 @@ final class AliasMapper {
         if (paths.size() < 2 || level.isOwnTable(table)) {
             return placement(root, scope);
         }
-        var occurrences = level.collectAliasEntries(table, null, null, 0)
-                .filter(entry -> entry.level() == 0 && entry.origin() == null)
+        var occurrences = level.collectAliasEntries(table, Place.BY_TYPE, 0)
+                .filter(entry -> entry.level() == 0 && entry.place().origin() == null)
                 .toList();
         var occurrence = level.findOccurrenceWithoutRepeatedTable(occurrences, 0);
         if (occurrence == null) {
             throw multiplePathsFoundException(table, paths.stream().sorted().toList());
         }
-        return new Placement(requireNonNull(occurrence.path()), null, null);
+        return new Placement(requireNonNull(occurrence.place().path()), null, null, hierarchy == null ? null : root);
     }
 
     /**
@@ -422,7 +455,7 @@ final class AliasMapper {
      * Returns whether the type is the query's own table at this nesting level.
      */
     private boolean isOwnTable(Class<? extends Data> type) {
-        return aliasMap.getOrDefault(type, List.of()).stream().anyMatch(entry -> "".equals(entry.path()) && entry.origin() == null);
+        return aliasMap.getOrDefault(type, List.of()).stream().anyMatch(entry -> entry.place().equals(Place.OWN_TABLE));
     }
 
     /**
@@ -463,7 +496,7 @@ final class AliasMapper {
         var hierarchy = mapper == null ? null : mapper.hierarchyOf(root);
         if (hierarchy != null) {
             // The query's own table is named before a join of the same table.
-            return mapper.findAlias(hierarchy, mapper.isOwnTable(hierarchy) ? "" : null, null, INNER);
+            return mapper.findAliasAt(hierarchy, mapper.isOwnTable(hierarchy) ? Place.OWN_TABLE : Place.BY_TYPE, INNER);
         }
         if (mapper != null && mapper.queryTables.isRootSource(root)) {
             return Optional.of(mapper.ownAlias());
@@ -473,15 +506,46 @@ final class AliasMapper {
             if (placement.origin() != null) {
                 return Optional.of(use(table, placement.origin(), requireNonNull(placement.level())));
             }
-            return placement.prefix().isEmpty()
-                    ? findAlias(table, null, scope)
-                    : findAlias(table, placement.prefix(), null, scope);
+            return findAliasAt(table, placement.prefix().isEmpty() ? Place.BY_TYPE : Place.at(placement.prefix()), scope);
         }
         var placement = placementBeyond(root, scope);
         return placement == null
                 ? empty()
-                : findAlias(table, placement.prefix().isEmpty() ? path : placement.prefix() + "." + path,
-                        placement.origin(), scope);
+                : findAliasAt(table, placement.resolve(path), scope);
+    }
+
+    /**
+     * Returns the alias of the table at a path of the query's own table. A path of a sealed entity starts at a field of
+     * a subtype, whose extension table can hold it.
+     *
+     * @param root the query's own type, or the subtype declaring the field the path starts with.
+     * @param table the table at the end of the path.
+     * @param path the path from the query's own table to the table.
+     * @return the alias, or empty when the table is not registered at the path.
+     * @throws SqlTemplateException if the alias is ambiguous.
+     */
+    public Optional<String> findOwnAlias(Class<? extends Data> root,
+                                         Class<? extends Data> table,
+                                         String path) throws SqlTemplateException {
+        return findAliasAt(table, Place.at(path).startingAt(root), INNER);
+    }
+
+    /**
+     * Returns the alias of the table at a path of a sealed entity the query holds, which starts at a field of a subtype.
+     *
+     * @param hierarchy the sealed entity.
+     * @param subtype the subtype declaring the field the path starts with.
+     * @param table the table at the end of the path.
+     * @param path the path from the sealed entity to the table.
+     * @return the alias, or empty when the table is not registered at the path.
+     * @throws SqlTemplateException if the alias is ambiguous.
+     */
+    public Optional<String> findSubtypeAlias(Class<? extends Data> hierarchy,
+                                             Class<? extends Data> subtype,
+                                             Class<? extends Data> table,
+                                             String path) throws SqlTemplateException {
+        var placement = requireNonNull(placementBeyond(hierarchy, INNER));
+        return findAliasAt(table, placement.resolve(path).startingAt(subtype), INNER);
     }
 
     /**
@@ -535,7 +599,7 @@ final class AliasMapper {
                                          Class<? extends Data> hierarchy,
                                          String hierarchyAlias,
                                          SqlDialect dialect) throws SqlTemplateException {
-        return generateAlias(subtype, "", hierarchyAlias, hierarchy, hierarchyAlias, dialect);
+        return generateAlias(subtype, new Place("", hierarchyAlias, null), hierarchy, hierarchyAlias, dialect);
     }
 
     /**
@@ -549,7 +613,7 @@ final class AliasMapper {
     public Optional<String> findExtensionAlias(Class<? extends Data> subtype,
                                                String hierarchyAlias,
                                                ResolveScope scope) throws SqlTemplateException {
-        return findAlias(subtype, "", hierarchyAlias, scope);
+        return findAliasAt(subtype, new Place("", hierarchyAlias, null), scope);
     }
 
     /**
@@ -570,36 +634,32 @@ final class AliasMapper {
                            ResolveScope scope,
                            SqlDialect dialect,
                            Supplier<SqlTemplateException> exceptionSupplier) throws SqlTemplateException {
-        return getAlias(table, path, null, scope, dialect, exceptionSupplier);
+        return getAlias(table, Place.at(path), scope, dialect, exceptionSupplier);
     }
 
     /**
-     * Returns the alias for the table at the specified path from the query's own table, or from the explicitly
-     * joined table {@code origin} names.
+     * Returns the alias for the table at the specified place.
      *
      * <p><strong>Note:</strong> The alias returned is safe for use in SQL and does not require escaping.</p>
      *
      * @param table the table to get the alias for.
-     * @param path the path of the table (optional).
-     * @param origin the alias of the explicitly joined table the path starts from, or {@code null} for a path from
-     *               the query's own table.
+     * @param place the place of the table.
      * @param scope the scope to resolve the alias in.
      * @param dialect the SQL dialect to use in case the alias is based on table name and potentially requires escaping.
      * @param exceptionSupplier the exception supplier to use in case the alias could not be resolved.
-     * @return the alias for the table at the specified path.
+     * @return the alias for the table at the specified place.
      * @throws SqlTemplateException if the alias could not be resolved.
      */
     private String getAlias(Class<? extends Data> table,
-                            @Nullable String path,
-                            @Nullable String origin,
+                            Place place,
                             ResolveScope scope,
                             SqlDialect dialect,
                             Supplier<SqlTemplateException> exceptionSupplier) throws SqlTemplateException {
-        var alias = findAlias(table, path, origin, scope).orElse("");
+        var alias = findAliasAt(table, place, scope).orElse("");
         if (!alias.isEmpty()) {
             return alias;
         }
-        if (path != null) {
+        if (place.path() != null) {
             throw exceptionSupplier.get();
         }
         if (exists(table, scope)) {
@@ -613,7 +673,7 @@ final class AliasMapper {
     private String ownAlias() {
         return aliasMap.values().stream()
                 .flatMap(SequencedCollection::stream)
-                .filter(occurrence -> "".equals(occurrence.path()) && occurrence.origin() == null)
+                .filter(occurrence -> occurrence.place().equals(Place.OWN_TABLE))
                 .map(TableAlias::alias)
                 .findFirst()
                 .orElseThrow();
@@ -664,7 +724,7 @@ final class AliasMapper {
         var pathToTable = mapperAtLevel(level).registeredTablesByPath();
         AliasEntry found = null;
         for (var candidate : entries) {
-            if (candidate.level() != level || revisitsTable(candidate.path(), pathToTable)) {
+            if (candidate.level() != level || revisitsTable(candidate.place().path(), pathToTable)) {
                 continue;
             }
             if (found != null) {
@@ -717,8 +777,8 @@ final class AliasMapper {
         var ambiguousPaths = new HashSet<String>();
         for (var entry : aliasMap.entrySet()) {
             for (var tableAlias : entry.getValue()) {
-                var registeredPath = tableAlias.path();
-                if (registeredPath == null || tableAlias.origin() != null) {
+                var registeredPath = tableAlias.place().path();
+                if (registeredPath == null || tableAlias.place().origin() != null) {
                     continue;
                 }
                 var existing = tablesByPath.putIfAbsent(registeredPath, entry.getKey());
@@ -743,27 +803,23 @@ final class AliasMapper {
     public Optional<String> findAlias(Class<? extends Data> table,
                                       @Nullable String path,
                                       ResolveScope scope) throws SqlTemplateException {
-        return findAlias(table, path, null, scope);
+        return findAliasAt(table, Place.at(path), scope);
     }
 
     /**
-     * Returns the alias of the table at the path from the query's own table, or from the explicitly joined table
-     * {@code origin} names. The table the alias belongs to is marked as referenced at the level it was found, so
-     * an enclosing query renders the join a correlated subquery names through it.
+     * Returns the alias of the table at a place. The table the alias belongs to is marked as referenced at the level it
+     * was found, so an enclosing query renders the join a correlated subquery names through it.
      *
      * @param table the table to get the alias for.
-     * @param path the path of the table, or {@code null} to resolve the table by type.
-     * @param origin the alias of the explicitly joined table the path starts from, or {@code null} for a path from
-     *               the query's own table; ignored when {@code path} is null.
+     * @param place the place of the table.
      * @param scope the scope to resolve the alias in.
-     * @return the alias, or empty when the table is not registered at the path.
+     * @return the alias, or empty when the table is not registered at the place.
      * @throws SqlTemplateException if the alias is ambiguous.
      */
-    private Optional<String> findAlias(Class<? extends Data> table,
-                                       @Nullable String path,
-                                       @Nullable String origin,
-                                       ResolveScope scope) throws SqlTemplateException {
-        var entries = collectAliasEntries(table, path, origin, 0).toList();
+    private Optional<String> findAliasAt(Class<? extends Data> table,
+                                         Place place,
+                                         ResolveScope scope) throws SqlTemplateException {
+        var entries = collectAliasEntries(table, place, 0).toList();
         var filtered = entries.stream()
                 .filter(e -> switch (scope) {
                     case INNER   -> e.level() == 0;
@@ -781,7 +837,7 @@ final class AliasMapper {
                 // named by type is the query's own, one of its graph, or one joined explicitly, when there is one.
                 var level = entry.level();
                 var candidates = filtered.stream()
-                        .filter(candidate -> candidate.level() == level && candidate.origin() == null)
+                        .filter(candidate -> candidate.level() == level && candidate.place().origin() == null)
                         .toList();
                 if (candidates.isEmpty()) {
                     candidates = filtered;
@@ -793,7 +849,7 @@ final class AliasMapper {
                 // same table from different branches, pass nothing twice and stay ambiguous.
                 var withoutRepeat = findOccurrenceWithoutRepeatedTable(candidates, level);
                 if (withoutRepeat == null) {
-                    throw multipleFoundException(table, path, scope == INNER ? CASCADE : scope);
+                    throw multipleFoundException(table, place.path(), candidates);
                 }
                 entry = withoutRepeat;
             }
@@ -847,16 +903,14 @@ final class AliasMapper {
                                 @Nullable Class<? extends Data> autoJoinTable,
                                 @Nullable String autoJoinAlias,
                                 SqlDialect dialect) throws SqlTemplateException {
-        return generateAlias(table, path, null, autoJoinTable, autoJoinAlias, dialect);
+        return generateAlias(table, Place.at(path), autoJoinTable, autoJoinAlias, dialect);
     }
 
     /**
      * Generates and registers the alias of an occurrence of a table.
      *
      * @param table the table.
-     * @param path the path the occurrence is reached by, or {@code null} for an occurrence addressed by type.
-     * @param origin the alias of the explicitly joined table the path starts from, or {@code null} for a path from
-     *               the query's own table.
+     * @param place the place of the occurrence.
      * @param autoJoinTable the table the occurrence is joined from, when the join is derived and pruned unless
      *                      referenced; {@code null} for an occurrence that is always rendered.
      * @param autoJoinAlias the alias of the table the occurrence is joined from, or {@code null}.
@@ -865,8 +919,7 @@ final class AliasMapper {
      * @throws SqlTemplateException if no alias could be generated.
      */
     public String generateAlias(Class<? extends Data> table,
-                                @Nullable String path,
-                                @Nullable String origin,
+                                Place place,
                                 @Nullable Class<? extends Data> autoJoinTable,
                                 @Nullable String autoJoinAlias,
                                 SqlDialect dialect) throws SqlTemplateException {
@@ -880,12 +933,12 @@ final class AliasMapper {
         } else {
             tableUse.addReferencedTable(table, alias);
         }
-        aliasMap.computeIfAbsent(table, ignore -> new LinkedHashSet<>()).add(new TableAlias(table, path, alias, origin));
+        aliasMap.computeIfAbsent(table, ignore -> new LinkedHashSet<>()).add(new TableAlias(table, place, alias));
         return alias;
     }
 
     public void setAlias(Class<? extends Data> table, String alias, @Nullable String path) throws SqlTemplateException {
-        if (!aliasMap.computeIfAbsent(table, ignore -> new LinkedHashSet<>()).add(new TableAlias(table, path, alias, null))) {
+        if (!aliasMap.computeIfAbsent(table, ignore -> new LinkedHashSet<>()).add(new TableAlias(table, Place.at(path), alias))) {
             // Only detect duplicated aliases at the same level.
             throw new SqlTemplateException("Alias already exists for table %s.".formatted(table.getSimpleName()));
         }

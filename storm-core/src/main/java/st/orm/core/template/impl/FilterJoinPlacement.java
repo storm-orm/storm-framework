@@ -20,6 +20,10 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static st.orm.ResolveScope.INNER;
 import static st.orm.core.template.TemplateString.wrap;
+import static st.orm.core.template.impl.JoinProcessor.keyHolder;
+import static st.orm.core.template.impl.JoinProcessor.keyNames;
+import static st.orm.core.template.impl.JoinProcessor.keyPath;
+import static st.orm.core.template.impl.JoinProcessor.primaryKeyName;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
@@ -1064,7 +1068,7 @@ final class FilterJoinPlacement {
             throw new PersistenceException("%1$s(%2$s).on(%3$s): %2$s and %3$s reference the same table through more than one pair of foreign keys (%4$s), so the key to relate them on is ambiguous. Name the pair: on(%2$s_.<key> eq %3$s_.<key>)."
                     .formatted(type.method(), table.getSimpleName(), anchor.getSimpleName(),
                             siblings.stream()
-                                    .map(sibling -> "%s.%s and %s.%s".formatted(table.getSimpleName(), sibling.relation().foreignKey().name(), anchor.getSimpleName(), sibling.anchorKey().name()))
+                                    .map(sibling -> "%s and %s".formatted(keyPath(table, sibling.relation().foreignKey()), keyPath(anchor, sibling.anchorKey())))
                                     .collect(joining(", "))));
         }
         return siblings.isEmpty() ? null : siblings.getFirst();
@@ -1121,7 +1125,7 @@ final class FilterJoinPlacement {
                 }
             }
             if (hops.size() > 1) {
-                var holders = hops.stream().map(Hop::filterJoin).toList();
+                var holders = hops.stream().map(Hop::filterJoin).distinct().toList();
                 if (holders.stream().map(FilterJoin::table).distinct().count() < holders.size()) {
                     throw new PersistenceException("%1$s(%2$s).on(%3$s): %3$s is reached through the foreign key of %4$s, which the query filters by more than once (%5$s), so the subquery to place the join in is ambiguous."
                             .formatted(type.method(), table.getSimpleName(), anchor.getSimpleName(),
@@ -1129,7 +1133,7 @@ final class FilterJoinPlacement {
                 }
                 throw new PersistenceException("%s(%s).on(%s): %s is reached through more than one foreign key of the filtered tables (%s), so the table to filter by is ambiguous. Filter by %s itself first: semiJoin(%s).on(<table>), with the table holding the foreign key to use."
                         .formatted(type.method(), table.getSimpleName(), anchor.getSimpleName(), anchor.getSimpleName(),
-                                hops.stream().map(hop -> hop.filterJoin().table().getSimpleName() + "." + hop.foreignKey().name()).collect(joining(", ")),
+                                hops.stream().map(hop -> keyPath(hop.filterJoin().table(), hop.foreignKey())).collect(joining(", ")),
                                 anchor.getSimpleName(), anchor.getSimpleName()));
             }
             if (hops.isEmpty()) {
@@ -1270,13 +1274,13 @@ final class FilterJoinPlacement {
                                                 List<RecordField> matches,
                                                 boolean self) {
         if (matches.size() > 1) {
-            var key = holder.getSimpleName() + "_." + matches.getFirst().name();
+            var key = keyHolder(holder, matches.getFirst()).getSimpleName() + "_." + matches.getFirst().name();
             var form = self
                     ? "on(%1$s eq %1$s)".formatted(key)
-                    : "on(%1$s.%3$s eq %2$s_.%3$s)".formatted(key, referenced.getSimpleName(), JoinProcessor.primaryKeyName(referenced));
+                    : "on(%1$s.%3$s eq %2$s_.%3$s)".formatted(key, referenced.getSimpleName(), primaryKeyName(referenced));
             throw new PersistenceException("%1$s: %2$s references %3$s through more than one foreign key (%4$s), so the key to follow is ambiguous. Name it: %5$s, with one %1$s per key to follow each of them."
                     .formatted(type.method(), holder.getSimpleName(), referenced.getSimpleName(),
-                            matches.stream().map(RecordField::name).collect(joining(", ")), form));
+                            keyNames(holder, matches), form));
         }
         return matches.isEmpty() ? null : matches.getFirst();
     }
