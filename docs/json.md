@@ -209,6 +209,8 @@ record User(@PK Integer id,
 </TabItem>
 </Tabs>
 
+A sealed type can be the type of the component, or of a field anywhere inside it. The JSON has to name the subtype: Jackson does that with `@JsonTypeInfo(use = JsonTypeInfo.Id.NAME)` on the sealed type, and kotlinx.serialization with `@Serializable`. You do not have to list the subtypes.
+
 ## JSON Aggregation
 
 To read parents with their children, use a [projection with a list](projections.md#projection-with-lists), also for a [many-to-many relationship](relationships.md#many-to-many). It needs no SQL and no JSON library, reads every value with the type it has in the database, and includes the parents without children.

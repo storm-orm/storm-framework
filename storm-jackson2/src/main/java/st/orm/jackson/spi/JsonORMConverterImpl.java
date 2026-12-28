@@ -84,6 +84,7 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
             // A collection or map of final types writes by its declared type, so the collection's runtime class is
             // never introspected.
             builder.addModule(new DeclaredContainerTypeModule());
+            builder.addModule(new SealedTypeModule());
             // Register custom serializers/deserializers if specified.
             if (serializerClass != null || deserializerClass != null) {
                 var customModule = new SimpleModule();
