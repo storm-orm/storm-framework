@@ -109,7 +109,7 @@ Generation rules:
    - Wrap key columns in a separate data class, with raw column types (e.g., `Int`, `String`) inside it.
    - **Name the PK class `EntityNamePk`** (e.g., `UserRolePk`, `UserAddressPk`), not `EntityNameId`.
    - Annotate the PK field with `@PK(generation = NONE)`. The PK class is implicitly `@Inline`.
-   - **Place `@FK` fields on the entity itself to load related entities via JOINs.** Add `@Persist(insertable = false, updatable = false)` only to FK fields whose column is already in the PK data class: they duplicate a PK column, so they must not be inserted or updated twice. FK fields for columns NOT in the PK stay insertable (no `@Persist`).
+   - **Place `@FK` fields on the entity itself to load related entities via JOINs.** A column that is also in the PK data class is written by the PK, so the FK field needs no `@Persist`. When the two hold different values, the row gets the value of the PK. FK fields for columns NOT in the PK write their own column.
    - **This shape is what a list reads through.** An entity whose primary key is its two foreign keys is a coupling table: `roles: List<Role>` in a projection of `User` finds `UserRole` by itself (/storm-query-kotlin).
    - **Add a convenience constructor** that accepts the FK entities or refs and builds the PK, which hides the PK wiring from client code:
    ```kotlin
@@ -121,8 +121,8 @@ Generation rules:
 
    data class UserRole(
        @PK(generation = NONE) val id: UserRolePk,
-       @FK @Persist(insertable = false, updatable = false) val user: User,
-       @FK @Persist(insertable = false, updatable = false) val role: Role
+       @FK val user: User,
+       @FK val role: Role
    ) : Entity<UserRolePk> {
        constructor(user: User, role: Role) : this(
            id = UserRolePk(userId = user.id, roleId = role.id),
@@ -142,8 +142,8 @@ Generation rules:
 
    data class UserAddress(
        @PK(generation = NONE) val id: UserAddressPk,
-       @FK @Persist(insertable = false, updatable = false) val user: User,  // userId is in the PK: not insertable
-       @FK val city: City                                                    // city_id is not in the PK: must be insertable
+       @FK val user: User,  // user_id is in the PK, which writes it
+       @FK val city: City   // city_id is not in the PK: written by this field
    ) : Entity<UserAddressPk> {
        constructor(user: User, addressNumber: Int, city: City) : this(
            id = UserAddressPk(userId = user.id, addressNumber = addressNumber),

@@ -56,7 +56,7 @@ Generation/update rules:
 - snake_case table -> PascalCase class, snake_case column -> camelCase field
 - Remove _id from FK fields (city_id -> city)
 - **Model every column with a FK constraint with `@FK`.** Without `@FK`, Storm cannot resolve joins automatically. The foreign key modeling algorithm above, not judgement, decides whether the field is a full entity type (`@FK val city: City` / `@FK City city`) or a `Ref<T>`.
-- **FK columns in primary keys:** when a PK column is also a FK (both PK and FK constraint on the same column), use raw IDs in the PK class and place `@FK @Persist(insertable = false, updatable = false)` fields on the entity for join metadata. Add a convenience constructor that accepts the FK entities or refs and constructs the PK internally.
+- **FK columns in primary keys:** when a PK column is also a FK (both PK and FK constraint on the same column), use raw IDs in the PK class and place `@FK` fields on the entity to load the related rows. The PK writes the shared columns, so these fields need no `@Persist`. Add a convenience constructor that accepts the FK entities or refs and constructs the PK internally.
 - Auto-increment PKs: IDENTITY. Others: NONE.
 - NOT NULL FKs: non-nullable. Nullable FKs: nullable. In Kotlin the type expresses this (`City` / `City?`). In Java components are non-null by default, so mark nullable columns `@Nullable` (JSpecify or jakarta) and leave NOT NULL columns unannotated.
 - CIRCULAR NOT SUPPORTED. Two tables referencing each other: one must use Ref<T>. Self-ref: always Ref<T>.

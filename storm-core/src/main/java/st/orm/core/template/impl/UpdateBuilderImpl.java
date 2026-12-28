@@ -230,7 +230,7 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
             throw new PersistenceException("Cannot set %s: %s".formatted(describe(field), e.getMessage()), e);
         }
         for (var column : columns) {
-            if (column.primaryKey()) {
+            if (column.primaryKey() || isKeyColumn(model, column)) {
                 throw new PersistenceException("Cannot set %s: column %s is part of the primary key.".formatted(describe(field), column.name()));
             }
             if (column.version()) {
@@ -241,6 +241,12 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
             }
         }
         return columns;
+    }
+
+    /** Whether the primary key has the column as well, as it has the foreign keys of a coupling table. */
+    private static boolean isKeyColumn(Model<?, ?> model, Column column) {
+        return !column.updatable() && model.declaredColumns().stream()
+                .anyMatch(candidate -> candidate.primaryKey() && candidate.name().equals(column.name()));
     }
 
     private String describe(Metamodel<?, ?> field) {

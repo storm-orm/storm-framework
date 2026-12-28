@@ -66,16 +66,16 @@ import java.lang.annotation.Target;
  * <h2>Foreign Keys Overlapping with Composite Primary Key</h2>
  *
  * <p>In join tables for many-to-many relationships, the FK columns often overlap with the composite PK columns.
- * Use {@link Persist @Persist} to indicate that the FK fields are only used for loading related entities, not
- * for insert/update operations.
+ * The PK writes such a column, and the FK field loads the related entity. A foreign key that shares only some of its
+ * columns with the PK writes the others itself.
  *
  * <p>Java:
  * <pre>{@code
  * record UserRolePk(int userId, int roleId) {}
  *
  * record UserRole(@PK UserRolePk pk,
- *                 @FK @Persist(insertable = false, updatable = false) User user,
- *                 @FK @Persist(insertable = false, updatable = false) Role role
+ *                 @FK User user,
+ *                 @FK Role role
  * ) implements Entity<UserRolePk> {}
  * }</pre>
  *
@@ -84,8 +84,8 @@ import java.lang.annotation.Target;
  * data class UserRolePk(val userId: Int, val roleId: Int)
  *
  * data class UserRole(@PK val pk: UserRolePk,
- *                     @FK @Persist(insertable = false, updatable = false) val user: User,
- *                     @FK @Persist(insertable = false, updatable = false) val role: Role
+ *                     @FK val user: User,
+ *                     @FK val role: Role
  * ) : Entity<UserRolePk>
  * }</pre>
  *

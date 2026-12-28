@@ -49,7 +49,6 @@ import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
-import st.orm.Persist;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
@@ -150,8 +149,8 @@ public abstract class AbstractProjectionListConformanceTest {
     /** The kinds an owner is allowed to keep. The key of the table is its two foreign keys, so a list finds it by itself. */
     @DbTable("list_owner_kind")
     public record OwnerKind(@PK(generation = NONE) OwnerKindKey id,
-                            @Persist(insertable = false, updatable = false) @FK Owner owner,
-                            @Persist(insertable = false, updatable = false) @FK Kind kind) implements Entity<OwnerKindKey> {}
+                            @FK Owner owner,
+                            @FK Kind kind) implements Entity<OwnerKindKey> {}
 
     @ProjectionOf(Owner.class)
     public record OwnerKinds(@PK Integer id, List<Kind> kinds) implements Projection<Integer> {}

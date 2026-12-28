@@ -474,13 +474,16 @@ public final class JoinedEntityHelper {
     /**
      * Deletes the extension table rows of the ids from the extension tables of every subtype except the given one,
      * with one statement per extension table.
+     *
+     * @return the number of rows deleted.
      */
-    private static void deleteExtensionRows(
+    private static int deleteExtensionRows(
             QueryTemplate queryTemplate,
             Class<?> sealedType,
             Class<?> exceptType,
             List<?> ids
     ) throws SqlTemplateException {
+        int totalDeleted = 0;
         for (Class<?> subtype : REFLECTION.getPermittedSubclasses(sealedType)) {
             if (subtype == exceptType) {
                 continue;
@@ -490,11 +493,12 @@ public final class JoinedEntityHelper {
             if (!hasExtensionFields(subtype, sealedType) && hasDiscriminator(sealedType)) {
                 continue;
             }
-            queryTemplate.query(raw("""
+            totalDeleted += queryTemplate.query(raw("""
                     DELETE FROM \0
                     WHERE \0""", subtype, ids))
                     .managed().executeUpdate();
         }
+        return totalDeleted;
     }
 
     private static <E extends Entity<ID>, ID> List<ID> ids(List<E> entities) {
@@ -575,6 +579,14 @@ public final class JoinedEntityHelper {
     }
 
     /**
+     * Whether an update writes to the base table. A base table that holds the key alone has no column to write, and it
+     * has no discriminator, so each of its rows has a row in the extension table of its subtype.
+     */
+    private static boolean isBaseUpdatable(Model<?, ?> model) {
+        return model.declaredColumns().stream().anyMatch(Column::updatable);
+    }
+
+    /**
      * Updates the row of the base table with the given fields, or with every field when there are none given. The
      * version lives in this table: a versioned update that matches no row lost its optimistic lock.
      */
@@ -584,6 +596,9 @@ public final class JoinedEntityHelper {
             E entity,
             Set<Metamodel<?, ?>> fields
     ) throws SqlTemplateException {
+        if (!isBaseUpdatable(model)) {
+            return;
+        }
         Class<E> sealedType = model.type();
         var query = queryTemplate.query(raw("""
                 UPDATE \0
@@ -654,6 +669,9 @@ public final class JoinedEntityHelper {
                 // Extension row doesn't exist for the current subtype. Clean up any old extension
                 // table rows from other subtypes (handles type changes).
                 int deleted = deleteOtherExtensionRows(queryTemplate, sealedType, concreteType, entity.id());
+                if (extensionFields && deleted != 1 && !isBaseUpdatable(model)) {
+                    throw missingRowFailure(queryTemplate, model, 1, deleted);
+                }
                 // Insert into the current extension table if there are extension fields (the UPDATE
                 // returned 0, so the row doesn't exist) or if the type changed (old rows were
                 // deleted from other extension tables, so a new type marker is needed).
@@ -798,6 +816,9 @@ public final class JoinedEntityHelper {
             List<E> entities,
             Set<Metamodel<?, ?>> fields
     ) throws SqlTemplateException {
+        if (!isBaseUpdatable(model)) {
+            return;
+        }
         Class<E> sealedType = model.type();
         var bindVars = queryTemplate.createBindVars();
         try (var query = ConsumedQueries.prepare(queryTemplate.query(raw("""
@@ -904,7 +925,10 @@ public final class JoinedEntityHelper {
                     }
                     if (!needInsert.isEmpty()) {
                         // The type changed: the row of the previous subtype goes, the row of this one is inserted below.
-                        deleteExtensionRows(queryTemplate, sealedType, concreteType, ids(needInsert));
+                        int deleted = deleteExtensionRows(queryTemplate, sealedType, concreteType, ids(needInsert));
+                        if (deleted != needInsert.size() && !isBaseUpdatable(model)) {
+                            throw missingRowFailure(queryTemplate, model, needInsert.size(), deleted);
+                        }
                     }
                 }
             } else {
@@ -1014,6 +1038,15 @@ public final class JoinedEntityHelper {
                                                     int expectedRowCount, int actualRowCount) {
         return ExceptionHelper.getExceptionTransformer(queryTemplate, operation, type)
                 .apply(new UnexpectedRowCountException(message, expectedRowCount, actualRowCount));
+    }
+
+    /**
+     * The failure of an update that found no row in any extension table, where the base table has no column whose
+     * update reports the missing row.
+     */
+    private static RuntimeException missingRowFailure(QueryTemplate queryTemplate, Model<? extends Data, ?> model,
+                                                      int expectedRowCount, int actualRowCount) {
+        return rowCountFailure(queryTemplate, UPDATE, model.type(), "Update of %s failed. The target row does not exist in the table of any subtype. %d rows were found.".formatted(model.type().getSimpleName(), actualRowCount), expectedRowCount, actualRowCount);
     }
 
     /**

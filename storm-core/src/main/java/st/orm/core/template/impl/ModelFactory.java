@@ -151,10 +151,10 @@ final class ModelFactory {
             // For permitted subclasses of a JOINED sealed entity, adjust columns so that
             // base non-PK fields are not insertable/updatable (they belong to the base table),
             // and the PK generation is NONE (PK is provided from the base table INSERT).
-            List<Column> finalColumns = columns;
+            List<Column> finalColumns = keyColumnsWrittenOnce(columns);
             var joinedParent = findJoinedSealedParent(type);
             if (joinedParent.isPresent()) {
-                finalColumns = adjustColumnsForJoinedSubtype(columns, joinedParent.get());
+                finalColumns = adjustColumnsForJoinedSubtype(finalColumns, joinedParent.get());
             }
             // The first model of an entity is the moment it is first used, where no startup check saw it.
             DesignCheck.check(type);
@@ -162,6 +162,30 @@ final class ModelFactory {
         } catch (UncheckedSqlTemplateException e) {
             throw e.getCause();
         }
+    }
+
+    /**
+     * Leaves the columns of the primary key to the key: another component that maps one of them, such as the foreign
+     * keys of a coupling table, reads the column and does not write it. The rule is per column, so a foreign key that
+     * shares some of its columns with the key writes the others.
+     *
+     * <p>A key that the database generates is not part of an insert. A component on the column of such a key is what
+     * provides the value, so it is inserted.</p>
+     */
+    private static List<Column> keyColumnsWrittenOnce(List<Column> columns) {
+        var keyColumns = columns.stream()
+                .filter(column -> column.primaryKey() && column.metamodel().path().isEmpty())
+                .toList();
+        var written = new ArrayList<Column>(columns.size());
+        for (var column : columns) {
+            var keyColumn = keyColumns.stream()
+                    .filter(candidate -> !column.primaryKey() && column.metamodel().path().isEmpty() && candidate.name().equals(column.name()))
+                    .findFirst();
+            written.add(keyColumn.isPresent()
+                    ? ((ColumnImpl) column).written(column.insertable() && keyColumn.get().generation() != GenerationStrategy.NONE, false)
+                    : column);
+        }
+        return written;
     }
 
     /**
@@ -196,13 +220,7 @@ final class ModelFactory {
                     boolean isBaseField = baseFieldNames.contains(topLevelField);
                     if (isBaseField) {
                         // Base non-PK field: not insertable or updatable in extension table.
-                        adjusted.add(new ColumnImpl(
-                                ci.columnName(), ci.index(), ci.type(), ci.persistedType(), false,
-                                ci.generation(), ci.sequence(),
-                                ci.foreignKey(), ci.foreignKeyGeneration(), ci.keyIndex(), ci.nullable(),
-                                false, false, ci.version(), ci.ref(), ci.function(),
-                                ci.metamodel(), ci.secondaryMetamodel()
-                        ));
+                        adjusted.add(ci.written(false, false));
                     } else {
                         // Extension field: keep as-is.
                         adjusted.add(ci);
@@ -281,14 +299,7 @@ final class ModelFactory {
                 // own model, not through the base table's.
                 if (pattern == SealedPattern.JOINED && !sealedField.common() && !field.isAnnotationPresent(PK.class)) {
                     for (int i = start; i < columns.size(); i++) {
-                        ColumnImpl ci = (ColumnImpl) columns.get(i);
-                        columns.set(i, new ColumnImpl(
-                                ci.columnName(), ci.index(), ci.type(), ci.persistedType(), ci.primaryKey(),
-                                ci.generation(), ci.sequence(),
-                                ci.foreignKey(), ci.foreignKeyGeneration(), ci.keyIndex(), ci.nullable(),
-                                false, false, ci.version(), ci.ref(), ci.function(),
-                                ci.metamodel(), ci.secondaryMetamodel()
-                        ));
+                        columns.set(i, ((ColumnImpl) columns.get(i)).written(false, false));
                     }
                 }
             }
@@ -311,7 +322,7 @@ final class ModelFactory {
         var tableName = getTableName(sealedType, builder.tableNameResolver(), builder.schemaResolver());
         // Override the type to the sealed interface so that Model.type() returns the sealed interface
         // (e.g., Vehicle.class) rather than the first permitted subclass (e.g., Car.class).
-        return new ModelImpl<>(firstRecordType, sealedType, tableName, fields, columns, queryColumns, subtypeRelations);
+        return new ModelImpl<>(firstRecordType, sealedType, tableName, fields, keyColumnsWrittenOnce(columns), queryColumns, subtypeRelations);
     }
 
     /**

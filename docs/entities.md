@@ -217,8 +217,8 @@ data class UserRolePk(
 
 data class UserRole(
     @PK val userRolePk: UserRolePk,
-    @FK @Persist(insertable = false, updatable = false) val user: User,
-    @FK @Persist(insertable = false, updatable = false) val role: Role
+    @FK val user: User,
+    @FK val role: Role
 ) : Entity<UserRolePk>
 ```
 
@@ -229,15 +229,15 @@ data class UserRole(
 record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
-                @FK @Persist(insertable = false, updatable = false) User user,
-                @FK @Persist(insertable = false, updatable = false) Role role
+                @FK User user,
+                @FK Role role
 ) implements Entity<UserRolePk> {}
 ```
 
 </TabItem>
 </Tabs>
 
-The foreign keys share their columns with the key. The key writes them, and `@Persist(insertable = false, updatable = false)` keeps the foreign keys out of the INSERT and UPDATE statements, so that no column is written twice. See [Many-to-Many](relationships.md#many-to-many) for how to query such an entity.
+The foreign keys share their columns with the key. The key writes these columns, and the foreign keys load the related entities. When a foreign key shares only some of its columns with the key, it writes the others itself. If the two hold different values, the row gets the value of the key. A row like this one, with no column outside its key, has nothing to update, so `update` sends no statement for it. See [Many-to-Many](relationships.md#many-to-many) for how to query such an entity.
 
 ---
 

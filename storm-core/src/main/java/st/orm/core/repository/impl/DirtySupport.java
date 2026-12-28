@@ -137,6 +137,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
      * whose field the subtype does not declare.
      */
     private final ConcurrentMap<Class<?>, Metamodel<Data, ?>[]> subtypeMetamodels = new ConcurrentHashMap<>();
+    private final boolean updatable;
     private final UpdateMode defaultUpdateMode;
     private final DirtyCheck defaultDirtyCheck;
     private final int maxShapes;
@@ -150,6 +151,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
         this.sealed = model.type().isSealed();
         this.updateMode = getUpdateMode(recordType);
         this.dirtyCheck = getDirtyCheck(recordType);
+        this.updatable = model.declaredColumns().stream().anyMatch(Column::updatable);
         this.versionColumn = model.declaredColumns().stream().filter(Column::version).findAny().orElse(null);
         dirtyCheckMetrics.registerEntity(model.type().getName(), updateMode.name(), dirtyCheck.name(), maxShapes);
         LOGGER.debug("{}: updateMode={}, dirtyCheck={}, maxShapes={}", model.type().getSimpleName(), updateMode, dirtyCheck, maxShapes);
@@ -281,6 +283,13 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
     }
 
     /**
+     * Whether an update has a column to write. A row that consists of its key has none, so it is never dirty.
+     */
+    boolean isUpdatable() {
+        return updatable;
+    }
+
+    /**
      * Returns the set of fields that are considered dirty for this entity instance.
      *
      * <p>The comparison is performed against the cached state of the same entity within the current transaction. Only
@@ -307,6 +316,10 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
      */
     Optional<Set<Metamodel<?, ?>>> getDirty(E entity,
                                             @Nullable EntityCache<E, ID> cache) {
+        if (!updatable) {
+            dirtyCheckMetrics.recordClean();
+            return CLEAN;
+        }
         if (updateMode == OFF) {
             // Update mode is OFF, treat all fields as dirty.
             dirtyCheckMetrics.recordDirty();
