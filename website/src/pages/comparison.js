@@ -71,7 +71,7 @@ const FRAMEWORKS = [
   {
     name: 'Ktorm',
     slug: 'storm-vs-ktorm',
-    desc: 'A lightweight Kotlin ORM built on mutable entity interfaces and DSL tables. Storm uses immutable data classes and loads relationships in a single query. Ktorm needs no code generation.',
+    desc: 'A lightweight Kotlin ORM built on mutable entity interfaces and DSL tables. Storm uses immutable data classes and loads an entity with everything behind its foreign keys in one statement. Ktorm needs no code generation.',
     chips: ['Kotlin only', 'Mutable interfaces'],
   },
 ];
