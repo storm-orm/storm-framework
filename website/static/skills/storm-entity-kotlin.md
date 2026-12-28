@@ -103,7 +103,8 @@ Generation rules:
    - `@UK(constraint = false)` suppresses schema validation when no database constraint exists.
    - **A field you scroll by must be non-nullable**, the key and the sort fields alike. Keyset comparisons never hold for NULL, so such a row falls out of every window, and Storm refuses the query with a `PersistenceException`. Settle this while modelling the field: a nullable timestamp is the usual trap, since a date is the usual sort field.
 
-7. **Embedded components are a separate data class** (no `@PK`, no `Entity` interface) whose fields become columns of the parent table. Inlining is implicit, so `@Inline` never needs to be written. Where `@Inline` is used, the field must be an inline (embedded) type, not a scalar or entity.
+7. **Embedded components are a separate data class** (no `@PK`, no `Entity` interface) whose fields become columns of the parent table. Inlining is implicit, so `@Inline` never needs to be written. Where `@Inline` is used, the field must be an inline (embedded) type, not a scalar or entity. A generic one (`Range<Int>`) has a path as a whole (`Pet_.weight`), not to its fields.
+   - **Never use a value class (`@JvmInline value class`) as the type of a field.** Storm refuses it. Use the type it wraps. A value class inside a `@Json` value (`List<Tag>`) is fine.
 
 8. Composite primary keys (join/junction tables):
    - Wrap key columns in a separate data class, with raw column types (e.g., `Int`, `String`) inside it.

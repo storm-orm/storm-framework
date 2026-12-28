@@ -17,9 +17,11 @@ package st.orm.metamodel;
 
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
+import static java.util.stream.Collectors.toSet;
 import static javax.lang.model.element.ElementKind.CLASS;
 import static javax.lang.model.element.ElementKind.CONSTRUCTOR;
 import static javax.lang.model.element.ElementKind.FIELD;
+import static javax.lang.model.element.ElementKind.METHOD;
 import static javax.lang.model.element.ElementKind.RECORD;
 import static javax.tools.Diagnostic.Kind.ERROR;
 import static javax.tools.Diagnostic.Kind.WARNING;
@@ -40,8 +42,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -58,9 +58,13 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.FileObject;
@@ -93,11 +97,14 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private static final String FOREIGN_KEY = "st.orm.FK";
     private static final String PRIMARY_KEY = "st.orm.PK";
     private static final String VERSION = "st.orm.Version";
+    private static final String REF = "st.orm.Ref";
+    private static final String METAMODEL = "st.orm.Metamodel";
+    private static final String ABSTRACT_METAMODEL = "st.orm.AbstractMetamodel";
+    private static final String ABSTRACT_KEY_METAMODEL = "st.orm.AbstractKeyMetamodel";
+    private static final String GENERATED = "javax.annotation.processing.Generated";
     private static final String UNIQUE_KEY = "st.orm.UK";
     private static final String QUERY_COLUMN = "st.orm.QueryColumn";
     private static final String QUERY_COLUMNS = "st.orm.QueryColumns";
-
-    private static final Pattern REF_PATTERN = Pattern.compile("^st\\.orm\\.Ref<([^>]+)>$");
 
     /**
      * Tracks which record types we already generated a metamodel class for.
@@ -114,6 +121,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
 
     /** The top-level types whose {@code _} file holds a pending declaration, by qualified name. */
     private final Map<String, TypeElement> pendingTopLevelTypes = new LinkedHashMap<>();
+
+    /** The names of the {@code _} files, by the qualified name of their top-level type. */
+    private final Map<String, SourceNames> metamodelFileNames = new HashMap<>();
+
+    /** The names of the fields the metamodel of a type has, by the qualified name of the type. */
+    private final Map<String, Set<String>> fieldNames = new HashMap<>();
+
+    /** The names of default imports a package declares a type for itself, by package. */
+    private final Map<String, Set<String>> declaredNames = new HashMap<>();
 
     /**
      * Tracks which record types we already expanded (walked referenced record fields) for.
@@ -260,18 +276,14 @@ public final class MetamodelProcessor extends AbstractProcessor {
         if (generatedMetamodelClasses.contains(qualifiedName) || generatedReferenceMetamodels.contains(qualifiedName)) {
             return false;
         }
-        String packageName = elementUtils.getPackageOf(type).getQualifiedName().toString();
+        String packageName = packageName(type);
         String name = generatedName(type, packageName) + suffix;
-        return elementUtils.getTypeElement(packageName.isEmpty() ? name : packageName + "." + name) != null;
+        return elementUtils.getTypeElement(SourceNames.qualify(packageName, name)) != null;
     }
 
     /** Returns whether a type is part of this compilation, rather than read from a class file. */
     private boolean isCompiled(TypeElement type) {
-        Element topLevel = type;
-        while (topLevel.getEnclosingElement() instanceof TypeElement enclosing) {
-            topLevel = enclosing;
-        }
-        return compiledTypes.contains(((TypeElement) topLevel).getQualifiedName().toString());
+        return compiledTypes.contains(topLevelType(type).getQualifiedName().toString());
     }
 
     /** Returns whether the type, or a type it is nested in, is private. */
@@ -283,17 +295,59 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return false;
     }
 
+    /** Returns the names of a generated class that holds a field for each component of a type. */
+    private SourceNames sourceNames(TypeElement type, String className) {
+        return sourceNames(type, className, fieldNames(type));
+    }
+
+    private SourceNames sourceNames(TypeElement type, String className, Set<String> fieldNames) {
+        String packageName = packageName(type);
+        Set<String> declaredNames = this.declaredNames.computeIfAbsent(packageName, ignore -> SourceNames.DEFAULT_TYPES.stream()
+                .filter(name -> elementUtils.getTypeElement(SourceNames.qualify(packageName, name)) != null)
+                .collect(toSet()));
+        return new SourceNames(elementUtils, packageName, className, fieldNames, declaredNames);
+    }
+
+    /** Returns the names of the file that declares the {@code _} interfaces of a top-level type and its nested types. */
+    private SourceNames metamodelFileNames(TypeElement topLevel) {
+        return metamodelFileNames.computeIfAbsent(topLevel.getQualifiedName().toString(), ignore -> {
+            Set<String> fieldNames = withNestedTypes(topLevel).filter(type -> !isInaccessible(type))
+                    .flatMap(type -> fieldNames(type).stream()).collect(toSet());
+            return sourceNames(topLevel, topLevel.getSimpleName() + "_", fieldNames);
+        });
+    }
+
+    private static Stream<TypeElement> withNestedTypes(TypeElement type) {
+        return Stream.concat(Stream.of(type),
+                ElementFilter.typesIn(type.getEnclosedElements()).stream().flatMap(MetamodelProcessor::withNestedTypes));
+    }
+
+    /** Returns the names of the fields a type's metamodel has: its components, or its getters, and its query columns. */
+    private Set<String> fieldNames(TypeElement type) {
+        return fieldNames.computeIfAbsent(type.getQualifiedName().toString(), ignore -> {
+            ElementKind kind = type.getKind().isInterface() ? METHOD : FIELD;
+            Stream<String> components = type.getEnclosedElements().stream()
+                    .filter(element -> element.getKind() == kind)
+                    .map(element -> element.getSimpleName().toString());
+            return Stream.concat(components, queryColumns(type).stream().map(QueryColumnDeclaration::field)).collect(toSet());
+        });
+    }
+
+    private String packageName(Element element) {
+        return elementUtils.getPackageOf(element).getQualifiedName().toString();
+    }
+
     /**
-     * Returns the base of the names generated for a type, qualified the way {@link #getTypeName} qualifies the type:
-     * its name relative to its package, with the names of nested types joined by an underscore ({@code Outer_Inner}).
+     * Returns the base of the names generated for a type, qualified when the type is declared in another package: its
+     * name relative to its package, with the names of nested types joined by an underscore ({@code Outer_Inner}).
      * A {@code Ref<X>} yields the base of {@code X}.
      */
-    private String generatedTypeName(TypeMirror type, String packageName) {
-        TypeElement element = asTypeElement(isRefType(type) ? unwrapRefType(type) : type);
-        if (element == null) return getTypeName(type, packageName);
-        String typePackage = elementUtils.getPackageOf(element).getQualifiedName().toString();
-        String name = generatedName(element, typePackage);
-        return typePackage.isEmpty() || typePackage.equals(packageName) ? name : typePackage + "." + name;
+    private String generatedTypeName(TypeMirror type, SourceNames names) {
+        TypeElement element = asTypeElement(targetType(type));
+        if (element == null) return getTypeName(type, names);
+        String packageName = packageName(element);
+        String name = generatedName(element, packageName);
+        return packageName.equals(names.packageName()) ? name : SourceNames.qualify(packageName, name);
     }
 
     /** Returns the base of the names generated for a type in its own package: {@code Owner} or {@code Outer_Inner}. */
@@ -306,11 +360,47 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * converted field. A converted record is stored as its own column, as the runtime metamodel resolves it.
      */
     private boolean isEmbeddedRecord(Element recordElement, String fieldName, TypeMirror fieldType) {
-        return isRecord(fieldType) && !isRefType(fieldType) && !isConvertedField(recordElement, fieldName);
+        return isRecordWithPaths(fieldType) && !isConvertedField(recordElement, fieldName);
     }
 
     private boolean isEmbeddedRecordGetter(TypeElement sealedInterface, String fieldName, TypeMirror fieldType) {
-        return isRecord(fieldType) && !isRefType(fieldType) && !isConvertedOnSubclass(sealedInterface, fieldName);
+        return isRecordWithPaths(fieldType) && !isConvertedOnSubclass(sealedInterface, fieldName);
+    }
+
+    /**
+     * Returns whether the type is a record that paths can lead into. A record has one metamodel for all its uses, and
+     * there a component whose type depends on a type parameter has no type. A component of such a record is a value.
+     */
+    private static boolean isRecordWithPaths(TypeMirror type) {
+        return isRecord(type) && asTypeElement(type).getEnclosedElements().stream()
+                .filter(element -> element.getKind() == FIELD)
+                .noneMatch(component -> dependsOnTypeParameter(component.asType()));
+    }
+
+    /**
+     * Returns whether a component that paths cannot lead into is an inline record all the same: its path stands for the
+     * columns of the record.
+     */
+    private boolean isInlineValue(Element recordElement, String fieldName, TypeMirror fieldType) {
+        return isRecord(fieldType) && !isRecordWithPaths(fieldType)
+                && !isConvertedField(recordElement, fieldName) && !isDataType(recordElement, fieldName);
+    }
+
+    private boolean isInlineValueOnSubclass(TypeElement sealedInterface, String fieldName) {
+        TypeElement firstRecord = getFirstPermittedRecord(sealedInterface);
+        return firstRecord != null && isInlineValue(firstRecord, fieldName, getTypeElement(firstRecord, fieldName));
+    }
+
+    private static boolean dependsOnTypeParameter(TypeMirror type) {
+        return switch (type.getKind()) {
+            case TYPEVAR -> true;
+            case ARRAY -> dependsOnTypeParameter(((ArrayType) type).getComponentType());
+            case DECLARED -> ((DeclaredType) type).getTypeArguments().stream()
+                    .anyMatch(MetamodelProcessor::dependsOnTypeParameter);
+            case WILDCARD -> Stream.of(((WildcardType) type).getExtendsBound(), ((WildcardType) type).getSuperBound())
+                    .anyMatch(bound -> bound != null && dependsOnTypeParameter(bound));
+            default -> false;
+        };
     }
 
     /**
@@ -420,14 +510,6 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return ofNullable(element.asType());
     }
 
-    private static String extractNameIfRef(String input) {
-        Matcher matcher = REF_PATTERN.matcher(input);
-        if (matcher.matches()) {
-            return matcher.group(1).trim();
-        }
-        return input;
-    }
-
     private static boolean isRefType(TypeMirror typeMirror) {
         // Erase type-use annotations first: they render inside the qualified name (st.orm.@Nullable Ref<...>).
         String s = typeMirror.toString().replaceAll("@\\S+\\s+", "");
@@ -435,45 +517,29 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     /**
-     * Unwraps Ref<T> to T (logical field type).
+     * Returns the {@code E} type of a component: its boxed type, or the type a {@code Ref} refers to. The type arguments
+     * are wildcards, as a class has none.
      */
-    private static String getTypeName(TypeMirror typeMirror, String packageName) {
-        // Erase type-use annotations before the Ref match: they render inside the qualified name.
-        String className = typeMirror.toString().replaceAll("@\\S+\\s+", "");
-        className = extractNameIfRef(className);
-        className = getBoxedTypeName(className);
-        if (!packageName.isEmpty() && className.startsWith(packageName + ".")) {
-            String simpleName = className.substring(packageName.length() + 1);
-            if (!simpleName.contains(".")) {
-                return simpleName;
-            }
-        }
-        return className;
+    private String getTypeName(TypeMirror type, SourceNames names) {
+        return names.wildcardType(boxed(targetType(type)));
     }
 
-    /**
-     * V does NOT unwrap Ref<T>, because getValue() returns Ref<T> for ref fields.
-     */
-    private static String getValueTypeName(TypeMirror typeMirror, String packageName) {
-        String className = typeMirror.toString();
-        className = className.replaceAll("@\\S+\\s+", ""); // erase annotations
-        // If a primitive, box it.
-        className = getBoxedTypeName(className);
-        if (className.startsWith("st.orm.Ref<") && className.endsWith(">")) {
-            String inner = className.substring("st.orm.Ref<".length(), className.length() - 1).trim();
-            inner = inner.replaceAll("@\\S+\\s+", "");
-            inner = getBoxedTypeName(inner);
-            if (!packageName.isEmpty() && inner.startsWith(packageName + ".")) {
-                String simpleInner = inner.substring(packageName.length() + 1);
-                if (!simpleInner.contains(".")) inner = simpleInner;
-            }
-            return "st.orm.Ref<" + inner + ">";
-        }
-        if (!packageName.isEmpty() && className.startsWith(packageName + ".")) {
-            String simple = className.substring(packageName.length() + 1);
-            if (!simple.contains(".")) return simple;
-        }
-        return className;
+    /** Returns the {@code V} type of a component: its boxed type, which is what a record holds. */
+    private String getValueTypeName(TypeMirror type, SourceNames names) {
+        return names.type(boxed(type));
+    }
+
+    /** Returns the class literal of the {@code E} type of a component. */
+    private String classLiteral(TypeMirror type, SourceNames names) {
+        String typeName = getTypeName(type, names);
+        String erasedName = getTypeName(typeUtils.erasure(targetType(type)), names);
+        return typeName.equals(erasedName)
+                ? typeName + ".class"
+                : "(Class<" + typeName + ">) (Class<?>) " + erasedName + ".class";
+    }
+
+    private TypeMirror boxed(TypeMirror type) {
+        return type instanceof PrimitiveType primitive ? typeUtils.boxedClass(primitive).asType() : type;
     }
 
     @Nullable
@@ -483,20 +549,6 @@ public final class MetamodelProcessor extends AbstractProcessor {
             return (element instanceof TypeElement) ? (TypeElement) element : null;
         }
         return null;
-    }
-
-    private static String getBoxedTypeName(String name) {
-        return switch (name) {
-            case "boolean" -> "java.lang.Boolean";
-            case "byte" -> "java.lang.Byte";
-            case "short" -> "java.lang.Short";
-            case "int" -> "java.lang.Integer";
-            case "long" -> "java.lang.Long";
-            case "char" -> "java.lang.Character";
-            case "float" -> "java.lang.Float";
-            case "double" -> "java.lang.Double";
-            default -> name;
-        };
     }
 
     private static boolean implementsInterface(@Nullable TypeMirror typeMirror,
@@ -651,11 +703,10 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     /**
-     * Renders the {@code E} type of a query column's metamodel: the boxed type, qualified unless it is declared
-     * directly in the record's package, as a record component's type renders.
+     * Renders the {@code E} type of a query column's metamodel: the boxed type, as a record component's type renders.
      */
-    private static String queryColumnTypeName(QueryColumnDeclaration queryColumn, String packageName) {
-        return getTypeName(queryColumn.type(), packageName);
+    private String queryColumnTypeName(QueryColumnDeclaration queryColumn, SourceNames names) {
+        return getTypeName(queryColumn.type(), names);
     }
 
     /**
@@ -666,33 +717,33 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * The value type of a query column field, which is its type: a component's value type carries no nullability
      * annotation either.
      */
-    private String queryColumnValueTypeName(QueryColumnDeclaration queryColumn, String packageName) {
-        return queryColumnTypeName(queryColumn, packageName);
+    private String queryColumnValueTypeName(QueryColumnDeclaration queryColumn, SourceNames names) {
+        return queryColumnTypeName(queryColumn, names);
     }
 
-    private static String queryColumnDoc(String recordName, String fieldName) {
-        return "the {@code " + fieldName + "} query column of {@link " + recordName + "}";
+    private static String queryColumnDoc(String typeName, String fieldName) {
+        return "the {@code " + fieldName + "} query column of {@link " + typeName + "}";
     }
 
-    private void appendQueryColumnInterfaceFields(StringBuilder builder, Element recordElement, String packageName,
-                                                  String recordName, String modelRef) {
+    private void appendQueryColumnInterfaceFields(StringBuilder builder, Element recordElement, SourceNames names,
+                                                  String typeName, String modelRef) {
         for (QueryColumnDeclaration queryColumn : queryColumns(recordElement)) {
             String fieldName = queryColumn.field();
-            builder.append("    /** Represents ").append(queryColumnDoc(recordName, fieldName)).append(". */\n");
-            builder.append("    AbstractMetamodel<").append(recordName).append(", ")
-                    .append(queryColumnTypeName(queryColumn, packageName)).append(", ")
-                    .append(queryColumnValueTypeName(queryColumn, packageName)).append("> ")
+            builder.append("    /** Represents ").append(queryColumnDoc(typeName, fieldName)).append(". */\n");
+            builder.append("    ").append(names.imported(ABSTRACT_METAMODEL)).append("<").append(typeName).append(", ")
+                    .append(queryColumnTypeName(queryColumn, names)).append(", ")
+                    .append(queryColumnValueTypeName(queryColumn, names)).append("> ")
                     .append(fieldName).append(" = ").append(modelRef).append(".").append(fieldName).append(";\n");
         }
     }
 
-    private void appendQueryColumnClassFields(StringBuilder builder, Element recordElement, String packageName,
-                                              String recordName) {
+    private void appendQueryColumnClassFields(StringBuilder builder, Element recordElement, SourceNames names,
+                                              String typeName) {
         for (QueryColumnDeclaration queryColumn : queryColumns(recordElement)) {
             String fieldName = queryColumn.field();
-            builder.append("    /** Represents ").append(queryColumnDoc(recordName, fieldName)).append(". */\n");
-            builder.append("    public final AbstractMetamodel<T, ").append(queryColumnTypeName(queryColumn, packageName))
-                    .append(", ").append(queryColumnValueTypeName(queryColumn, packageName)).append("> ")
+            builder.append("    /** Represents ").append(queryColumnDoc(typeName, fieldName)).append(". */\n");
+            builder.append("    public final ").append(names.imported(ABSTRACT_METAMODEL)).append("<T, ").append(queryColumnTypeName(queryColumn, names))
+                    .append(", ").append(queryColumnValueTypeName(queryColumn, names)).append("> ")
                     .append(fieldName).append(";\n");
         }
     }
@@ -701,17 +752,17 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * Appends the initializers of the query column fields. A record holds no value for a query column, so the value
      * methods throw.
      */
-    private void appendQueryColumnInitializers(StringBuilder builder, Element recordElement, String packageName,
-                                               String recordName) {
+    private void appendQueryColumnInitializers(StringBuilder builder, Element recordElement, SourceNames names) {
         for (QueryColumnDeclaration queryColumn : queryColumns(recordElement)) {
             String fieldName = queryColumn.field();
-            String typeName = queryColumnTypeName(queryColumn, packageName);
-            String valueTypeName = queryColumnValueTypeName(queryColumn, packageName);
-            String failure = "throw new UnsupportedOperationException(\"" + recordName + "." + fieldName
+            String typeName = queryColumnTypeName(queryColumn, names);
+            String valueTypeName = queryColumnValueTypeName(queryColumn, names);
+            String failure = "throw new UnsupportedOperationException(\""
+                    + recordReference((TypeElement) recordElement, names.packageName()) + "." + fieldName
                     + " is a query column; a record holds no value for it.\");";
-            builder.append("        this.").append(fieldName).append(" = new AbstractMetamodel<T, ")
+            builder.append("        this.").append(fieldName).append(" = new ").append(names.imported(ABSTRACT_METAMODEL)).append("<T, ")
                     .append(typeName).append(", ").append(valueTypeName).append(">(")
-                    .append(typeName).append(".class, subPath, fieldBase + \"").append(fieldName)
+                    .append(classLiteral(queryColumn.type(), names)).append(", subPath, fieldBase + \"").append(fieldName)
                     .append("\", false, this) {\n")
                     .append("            @Override public ").append(nullableReturnType(typeName))
                     .append(" getValue(T record) { ").append(failure).append(" }\n")
@@ -721,23 +772,23 @@ public final class MetamodelProcessor extends AbstractProcessor {
         }
     }
 
-    private void appendQueryColumnNavFields(StringBuilder builder, Element recordElement, String packageName,
-                                            String recordName) {
+    private void appendQueryColumnNavFields(StringBuilder builder, Element recordElement, SourceNames names,
+                                            String typeName) {
         for (QueryColumnDeclaration queryColumn : queryColumns(recordElement)) {
             String fieldName = queryColumn.field();
-            builder.append("    /** Represents navigation to ").append(queryColumnDoc(recordName, fieldName))
+            builder.append("    /** Represents navigation to ").append(queryColumnDoc(typeName, fieldName))
                     .append(". */\n");
             builder.append("    public final st.orm.AbstractNavigableMetamodel<T, ")
-                    .append(queryColumnTypeName(queryColumn, packageName)).append("> ").append(fieldName).append(";\n");
+                    .append(queryColumnTypeName(queryColumn, names)).append("> ").append(fieldName).append(";\n");
         }
     }
 
-    private void appendQueryColumnNavInitializers(StringBuilder builder, Element recordElement, String packageName) {
+    private void appendQueryColumnNavInitializers(StringBuilder builder, Element recordElement, SourceNames names) {
         for (QueryColumnDeclaration queryColumn : queryColumns(recordElement)) {
             String fieldName = queryColumn.field();
-            String typeName = queryColumnTypeName(queryColumn, packageName);
+            String typeName = queryColumnTypeName(queryColumn, names);
             builder.append("        this.").append(fieldName).append(" = new st.orm.AbstractNavigableMetamodel<T, ")
-                    .append(typeName).append(">(").append(typeName).append(".class, subPath, fieldBase + \"")
+                    .append(typeName).append(">(").append(classLiteral(queryColumn.type(), names)).append(", subPath, fieldBase + \"")
                     .append(fieldName).append("\", false, this) {};\n");
         }
     }
@@ -921,7 +972,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * implement Data (so no "_" interface is generated for it).
      */
     private void generateReferencedRecordMetamodels(Element recordElement) {
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
+        String packageName = packageName(recordElement);
 
         for (Element enclosed : recordElement.getEnclosedElements()) {
             TypeMirror recordComponentType = getRecordComponentType(enclosed).orElse(null);
@@ -1543,43 +1594,34 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return "double".equals(t.toString());
     }
 
-    private static String sameComparisonExpr(String left, String right, TypeMirror t) {
-        if (isFloat(t)) {
-            return "Float.floatToIntBits(" + left + ") == Float.floatToIntBits(" + right + ")";
-        }
-        if (isDouble(t)) {
-            return "Double.doubleToLongBits(" + left + ") == Double.doubleToLongBits(" + right + ")";
-        }
+    private static String sameComparisonExpr(String left, String right, TypeMirror t, SourceNames names) {
         if (isPrimitiveReturn(t)) {
-            return left + " == " + right;
+            return identicalComparisonExpr(left, right, t, names);
         }
         // Java arrays don't override equals — Objects.equals would do reference comparison.
         // Arrays.equals handles both null operands and shallow content equality for primitive
         // and Object arrays.
-        if (t.getKind() == TypeKind.ARRAY) {
-            return "java.util.Arrays.equals(" + left + ", " + right + ")";
-        }
-        return "Objects.equals(" + left + ", " + right + ")";
+        String comparator = t.getKind() == TypeKind.ARRAY ? "java.util.Arrays" : "java.util.Objects";
+        return names.expression(comparator) + ".equals(" + left + ", " + right + ")";
     }
 
-    private static String identicalComparisonExpr(String left, String right, TypeMirror t) {
+    private static String identicalComparisonExpr(String left, String right, TypeMirror t, SourceNames names) {
         if (isFloat(t)) {
-            return "Float.floatToIntBits(" + left + ") == Float.floatToIntBits(" + right + ")";
+            String bits = names.expression("java.lang.Float") + ".floatToIntBits(";
+            return bits + left + ") == " + bits + right + ")";
         }
         if (isDouble(t)) {
-            return "Double.doubleToLongBits(" + left + ") == Double.doubleToLongBits(" + right + ")";
-        }
-        if (isPrimitiveReturn(t)) {
-            return left + " == " + right;
+            String bits = names.expression("java.lang.Double") + ".doubleToLongBits(";
+            return bits + left + ") == " + bits + right + ")";
         }
         return left + " == " + right;
     }
 
-    private String buildInterfaceFields(Element recordElement, String packageName) {
+    private String buildInterfaceFields(Element recordElement, SourceNames names) {
         StringBuilder builder = new StringBuilder();
         TypeElement typeElement = (TypeElement) recordElement;
-        String recordName = recordReference(typeElement, packageName);
-        String modelRef = generatedName(typeElement, packageName) + "Metamodel.<" + recordName + ">instance()";
+        String typeName = names.type(typeElement);
+        String modelRef = instanceReference(typeElement, names);
         for (Element enclosed : recordElement.getEnclosedElements()) {
             TypeMirror recordComponentType = getRecordComponentType(enclosed).orElse(null);
             if (recordComponentType == null) continue;
@@ -1588,7 +1630,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
             TypeMirror fieldType = getTypeElement(recordElement, fieldName);
             if (fieldType == null) continue;
 
-            String fieldTypeName = getTypeName(fieldType, packageName);
+            String fieldTypeName = getTypeName(fieldType, names);
 
             if (isEmbeddedRecord(recordElement, fieldName, fieldType)) {
                 if (isInaccessibleRecord(fieldType)) continue;
@@ -1598,41 +1640,47 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     generateMetamodelArtifacts(nestedTypeEl);
                 }
                 boolean inline = !isDataType(recordElement, fieldName);
-                String childMetamodel = metamodelClassName(generatedTypeName(fieldType, packageName), isNullableField(recordElement, fieldName))
+                String childMetamodel = metamodelReference(fieldType, isNullableField(recordElement, fieldName), names)
                         + (isUniqueForeignKey(recordElement, fieldName, inline) ? ".Unique" : "");
                 builder.append("    /** Represents the ")
                         .append(inline ? "inline " : "")
-                        .append("{@link ").append(recordName).append("#").append(fieldName).append("} ")
+                        .append("{@link ").append(typeName).append("#").append(fieldName).append("} ")
                         .append(inline ? "record." : "foreign key.")
                         .append(" */\n");
-                builder.append("    ").append(childMetamodel).append("<").append(recordName).append("> ")
+                builder.append("    ").append(childMetamodel).append("<").append(typeName).append("> ")
                         .append(fieldName).append(" = ").append(modelRef).append(".")
                         .append(fieldName).append(";\n");
             } else if (isRefType(fieldType)) {
-                builder.append("    /** Represents the {@link ").append(recordName).append("#").append(fieldName)
+                builder.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("} reference. */\n");
-                builder.append("    ").append(refClassName(generatedTypeName(fieldType, packageName)))
-                        .append("<").append(recordName).append("> ")
+                builder.append("    ").append(refClassName(generatedTypeName(fieldType, names)))
+                        .append("<").append(typeName).append("> ")
                         .append(fieldName).append(" = ").append(modelRef).append(".")
                         .append(fieldName).append(";\n");
             } else {
-                String valueTypeName = getValueTypeName(getDeclaredTypeElement(recordElement, fieldName), packageName);
+                String valueTypeName = getValueTypeName(getDeclaredTypeElement(recordElement, fieldName), names);
                 boolean unique = isEffectivelyUniqueField(recordElement, fieldName);
-                String baseClass = unique ? "AbstractKeyMetamodel" : "AbstractMetamodel";
+                String baseClass = leafClassName(unique, names);
 
-                builder.append("    /** Represents the {@link ").append(recordName).append("#").append(fieldName)
+                builder.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("} field. */\n");
-                builder.append("    ").append(baseClass).append("<").append(recordName).append(", ").append(fieldTypeName)
+                builder.append("    ").append(baseClass).append("<").append(typeName).append(", ").append(fieldTypeName)
                         .append(", ").append(valueTypeName).append("> ")
                         .append(fieldName).append(" = ").append(modelRef).append(".")
                         .append(fieldName).append(";\n");
             }
         }
-        appendQueryColumnInterfaceFields(builder, recordElement, packageName, recordName, modelRef);
+        appendQueryColumnInterfaceFields(builder, recordElement, names, typeName, modelRef);
         if (!builder.isEmpty()) {
             builder.setLength(builder.length() - 1);
         }
         return builder.toString();
+    }
+
+    /** Returns the expression for the metamodel of a type as a root table. */
+    private static String instanceReference(TypeElement type, SourceNames names) {
+        String metaClassName = metamodelClassName(generatedName(type, names.packageName()), false);
+        return names.localExpression(metaClassName) + ".<" + names.type(type) + ">instance()";
     }
 
     /**
@@ -1657,23 +1705,22 @@ public final class MetamodelProcessor extends AbstractProcessor {
         if (constructor == null) {
             return;
         }
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
-        String recordName = recordReference(typeElement, packageName);
+        String packageName = packageName(typeElement);
         String instantiatorName = generatedName(typeElement, packageName) + "Instantiator";
+        var names = sourceNames(typeElement, instantiatorName, Set.of());
+        String typeName = names.type(typeElement);
         var parameters = constructor.getParameters();
         StringBuilder arguments = new StringBuilder();
         StringBuilder components = new StringBuilder();
         for (int i = 0; i < parameters.size(); i++) {
-            String castType = getBoxedTypeName(parameters.get(i).asType().toString().replaceAll("@\\S+\\s+", ""));
+            String castType = getValueTypeName(parameters.get(i).asType(), names);
             arguments.append(arguments.isEmpty() ? "" : ",\n")
                     .append("                (").append(castType).append(") args[").append(i).append("]");
             components.append(components.isEmpty() ? "" : ",\n")
                     .append("                instance.").append(parameters.get(i).getSimpleName()).append("()");
         }
         writeSourceFile(packageName, instantiatorName, recordElement, String.format("""
-                    %simport javax.annotation.processing.Generated;
-
-                    /**
+                    %s/**
                      * Instantiator for %s; constructs and deconstructs instances without reflection.
                      */
                     @Generated("%s")
@@ -1699,30 +1746,29 @@ public final class MetamodelProcessor extends AbstractProcessor {
                             };
                         }
                     }""",
-                        (packageName.isEmpty() ? "" : "package " + packageName + ";\n\n"),
-                        recordName,
+                        names.header(GENERATED),
+                        typeName,
                         getClass().getName(),
                         instantiatorName,
-                        recordName,
-                        recordName,
-                        recordName,
-                        recordName,
-                        recordName,
+                        typeName,
+                        typeName,
+                        typeName,
+                        typeName,
+                        typeName,
                         arguments,
-                        recordName,
+                        typeName,
                         components
                 ));
-        generatedInstantiators.add((packageName.isEmpty() ? "" : packageName + ".") + instantiatorName);
+        generatedInstantiators.add(SourceNames.qualify(packageName, instantiatorName));
     }
 
     private void generateMetamodelInterface(Element recordElement) {
         TypeElement typeElement = asTypeElement(recordElement.asType());
         if (typeElement == null) return;
 
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
-        String recordName = recordReference(typeElement, packageName);
-        writeMetamodelInterface(recordName, buildInterfaceFields(recordElement, packageName) + buildBuilder(typeElement),
-                typeElement);
+        SourceNames names = metamodelFileNames(topLevelType(typeElement));
+        writeMetamodelInterface(names.type(typeElement),
+                buildInterfaceFields(recordElement, names) + buildBuilder(typeElement, names), typeElement);
     }
 
     /**
@@ -1730,9 +1776,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * {@code Address_} for an inline record.
      */
     private void generateBuilderInterface(TypeElement recordElement) {
-        String builder = buildBuilder(recordElement);
+        SourceNames names = metamodelFileNames(topLevelType(recordElement));
+        String builder = buildBuilder(recordElement, names);
         if (builder.isEmpty()) return;
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
         addMetamodelInterface(recordElement, String.format("""
             /**
              * Builder for {@link %s}.
@@ -1741,7 +1787,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
             public interface %s_ {
             %s
             }""",
-                recordReference(recordElement, packageName),
+                names.type(recordElement),
                 getClass().getName(),
                 recordElement.getSimpleName(),
                 builder
@@ -1749,7 +1795,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     /** The record's name relative to its package: {@code Owner}, or {@code Outer.Inner} for a nested record. */
-    private static String recordReference(TypeElement recordElement, String packageName) {
+    static String recordReference(TypeElement recordElement, String packageName) {
         String qualifiedName = recordElement.getQualifiedName().toString();
         return packageName.isEmpty() ? qualifiedName : qualifiedName.substring(packageName.length() + 1);
     }
@@ -1761,13 +1807,10 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * <p>{@code build()} refuses a builder that misses a component the record requires. A component may be left
      * out when it is a generated primary key, a {@code @Version} field, nullable, or primitive.</p>
      */
-    private String buildBuilder(TypeElement recordElement) {
+    private String buildBuilder(TypeElement recordElement, SourceNames names) {
         if (recordElement.getKind() != RECORD) return "";
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
-        String recordType = packageName.isEmpty()
-                ? recordElement.getQualifiedName().toString()
-                : packageName + "." + recordReference(recordElement, packageName);
-        String recordName = recordReference(recordElement, packageName);
+        String recordName = recordReference(recordElement, names.packageName());
+        String recordType = names.type(recordElement);
         StringBuilder fields = new StringBuilder();
         StringBuilder copies = new StringBuilder();
         StringBuilder setters = new StringBuilder();
@@ -1776,7 +1819,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
         for (RecordComponentElement component : recordElement.getRecordComponents()) {
             String name = component.getSimpleName().toString();
             TypeMirror type = component.asType();
-            String typeName = type.toString().replaceAll("@\\S+\\s+", "");
+            String typeName = names.type(type);
             boolean primitive = type.getKind().isPrimitive();
             boolean optional = primitive
                     || isNullableField(recordElement, name)
@@ -1786,19 +1829,20 @@ public final class MetamodelProcessor extends AbstractProcessor {
             String parameterType = primitive || !isNullableField(recordElement, name) ? typeName : fieldType;
             fields.append("        private ").append(fieldType).append(' ').append(name).append(";\n");
             copies.append("            this.").append(name).append(" = source.").append(name).append("();\n");
+            String flag = names.member(name + "Set");
             String assign = "            this." + name + " = %s;\n"
-                    + (optional ? "" : "            this." + name + "Set = true;\n")
+                    + (optional ? "" : "            this." + flag + " = true;\n")
                     + "            return this;\n        }\n";
-            String link = "{@link " + recordName + "#" + name + "}";
+            String link = "{@link " + recordType + "#" + name + "}";
             setters.append("\n        /** Sets ").append(link).append(". */\n")
                     .append("        public Builder ").append(name).append('(').append(parameterType).append(' ')
                     .append(name).append(") {\n")
                     .append(assign.formatted(name));
-            appendReferenceSetters(setters, component, isNullableField(recordElement, name), packageName, link, assign);
+            appendReferenceSetters(setters, component, isNullableField(recordElement, name), names, link, assign);
             if (!optional) {
-                fields.append("        private boolean ").append(name).append("Set;\n");
-                copies.append("            this.").append(name).append("Set = true;\n");
-                checks.append("            if (!this.").append(name).append("Set) missing.add(\"").append(name)
+                fields.append("        private boolean ").append(flag).append(";\n");
+                copies.append("            this.").append(flag).append(" = true;\n");
+                checks.append("            if (!this.").append(flag).append(") missing.add(\"").append(name)
                         .append("\");\n");
             }
             arguments.add("this." + name);
@@ -1824,7 +1868,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 /**
                  * Starts from the components of an existing {@link %1$s}, to build a copy with some of them changed.
                  */
-                static Builder builder(%2$s source) {
+                static Builder builder(%1$s source) {
                     return new Builder(source);
                 }
 
@@ -1833,18 +1877,18 @@ public final class MetamodelProcessor extends AbstractProcessor {
                  * record requires; a generated primary key, a version, a nullable and a primitive component may be left out.
                  */
                 final class Builder {
-            %3$s
+            %2$s
                     private Builder() {
                     }
 
-                    private Builder(%2$s source) {
-            %4$s        }
-            %5$s
+                    private Builder(%1$s source) {
+            %3$s        }
+            %4$s
                     /** Builds the record. */
-                    public %2$s build() {
-            %6$s        }
+                    public %1$s build() {
+            %5$s        }
                 }
-            """.formatted(recordName, recordType, fields, copies, setters, build);
+            """.formatted(recordType, fields, copies, setters, build);
     }
 
     /**
@@ -1852,22 +1896,22 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * its primary key. A nullable component takes {@code null} for either, which clears it.
      */
     private void appendReferenceSetters(StringBuilder setters, RecordComponentElement component, boolean nullable,
-                                        String packageName, String link, String assign) {
+                                        SourceNames names, String link, String assign) {
         if (!isRefType(component.asType())) return;
         String name = component.getSimpleName().toString();
         TypeMirror targetType = unwrapRefType(component.asType());
-        String target = targetType.toString().replaceAll("@\\S+\\s+", "");
+        String target = names.type(targetType);
         if (implementsInterface(targetType, ENTITY, typeUtils)) {
-            String reference = "st.orm.Ref.of(" + name + ")";
+            String reference = names.expression(REF) + ".of(" + name + ")";
             setters.append("\n        /** Sets ").append(link).append(" to a reference to this entity. */\n")
                     .append("        public Builder ").append(name).append('(')
                     .append(nullable ? nullableReturnType(target) : target).append(' ').append(name).append(") {\n")
                     .append(assign.formatted(nullable ? name + " == null ? null : " + reference : reference));
         }
-        TypeMirror key = referenceKeyType(targetType, packageName);
+        TypeMirror key = referenceKeyType(targetType, names.packageName());
         if (key != null) {
-            String keyType = key.toString().replaceAll("@\\S+\\s+", "");
-            String reference = "st.orm.Ref.of(" + target + ".class, " + name + "Id)";
+            String keyType = names.type(key);
+            String reference = names.expression(REF) + ".of(" + target + ".class, " + name + "Id)";
             setters.append("\n        /** Sets ").append(link)
                     .append(" to a reference to the record with this primary key. */\n")
                     .append("        public Builder ").append(name).append('(')
@@ -1959,24 +2003,21 @@ public final class MetamodelProcessor extends AbstractProcessor {
      */
     private void addMetamodelInterface(TypeElement type, String declaration) {
         pendingMetamodelInterfaces.put(type.getQualifiedName().toString(), declaration);
-        TypeElement topLevel = type;
-        while (topLevel.getEnclosingElement() instanceof TypeElement enclosing) {
-            topLevel = enclosing;
-        }
+        TypeElement topLevel = topLevelType(type);
         pendingTopLevelTypes.putIfAbsent(topLevel.getQualifiedName().toString(), topLevel);
+    }
+
+    private static TypeElement topLevelType(TypeElement type) {
+        return type.getEnclosingElement() instanceof TypeElement enclosing ? topLevelType(enclosing) : type;
     }
 
     /** Writes the {@code _} file of each top-level type that holds a pending declaration. */
     private void writePendingMetamodelInterfaces() {
         for (TypeElement topLevel : pendingTopLevelTypes.values()) {
-            String packageName = elementUtils.getPackageOf(topLevel).getQualifiedName().toString();
-            writeSourceFile(packageName, topLevel.getSimpleName() + "_", topLevel,
-                    (packageName.isEmpty() ? "" : "package " + packageName + ";\n\n")
-                            + "import st.orm.Metamodel;\n"
-                            + "import st.orm.AbstractMetamodel;\n"
-                            + "import st.orm.AbstractKeyMetamodel;\n"
-                            + "import javax.annotation.processing.Generated;\n\n"
-                            + renderMetamodelInterface(topLevel));
+            SourceNames names = metamodelFileNames(topLevel);
+            writeSourceFile(names.packageName(), topLevel.getSimpleName() + "_", topLevel,
+                    names.header(METAMODEL, ABSTRACT_METAMODEL, ABSTRACT_KEY_METAMODEL, GENERATED)
+                            + renderMetamodelInterface(topLevel, names));
         }
         pendingTopLevelTypes.clear();
         pendingMetamodelInterfaces.clear();
@@ -1986,7 +2027,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * Renders a type's {@code _} interface with the ones of its nested types inside it. A type without one of its
      * own, such as a plain class that only encloses entities, gets an interface that holds the nested ones.
      */
-    private String renderMetamodelInterface(TypeElement type) {
+    private String renderMetamodelInterface(TypeElement type, SourceNames names) {
         String qualifiedName = type.getQualifiedName().toString();
         String declaration = pendingMetamodelInterfaces.get(qualifiedName);
         if (declaration == null) {
@@ -1997,14 +2038,14 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 @Generated("%s")
                 public interface %s_ {
                 }""",
-                    recordReference(type, elementUtils.getPackageOf(type).getQualifiedName().toString()),
+                    names.type(type),
                     getClass().getName(),
                     type.getSimpleName());
         }
         StringBuilder nested = new StringBuilder();
         for (Element enclosed : type.getEnclosedElements()) {
             if (enclosed instanceof TypeElement nestedType && holdsMetamodelInterface(nestedType)) {
-                nested.append('\n').append(renderMetamodelInterface(nestedType).indent(4));
+                nested.append('\n').append(renderMetamodelInterface(nestedType, names).indent(4));
             }
         }
         if (nested.isEmpty()) {
@@ -2022,8 +2063,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     private String buildClassFields(Element recordElement,
-                                    String packageName,
-                                    String recordName,
+                                    SourceNames names,
+                                    String typeName,
                                     boolean nullableChain) {
         StringBuilder builder = new StringBuilder();
         for (Element enclosed : recordElement.getEnclosedElements()) {
@@ -2034,7 +2075,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
             TypeMirror fieldType = getTypeElement(recordElement, fieldName);
             if (fieldType == null) continue;
 
-            String fieldTypeName = getTypeName(fieldType, packageName);
+            String fieldTypeName = getTypeName(fieldType, names);
 
             if (isEmbeddedRecord(recordElement, fieldName, fieldType)) {
                 if (isInaccessibleRecord(fieldType)) continue;
@@ -2042,43 +2083,44 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 boolean inline = !isDataType(recordElement, fieldName);
                 boolean childNullableChain = nullableChain || isNullableField(recordElement, fieldName);
                 builder.append("    /** Represents the ").append(inline ? "inline " : "")
-                        .append("{@link ").append(recordName).append("#").append(fieldName).append("} ")
+                        .append("{@link ").append(typeName).append("#").append(fieldName).append("} ")
                         .append(inline ? "record." : "foreign key.").append(" */\n");
-                builder.append("    public final ").append(metamodelClassName(generatedTypeName(fieldType, packageName), childNullableChain))
+                builder.append("    public final ").append(metamodelReference(fieldType, childNullableChain, names))
                         .append(isUniqueForeignKey(recordElement, fieldName, inline) ? ".Unique" : "")
                         .append("<T> ").append(fieldName)
                         .append(";\n");
             } else if (isRefType(fieldType)) {
                 // A Ref<X> foreign key: a reference metamodel that selects the foreign key column but also navigates
                 // beyond the reference (its children are navigation-only, so value extraction there does not compile).
-                builder.append("    /** Represents the {@link ").append(recordName).append("#").append(fieldName)
+                builder.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("} reference. */\n");
-                builder.append("    public final ").append(refClassName(generatedTypeName(fieldType, packageName)))
+                builder.append("    public final ").append(refClassName(generatedTypeName(fieldType, names)))
                         .append("<T> ").append(fieldName)
                         .append(";\n");
             } else {
-                String valueTypeName = getValueTypeName(getDeclaredTypeElement(recordElement, fieldName), packageName);
+                String valueTypeName = getValueTypeName(getDeclaredTypeElement(recordElement, fieldName), names);
                 boolean unique = isEffectivelyUniqueField(recordElement, fieldName);
                 boolean isData = implementsData(recordElement);
-                String baseClass = (!isData || unique) ? "AbstractKeyMetamodel" : "AbstractMetamodel";
+                String baseClass = leafClassName(!isData || unique, names);
 
-                builder.append("    /** Represents the {@link ").append(recordName).append("#").append(fieldName)
+                builder.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("} field. */\n");
                 builder.append("    public final ").append(baseClass).append("<T, ").append(fieldTypeName).append(", ")
                         .append(valueTypeName).append("> ").append(fieldName)
                         .append(";\n");
             }
         }
-        appendQueryColumnClassFields(builder, recordElement, packageName, recordName);
+        appendQueryColumnClassFields(builder, recordElement, names, typeName);
         return builder.toString();
     }
 
     private String initClassFields(Element recordElement,
-                                   String packageName,
-                                   String recordName,
+                                   SourceNames names,
+                                   String typeName,
                                    String metaClassName,
                                    boolean nullableChain) {
         StringBuilder builder = new StringBuilder();
+        String recordName = recordReference((TypeElement) recordElement, names.packageName());
 
         for (Element enclosed : recordElement.getEnclosedElements()) {
             TypeMirror recordComponent = getRecordComponentType(enclosed).orElse(null);
@@ -2088,13 +2130,13 @@ public final class MetamodelProcessor extends AbstractProcessor {
             TypeMirror fieldType = getTypeElement(recordElement, fieldName);
             if (fieldType == null) continue;
 
-            String fieldTypeName = getTypeName(fieldType, packageName);
+            String fieldTypeName = getTypeName(fieldType, names);
             if (isEmbeddedRecord(recordElement, fieldName, fieldType)) {
                 if (isInaccessibleRecord(fieldType)) continue;
 
                 boolean inline = !isDataType(recordElement, fieldName);
                 boolean childNullableChain = nullableChain || isNullableField(recordElement, fieldName);
-                String childMetamodel = metamodelClassName(generatedTypeName(fieldType, packageName), childNullableChain);
+                String childMetamodel = metamodelReference(fieldType, childNullableChain, names);
                 // Validate: @PK, @FK, and @UK are not supported on inline record fields. Both chain variants walk
                 // the same fields; only the base pass reports, so a diagnostic prints once.
                 if (!nullableChain && !implementsData(recordElement)) {
@@ -2104,7 +2146,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 // Null-safe nested getter: parent record (root getter) can be null.
                 String nestedGetter =
                         "t -> {\n" +
-                                "            " + recordName + " p = " + metaClassName + ".this.getValue(t);\n" +
+                                "            " + typeName + " p = " + metaClassName + ".this.getValue(t);\n" +
                                 "            return (p == null) ? null : " + accessorExpr(recordElement, "p", fieldName, fieldType) + ";\n" +
                                 "        }";
                 if (inline && isEffectivelyUniqueField(recordElement, fieldName)) {
@@ -2160,17 +2202,17 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 // and exposes navigation-only children beyond the reference. The getter yields the Ref value directly.
                 String refGetter =
                         "t -> {\n" +
-                                "            " + recordName + " p = " + metaClassName + ".this.getValue(t);\n" +
+                                "            " + typeName + " p = " + metaClassName + ".this.getValue(t);\n" +
                                 "            return (p == null) ? null : " + accessorExpr(recordElement, "p", fieldName, fieldType) + ";\n" +
                                 "        }";
                 builder.append("        this.").append(fieldName).append(" = new ")
-                        .append(refClassName(generatedTypeName(fieldType, packageName)))
+                        .append(refClassName(generatedTypeName(fieldType, names)))
                         .append("<>(")
                         .append("subPath, fieldBase + \"").append(fieldName).append("\", false, this, ")
                         .append(refGetter)
                         .append(");\n");
             } else {
-                String valueTypeName = getValueTypeName(getDeclaredTypeElement(recordElement, fieldName), packageName);
+                String valueTypeName = getValueTypeName(getDeclaredTypeElement(recordElement, fieldName), names);
                 boolean unique = isEffectivelyUniqueField(recordElement, fieldName);
                 boolean isData = implementsData(recordElement);
                 // Validate: @PK, @FK, and @UK are not supported on inline record fields. Both chain variants walk
@@ -2178,7 +2220,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 if (!nullableChain && !isData) {
                     reportInlineKeyAnnotations(enclosed);
                 }
-                String baseClass = (!isData || unique) ? "AbstractKeyMetamodel" : "AbstractMetamodel";
+                String baseClass = leafClassName(!isData || unique, names);
                 boolean effectivelyNullable = false;
                 if (!isData) {
                     // Leaf of a compound key: report raw field nullability for runtime derivation.
@@ -2203,53 +2245,54 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 String ownerB = metaClassName + ".this.getValue(b)";
                 String leftValue = accessorExpr(recordElement, "ra", fieldName, fieldType);
                 String rightValue = accessorExpr(recordElement, "rb", fieldName, fieldType);
-                String sameExpr = sameComparisonExpr(leftValue, rightValue, fieldType);
-                String identicalExpr = identicalComparisonExpr(leftValue, rightValue, fieldType);
+                String sameExpr = sameComparisonExpr(leftValue, rightValue, fieldType, names);
+                String identicalExpr = identicalComparisonExpr(leftValue, rightValue, fieldType, names);
                 String accOnOwner = accessorExpr(recordElement, "r", fieldName, fieldType);
+                boolean inline = isInlineValue(recordElement, fieldName, fieldType);
                 String constructorArgs;
                 if (!isData || unique) {
-                    constructorArgs = fieldTypeName + ".class, subPath, fieldBase + \"" + fieldName + "\", false, this, true, " + effectivelyNullable;
+                    constructorArgs = classLiteral(fieldType, names) + ", subPath, fieldBase + \"" + fieldName + "\", " + inline + ", this, true, " + effectivelyNullable;
                 } else {
-                    constructorArgs = fieldTypeName + ".class, subPath, fieldBase + \"" + fieldName + "\", false, this";
+                    constructorArgs = classLiteral(fieldType, names) + ", subPath, fieldBase + \"" + fieldName + "\", " + inline + ", this";
                 }
                 builder.append("        this.").append(fieldName).append(" = new ").append(baseClass).append("<T, ")
                         .append(fieldTypeName).append(", ").append(valueTypeName).append(">(")
                         .append(constructorArgs).append(") {\n")
                         .append("            @Override public ").append(nullableReturnType(valueTypeName)).append(" getValue(T record) {\n")
-                        .append("                ").append(recordName).append(" r = ").append(metaClassName).append(".this.getValue(record);\n")
+                        .append("                ").append(typeName).append(" r = ").append(metaClassName).append(".this.getValue(record);\n")
                         .append("                if (r == null) return null;\n")
                         .append("                return ").append(accOnOwner).append(";\n")
                         .append("            }\n\n")
                         .append("            @Override public boolean isIdentical(T a, T b) {\n")
-                        .append("                ").append(recordName).append(" ra = ").append(ownerA).append(";\n")
-                        .append("                ").append(recordName).append(" rb = ").append(ownerB).append(";\n")
+                        .append("                ").append(typeName).append(" ra = ").append(ownerA).append(";\n")
+                        .append("                ").append(typeName).append(" rb = ").append(ownerB).append(";\n")
                         .append("                if (ra == null || rb == null) return ra == rb;\n")
                         .append("                return ").append(identicalExpr).append(";\n")
                         .append("            }\n\n")
                         .append("            @Override public boolean isSame(T a, T b) {\n")
-                        .append("                ").append(recordName).append(" ra = ").append(ownerA).append(";\n")
-                        .append("                ").append(recordName).append(" rb = ").append(ownerB).append(";\n")
+                        .append("                ").append(typeName).append(" ra = ").append(ownerA).append(";\n")
+                        .append("                ").append(typeName).append(" rb = ").append(ownerB).append(";\n")
                         .append("                if (ra == null || rb == null) return ra == rb;\n")
                         .append("                return ").append(sameExpr).append(";\n")
                         .append("            }\n")
                         .append("        };\n");
             }
         }
-        appendQueryColumnInitializers(builder, recordElement, packageName, recordName);
+        appendQueryColumnInitializers(builder, recordElement, names);
         if (!builder.isEmpty()) {
             builder.setLength(builder.length() - 1);
         }
         return builder.toString();
     }
 
-    private String buildFlattenMethod(Element recordElement, boolean isData) {
+    private String buildFlattenMethod(Element recordElement, boolean isData, SourceNames names) {
         if (isData) {
             // A Data node names its own column(s): at the root it names the table, as a foreign key field it names
             // the foreign key column(s) on the referencing table. Column resolution expands it, so flatten does not
             // recurse into the referenced table.
             return "    @Override\n"
                     + "    public java.util.List<Metamodel<T, ?>> flatten() {\n"
-                    + "        return java.util.List.<Metamodel<T, ?>>of(this);\n"
+                    + "        return " + names.expression("java.util.List") + ".<Metamodel<T, ?>>of(this);\n"
                     + "    }\n\n";
         }
         boolean hasInlineSubRecords = false;
@@ -2283,7 +2326,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
 
         if (!hasInlineSubRecords) {
             // Simple case: all fields are direct columns.
-            builder.append("        return java.util.List.of(");
+            builder.append("        return ").append(names.expression("java.util.List")).append(".of(");
             for (int i = 0; i < fieldNames.size(); i++) {
                 if (i > 0) builder.append(", ");
                 builder.append("this.").append(fieldNames.get(i));
@@ -2299,7 +2342,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     builder.append("        result.add(this.").append(fieldNames.get(i)).append(");\n");
                 }
             }
-            builder.append("        return java.util.Collections.unmodifiableList(result);\n");
+            builder.append("        return ").append(names.expression("java.util.Collections")).append(".unmodifiableList(result);\n");
         }
 
         builder.append("    }\n\n");
@@ -2321,6 +2364,16 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return recordName + (nullableChain ? "NullableMetamodel" : "Metamodel");
     }
 
+    /** Returns the name to refer to the metamodel class of a component's type by. */
+    private String metamodelReference(TypeMirror type, boolean nullableChain, SourceNames names) {
+        return names.local(metamodelClassName(generatedTypeName(type, names), nullableChain));
+    }
+
+    /** Returns the class the metamodel of a value extends. */
+    private static String leafClassName(boolean key, SourceNames names) {
+        return names.imported(key ? ABSTRACT_KEY_METAMODEL : ABSTRACT_METAMODEL);
+    }
+
     /**
      * Returns the navigation metamodel class name for a record name. The record name is qualified when the record is
      * declared in another package, and the navigation metamodel is generated into that same package, so the prefix
@@ -2331,6 +2384,11 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return lastDot < 0
                 ? "Navigable" + recordName + "Metamodel"
                 : recordName.substring(0, lastDot + 1) + "Navigable" + recordName.substring(lastDot + 1) + "Metamodel";
+    }
+
+    /** Returns the type a {@code Ref} refers to, or the type itself for any other type. */
+    private static TypeMirror targetType(TypeMirror type) {
+        return isRefType(type) ? unwrapRefType(type) : type;
     }
 
     private static TypeMirror unwrapRefType(TypeMirror fieldType) {
@@ -2362,9 +2420,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
         if (typeElement == null) return;
         String qualifiedName = typeElement.getQualifiedName().toString();
         if (generatedNavigableMetamodels.contains(qualifiedName)) return;
-        String packageName = elementUtils.getPackageOf(typeElement).getQualifiedName().toString();
+        String packageName = packageName(typeElement);
         String navigable = navClassName(generatedName(typeElement, packageName));
-        if (elementUtils.getTypeElement(packageName.isEmpty() ? navigable : packageName + "." + navigable) != null) return;
+        if (elementUtils.getTypeElement(SourceNames.qualify(packageName, navigable)) != null) return;
         generatedNavigableMetamodels.add(qualifiedName);
         navPath.add(qualifiedName);
         try {
@@ -2393,82 +2451,80 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * eager construction of the generated metamodels recurse forever. Such a child is emitted as a navigation leaf.
      */
     private boolean isCyclicNavChild(TypeMirror fieldType) {
-        TypeMirror target = isRefType(fieldType) ? unwrapRefType(fieldType) : fieldType;
-        TypeElement targetElement = asTypeElement(target);
+        TypeElement targetElement = asTypeElement(targetType(fieldType));
         return targetElement != null && navPath.contains(targetElement.getQualifiedName().toString());
     }
 
-    private String buildNavClassFields(Element recordElement, String packageName, String recordName) {
+    private String buildNavClassFields(Element recordElement, SourceNames names, String typeName) {
         StringBuilder builder = new StringBuilder();
         for (Element enclosed : recordElement.getEnclosedElements()) {
             if (getRecordComponentType(enclosed).isEmpty()) continue;
             String fieldName = enclosed.getSimpleName().toString();
             TypeMirror fieldType = getTypeElement(recordElement, fieldName);
             if (fieldType == null) continue;
-            String fieldTypeName = getTypeName(fieldType, packageName);
-            builder.append("    /** Represents navigation to {@link ").append(recordName).append("#").append(fieldName).append("}. */\n");
+            String fieldTypeName = getTypeName(fieldType, names);
+            builder.append("    /** Represents navigation to {@link ").append(typeName).append("#").append(fieldName).append("}. */\n");
             boolean record = isEmbeddedRecord(recordElement, fieldName, fieldType);
             boolean ref = isRefType(fieldType);
             if (record && isInaccessibleRecord(fieldType)) continue;
             if ((record || ref) && !isCyclicNavChild(fieldType)) {
-                builder.append("    public final ").append(navClassName(generatedTypeName(fieldType, packageName))).append("<T> ").append(fieldName).append(";\n");
+                builder.append("    public final ").append(navClassName(generatedTypeName(fieldType, names))).append("<T> ").append(fieldName).append(";\n");
             } else {
                 // Scalar column, or a cyclic navigation edge broken to a leaf.
                 builder.append("    public final st.orm.AbstractNavigableMetamodel<T, ").append(fieldTypeName).append("> ").append(fieldName).append(";\n");
             }
         }
-        appendQueryColumnNavFields(builder, recordElement, packageName, recordName);
+        appendQueryColumnNavFields(builder, recordElement, names, typeName);
         return builder.toString();
     }
 
-    private String initNavClassFields(Element recordElement, String packageName) {
+    private String initNavClassFields(Element recordElement, SourceNames names) {
         StringBuilder builder = new StringBuilder();
         for (Element enclosed : recordElement.getEnclosedElements()) {
             if (getRecordComponentType(enclosed).isEmpty()) continue;
             String fieldName = enclosed.getSimpleName().toString();
             TypeMirror fieldType = getTypeElement(recordElement, fieldName);
             if (fieldType == null) continue;
-            String fieldTypeName = getTypeName(fieldType, packageName);
+            String fieldTypeName = getTypeName(fieldType, names);
             boolean record = isEmbeddedRecord(recordElement, fieldName, fieldType);
             boolean ref = isRefType(fieldType);
             if (record && isInaccessibleRecord(fieldType)) continue;
             if ((record || ref) && !isCyclicNavChild(fieldType)) {
                 boolean inline = record && !isDataType(recordElement, fieldName);
-                builder.append("        this.").append(fieldName).append(" = new ").append(navClassName(generatedTypeName(fieldType, packageName)))
+                builder.append("        this.").append(fieldName).append(" = new ").append(navClassName(generatedTypeName(fieldType, names)))
                         .append("<>(subPath, fieldBase + \"").append(fieldName).append("\", ").append(inline ? "true" : "false").append(", this);\n");
             } else {
                 // Scalar column, or a cyclic navigation edge broken to a leaf so eager construction terminates.
                 builder.append("        this.").append(fieldName).append(" = new st.orm.AbstractNavigableMetamodel<T, ")
-                        .append(fieldTypeName).append(">(").append(fieldTypeName).append(".class, subPath, fieldBase + \"")
-                        .append(fieldName).append("\", false, this) {};\n");
+                        .append(fieldTypeName).append(">(").append(classLiteral(fieldType, names)).append(", subPath, fieldBase + \"")
+                        .append(fieldName).append("\", ").append(isInlineValue(recordElement, fieldName, fieldType)).append(", this) {};\n");
             }
         }
-        appendQueryColumnNavInitializers(builder, recordElement, packageName);
+        appendQueryColumnNavInitializers(builder, recordElement, names);
         if (!builder.isEmpty()) builder.setLength(builder.length() - 1);
         return builder.toString();
     }
 
     private void generateNavigableMetamodelClass(Element recordElement) {
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
-        String recordName = recordReference((TypeElement) recordElement, packageName);
-        String metaClassName = navClassName(generatedName((TypeElement) recordElement, packageName));
-        String navFields = buildNavClassFields(recordElement, packageName, recordName);
-        String initFields = initNavClassFields(recordElement, packageName);
+        TypeElement typeElement = (TypeElement) recordElement;
+        String packageName = packageName(typeElement);
+        String metaClassName = navClassName(generatedName(typeElement, packageName));
+        SourceNames names = sourceNames(typeElement, metaClassName);
+        String typeName = names.type(typeElement);
+        String navFields = buildNavClassFields(recordElement, names, typeName);
+        String initFields = initNavClassFields(recordElement, names);
         String content =
-                (packageName.isEmpty() ? "" : "package " + packageName + ";\n\n") +
-                        "import st.orm.Navigable;\n" +
-                        "import st.orm.AbstractNavigableMetamodel;\n" +
-                        "import javax.annotation.processing.Generated;\n\n" +
-                        "/**\n * Navigation-only metamodel for " + recordName + ", used to navigate beyond a reference boundary.\n *\n" +
+                names.header("st.orm.Navigable", "st.orm.AbstractNavigableMetamodel", GENERATED) +
+                        "/**\n * Navigation-only metamodel for " + typeName + ", used to navigate beyond a reference boundary.\n *\n" +
                         " * @param <T> the record type of the root table of the entity graph.\n */\n" +
                         "@Generated(\"" + getClass().getName() + "\")\n" +
-                        "public final class " + metaClassName + "<T extends st.orm.Data> extends AbstractNavigableMetamodel<T, " + recordName + "> {\n\n" +
+                        "public final class " + metaClassName + "<T extends st.orm.Data> extends AbstractNavigableMetamodel<T, " + typeName + "> {\n\n" +
                         navFields + "\n" +
                         "    public " + metaClassName + "(String field, Navigable<T, ?> parent) {\n" +
                         "        this(\"\", field, false, parent);\n" +
                         "    }\n\n" +
                         "    public " + metaClassName + "(String path, String field, boolean inline, Navigable<T, ?> parent) {\n" +
-                        "        super(" + recordName + ".class, path, field, inline, parent);\n" +
+                        "        super(" + typeName + ".class, path, field, inline, parent);\n" +
                         "        String subPath = inline ? path : field.isEmpty() ? path : path.isEmpty() ? field : path + \".\" + field;\n" +
                         "        String fieldBase = inline ? (field.isEmpty() ? \"\" : field + \".\") : \"\";\n\n" +
                         initFields + "\n" +
@@ -2478,30 +2534,30 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     private void generateReferenceMetamodelClass(Element recordElement) {
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
-        String recordName = recordReference((TypeElement) recordElement, packageName);
-        String metaClassName = refClassName(generatedName((TypeElement) recordElement, packageName));
-        String navFields = buildNavClassFields(recordElement, packageName, recordName);
-        String initFields = initNavClassFields(recordElement, packageName);
-        String refType = "st.orm.Ref<" + recordName + ">";
+        TypeElement typeElement = (TypeElement) recordElement;
+        String packageName = packageName(typeElement);
+        String metaClassName = refClassName(generatedName(typeElement, packageName));
+        SourceNames names = sourceNames(typeElement, metaClassName);
+        String typeName = names.type(typeElement);
+        String getter = names.member("getter");
+        String navFields = buildNavClassFields(recordElement, names, typeName);
+        String initFields = initNavClassFields(recordElement, names);
+        String refType = "st.orm.Ref<" + typeName + ">";
         String content =
-                (packageName.isEmpty() ? "" : "package " + packageName + ";\n\n") +
-                        "import st.orm.Metamodel;\n" +
-                        "import st.orm.AbstractMetamodel;\n" +
-                        "import javax.annotation.processing.Generated;\n\n" +
-                        "/**\n * Reference metamodel for " + recordName + ": selects the foreign key column and navigates beyond the reference.\n *\n" +
+                names.header(METAMODEL, ABSTRACT_METAMODEL, GENERATED) +
+                        "/**\n * Reference metamodel for " + typeName + ": selects the foreign key column and navigates beyond the reference.\n *\n" +
                         " * @param <T> the record type of the root table of the entity graph.\n */\n" +
                         "@Generated(\"" + getClass().getName() + "\")\n" +
-                        "public final class " + metaClassName + "<T extends st.orm.Data> extends AbstractMetamodel<T, " + recordName + ", " + refType + "> {\n\n" +
+                        "public final class " + metaClassName + "<T extends st.orm.Data> extends AbstractMetamodel<T, " + typeName + ", " + refType + "> {\n\n" +
                         navFields + "\n" +
-                        "    private final java.util.function.Function<T, " + refType + "> getter;\n\n" +
+                        "    private final java.util.function.Function<T, " + refType + "> " + getter + ";\n\n" +
                         "    /**\n     * Returns the reference the record holds, or {@code null} when the foreign key is null.\n     */\n" +
-                        "    @Override\n    public " + nullableReturnType(refType) + " getValue(T record) {\n        return getter.apply(record);\n    }\n\n" +
-                        "    @Override\n    public boolean isIdentical(T a, T b) {\n        return getter.apply(a) == getter.apply(b);\n    }\n\n" +
-                        "    @Override\n    public boolean isSame(T a, T b) {\n        return java.util.Objects.equals(getter.apply(a), getter.apply(b));\n    }\n\n" +
+                        "    @Override\n    public " + nullableReturnType(refType) + " getValue(T record) {\n        return " + getter + ".apply(record);\n    }\n\n" +
+                        "    @Override\n    public boolean isIdentical(T a, T b) {\n        return " + getter + ".apply(a) == " + getter + ".apply(b);\n    }\n\n" +
+                        "    @Override\n    public boolean isSame(T a, T b) {\n        return " + names.expression("java.util.Objects") + ".equals(" + getter + ".apply(a), " + getter + ".apply(b));\n    }\n\n" +
                         "    public " + metaClassName + "(String path, String field, boolean inline, Metamodel<T, ?> parent, java.util.function.Function<T, " + refType + "> getter) {\n" +
-                        "        super(" + recordName + ".class, path, field, inline, parent);\n" +
-                        "        this.getter = getter;\n" +
+                        "        super(" + typeName + ".class, path, field, inline, parent);\n" +
+                        "        this." + getter + " = getter;\n" +
                         "        String subPath = inline ? path : field.isEmpty() ? path : path.isEmpty() ? field : path + \".\" + field;\n" +
                         "        String fieldBase = inline ? (field.isEmpty() ? \"\" : field + \".\") : \"\";\n\n" +
                         initFields + "\n" +
@@ -2513,7 +2569,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private void writeSourceFile(String packageName, String className, Element originating, String content) {
         try {
             JavaFileObject fileObject = processingEnv.getFiler()
-                    .createSourceFile((packageName.isEmpty() ? "" : packageName + ".") + className, originating);
+                    .createSourceFile(SourceNames.qualify(packageName, className), originating);
             try (Writer writer = fileObject.openWriter()) {
                 writer.write(content);
             }
@@ -2526,9 +2582,10 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * Renders the body of the root metamodel's isSame: reads both roots through the getter, treats a null
      * root as equal only to another null, and applies the given comparison to the non-null pair.
      */
-    private static String rootIsSameBody(String typeName, String comparison) {
-        return typeName + " ra = getter.apply(a);\n" +
-                "        " + typeName + " rb = getter.apply(b);\n" +
+    private static String rootIsSameBody(String typeName, String comparison, SourceNames names) {
+        String getter = names.member("getter");
+        return typeName + " ra = " + getter + ".apply(a);\n" +
+                "        " + typeName + " rb = " + getter + ".apply(b);\n" +
                 "        if (ra == null || rb == null) return ra == rb;\n" +
                 "        return " + comparison + ";";
     }
@@ -2559,9 +2616,11 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     private void generateMetamodelClass(Element recordElement, boolean nullableChain) {
-        String packageName = elementUtils.getPackageOf(recordElement).getQualifiedName().toString();
-        String recordName = recordReference((TypeElement) recordElement, packageName);
-        String metaClassName = metamodelClassName(generatedName((TypeElement) recordElement, packageName), nullableChain);
+        TypeElement typeElement = (TypeElement) recordElement;
+        String packageName = packageName(typeElement);
+        String metaClassName = metamodelClassName(generatedName(typeElement, packageName), nullableChain);
+        SourceNames names = sourceNames(typeElement, metaClassName);
+        String typeName = names.type(typeElement);
         boolean isData = implementsData(recordElement);
 
         // Root isSame: compare by PK if present, else compare by value, but guard for null root record.
@@ -2573,21 +2632,22 @@ public final class MetamodelProcessor extends AbstractProcessor {
             if (pkType == null) {
                 if (!nullableChain) {
                     processingEnv.getMessager().printMessage(ERROR,
-                            "Found @PK on '" + pkName + "' but could not resolve its type on " + recordName);
+                            "Found @PK on '" + pkName + "' but could not resolve its type on "
+                                    + recordReference(typeElement, packageName));
                 }
             } else {
                 String left = accessorExpr(recordElement, "ra", pkName, pkType);
                 String right = accessorExpr(recordElement, "rb", pkName, pkType);
-                rootIsSameBody = rootIsSameBody(recordName, sameComparisonExpr(left, right, pkType));
+                rootIsSameBody = rootIsSameBody(typeName, sameComparisonExpr(left, right, pkType, names), names);
             }
         }
         if (rootIsSameBody == null) {
-            rootIsSameBody = rootIsSameBody(recordName, "Objects.equals(ra, rb)");
+            rootIsSameBody = rootIsSameBody(typeName, names.expression("java.util.Objects") + ".equals(ra, rb)", names);
         }
 
-        String classFields = buildClassFields(recordElement, packageName, recordName, nullableChain);
-        String initFields = initClassFields(recordElement, packageName, recordName, metaClassName, nullableChain);
-        String flattenMethod = buildFlattenMethod(recordElement, isData);
+        String classFields = buildClassFields(recordElement, names, typeName, nullableChain);
+        String initFields = initClassFields(recordElement, names, typeName, metaClassName, nullableChain);
+        String flattenMethod = buildFlattenMethod(recordElement, isData, names);
 
         String isNullableOverride = "";
         if (!isData) {
@@ -2604,7 +2664,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
         }
 
         writeSourceFile(packageName, metaClassName, recordElement,
-                renderMetamodelClassSource(packageName, recordName, metaClassName, isData, nullableChain,
+                renderMetamodelClassSource(names, typeName, metaClassName, isData, nullableChain,
                         rootIsSameBody, classFields, initFields, flattenMethod, isNullableOverride));
     }
 
@@ -2613,7 +2673,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * generators derive differently (fields, initializers, the root isSame body, the flatten method and the
      * optional isNullable override).
      */
-    private String renderMetamodelClassSource(String packageName,
+    private String renderMetamodelClassSource(SourceNames names,
                                               String typeName,
                                               String metaClassName,
                                               boolean isData,
@@ -2623,13 +2683,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
                                               String initFields,
                                               String flattenMethod,
                                               String isNullableOverride) {
+        String getter = names.member("getter");
         String header =
-                (packageName.isEmpty() ? "" : "package " + packageName + ";\n\n") +
-                        "import st.orm.Metamodel;\n" +
-                        "import st.orm.AbstractMetamodel;\n" +
-                        "import st.orm.AbstractKeyMetamodel;\n" +
-                        "import javax.annotation.processing.Generated;\n" +
-                        "import java.util.Objects;\n\n" +
+                names.header(METAMODEL, ABSTRACT_METAMODEL, ABSTRACT_KEY_METAMODEL, GENERATED) +
                         "/**\n" +
                         (nullableChain
                                 ? " * Nullable-chain metamodel implementation for " + typeName
@@ -2639,18 +2695,18 @@ public final class MetamodelProcessor extends AbstractProcessor {
                         " * @param <T> the record type of the root table of the entity graph.\n" +
                         " */\n" +
                         "@Generated(\"" + getClass().getName() + "\")\n" +
-                        "public " + (isData ? "" : "final ") + "class " + metaClassName + "<T extends st.orm.Data> extends " + (isData ? "AbstractMetamodel" : "AbstractKeyMetamodel") + "<T, " + typeName + ", " + typeName + "> {\n\n";
+                        "public " + (isData ? "" : "final ") + "class " + metaClassName + "<T extends st.orm.Data> extends " + leafClassName(!isData, names) + "<T, " + typeName + ", " + typeName + "> {\n\n";
         String body =
                 classFields + "\n" +
-                        "    private final java.util.function.Function<T, " + typeName + "> getter;\n\n" +
+                        "    private final java.util.function.Function<T, " + typeName + "> " + getter + ";\n\n" +
                         "    @Override\n" +
                         "    public " + nullableReturnType(typeName) + " getValue(T record) {\n" +
-                        "        return getter.apply(record);\n" +
+                        "        return " + getter + ".apply(record);\n" +
                         "    }\n\n" +
                         "    @Override\n" +
                         "    public boolean isIdentical(T a, T b) {\n" +
-                        "        " + typeName + " ra = getter.apply(a);\n" +
-                        "        " + typeName + " rb = getter.apply(b);\n" +
+                        "        " + typeName + " ra = " + getter + ".apply(a);\n" +
+                        "        " + typeName + " rb = " + getter + ".apply(b);\n" +
                         "        return ra == rb;\n" +
                         "    }\n\n" +
                         "    @Override\n" +
@@ -2663,7 +2719,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
         if (isData) {
             constructors =
                     "    public " + metaClassName + "() {\n" +
-                            "        this(\"\", \"\", false, (Metamodel<T, ?>) Metamodel.root(" + typeName + ".class), " +
+                            "        this(\"\", \"\", false, (Metamodel<T, ?>) " + names.expression(METAMODEL) + ".root(" + typeName + ".class), " +
                             "t -> (" + typeName + ") t);\n" +
                             "    }\n\n" +
                             "    public " + metaClassName + "(String field, Metamodel<T, ?> parent) {\n" +
@@ -2692,7 +2748,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     "    public " + metaClassName + "(String path, String field, boolean inline, Metamodel<T, ?> parent, " +
                             "java.util.function.Function<T, " + typeName + "> getter) {\n" +
                             "        super(" + typeName + ".class, path, field, inline, parent);\n" +
-                            "        this.getter = getter;\n\n" +
+                            "        this." + getter + " = getter;\n\n" +
                             "        String subPath = inline ? path : field.isEmpty() ? path : path.isEmpty() ? field : " +
                             "path + \".\" + field;\n" +
                             "        String fieldBase = inline ? (field.isEmpty() ? \"\" : field + \".\") : \"\";\n\n" +
@@ -2703,7 +2759,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     "    public " + metaClassName + "(String path, String field, boolean inline, Metamodel<T, ?> parent, " +
                             "java.util.function.Function<T, " + typeName + "> getter, boolean nullable) {\n" +
                             "        super(" + typeName + ".class, path, field, inline, parent, !inline && !field.isEmpty(), nullable);\n" +
-                            "        this.getter = getter;\n\n" +
+                            "        this." + getter + " = getter;\n\n" +
                             "        String subPath = inline ? path : field.isEmpty() ? path : path.isEmpty() ? field : " +
                             "path + \".\" + field;\n" +
                             "        String fieldBase = inline ? (field.isEmpty() ? \"\" : field + \".\") : \"\";\n\n" +
@@ -2716,12 +2772,13 @@ public final class MetamodelProcessor extends AbstractProcessor {
         }
         String staticInstance = "";
         if (isData && !nullableChain) {
+            String instance = names.member("INSTANCE");
             staticInstance =
                     "\n    @SuppressWarnings(\"rawtypes\")\n" +
-                    "    private static final " + metaClassName + " INSTANCE = new " + metaClassName + "();\n\n" +
+                    "    private static final " + metaClassName + " " + instance + " = new " + metaClassName + "();\n\n" +
                     "    @SuppressWarnings(\"unchecked\")\n" +
                     "    public static <T extends st.orm.Data> " + metaClassName + "<T> instance() {\n" +
-                    "        return INSTANCE;\n" +
+                    "        return " + instance + ";\n" +
                     "    }\n";
         }
         String uniqueClass = "";
@@ -2729,6 +2786,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
             // A unique foreign key to this type navigates like any foreign key and is a key as well, so it can be
             // passed where a key is expected, such as findBy and scroll. A foreign key that is not unique keeps the
             // class above, which is not a key.
+            String nullable = names.member("nullable");
             uniqueClass =
                     "\n    /**\n" +
                     "     * A unique foreign key to {@link " + typeName + "}: navigates like a foreign key and is a key.\n" +
@@ -2737,15 +2795,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
                     "     */\n" +
                     "    public static final class Unique<T extends st.orm.Data> extends " + metaClassName + "<T>\n" +
                     "            implements Metamodel.Key<T, " + typeName + "> {\n\n" +
-                    "        private final boolean nullable;\n\n" +
+                    "        private final boolean " + nullable + ";\n\n" +
                     "        public Unique(String path, String field, boolean inline, Metamodel<T, ?> parent, " +
                     "java.util.function.Function<T, " + typeName + "> getter, boolean nullable) {\n" +
                     "            super(path, field, inline, parent, getter);\n" +
-                    "            this.nullable = nullable;\n" +
+                    "            this." + nullable + " = nullable;\n" +
                     "        }\n\n" +
                     "        @Override\n" +
                     "        public boolean isNullable() {\n" +
-                    "            return nullable;\n" +
+                    "            return " + nullable + ";\n" +
                     "        }\n" +
                     "    }\n";
         }
@@ -2849,15 +2907,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
 
     private void generateSealedMetamodelInterface(TypeElement sealedInterface,
                                                    List<ExecutableElement> declaredGetters) {
-        String packageName = elementUtils.getPackageOf(sealedInterface).getQualifiedName().toString();
-        String typeName = recordReference(sealedInterface, packageName);
+        SourceNames names = metamodelFileNames(topLevelType(sealedInterface));
+        String typeName = names.type(sealedInterface);
 
         StringBuilder fields = new StringBuilder();
-        String modelRef = generatedName(sealedInterface, packageName) + "Metamodel.<" + typeName + ">instance()";
+        String modelRef = instanceReference(sealedInterface, names);
         for (ExecutableElement getter : declaredGetters) {
             String fieldName = getter.getSimpleName().toString();
             TypeMirror fieldType = getter.getReturnType();
-            String fieldTypeName = getTypeName(fieldType, packageName);
+            String fieldTypeName = getTypeName(fieldType, names);
 
             if (isEmbeddedRecordGetter(sealedInterface, fieldName, fieldType)) {
                 if (isInaccessibleRecord(fieldType)) continue;
@@ -2867,15 +2925,15 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 }
                 fields.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("()} record. */\n");
-                fields.append("    ").append(metamodelClassName(generatedTypeName(fieldType, packageName), isNullableGetter(getter)))
+                fields.append("    ").append(metamodelReference(fieldType, isNullableGetter(getter), names))
                         .append(isUniqueForeignKeyOnSubclass(sealedInterface, fieldName, fieldType) ? ".Unique" : "")
                         .append("<").append(typeName).append("> ")
                         .append(fieldName).append(" = ").append(modelRef).append(".")
                         .append(fieldName).append(";\n");
             } else {
-                String valueTypeName = getValueTypeName(fieldType, packageName);
+                String valueTypeName = getValueTypeName(fieldType, names);
                 boolean unique = isEffectivelyUniqueFieldOnSubclass(sealedInterface, fieldName);
-                String baseClass = unique ? "AbstractKeyMetamodel" : "AbstractMetamodel";
+                String baseClass = leafClassName(unique, names);
                 fields.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("()} field. */\n");
                 fields.append("    ").append(baseClass).append("<").append(typeName).append(", ").append(fieldTypeName)
@@ -2894,10 +2952,10 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private void generateSealedMetamodelClass(TypeElement sealedInterface,
                                                List<ExecutableElement> declaredGetters,
                                                boolean nullableChain) {
-        String packageName = elementUtils.getPackageOf(sealedInterface).getQualifiedName().toString();
-        String typeName = recordReference(sealedInterface, packageName);
+        String packageName = packageName(sealedInterface);
         String metaClassName = metamodelClassName(generatedName(sealedInterface, packageName), nullableChain);
-        boolean isData = implementsData(sealedInterface);
+        SourceNames names = sourceNames(sealedInterface, metaClassName);
+        String typeName = names.type(sealedInterface);
 
         // Find PK via subclass.
         String pkName = null;
@@ -2915,9 +2973,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
         if (pkName != null && pkType != null) {
             String left = "ra." + pkName + "()";
             String right = "rb." + pkName + "()";
-            rootIsSameBody = rootIsSameBody(typeName, sameComparisonExpr(left, right, pkType));
+            rootIsSameBody = rootIsSameBody(typeName, sameComparisonExpr(left, right, pkType, names), names);
         } else {
-            rootIsSameBody = rootIsSameBody(typeName, "Objects.equals(ra, rb)");
+            rootIsSameBody = rootIsSameBody(typeName, names.expression("java.util.Objects") + ".equals(ra, rb)", names);
         }
 
         // Build class fields.
@@ -2925,7 +2983,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
         for (ExecutableElement getter : declaredGetters) {
             String fieldName = getter.getSimpleName().toString();
             TypeMirror fieldType = getter.getReturnType();
-            String fieldTypeName = getTypeName(fieldType, packageName);
+            String fieldTypeName = getTypeName(fieldType, names);
 
             if (isEmbeddedRecordGetter(sealedInterface, fieldName, fieldType)) {
                 if (isInaccessibleRecord(fieldType)) continue;
@@ -2934,14 +2992,14 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 classFields.append("    /** Represents the ").append(inline ? "inline " : "")
                         .append("{@link ").append(typeName).append("#").append(fieldName).append("()} ")
                         .append(inline ? "record." : "foreign key.").append(" */\n");
-                classFields.append("    public final ").append(metamodelClassName(generatedTypeName(fieldType, packageName), childNullableChain))
+                classFields.append("    public final ").append(metamodelReference(fieldType, childNullableChain, names))
                         .append(isUniqueForeignKeyOnSubclass(sealedInterface, fieldName, fieldType) ? ".Unique" : "")
                         .append("<T> ").append(fieldName)
                         .append(";\n");
             } else {
-                String valueTypeName = getValueTypeName(fieldType, packageName);
+                String valueTypeName = getValueTypeName(fieldType, names);
                 boolean unique = isEffectivelyUniqueFieldOnSubclass(sealedInterface, fieldName);
-                String baseClass = (!isData || unique) ? "AbstractKeyMetamodel" : "AbstractMetamodel";
+                String baseClass = leafClassName(unique, names);
                 classFields.append("    /** Represents the {@link ").append(typeName).append("#").append(fieldName)
                         .append("()} field. */\n");
                 classFields.append("    public final ").append(baseClass).append("<T, ").append(fieldTypeName).append(", ")
@@ -2954,13 +3012,13 @@ public final class MetamodelProcessor extends AbstractProcessor {
         for (ExecutableElement getter : declaredGetters) {
             String fieldName = getter.getSimpleName().toString();
             TypeMirror fieldType = getter.getReturnType();
-            String fieldTypeName = getTypeName(fieldType, packageName);
+            String fieldTypeName = getTypeName(fieldType, names);
 
             if (isEmbeddedRecordGetter(sealedInterface, fieldName, fieldType)) {
                 if (isInaccessibleRecord(fieldType)) continue;
                 boolean inline = !implementsInterface(fieldType, DATA, typeUtils);
                 boolean childNullableChain = nullableChain || isNullableGetter(getter);
-                String childMetamodel = metamodelClassName(generatedTypeName(fieldType, packageName), childNullableChain);
+                String childMetamodel = metamodelReference(fieldType, childNullableChain, names);
                 String inlineFlag = inline ? "true" : "false";
                 String nestedGetter =
                         "t -> {\n" +
@@ -2993,29 +3051,23 @@ public final class MetamodelProcessor extends AbstractProcessor {
                             .append(");\n");
                 }
             } else {
-                String valueTypeName = getValueTypeName(fieldType, packageName);
+                String valueTypeName = getValueTypeName(fieldType, names);
                 boolean unique = isEffectivelyUniqueFieldOnSubclass(sealedInterface, fieldName);
-                String baseClass = (!isData || unique) ? "AbstractKeyMetamodel" : "AbstractMetamodel";
-                boolean effectivelyNullable;
-                if (!isData) {
-                    effectivelyNullable = isNullableOnSubclass(sealedInterface, fieldName);
-                } else if (unique) {
-                    boolean nullable = isNullableOnSubclass(sealedInterface, fieldName);
-                    boolean nullsDistinct = getNullsDistinctOnSubclass(sealedInterface, fieldName);
-                    effectivelyNullable = nullable && nullsDistinct;
-                } else {
-                    effectivelyNullable = false;
-                }
+                String baseClass = leafClassName(unique, names);
                 String accessExpr = "r." + fieldName + "()";
                 String leftValue = "ra." + fieldName + "()";
                 String rightValue = "rb." + fieldName + "()";
-                String sameExpr = sameComparisonExpr(leftValue, rightValue, fieldType);
-                String identicalExpr = identicalComparisonExpr(leftValue, rightValue, fieldType);
+                String sameExpr = sameComparisonExpr(leftValue, rightValue, fieldType, names);
+                String identicalExpr = identicalComparisonExpr(leftValue, rightValue, fieldType, names);
+                boolean inline = isInlineValueOnSubclass(sealedInterface, fieldName);
                 String constructorArgs;
-                if (!isData || unique) {
-                    constructorArgs = fieldTypeName + ".class, subPath, fieldBase + \"" + fieldName + "\", false, this, true, " + effectivelyNullable;
+                if (unique) {
+                    boolean nullable = isNullableOnSubclass(sealedInterface, fieldName);
+                    boolean nullsDistinct = getNullsDistinctOnSubclass(sealedInterface, fieldName);
+                    boolean effectivelyNullable = nullable && nullsDistinct;
+                    constructorArgs = classLiteral(fieldType, names) + ", subPath, fieldBase + \"" + fieldName + "\", " + inline + ", this, true, " + effectivelyNullable;
                 } else {
-                    constructorArgs = fieldTypeName + ".class, subPath, fieldBase + \"" + fieldName + "\", false, this";
+                    constructorArgs = classLiteral(fieldType, names) + ", subPath, fieldBase + \"" + fieldName + "\", " + inline + ", this";
                 }
                 initFields.append("        this.").append(fieldName).append(" = new ").append(baseClass).append("<T, ")
                         .append(fieldTypeName).append(", ").append(valueTypeName).append(">(")
@@ -3044,54 +3096,10 @@ public final class MetamodelProcessor extends AbstractProcessor {
             initFields.setLength(initFields.length() - 1);
         }
 
-        // Build flatten method. A Data node names its own column(s), so it flattens to itself; only a non-Data
-        // (inline) node expands into its components.
-        List<String> fieldNames = new java.util.ArrayList<>();
-        List<Boolean> fieldIsInline = new java.util.ArrayList<>();
-        boolean hasInlineSubRecords = false;
-        for (ExecutableElement getter : declaredGetters) {
-            String fieldName = getter.getSimpleName().toString();
-            TypeMirror fieldType = getter.getReturnType();
-            if (isEmbeddedRecordGetter(sealedInterface, fieldName, fieldType)) {
-                if (isInaccessibleRecord(fieldType)) continue;
-                boolean inline = !implementsInterface(fieldType, DATA, typeUtils);
-                fieldNames.add(fieldName);
-                fieldIsInline.add(inline);
-                if (inline) hasInlineSubRecords = true;
-            } else {
-                fieldNames.add(fieldName);
-                fieldIsInline.add(false);
-            }
-        }
-        StringBuilder flattenMethod = new StringBuilder();
-        flattenMethod.append("    @Override\n");
-        flattenMethod.append("    public java.util.List<Metamodel<T, ?>> flatten() {\n");
-        if (isData) {
-            flattenMethod.append("        return java.util.List.<Metamodel<T, ?>>of(this);\n");
-        } else if (!hasInlineSubRecords) {
-            flattenMethod.append("        return java.util.List.of(");
-            for (int i = 0; i < fieldNames.size(); i++) {
-                if (i > 0) flattenMethod.append(", ");
-                flattenMethod.append("this.").append(fieldNames.get(i));
-            }
-            flattenMethod.append(");\n");
-        } else {
-            flattenMethod.append("        java.util.List<Metamodel<T, ?>> result = new java.util.ArrayList<>();\n");
-            for (int i = 0; i < fieldNames.size(); i++) {
-                if (fieldIsInline.get(i)) {
-                    flattenMethod.append("        result.addAll(this.").append(fieldNames.get(i)).append(".flatten());\n");
-                } else {
-                    flattenMethod.append("        result.add(this.").append(fieldNames.get(i)).append(");\n");
-                }
-            }
-            flattenMethod.append("        return java.util.Collections.unmodifiableList(result);\n");
-        }
-        flattenMethod.append("    }\n\n");
-
         // Assemble the class.
         writeSourceFile(packageName, metaClassName, sealedInterface,
-                renderMetamodelClassSource(packageName, typeName, metaClassName, isData, nullableChain,
-                        rootIsSameBody, classFields.toString(), initFields.toString(), flattenMethod.toString(), ""));
+                renderMetamodelClassSource(names, typeName, metaClassName, true, nullableChain, rootIsSameBody,
+                        classFields.toString(), initFields.toString(), buildFlattenMethod(sealedInterface, true, names), ""));
     }
 
     /**

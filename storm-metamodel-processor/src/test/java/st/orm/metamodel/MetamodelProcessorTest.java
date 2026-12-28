@@ -211,7 +211,7 @@ class MetamodelProcessorTest {
 
                 record City(@PK Integer id, String name) implements Entity<Integer> {}
                 """,
-                compiledFoundationClasses().toString(), null);
+                compiledFoundationClasses(tempDir).toString(), null);
         assertTrue(compilation.success(), compilation.errors());
         String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
         assertFalse(ownerMetamodel.contains("jspecify"),
@@ -260,6 +260,29 @@ class MetamodelProcessorTest {
                 "expected a nullable-chain metamodel for the sealed Data interface");
         assertTrue(Files.exists(compilation.classes().resolve("ShipmentNullableMetamodel.class")),
                 "expected the generated nullable-chain metamodel to compile");
+    }
+
+    @Test
+    void uniqueKeyOfASealedInterfaceIsAsNullableAsInItsSubtype() throws Exception {
+        Compilation compilation = compile("Shipment.java", """
+                import org.jspecify.annotations.Nullable;
+                import st.orm.Data;
+                import st.orm.UK;
+
+                public sealed interface Shipment extends Data permits Parcel {
+                    String code();
+                    @Nullable String label();
+                    @Nullable String note();
+                }
+
+                record Parcel(@UK String code, @UK @Nullable String label,
+                              @UK(nullsDistinct = false) @Nullable String note) implements Shipment {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+        String metamodel = Files.readString(compilation.generatedSources().resolve("ShipmentMetamodel.java"));
+        assertTrue(metamodel.contains("fieldBase + \"code\", false, this, true, false)"), metamodel);
+        assertTrue(metamodel.contains("fieldBase + \"label\", false, this, true, true)"), metamodel);
+        assertTrue(metamodel.contains("fieldBase + \"note\", false, this, true, false)"), metamodel);
     }
 
     @Test
@@ -1029,14 +1052,19 @@ class MetamodelProcessorTest {
     void referencedTypeFromAnotherModuleKeepsTheMetamodelThatModuleGenerated() throws Exception {
         Compilation library = compile("Clinic.java", """
                 import st.orm.Entity;
+                import st.orm.FK;
                 import st.orm.PK;
+                import st.orm.Ref;
 
                 public class Clinic {
                     public record Vet(@PK Integer id, String name) implements Entity<Integer> {}
+
+                    public record Room(@PK Integer id, @FK Ref<Vet> vet) implements Entity<Integer> {}
                 }
                 """);
         assertTrue(library.success(), library.errors());
         assertTrue(library.generated("Clinic_VetMetamodel.java"));
+        assertTrue(library.generated("NavigableClinic_VetMetamodel.java"));
         Path libraryClasses = tempDir.resolve("library-classes");
         Files.move(library.classes(), libraryClasses);
         try (Stream<Path> generated = Files.walk(library.generatedSources())) {
@@ -1048,8 +1076,11 @@ class MetamodelProcessorTest {
                 import st.orm.Entity;
                 import st.orm.FK;
                 import st.orm.PK;
+                import st.orm.Ref;
 
                 public record Visit(@PK Integer id, @FK Clinic.Vet vet) implements Entity<Integer> {}
+
+                record Invoice(@PK Integer id, @FK Ref<Visit> visit) implements Entity<Integer> {}
                 """,
                 jarOf(Nonnull.class) + File.pathSeparator
                         + jarOf(Nullable.class) + File.pathSeparator + libraryClasses,
@@ -1057,7 +1088,11 @@ class MetamodelProcessorTest {
         assertTrue(application.success(), application.errors());
         assertFalse(application.generated("Clinic_VetMetamodel.java"),
                 "the metamodel of a type from another module is that module's");
+        assertFalse(application.generated("NavigableClinic_VetMetamodel.java"),
+                "the navigation metamodel of a type from another module is that module's");
         assertTrue(application.generatedSource("VisitMetamodel.java").contains("Clinic_VetMetamodel<T> vet"));
+        assertTrue(application.generatedSource("NavigableVisitMetamodel.java")
+                .contains("NavigableClinic_VetMetamodel<T> vet"));
     }
 
     private static String invoke(Compilation compilation, String method) throws Exception {
@@ -1115,7 +1150,7 @@ class MetamodelProcessorTest {
      * Copies the storm-foundation package tree onto the fixture sourcepath, leaving the module declaration
      * behind so the fixture compilation stays on the classpath instead of turning modular.
      */
-    private static void copyFoundationSources(Path sourcePath) throws IOException {
+    static void copyFoundationSources(Path sourcePath) throws IOException {
         Path foundation = foundationSources().resolve("st");
         try (Stream<Path> sources = Files.walk(foundation)) {
             for (Path source : sources.toList()) {
@@ -1133,10 +1168,10 @@ class MetamodelProcessorTest {
      * Compiles the storm-foundation sources to bytecode, standing in for the storm-foundation jar: its
      * JSpecify annotations are class-file references a consumer's class path does not have to resolve.
      */
-    private Path compiledFoundationClasses() throws IOException, URISyntaxException {
-        Path foundationSourceCopy = Files.createDirectories(tempDir.resolve("foundation-sources"));
+    static Path compiledFoundationClasses(Path directory) throws IOException, URISyntaxException {
+        Path foundationSourceCopy = Files.createDirectories(directory.resolve("foundation-sources"));
         copyFoundationSources(foundationSourceCopy);
-        Path foundationClasses = Files.createDirectories(tempDir.resolve("foundation-classes"));
+        Path foundationClasses = Files.createDirectories(directory.resolve("foundation-classes"));
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         try (StandardJavaFileManager fileManager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
@@ -1164,7 +1199,7 @@ class MetamodelProcessorTest {
         return path;
     }
 
-    private static String jarOf(Class<?> type) throws URISyntaxException {
+    static String jarOf(Class<?> type) throws URISyntaxException {
         return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
     }
 

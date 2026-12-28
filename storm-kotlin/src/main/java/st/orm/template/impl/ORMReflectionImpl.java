@@ -41,6 +41,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 import kotlin.Metadata;
 import kotlin.jvm.JvmClassMappingKt;
+import kotlin.jvm.JvmInline;
 import kotlin.reflect.KCallable;
 import kotlin.reflect.KClass;
 import kotlin.reflect.KFunction;
@@ -158,6 +159,21 @@ public class ORMReflectionImpl implements ORMReflection {
             }
             return defaultReflection.findRecordType(type);
         });
+    }
+
+    @Override
+    public Optional<Class<?>> findValueClass(RecordField field) {
+        if (!isKotlinDataClass(field.declaringType())) {
+            return empty();
+        }
+        return KClasses.getPrimaryConstructor(JvmClassMappingKt.getKotlinClass(field.declaringType())).getParameters().stream()
+                .filter(parameter -> field.name().equals(parameter.getName()))
+                .map(parameter -> parameter.getType().getClassifier())
+                .filter(KClass.class::isInstance)
+                .<Class<?>>map(classifier -> JvmClassMappingKt.getJavaClass((KClass<?>) classifier))
+                // The compiler requires this annotation on each value class.
+                .filter(type -> type.isAnnotationPresent(JvmInline.class))
+                .findFirst();
     }
 
     private boolean isMutableProperty(Class<?> declaringClass, String name) {

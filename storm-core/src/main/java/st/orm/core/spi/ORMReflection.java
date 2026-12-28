@@ -91,6 +91,20 @@ public interface ORMReflection {
     }
 
     /**
+     * Returns the value class a field is declared with. The Kotlin compiler replaces a value class by the single value it
+     * wraps, so {@link RecordField#type()} can be the type of that value, without a trace of the value class.
+     *
+     * <p>The Java implementation always returns an empty {@code Optional}.</p>
+     *
+     * @param field the field to inspect.
+     * @return the value class, or empty if the field is declared with another type.
+     * @since 1.18
+     */
+    default Optional<Class<?>> findValueClass(RecordField field) {
+        return Optional.empty();
+    }
+
+    /**
      * Returns whether the specified object represents a type reference that this reflection implementation can handle.
      *
      * <p>The Java implementation returns {@code true} for {@link Class} instances. The Kotlin implementation
