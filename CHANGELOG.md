@@ -61,6 +61,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - The default methods of a repository interface in a named module failed with an `IllegalAccessException` on Java 21 to 23.
 - A text in a `@Json` component of a wider type, such as `Any`, was stored without quotes and could not be read again.
 - Jackson 3 refused a missing primitive also without `failOnMissing`, and read a map with enum keys in the order of the enum.
+- With kotlinx.serialization and Jackson on the class path, a `@Json` component of a type such as `List<*>` or `SortedSet<Int>` failed (#1087). Jackson converts it now. Without Jackson it is refused when the entity is first used, and no longer on the first write.
 - The Kotlin metamodel gives a `Ref` field its declared nullability (#1077), and compiles for a component declared through a type alias. Both processors take a foreign key to a type that another processor generates in the same build.
 - `model.values(record)[column]` returned null in Kotlin.
 
