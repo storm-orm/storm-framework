@@ -60,7 +60,7 @@ public class H2SealedEntityUpsertTest {
                     new Dog(dog.id(), "Bruno", dog.weight()),
                     new Cat(null, "Smokey", true))));
             assertEquals(List.of(
-                    "UPDATE animal SET dtype = ?, name = ?, indoor = ?, weight = ? WHERE id = ?",
+                    "UPDATE animal SET name = ? WHERE id = ?",
                     "INSERT INTO animal (dtype, name, indoor, weight) VALUES (?, ?, ?, ?)"), statements);
             assertEquals(new Cat(1, "Whiskers", true), animals.getById(1));
             assertEquals(new Dog(3, "Bruno", 30), animals.getById(3));

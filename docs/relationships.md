@@ -761,7 +761,7 @@ Every database call is a line of code you can see. The types you read decide how
 | A read of a [projection with lists](projections.md#how-lists-are-read) | One for the parents, and one per list for all parents together. A [joined list](projections.md#joined-lists) is part of the statement of its parents |
 | [`page`](pagination-and-scrolling.md) | One for the rows, and one for the total when the page is full |
 | [`fetch()`](refs.md) on a `Ref` | One, or none where the [entity cache](entity-cache.md) of the transaction has the row |
-| An insert, update or remove of a collection | One, [sent in batches](batch-streaming.md#batch-size). With [`@DynamicUpdate(FIELD)`](dirty-checking.md), an update has one per set of changed columns |
+| An insert, update or remove of a collection | One, [sent in batches](batch-streaming.md#batch-size). An update has [one per set of changed columns](dirty-checking.md#changes-in-a-batch), and at most six |
 | An [upsert](upserts.md) of a collection | One. Where the database generates the key, one for the rows without a key and one for the rows with a key |
 | A write that returns the rows, such as `insertAndFetch` | One more, to read them |
 | A [write set](write-sets.md) | One per type, for each level of foreign keys between the rows |

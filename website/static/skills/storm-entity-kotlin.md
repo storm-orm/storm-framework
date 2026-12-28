@@ -203,8 +203,8 @@ Generation rules:
    - On an entity, the database must fill a query column, since every insert leaves it out: generated, identity, with a default, or nullable. Schema validation reports one the database does not fill as an unmapped column.
 
 12d. **Tune how the entity's UPDATE statements are generated with `@DynamicUpdate`:**
-   - The default mode (`ENTITY`) skips the UPDATE entirely when nothing changed, and writes the full row when anything did.
-   - `@DynamicUpdate(FIELD)` writes only the changed columns, at the cost of one SQL shape per distinct change pattern, which splits batches.
+   - The default mode (`FIELD`) writes only the changed columns, and skips the UPDATE entirely when nothing changed. It needs no annotation.
+   - `@DynamicUpdate(ENTITY)` writes the full row when anything changed. Use it for columns that belong together (such as a start and an end date) on an entity without a `@Version`, or for large batches in which the rows change many different columns.
    - `@DynamicUpdate(OFF)` always writes all columns without comparison.
    - A sealed entity takes the annotation on its sealed interface, never on a subtype.
    - `dirtyCheck = VALUE` switches change detection from reference identity to `equals()`.
@@ -234,7 +234,7 @@ Generation rules:
 18. **One entity per table, for writes too.** A second entity, or a partial entity over some of a table's columns, is discouraged for a table that already has one, whether to read it or to write it. Generate one only for a good reason, and state it.
    - Writing a few columns is not such a reason; it takes the table's own entity.
    - Rows the code did not read take the update builder, `pets.update { set(Pet_.owner, newOwner); where(Pet_.owner eq previousOwner) }`, which sets only the named columns, increments `@Version` and requires a condition.
-   - An entity the code read in the same transaction takes `update(entity)`, and `@DynamicUpdate(FIELD)` on the entity writes only the columns that changed (see the repository skill).
+   - An entity the code read in the same transaction takes `update(entity)`, which writes only the columns that changed (see the repository skill).
    - Plain data classes or records for aggregation and computed results are not tables and keep their purpose.
 
 After generating, remind the user to rebuild for metamodel generation (e.g., `City_`).

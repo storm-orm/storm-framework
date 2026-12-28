@@ -119,7 +119,7 @@ A cache **hit** occurs when Storm finds a previously observed entity by primary 
 
 A cache **miss** occurs when the entity is not in the cache. This results in a database query and the entity being stored in the cache for future use.
 
-For dirty checking specifically, a miss means no baseline is available and Storm falls back to a full-row update (all columns are included regardless of what changed).
+For dirty checking specifically, a miss means no baseline is available and Storm writes the whole row.
 
 ---
 
@@ -142,7 +142,7 @@ There is nothing to configure. The values are equal either way, and an applicati
 
 ## Dirty Checking Costs
 
-When dirty checking is enabled (via `@DynamicUpdate` or the `storm.update.default_mode` property), Storm compares entity state before generating UPDATE statements. The cost of this comparison depends on the strategy used:
+Storm compares an entity with the state the transaction read before it generates an UPDATE statement. The cost of this comparison depends on the strategy used:
 
 ### INSTANCE vs VALUE Comparison
 
@@ -153,28 +153,22 @@ When dirty checking is enabled (via `@DynamicUpdate` or the `storm.update.defaul
 
 The default strategy is `INSTANCE`, which is fast and sufficient for most applications. If you construct entities by copying with modifications, `INSTANCE` will detect the change because the field references differ, even if the values are the same. Use `VALUE` when precision is more important than speed (for example, when `equals()` is cheap and unnecessary updates are expensive).
 
-### When FIELD Mode Helps
+### Which Columns an Update Writes
 
-With `UpdateMode.FIELD`, Storm generates UPDATE statements that include only the dirty columns. This reduces write amplification and lock scope in the database. However, it introduces additional overhead:
+By default an update writes only the columns that changed. For a table with many columns, or with a large text column, that is less data to send and less work for the database. For a small table there is little difference with writing the whole row.
 
-- **Shape diversity:** Each unique combination of dirty columns produces a distinct SQL shape. These shapes are cached, but too many shapes can reduce cache effectiveness.
-- **Shape limit:** The `storm.update.max_shapes` property (default: `5`) limits the number of shapes per entity type. Beyond this limit, Storm falls back to full-row updates to preserve batching efficiency.
+- **One entity:** the statement for each combination of changed columns is kept, so an update that changes the same columns again does not build it again.
+- **A batch:** rows that change the same columns share a statement. At most `storm.update.max_shapes` combinations (default: `5`) get a statement of their own, and the other rows are written in full by one more statement. When the rows of a large batch change many different columns, `ENTITY` mode writes them with one statement.
 
-```yaml
-storm:
-  update:
-    default-mode: FIELD
-    dirty-check: VALUE
-    max-shapes: 10
-```
+See [Dirty Checking](dirty-checking.md) for how to select the mode, globally or for one entity.
 
 ### Configuration Properties
 
 | Property | Default | Description |
 |---|---|---|
-| `storm.update.default_mode` | `ENTITY` | Default update mode: `OFF`, `ENTITY`, or `FIELD`. |
+| `storm.update.default_mode` | `FIELD` | Default update mode: `FIELD`, `ENTITY`, or `OFF`. |
 | `storm.update.dirty_check` | `INSTANCE` | Default dirty check strategy: `INSTANCE` or `VALUE`. |
-| `storm.update.max_shapes` | `5` | Maximum distinct UPDATE shapes per entity type before falling back to full-row updates. |
+| `storm.update.max_shapes` | `5` | Combinations of changed columns that get a statement of their own in a batch. |
 
 ---
 
@@ -307,7 +301,7 @@ Storm registers three MXBeans that provide runtime visibility into template comp
 | `Dirty` | `long` | Checks that found the entity dirty (update triggered). |
 | `CleanRatioPercent` | `long` | Percentage of checks where the update was skipped. |
 | `IdentityMatches` | `long` | Checks resolved by identity comparison (`cached == entity`). |
-| `CacheMisses` | `long` | Checks where no cached baseline was available (fallback to full update). |
+| `CacheMisses` | `long` | Checks where no cached baseline was available (the whole row is written). |
 | `EntityModeChecks` | `long` | Checks using `ENTITY` update mode. |
 | `FieldModeChecks` | `long` | Checks using `FIELD` update mode. |
 | `InstanceStrategyChecks` | `long` | Checks using `INSTANCE` dirty check strategy. |
@@ -315,16 +309,16 @@ Storm registers three MXBeans that provide runtime visibility into template comp
 | `FieldComparisons` | `long` | Total individual field comparisons across all checks. |
 | `FieldClean` | `long` | Field comparisons where the field was clean. |
 | `FieldDirty` | `long` | Field comparisons where the field was dirty. |
-| `EntityTypes` | `long` | Number of distinct entity types that have generated UPDATE shapes. |
-| `Shapes` | `long` | Total number of distinct UPDATE statement shapes. |
-| `ShapesPerEntity` | `Map<String, Long>` | Number of shapes per entity type. |
+| `EntityTypes` | `long` | Number of entity types that were updated. |
+| `Shapes` | `long` | Number of UPDATE statements built, over all entity types: one per combination of changed columns. |
+| `ShapesPerEntity` | `Map<String, Long>` | Number of UPDATE statements built per entity type. |
 | `UpdateModePerEntity` | `Map<String, String>` | Effective update mode per entity type. |
 | `DirtyCheckPerEntity` | `Map<String, String>` | Effective dirty check strategy per entity type. |
-| `MaxShapesPerEntity` | `Map<String, Integer>` | Configured maximum shapes per entity type. |
+| `MaxShapesPerEntity` | `Map<String, Integer>` | Combinations of changed columns that get a statement of their own in a batch, per entity type. |
 
 **Operation:** `reset()` clears all counters.
 
 **What to look for:**
 - A high `CleanRatioPercent` means many updates are being skipped because the entity has not changed. This is the primary benefit of dirty checking.
-- `CacheMisses` indicates how often a dirty check falls back to a full update because no baseline was available. High values suggest entities are being updated without being read first in the same transaction.
-- `ShapesPerEntity` approaching `MaxShapesPerEntity` indicates that `FIELD` mode is generating many distinct column combinations. Consider raising `storm.update.max_shapes` or switching to `ENTITY` mode for that entity type.
+- `CacheMisses` indicates how often the whole row was written because no baseline was available. High values suggest entities are being updated without being read first in the same transaction.
+- `ShapesPerEntity` shows how many combinations of columns the application changes. When it is well above `MaxShapesPerEntity` for an entity that is updated in batches, part of the rows may be written in full. Consider raising `storm.update.max_shapes`, or `ENTITY` mode for that entity type.

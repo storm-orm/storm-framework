@@ -35,7 +35,7 @@ import st.orm.StormConfig;
  * storm:
  *   ansi-escaping: false
  *   update:
- *     default-mode: ENTITY
+ *     default-mode: FIELD
  *     dirty-check: INSTANCE
  *     max-shapes: 5
  * }</pre>

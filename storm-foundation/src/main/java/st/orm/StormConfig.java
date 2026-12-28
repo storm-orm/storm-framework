@@ -38,8 +38,8 @@ import org.jspecify.annotations.Nullable;
  * <p>Programmatic configuration:</p>
  * <pre>{@code
  * StormConfig config = StormConfig.of(Map.of(
- *     StormConfig.UPDATE_DEFAULT_MODE, "FIELD",
- *     StormConfig.UPDATE_MAX_SHAPES, "10"
+ *     StormConfig.UPDATE_DEFAULT_MODE, "ENTITY",
+ *     StormConfig.UPDATE_DIRTY_CHECK, "VALUE"
  * ));
  * ORMTemplate orm = ORMTemplate.of(dataSource, config);
  * }</pre>
@@ -60,11 +60,14 @@ public final class StormConfig {
     @Target(ElementType.FIELD)
     private @interface SqlShaping {}
 
-    /** Default update mode for entities without {@code @DynamicUpdate}. Values: ENTITY, FIELD, OFF. */
+    /** Update mode for entities without {@code @DynamicUpdate}. Values: FIELD, ENTITY, OFF. Defaults to FIELD. */
     public static final String UPDATE_DEFAULT_MODE = "storm.update.default_mode";
     /** Default dirty check strategy. Values: INSTANCE, VALUE. */
     public static final String UPDATE_DIRTY_CHECK = "storm.update.dirty_check";
-    /** Maximum UPDATE shapes before fallback to full-row update. */
+    /**
+     * Maximum number of combinations of changed columns that a batch updates with a statement of their own. The most
+     * common ones are kept, and the other rows are written in full. Defaults to 5.
+     */
     public static final String UPDATE_MAX_SHAPES = "storm.update.max_shapes";
     /** Cache retention mode. Values: default, light. */
     public static final String ENTITY_CACHE_RETENTION = "storm.entity_cache.retention";

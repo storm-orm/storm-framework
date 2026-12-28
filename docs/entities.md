@@ -655,7 +655,7 @@ owners.update(Owner_.builder(owner).lastName(form.lastName()).version(form.versi
 </TabItem>
 </Tabs>
 
-[Dirty checking](dirty-checking.md) and `@DynamicUpdate(FIELD)` narrow what a stale write overwrites, to the columns the writer changed, but do not prevent it. An entity no one edits concurrently, such as reference data or rows a single process owns, needs no `@Version`.
+An update writes only [the columns that changed](dirty-checking.md), so two transactions that change different columns of a row both keep their change. That narrows what a stale write overwrites, but does not prevent it: a column that both changed holds the last value, and columns that belong together, such as the start and the end of a period, can end up with one value of each writer. An entity no one edits concurrently, such as reference data or rows a single process owns, needs no `@Version`.
 
 ---
 

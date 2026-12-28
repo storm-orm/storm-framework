@@ -85,18 +85,18 @@ public interface DirtyCheckMetricsMXBean {
 
     // -- Shape counters --
 
-    /** Number of distinct entity types that have generated UPDATE shapes. */
+    /** Number of entity types that were updated. */
     long getEntityTypes();
 
-    /** Total number of distinct UPDATE statement shapes created across all entity types. */
+    /** Number of UPDATE statements built, over all entity types: one per combination of changed columns, or shape. */
     long getShapes();
 
     /**
-     * Returns the number of distinct UPDATE shapes per entity type.
+     * Returns the number of UPDATE statements built per entity type.
      *
-     * <p>Each key is the simple class name of the entity type, and the value is the number of distinct column
-     * combinations (shapes) that have been generated for that type. Compare with the configured
-     * {@code storm.update.max_shapes} to gauge overflow pressure per entity type.</p>
+     * <p>Each key is the simple class name of the entity type, and the value is the number of statements that have been
+     * built for that type, one per combination of changed columns. When the value is well above the configured
+     * {@code storm.update.max_shapes}, a batch of entities of that type may update part of them in full.</p>
      */
     Map<String, Long> getShapesPerEntity();
 
@@ -119,9 +119,10 @@ public interface DirtyCheckMetricsMXBean {
     Map<String, String> getDirtyCheckPerEntity();
 
     /**
-     * Returns the configured maximum number of update shapes per entity type.
+     * Returns the configured maximum number of update shapes of a batch, per entity type.
      *
-     * <p>Each key is the simple class name of the entity type, and the value is the max shapes limit.</p>
+     * <p>Each key is the simple class name of the entity type, and the value is the number of combinations of changed
+     * columns that a batch updates with a statement of their own.</p>
      */
     Map<String, Integer> getMaxShapesPerEntity();
 

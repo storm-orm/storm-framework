@@ -11,9 +11,9 @@ Storm can be configured through `StormConfig`, system properties, Spring Boot's 
 
 | Property | Default | Description |
 |----------|---------|-------------|
-| `storm.update.default_mode` | `ENTITY` | Default update mode for entities without `@DynamicUpdate` |
+| `storm.update.default_mode` | `FIELD` | Update mode for entities without `@DynamicUpdate`: `FIELD` writes the changed columns, `ENTITY` the whole row when something changed, `OFF` always the whole row |
 | `storm.update.dirty_check` | `INSTANCE` | Default dirty check strategy (`INSTANCE` or `VALUE`) |
-| `storm.update.max_shapes` | `5` | Maximum UPDATE shapes before fallback to full-row |
+| `storm.update.max_shapes` | `5` | Combinations of changed columns that get a statement of their own in a batch |
 | `storm.entity_cache.retention` | `default` | Cache retention mode: `default` or `light` |
 | `storm.template_cache.size` | `2048` | Maximum number of compiled templates to cache |
 | `storm.in_list` | `auto` | How an `IN` list renders: `auto` binds the list as one array parameter where the dialect does (PostgreSQL), one statement for every length, and renders a placeholder per value elsewhere; `padded` renders a placeholder per value everywhere, padded to the next power of two, for a database whose plan cache fills with the lengths; `exact` renders a placeholder per value everywhere (see [IN Lists](queries.md#in-lists)) |
@@ -37,7 +37,7 @@ Storm can be configured through `StormConfig`, system properties, Spring Boot's 
 **Via JVM arguments:**
 
 ```bash
-java -Dstorm.update.default_mode=FIELD \
+java -Dstorm.update.default_mode=ENTITY \
      -Dstorm.update.dirty_check=VALUE \
      -Dstorm.update.max_shapes=10 \
      -Dstorm.entity_cache.retention=light \
@@ -54,7 +54,7 @@ java -Dstorm.update.default_mode=FIELD \
 
 ```kotlin
 val config = StormConfig.of(mapOf(
-    UPDATE_DEFAULT_MODE to "FIELD",
+    UPDATE_DEFAULT_MODE to "ENTITY",
     ENTITY_CACHE_RETENTION to "light",
     TEMPLATE_CACHE_SIZE to "4096"
 ))
@@ -70,7 +70,7 @@ val orm = dataSource.orm(config)
 
 ```java
 var config = StormConfig.of(Map.of(
-    UPDATE_DEFAULT_MODE, "FIELD",
+    UPDATE_DEFAULT_MODE, "ENTITY",
     ENTITY_CACHE_RETENTION, "light",
     TEMPLATE_CACHE_SIZE, "4096"
 ));
@@ -89,7 +89,7 @@ When `StormConfig` is omitted, `ORMTemplate.of(dataSource)` reads system propert
 storm:
   ansi-escaping: false
   update:
-    default-mode: ENTITY
+    default-mode: FIELD
     dirty-check: INSTANCE
     max-shapes: 5
   entity-cache:
@@ -117,7 +117,7 @@ The Spring Boot Starter binds these properties and builds a `StormConfig` that i
 storm {
     ansiEscaping = false
     update {
-        defaultMode = "ENTITY"
+        defaultMode = "FIELD"
         dirtyCheck = "INSTANCE"
         maxShapes = 5
     }
@@ -580,17 +580,19 @@ record PetType(@PK Integer id,
 
 ## Dirty Checking Properties
 
-These properties control how Storm detects changes to entities during update operations. Dirty checking determines whether an UPDATE statement is sent to the database and, if so, which columns it includes. Choosing the right mode depends on your entity size, update frequency, and whether you use immutable records or mutable objects. See [Dirty Checking](dirty-checking.md) for a detailed explanation of each strategy.
+These properties control how Storm detects changes to entities during update operations. Dirty checking determines whether an UPDATE statement is sent to the database and, if so, which columns it includes. By default an update writes the columns that changed since the transaction read the row. See [Dirty Checking](dirty-checking.md) for what each mode does and when to select another one.
 
 ### storm.update.default_mode
 
-Controls the default update mode for entities that don't have an explicit `@DynamicUpdate` annotation. This setting applies globally and can be overridden per entity with the `@DynamicUpdate` annotation.
+Controls the update mode of entities without a `@DynamicUpdate` annotation. The annotation takes precedence over this setting.
 
 | Value | Behavior |
 |-------|----------|
-| `OFF` | No dirty checking. Always update all columns. |
-| `ENTITY` | Skip UPDATE if entity unchanged; full-row update if any field changed. |
-| `FIELD` | Update only the columns that actually changed. |
+| `FIELD` (default) | Writes the changed columns. No UPDATE when nothing changed. |
+| `ENTITY` | Writes the whole row when something changed. No UPDATE when nothing changed. |
+| `OFF` | No dirty checking. Always writes the whole row. |
+
+A row that the transaction did not read is written in full in every mode.
 
 ### storm.update.dirty_check
 
@@ -603,9 +605,9 @@ Controls how Storm compares field values to detect changes. The choice between `
 
 ### storm.update.max_shapes
 
-In `FIELD` mode, each unique combination of changed columns produces a distinct UPDATE statement shape (e.g., updating only `email` is a different shape than updating `email` and `name`). Each shape occupies a slot in the database's prepared statement cache. This property caps the number of shapes per entity type. Once the limit is reached, Storm falls back to full-row updates to prevent statement cache bloat.
+In `FIELD` mode, the rows of a batch that change the same columns share a statement. This property sets how many combinations of changed columns get a statement of their own in one batch update or upsert. When a batch has more, the most common combinations keep their statement, and the other rows are written in full by one more statement.
 
-Lower values (3-5) are better for applications with many entity types, where the total number of cached statements across all entities matters. Higher values (10-20) allow more granular updates but increase statement cache pressure.
+A higher number writes fewer columns, a lower number sends fewer statements. An update of a single entity is not affected: it always writes the changed columns. See [Changes in a Batch](dirty-checking.md#changes-in-a-batch).
 
 ---
 
@@ -697,21 +699,22 @@ Storm exposes runtime metrics for template compilation, dirty checking, and enti
 
 ## Per-Entity Configuration
 
-System properties set global defaults, but individual entities often have different update characteristics. An entity with a large text column benefits from field-level updates, while a small entity with three columns does not. Per-entity annotations let you tune update behavior where it matters most, without changing the global default.
+System properties set global defaults. An annotation on an entity changes the behavior for that entity only.
 
 ### @DynamicUpdate
 
-Override the update mode for a specific entity. This is most valuable for entities with large or variable-size columns where sending unchanged data wastes bandwidth.
+Selects the update mode of one entity. In this example the arrival and the departure of a reservation belong together, so an update writes the whole row:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-@DynamicUpdate(FIELD)
-data class Article(
+@DynamicUpdate(ENTITY)
+data class Reservation(
     @PK val id: Int = 0,
-    val title: String,
-    val content: String  // Large column - benefits from field-level updates
+    val room: String,
+    val arrival: LocalDate,
+    val departure: LocalDate
 ) : Entity<Int>
 ```
 
@@ -719,11 +722,12 @@ data class Article(
 <TabItem value="java" label="Java">
 
 ```java
-@DynamicUpdate(FIELD)
-record Article(
+@DynamicUpdate(ENTITY)
+record Reservation(
     @PK Integer id,
-    String title,
-    String content
+    String room,
+    LocalDate arrival,
+    LocalDate departure
 ) implements Entity<Integer> {}
 ```
 
@@ -735,7 +739,7 @@ record Article(
 You can also override the dirty check strategy on a per-entity basis. This is useful when a specific entity contains mutable objects that require value-based comparison, while the rest of your application uses the default instance-based comparison.
 
 ```kotlin
-@DynamicUpdate(value = FIELD, dirtyCheck = VALUE)
+@DynamicUpdate(FIELD, dirtyCheck = VALUE)
 data class User(
     @PK val id: Int = 0,
     val email: String
@@ -769,21 +773,20 @@ The following profiles cover common scenarios. Start with the defaults and adjus
 ### Default (Most Applications)
 
 The built-in defaults work well for most applications. No configuration needed:
-- `ENTITY` mode skips UPDATE when nothing changed, but sends all columns when any field changes
+- `FIELD` mode writes the columns that changed, and skips the UPDATE when nothing changed
 - `INSTANCE` comparison is fast and correct with immutable records/data classes
 - `default` cache retention provides reliable dirty checking
 
-### High-Write Applications
+### Large Batches with Mixed Changes
 
-For applications with frequent updates to large entities, field-level updates reduce the amount of data sent to the database on each UPDATE. This matters most when entities have large text or binary columns where sending unchanged data wastes network bandwidth and database I/O.
+For an application that updates many rows at once, where the rows change different columns, one statement for all rows can be faster than a statement for each combination of changed columns:
 
 ```bash
-java -Dstorm.update.default_mode=FIELD \
-     -Dstorm.update.max_shapes=10 \
+java -Dstorm.update.default_mode=ENTITY \
      -jar myapp.jar
 ```
 
-This reduces network bandwidth by only sending changed columns.
+The setting applies to every entity. To change it for one entity, use `@DynamicUpdate(ENTITY)`.
 
 ### Memory-Constrained Bulk Operations
 

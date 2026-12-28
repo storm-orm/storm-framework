@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,12 @@ import st.orm.GenerationStrategy;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.TransactionOptions;
+import st.orm.core.repository.EntityRepository;
+import st.orm.core.spi.JdbcConnectionProviderImpl;
+import st.orm.core.spi.JdbcTransactionTemplateProviderImpl;
+import st.orm.core.spi.TransactionRunner;
+import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.PreparedStatementTemplate;
 import st.orm.core.template.Sql;
 import st.orm.tck.model.Address_;
@@ -453,6 +461,121 @@ public abstract class AbstractEntityRepositoryConformanceTest {
             assertEquals(1, updated.getLast().version());
         });
         assertTrue(sql.versionAware());
+    }
+
+    /** Runs the block in a transaction, on a template that uses Storm's own connection and transaction handling. */
+    private void inTransaction(EntityCallback<Owner> callback, Consumer<EntityRepository<Owner, Integer>> block) {
+        var orm = ORMTemplate.builder(dataSource)
+                .connectionProvider(new JdbcConnectionProviderImpl())
+                .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
+                .build()
+                .withEntityCallback(callback);
+        TransactionRunner.<Void, RuntimeException>execute(TransactionOptions.defaults(), transaction -> {
+            block.accept(orm.entity(Owner.class));
+            return null;
+        });
+    }
+
+    /** Inserts owners and reads them, so the transaction knows the state of their rows. */
+    private static List<Owner> readOwners(EntityRepository<Owner, Integer> owners, int count) {
+        owners.insert(IntStream.range(0, count)
+                .mapToObj(i -> Owner_.builder().firstName("Field").lastName("Update" + i)
+                        .address(Address_.builder().address("1450 Oak Blvd.").city("Monona").build())
+                        .telephone("6085555387").build())
+                .toList());
+        return fieldOwners(owners);
+    }
+
+    private static List<Owner> fieldOwners(EntityRepository<Owner, Integer> owners) {
+        return owners.findAll().stream()
+                .filter(owner -> owner.lastName().startsWith("Update"))
+                .sorted(Comparator.comparingInt(Owner::id))
+                .toList();
+    }
+
+    /** Returns a copy with other values in the given columns: any of "f", "l", "a", "c" and "t". */
+    private static Owner change(Owner owner, String columns) {
+        var address = owner.address();
+        return Owner_.builder(owner)
+                .firstName(columns.contains("f") ? "Changed" : owner.firstName())
+                .lastName(columns.contains("l") ? owner.lastName() + " changed" : owner.lastName())
+                .address(Address_.builder()
+                        .address(columns.contains("a") ? "changed" : address.address())
+                        .city(columns.contains("c") ? "changed" : address.city())
+                        .build())
+                .telephone(columns.contains("t") ? "changed" : owner.telephone())
+                .build();
+    }
+
+    private static Owner written(Owner owner) {
+        return Owner_.builder(owner).version(owner.version() + 1).build();
+    }
+
+    @Test
+    public void testUpdateWritesTheChangedColumns() {
+        inTransaction(new EntityCallback<>() {}, owners -> {
+            var owner = readOwners(owners, 1).getFirst();
+            var statements = new ArrayList<String>();
+            observe(sql -> statements.add(sql.statement()), () -> owners.update(change(owner, "ct")));
+            assertEquals(1, statements.size());
+            assertTrue(statements.getFirst().contains("city = ?"), statements.getFirst());
+            assertTrue(statements.getFirst().contains("telephone = ?"), statements.getFirst());
+            assertFalse(statements.getFirst().contains("last_name"), statements.getFirst());
+            assertEquals(written(change(owner, "ct")), owners.getById(owner.id()));
+        });
+    }
+
+    @Test
+    public void testUpsertBatchWithManyCombinationsOfChangedColumns() {
+        inTransaction(new EntityCallback<>() {}, owners -> {
+            var combinations = List.of("t", "f", "l", "t", "a", "c", "fl", "ft", "t", "lac", "flact", "f");
+            var owner = readOwners(owners, combinations.size() + 1);
+            var batch = new ArrayList<Owner>();
+            for (int i = 0; i < combinations.size(); i++) {
+                batch.add(change(owner.get(i), combinations.get(i)));
+            }
+            var expected = new ArrayList<>(batch.stream().map(AbstractEntityRepositoryConformanceTest::written).toList());
+            // An owner that did not change is not written, and a new one is inserted, also after many combinations.
+            var unchanged = Owner_.builder(owner.getLast()).build();
+            batch.add(unchanged);
+            expected.add(unchanged);
+            batch.add(Owner_.builder().firstName("New").lastName("Update").address(unchanged.address()).build());
+            owners.upsert(batch);
+            var stored = fieldOwners(owners);
+            assertEquals(expected, stored.subList(0, expected.size()));
+            assertEquals(List.of("New"), stored.stream().skip(expected.size()).map(Owner::firstName).toList());
+        });
+    }
+
+    @Test
+    public void testUpsertAndFetchIdsWithUnchangedEntities() {
+        inTransaction(new EntityCallback<>() {}, owners -> {
+            var owner = readOwners(owners, 2);
+            var unchanged = Owner_.builder(owner.getFirst()).build();
+            var changed = change(owner.getLast(), "t");
+            var added = Owner_.builder(unchanged).id(null).firstName("New").version(0).build();
+            var ids = owners.upsertAndFetchIds(List.of(unchanged, changed, added));
+            var stored = fieldOwners(owners);
+            assertEquals(ids.stream().sorted().toList(), stored.stream().map(Owner::id).toList());
+            assertEquals(List.of(unchanged, written(changed)), stored.subList(0, 2));
+            assertEquals(List.of("New"), stored.stream().skip(2).map(Owner::firstName).toList());
+        });
+    }
+
+    @Test
+    public void testUpsertBatchWritesTheColumnsOfACallback() {
+        inTransaction(new EntityCallback<>() {
+            @Override
+            public Owner beforeUpdate(Owner owner) {
+                return change(owner, "c");
+            }
+        }, owners -> {
+            var owner = readOwners(owners, 2);
+            owners.upsert(List.of(change(owner.getFirst(), "t")));
+            owners.upsertAndFetch(List.of(change(owner.getLast(), "l")));
+            assertEquals(List.of(written(change(owner.getFirst(), "ct")), written(change(owner.getLast(), "lc"))),
+                    fieldOwners(owners));
+        });
     }
 
     @Test

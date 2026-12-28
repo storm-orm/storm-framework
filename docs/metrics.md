@@ -48,7 +48,7 @@ A high `HitRatioPercent` (above 95%) indicates the cache is working well. If you
 
 **MBean name:** `st.orm:type=DirtyCheckMetrics`
 
-Dirty checking determines whether an UPDATE statement is sent to the database and which columns it includes. These metrics aggregate across all dirty checks performed by entity repositories, giving you visibility into how often updates are skipped, which resolution paths are taken, and how your `max_shapes` budget is being used. For background on how dirty checking works, see [Dirty Checking](dirty-checking.md).
+Dirty checking determines whether an UPDATE statement is sent to the database and which columns it includes. These metrics aggregate across all dirty checks performed by entity repositories, and show how often updates are skipped, which resolution paths are taken, and how many different UPDATE statements each entity has. For background on how dirty checking works, see [Dirty Checking](dirty-checking.md).
 
 ### Entity-Level Counters
 
@@ -66,7 +66,7 @@ A high `CleanRatioPercent` indicates that many updates are avoided because the e
 | Attribute | Description |
 |-----------|-------------|
 | `IdentityMatches` | Checks resolved by identity comparison (`cached == entity`), the cheapest path |
-| `CacheMisses` | Checks where no cached baseline was available, causing a fallback to full-entity update |
+| `CacheMisses` | Checks where no cached baseline was available, so the whole row was written |
 
 High `CacheMisses` may indicate that the entity cache is being cleared prematurely. Consider switching from `light` to `default` cache retention if cache misses are frequent. See [Entity Cache](entity-cache.md) for details.
 
@@ -91,11 +91,11 @@ High `CacheMisses` may indicate that the entity cache is being cleared premature
 
 | Attribute | Description |
 |-----------|-------------|
-| `EntityTypes` | Number of distinct entity types that have generated UPDATE shapes |
-| `Shapes` | Total number of distinct UPDATE statement shapes across all entity types |
-| `ShapesPerEntity` | Map of entity type name to the number of shapes for that type |
+| `EntityTypes` | Number of entity types that were updated |
+| `Shapes` | Number of UPDATE statements built, over all entity types: one per combination of changed columns |
+| `ShapesPerEntity` | Map of entity type name to the number of UPDATE statements built for that type |
 
-Compare `ShapesPerEntity` values against the configured `storm.update.max_shapes` to determine if any entity type is exhausting its shape budget. When the limit is reached, Storm falls back to full-row updates for that entity type.
+`ShapesPerEntity` shows how many combinations of columns the application changes. An update of one entity always writes the changed columns. In a batch, at most `storm.update.max_shapes` combinations get a statement of their own, so for an entity with a much higher number that is updated in batches, part of the rows may be written in full. See [Changes in a Batch](dirty-checking.md#changes-in-a-batch).
 
 ### Per-Entity Configuration
 
@@ -103,7 +103,7 @@ Compare `ShapesPerEntity` values against the configured `storm.update.max_shapes
 |-----------|-------------|
 | `UpdateModePerEntity` | Map of entity type name to effective update mode (`FIELD`, `ENTITY`, `OFF`) |
 | `DirtyCheckPerEntity` | Map of entity type name to effective dirty check strategy (`INSTANCE`, `VALUE`) |
-| `MaxShapesPerEntity` | Map of entity type name to configured max shapes limit |
+| `MaxShapesPerEntity` | Map of entity type name to the number of combinations that get a statement of their own in a batch |
 
 ### Operations
 

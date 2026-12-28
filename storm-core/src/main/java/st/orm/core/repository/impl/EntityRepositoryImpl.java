@@ -38,8 +38,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -64,6 +62,7 @@ import st.orm.Ref;
 import st.orm.UnexpectedRowCountException;
 import st.orm.core.repository.EntityRepository;
 import st.orm.core.repository.impl.DirtySupport.JoinedDirty;
+import st.orm.core.repository.impl.StreamSupport.Partition;
 import st.orm.core.spi.CacheRetention;
 import st.orm.core.spi.EntityCache;
 import st.orm.core.spi.EntityCacheMetrics;
@@ -80,6 +79,7 @@ import st.orm.core.template.QueryPlan;
 import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.Templates;
+import st.orm.core.template.impl.BoundedCache;
 import st.orm.core.template.impl.ConsumedQueries;
 import st.orm.core.template.impl.Elements;
 import st.orm.core.template.impl.EntityValidator;
@@ -122,12 +122,8 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     private final boolean sealedSubtype;
     private final CallbackSupport<E, ID> entityCallbacks;
 
-    /**
-     * Bounded cache of single-update plans keyed by dirty shape. It admits the configured maximum number of dynamic
-     * shapes plus the full-update shape; shapes beyond the bound fall back to per-call template processing, keeping
-     * the cached statement fan-out aligned with what maxShapes allows for batches.
-     */
-    private final ConcurrentMap<Set<Metamodel<?, ?>>, QueryPlan> updatePlans = new ConcurrentHashMap<>();
+    /** The plans of updates of one entity, by the fields they write: an empty set for an update in full. */
+    private final BoundedCache<Set<Metamodel<?, ?>>, QueryPlan> updatePlans = new BoundedCache<>(DirtySupport.CACHED_SHAPES);
 
     /** Lazily created plans for the fixed single-entity statement shapes; racy initialization is benign. */
     private volatile QueryPlan insertPlan;
@@ -1734,25 +1730,13 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         try {
             var result = new ArrayList<ID>();
             var entityCache = entityCache();
-            partitioned(entities, batchSize, entity -> {
-                if (isUpsertUpdate(entity)) {
-                    var dirty = getDirty(entity, entityCache.orElse(null));
-                    if (dirty.isEmpty()) {
-                        return UpsertNoOp.INSTANCE;
-                    }
-                    return new UpsertUpdateKey(dirty.get());
-                }
-                if (isUpsertInsert(entity)) {
-                    return UpsertInsertKey.INSTANCE;
-                }
-                return UpsertSqlKey.INSTANCE;
-            }, getMaxShapes(), new UpsertUpdateKey()).forEach(partition -> {
+            partitionedUpserts(entities, batchSize, entityCache.orElse(null)).forEach(partition -> {
                 switch (partition.key()) {
-                    case UpsertNoOp ignore -> result.addAll(partition.chunk().stream().map(E::id).toList());
-                    case UpsertInsertKey ignore -> result.addAll(sharedInsertStatement
+                    case Route.NONE -> result.addAll(partition.chunk().stream().map(E::id).toList());
+                    case Route.INSERT -> result.addAll(sharedInsertStatement
                             ? insertAndFetchIds(partition.chunk(), insertQuery.get())
                             : insertAndFetchIds(partition.chunk().stream(), batchSize));
-                    case UpsertSqlKey ignore -> {
+                    case Route.UPSERT -> {
                         List<E> batch = hasEntityCallbacks()
                                 ? partition.chunk().stream().map(this::fireBeforeUpsert).toList()
                                 : partition.chunk();
@@ -1762,14 +1746,9 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
                             fireAfterUpsert(batch, ids);
                         }
                     }
-                    case UpsertUpdateKey u -> {
-                        List<E> batch = hasEntityCallbacks()
-                                ? partition.chunk().stream().map(this::fireBeforeUpdate).toList()
-                                : partition.chunk();
-                        result.addAll(updateAndFetchIds(batch,
-                                updateQueries.computeIfAbsent(u.fields(), this::prepareUpdateQuery),
-                                entityCache.orElse(null)));
-                    }
+                    case UpdateKey(var fields) -> result.addAll(updateAndFetchIds(partition.chunk(),
+                            updateQueries.computeIfAbsent(fields, this::prepareUpdateQuery),
+                            entityCache.orElse(null)));
                 }
             });
             return result;
@@ -2086,14 +2065,52 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         update(entities, defaultBatchSize);
     }
 
-    private sealed interface PartitionKey {}
-    private static final class NoOpKey implements PartitionKey {
-        private static final NoOpKey INSTANCE = new NoOpKey();
+    /** What a batch does for an entity. The entities with the same key share a statement. */
+    private sealed interface WriteKey {}
+
+    private enum Route implements WriteKey {
+        /** The entity did not change, so nothing is written. */
+        NONE,
+        INSERT,
+        /** The entity is inserted or updated by one statement. */
+        UPSERT
     }
-    private record UpdateKey(Set<Metamodel<?, ?>> fields) implements PartitionKey {
-        UpdateKey() {
-            this(Set.of()); // All fields.
-        }
+
+    /** The fields an entity is updated with: an empty set for an update in full. */
+    private record UpdateKey(Set<Metamodel<?, ?>> fields) implements WriteKey {
+        private static final UpdateKey ALL_FIELDS = new UpdateKey(Set.of());
+    }
+
+    private WriteKey updateKey(E entity, @Nullable EntityCache<E, ID> cache) {
+        var dirty = getDirty(entity, cache);
+        return dirty.isPresent() ? new UpdateKey(dirty.get()) : Route.NONE;
+    }
+
+    /**
+     * Divides entities into batches that share a statement. The number of different updates is limited: past the
+     * maximum number of shapes, the most common ones are kept and the other entities are updated in full.
+     */
+    private Stream<Partition<WriteKey, E>> partitionedWrites(Stream<E> entities, int batchSize,
+                                                             Function<E, WriteKey> writeKey) {
+        return partitioned(entities, batchSize, writeKey,
+                UpdateKey.class::isInstance, getMaxShapes(), UpdateKey.ALL_FIELDS);
+    }
+
+    /**
+     * Divides the entities of an upsert into batches that share a statement. The callbacks of the entities that are
+     * updated have run: they can change a field, so they come before the check for changed fields.
+     */
+    private Stream<Partition<WriteKey, E>> partitionedUpserts(Stream<E> entities, int batchSize,
+                                                              @Nullable EntityCache<E, ID> cache) {
+        Stream<E> mapped = hasEntityCallbacks()
+                ? entities.map(entity -> isUpsertUpdate(entity) ? fireBeforeUpdate(entity) : entity)
+                : entities;
+        return partitionedWrites(mapped, batchSize, entity -> {
+            if (isUpsertUpdate(entity)) {
+                return updateKey(entity, cache);
+            }
+            return isUpsertInsert(entity) ? Route.INSERT : Route.UPSERT;
+        });
     }
 
     /**
@@ -2118,9 +2135,9 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
                     : entities;
             var entityCache = entityCache();
             // The entities that write the same fields to each of their two tables share a batch. Past the maximum
-            // number of shapes, the rest writes both tables in full.
+            // number of shapes, the most common ones are kept and the other entities write both tables in full.
             partitioned(mapped, batchSize, entity -> getJoinedDirty(entity, entityCache.orElse(null)),
-                    dirtySupport.getMaxShapes(), JoinedDirty.unobserved()).forEach(partition -> {
+                    dirty -> !dirty.isClean(), getMaxShapes(), JoinedDirty.unobserved()).forEach(partition -> {
                         JoinedDirty dirty = partition.key();
                         if (dirty.isClean()) {
                             return;
@@ -2145,17 +2162,10 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
             Stream<E> mapped = hasEntityCallbacks()
                     ? entities.map(this::fireBeforeUpdate)
                     : entities;
-            partitioned(mapped, batchSize, entity -> {
-                var dirty = getDirty(entity, entityCache.orElse(null));
-                if (dirty.isEmpty()) {
-                    return NoOpKey.INSTANCE;
-                }
-                return new UpdateKey(dirty.get());
-            }, dirtySupport.getMaxShapes(), new UpdateKey()).forEach(partition -> {
-                switch (partition.key()) {
-                    case NoOpKey ignore -> {}
-                    case UpdateKey u -> update(partition.chunk(),
-                            updateQueries.computeIfAbsent(u.fields(), this::prepareUpdateQuery),
+            partitionedWrites(mapped, batchSize, entity -> updateKey(entity, entityCache.orElse(null))).forEach(partition -> {
+                if (partition.key() instanceof UpdateKey(var fields)) {
+                    update(partition.chunk(),
+                            updateQueries.computeIfAbsent(fields, this::prepareUpdateQuery),
                             entityCache.orElse(null));
                 }
             });
@@ -2221,7 +2231,7 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     }
 
     /**
-     * Returns the maximum number of distinct update shapes that may be generated when dynamic updates are enabled.
+     * Returns the maximum number of combinations of fields that a batch updates with a statement of their own.
      *
      * @return the maximum number of allowed update shapes.
      * @since 1.9
@@ -2262,14 +2272,13 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
     /**
      * Returns a managed query that updates the given entity's dirty {@code fields}.
      *
-     * <p>The query is served from a plan cached per dirty shape whenever plans are supported and the shape bound
-     * admits it; template processing then runs once per shape rather than once per update. Shapes beyond the bound,
-     * and templates without bind variables support, use per-call template processing.</p>
+     * <p>The query is served from a plan cached per dirty shape whenever plans are supported; template processing
+     * then runs once per shape rather than once per update.</p>
      */
     private Query updateQuery(E entity, Set<Metamodel<?, ?>> fields) {
         if (usePlans()) {
             var plan = updatePlans.get(fields);
-            if (plan == null && updatePlans.size() <= dirtySupport.getMaxShapes()) {
+            if (plan == null) {
                 plan = createUpdatePlan(fields);
             }
             if (plan != null) {
@@ -2396,23 +2405,6 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         upsert(entities, defaultBatchSize);
     }
 
-    // Partition keys for the upsert batch routing.
-    private sealed interface UpsertPartitionKey {}
-    private static final class UpsertNoOp implements UpsertPartitionKey {
-        private static final UpsertNoOp INSTANCE = new UpsertNoOp();
-    }
-    private static final class UpsertInsertKey implements UpsertPartitionKey {
-        private static final UpsertInsertKey INSTANCE = new UpsertInsertKey();
-    }
-    private static final class UpsertSqlKey implements UpsertPartitionKey {
-        private static final UpsertSqlKey INSTANCE = new UpsertSqlKey();
-    }
-    private record UpsertUpdateKey(Set<Metamodel<?, ?>> fields) implements UpsertPartitionKey {
-        UpsertUpdateKey() {
-            this(Set.of()); // All fields.
-        }
-    }
-
     /**
      * Inserts or updates a stream of entities in the database in configurable batch sizes.
      *
@@ -2437,23 +2429,11 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         var upsertQuery = new LazySupplier<>(this::prepareUpsertQuery);
         try {
             var entityCache = entityCache();
-            partitioned(entities, batchSize, entity -> {
-                if (isUpsertUpdate(entity)) {
-                    var dirty = getDirty(entity, entityCache.orElse(null));
-                    if (dirty.isEmpty()) {
-                        return UpsertNoOp.INSTANCE;
-                    }
-                    return new UpsertUpdateKey(dirty.get());
-                }
-                if (isUpsertInsert(entity)) {
-                    return UpsertInsertKey.INSTANCE;
-                }
-                return UpsertSqlKey.INSTANCE;
-            }, getMaxShapes(), new UpsertUpdateKey()).forEach(partition -> {
+            partitionedUpserts(entities, batchSize, entityCache.orElse(null)).forEach(partition -> {
                 switch (partition.key()) {
-                    case UpsertNoOp ignore -> {}
-                    case UpsertInsertKey ignore -> insert(partition.chunk(), insertQuery.get());
-                    case UpsertSqlKey ignore -> {
+                    case Route.NONE -> {}
+                    case Route.INSERT -> insert(partition.chunk(), insertQuery.get());
+                    case Route.UPSERT -> {
                         List<E> batch = hasEntityCallbacks()
                                 ? partition.chunk().stream().map(this::fireBeforeUpsert).toList()
                                 : partition.chunk();
@@ -2462,14 +2442,9 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
                             fireAfterUpsert(batch, List.of());
                         }
                     }
-                    case UpsertUpdateKey u -> {
-                        List<E> batch = hasEntityCallbacks()
-                                ? partition.chunk().stream().map(this::fireBeforeUpdate).toList()
-                                : partition.chunk();
-                        update(batch,
-                                updateQueries.computeIfAbsent(u.fields(), this::prepareUpdateQuery),
-                                entityCache.orElse(null));
-                    }
+                    case UpdateKey(var fields) -> update(partition.chunk(),
+                            updateQueries.computeIfAbsent(fields, this::prepareUpdateQuery),
+                            entityCache.orElse(null));
                 }
             });
         } finally {
@@ -2520,24 +2495,6 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
         throw upsertNotAvailable();
     }
 
-    // Partition keys for the dialects' id-returning upsertAndFetchIds implementations.
-    public sealed interface SeqPartitionKey {}
-    public static final class SeqNoOpKey implements SeqPartitionKey {
-        public static final SeqNoOpKey INSTANCE = new SeqNoOpKey();
-        private SeqNoOpKey() {
-        }
-    }
-    public static final class SeqUpsertKey implements SeqPartitionKey {
-        public static final SeqUpsertKey INSTANCE = new SeqUpsertKey();
-        private SeqUpsertKey() {
-        }
-    }
-    public record SeqUpdateKey(Set<Metamodel<?, ?>> fields) implements SeqPartitionKey {
-        public SeqUpdateKey() {
-            this(Set.of()); // All fields.
-        }
-    }
-
     /**
      * The upsert-and-fetch-ids loop for dialects that fetch the ids through a single id-returning query
      * (such as {@code INSERT ... RETURNING} or {@code MERGE ... OUTPUT}) rather than batched prepared
@@ -2565,29 +2522,14 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
             var result = new ArrayList<ID>();
             var entityCache = entityCache();
             int statementSize = multiRowInsertChunkSize(true, batchSize);
-            partitioned(entities, batchSize, entity -> {
-                if (isUpsertUpdate(entity)) {
-                    var dirty = getDirty(entity, entityCache.orElse(null));
-                    if (dirty.isEmpty()) {
-                        return SeqNoOpKey.INSTANCE;
-                    }
-                    return new SeqUpdateKey(dirty.get());
-                } else {
-                    return SeqUpsertKey.INSTANCE;
-                }
-            }, getMaxShapes(), new SeqUpdateKey()).forEach(partition -> {
+            partitionedUpserts(entities, batchSize, entityCache.orElse(null)).forEach(partition -> {
                 switch (partition.key()) {
-                    case SeqNoOpKey ignore -> result.addAll(partition.chunk().stream().map(E::id).toList());
-                    case SeqUpsertKey ignore -> chunked(partition.chunk().stream(), statementSize)
+                    case Route.NONE -> result.addAll(partition.chunk().stream().map(E::id).toList());
+                    case Route.INSERT, Route.UPSERT -> chunked(partition.chunk().stream(), statementSize)
                             .forEach(chunk -> result.addAll(upsertPartition.apply(chunk, entityCache)));
-                    case SeqUpdateKey u -> {
-                        List<E> batch = hasEntityCallbacks()
-                                ? partition.chunk().stream().map(this::fireBeforeUpdate).toList()
-                                : partition.chunk();
-                        result.addAll(updateAndFetchIds(batch,
-                                updateQueries.computeIfAbsent(u.fields(), this::prepareUpdateQuery),
-                                entityCache.orElse(null)));
-                    }
+                    case UpdateKey(var fields) -> result.addAll(updateAndFetchIds(partition.chunk(),
+                            updateQueries.computeIfAbsent(fields, this::prepareUpdateQuery),
+                            entityCache.orElse(null)));
                 }
             });
             return result;
