@@ -15,12 +15,17 @@
  */
 package st.orm.serialization.spi
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.SetSerializer
+import kotlinx.serialization.descriptors.PolymorphicKind
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.descriptors.elementDescriptors
 import kotlinx.serialization.serializer
 import st.orm.Data
 import st.orm.Json
@@ -54,7 +59,8 @@ internal class JsonORMConverterImpl private constructor(
             val mapper = JSON_CACHE.computeIfAbsent(json) { buildJson(it) }
             val serializer = try {
                 createSerializer(mapper, field, kType)
-            } catch (_: SerializationException) {
+            } catch (_: IllegalArgumentException) {
+                // A SerializationException for a type without a serializer, and the superclass for a star projection.
                 return null
             }
             return JsonORMConverterImpl(field, mapper, serializer)
@@ -78,7 +84,31 @@ internal class JsonORMConverterImpl private constructor(
             // Then try to build a Ref-aware serializer.
             tryCreateRefAwareSerializer(json, kType)?.let { return it }
             // Fall back to standard serializer lookup.
-            return json.serializersModule.serializer(kType)
+            return findSerializer(json, kType)
+        }
+
+        /**
+         * Returns the serializer of a type. For an interface that is not sealed, kotlinx.serialization returns one that
+         * looks up the class of the value in the module, which holds none, so such a type has no serializer either.
+         *
+         * @throws SerializationException if the type has no serializer.
+         */
+        private fun findSerializer(json: JsonMapper, type: KType): KSerializer<Any?> {
+            val serializer = json.serializersModule.serializer(type)
+            if (holdsOpenType(serializer.descriptor)) {
+                throw SerializationException("No serializer for the classes that implement an interface in $type.")
+            }
+            return serializer
+        }
+
+        /**
+         * Returns whether a value of the type, or an element of the collection or map, is serialized by its own class.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        private fun holdsOpenType(descriptor: SerialDescriptor): Boolean = when (descriptor.kind) {
+            PolymorphicKind.OPEN -> true
+            StructureKind.LIST, StructureKind.MAP -> descriptor.elementDescriptors.any(::holdsOpenType)
+            else -> false
         }
 
         /**
@@ -132,8 +162,8 @@ internal class JsonORMConverterImpl private constructor(
                 val valueRefSerializer = tryCreateRefAwareSerializer(json, valueType)
                 // Only return custom serializer if at least one needs special handling.
                 if (keyRefSerializer == null && valueRefSerializer == null) return null
-                val keySerializer = keyRefSerializer ?: json.serializersModule.serializer(keyType)
-                val valueSerializer = valueRefSerializer ?: json.serializersModule.serializer(valueType)
+                val keySerializer = keyRefSerializer ?: findSerializer(json, keyType)
+                val valueSerializer = valueRefSerializer ?: findSerializer(json, valueType)
                 @Suppress("UNCHECKED_CAST")
                 return MapSerializer(
                     keySerializer as KSerializer<Any>,

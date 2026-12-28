@@ -71,7 +71,7 @@ An application may carry both `storm-kotlinx-serialization` and a Jackson module
 
 - A converter the field selects itself, with `@Convert`, wins over any JSON module.
 - kotlinx.serialization converts a field whose type it has a serializer for: a `@Serializable` type, a type registered in a serializers module, or a collection or `Ref` of one.
-- Jackson converts the remaining `@Json` fields, such as a Java record or a Kotlin class without `@Serializable`.
+- Jackson converts the remaining `@Json` fields, such as a Java record, a Kotlin class without `@Serializable`, a `SortedSet`, or another interface that is not sealed.
 
 A `@Json` field no module claims is refused when the entity is first used, naming the modules; with kotlinx.serialization alone this is a field of a type without a serializer. Two converter providers that claim one field without an order between them are refused with both named.
 
