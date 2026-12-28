@@ -26,6 +26,7 @@ const BODY = `
   <h2>Put the loading decision in the type</h2>
   <p>ST/ORM moves the decision out of the query and into the entity, where it becomes part of the type. It is the same idea that keeps <a class="tlink" href="/blog/entities-should-be-values">entities plain data</a>. A foreign key written as its entity, <code>@FK val city: City</code>, is always loaded with the row through a join. That field has no lazy variant, so there is no fetch clause to forget, and every query gets the city.</p>
   <p>When you do want to defer the load, the type says so: <code>@FK val city: Ref&lt;City&gt;</code>. ST/ORM then reads only the foreign key, and the city loads when your code calls <code>fetch()</code>. A loop that fetches per row has its extra queries right there in the source, where a reviewer can see them, instead of inside a getter.</p>
+  <p>The other direction is a type too. A city has users, but the <code>City</code> entity has no list of them, because most reads of a city do not need it. A screen that shows both declares a projection of the city with <code>val users: List&lt;UserView&gt;</code>. ST/ORM then runs one statement for the cities and one for the users of all of them. The types you read decide how many statements a call takes, not the number of rows.</p>
 
   <div class="cta">
     <a href="/docs/getting-started" class="btn primary">Get started →</a>

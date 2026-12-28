@@ -67,7 +67,7 @@ class MappedCollections {
 
     void oneToMany(ORMTemplate orm, Owner owner) {
         // snippet: one-to-many-use
-        // The "collection" is a query: one line, loaded when you ask
+        // The pets of one owner: one line, loaded when you ask
         var pets = orm.entity(Pet.class).findAll(where(Pet_.owner, EQUALS, owner));
         // end
     }

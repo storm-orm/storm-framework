@@ -5,57 +5,77 @@ import {
 } from '../../components/tutorial/tutorialTheme';
 import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/results/QueryResults.java?raw';
 
-// Tutorial: typed query results (what Spring Data calls DTO projections),
-// JPA vs Storm. The columns of an entity are a projection of it; a computed
-// result is a plain data class mapped by position. Projections with related
-// records and lists have their own tutorial: projections.js.
+// Tutorial: typed results for a query that computes something, JPA vs Storm. A
+// computed result is a plain data class mapped by position. The columns of an
+// entity in another shape are a projection, with a tutorial of their own:
+// projections.js.
 
 // Examples of other libraries in Java. They are not compiled with the Storm examples.
-const JAVA_JPA_INTERFACE = `// Interface-based projection: Spring Data implements it with a proxy
-interface OwnerListItem {
-    Integer getId();
-    String getFirstName();
-    String getLastName();
-}
-
-interface OwnerRepository extends JpaRepository<Owner, Integer> {
-    List<OwnerListItem> findAllProjectedBy();
-}`;
-
-const JAVA_JPA_CONSTRUCTOR = `record OwnerDto(Integer id, String firstName, String lastName) {}
+const JAVA_JPA_CONSTRUCTOR = `record CityCount(String city, long owners) {}
 
 interface OwnerRepository extends JpaRepository<Owner, Integer> {
 
     // A JPQL constructor expression names the class in the query
-    @Query("SELECT new com.acme.owners.OwnerDto(o.id, o.firstName, o.lastName) FROM Owner o")
-    List<OwnerDto> findAllSummaries();
+    @Query("""
+        SELECT new com.acme.owners.CityCount(c.name, COUNT(o))
+        FROM Owner o JOIN o.address.city c
+        WHERE c.name LIKE :prefix
+        GROUP BY c.name""")
+    List<CityCount> countByCity(String prefix);
 }`;
 
+const JAVA_JPA_INTERFACE = `// Interface-based projection: Spring Data implements it with a proxy
+interface VisitCount {
+    String getPetName();
+    long getVisits();
+}
+
+interface PetRepository extends JpaRepository<Pet, Integer> {
+
+    // The aliases match the properties of the interface
+    @Query(nativeQuery = true, value = """
+        SELECT p.name AS petName, COUNT(v.id) AS visits
+        FROM pet p
+        JOIN visit v ON v.pet_id = p.id
+        WHERE v.visit_date >= :since
+        GROUP BY p.name""")
+    List<VisitCount> countVisits(LocalDate since);
+}`;
 
 const TITLE = 'Typed Query Results: JPA vs Storm';
 const DESC =
-  'Spring Data JPA shapes custom results with interface projections and ' +
-  'constructor expressions. In Storm, the columns of an entity are a projection of ' +
-  'it, and any data class whose constructor matches the selected columns takes the rest.';
+  'A count per city is not a part of any entity. Spring Data JPA takes such a result ' +
+  'with an interface projection or a constructor expression. In Storm, any data class ' +
+  'whose constructor matches the selected columns takes it.';
 
-const CODE_JPA_INTERFACE = [
-  C('// Interface-based projection: Spring Data implements it with a proxy\n'),
-  K('interface '), T('OwnerListItem'), P(' {\n'),
-  P('    '), K('val '), P('id: '), T('Int'), P('\n'),
-  P('    '), K('val '), P('firstName: '), T('String'), P('\n'),
-  P('    '), K('val '), P('lastName: '), T('String'), P('\n'),
-  P('}\n\n'),
-  K('interface '), T('OwnerRepository'), P(' : '), T('JpaRepository'), P('<'), T('Owner'), P(', '), T('Int'), P('> {\n'),
-  P('    '), K('fun '), F('findAllProjectedBy'), P('(): '), T('List'), P('<'), T('OwnerListItem'), P('>\n'),
+const CODE_JPA_CONSTRUCTOR = [
+  K('data class '), T('CityCount'), P('('), K('val '), P('city: '), T('String'), P(', '), K('val '), P('owners: '), T('Long'), P(')\n\n'),
+  K('interface '), T('OwnerRepository'), P(' : '), T('JpaRepository'), P('<'), T('Owner'), P(', '), T('Int'), P('> {\n\n'),
+  C('    // A JPQL constructor expression names the class in the query\n'),
+  P('    '), A('@Query'), P('('), S('"""\n'),
+  S('        SELECT new com.acme.owners.CityCount(c.name, COUNT(o))\n'),
+  S('        FROM Owner o JOIN o.address.city c\n'),
+  S('        WHERE c.name LIKE :prefix\n'),
+  S('        GROUP BY c.name"""'), P(')\n'),
+  P('    '), K('fun '), F('countByCity'), P('(prefix: '), T('String'), P('): '), T('List'), P('<'), T('CityCount'), P('>\n'),
   P('}'),
 ].join('');
 
-const CODE_JPA_CONSTRUCTOR = [
-  K('data class '), T('OwnerDto'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('firstName: '), T('String'), P(', '), K('val '), P('lastName: '), T('String'), P(')\n\n'),
-  K('interface '), T('OwnerRepository'), P(' : '), T('JpaRepository'), P('<'), T('Owner'), P(', '), T('Int'), P('> {\n\n'),
-  C('    // A JPQL constructor expression names the class in the query\n'),
-  P('    '), A('@Query'), P('('), S('"SELECT new com.acme.owners.OwnerDto(o.id, o.firstName, o.lastName) FROM Owner o"'), P(')\n'),
-  P('    '), K('fun '), F('findAllSummaries'), P('(): '), T('List'), P('<'), T('OwnerDto'), P('>\n'),
+const CODE_JPA_INTERFACE = [
+  C('// Interface-based projection: Spring Data implements it with a proxy\n'),
+  K('interface '), T('VisitCount'), P(' {\n'),
+  P('    '), K('val '), P('petName: '), T('String'), P('\n'),
+  P('    '), K('val '), P('visits: '), T('Long'), P('\n'),
+  P('}\n\n'),
+  K('interface '), T('PetRepository'), P(' : '), T('JpaRepository'), P('<'), T('Pet'), P(', '), T('Int'), P('> {\n\n'),
+  C('    // The aliases match the properties of the interface\n'),
+  P('    '), A('@Query'), P('(nativeQuery = '), K('true'), P(', value = '), S('"""\n'),
+  S('        SELECT p.name AS petName, COUNT(v.id) AS visits\n'),
+  S('        FROM pet p\n'),
+  S('        JOIN visit v ON v.pet_id = p.id\n'),
+  S('        WHERE v.visit_date >= :since\n'),
+  S('        GROUP BY p.name"""'), P(')\n'),
+  P('    '), K('fun '), F('countVisits'), P('(since: '), T('LocalDate'), P('): '), T('List'), P('<'), T('VisitCount'), P('>\n'),
   P('}'),
 ].join('');
 
@@ -75,21 +95,6 @@ const SQL_STORM_BUILDER = [
   QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('WHERE'), ' c.name ', QK('LIKE'), ' ', QQ('?'), '\n',
   QK('GROUP BY'), ' c.id',
-].join('');
-
-const CODE_STORM_RESULT = [
-  A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('OwnerListItem'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('firstName: '), T('String'), P(', '), K('val '), P('lastName: '), T('String'), P(') : '), T('Data'), P('\n\n'),
-  K('val '), P('owners = orm.'), F('selectFrom'), P('('), T('OwnerListItem'), P('::'), K('class'), P(')\n'),
-  P('    .'), F('orderBy'), P('('), T('OwnerListItem_'), P('.lastName)\n'),
-  P('    .resultList'),
-].join('');
-
-const SQL_STORM_RESULT = [
-  QC('-- the table and the columns come from Owner'), '\n',
-  QK('SELECT'), ' oli.id, oli.first_name, oli.last_name\n',
-  QK('FROM'), ' owner oli\n',
-  QK('ORDER BY'), ' oli.last_name',
 ].join('');
 
 const CODE_STORM_AGGREGATE = [
@@ -118,29 +123,24 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Query results</div>
   <h1>Typed query results <span class="grad">without an entity</span></h1>
-  <p class="dek">A list screen needs three columns and a report needs an aggregate. Neither needs an entity of its own. Spring Data JPA shapes such results with interface projections and constructor expressions; in Storm the columns of an entity are a projection of it, and any <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor takes the rest.</p>
+  <p class="dek">A report needs an aggregate, and an aggregate is not a part of any entity. Spring Data JPA shapes such a result with an interface projection or a constructor expression; in Storm any <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor takes it.</p>
   <div class="meta"><span>Series · JPA to Storm</span><span>5 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
-  <p>An owners list shows id, first name and last name; the <code>owner</code> table has more columns than that. A report counts owners per city, and another counts visits per pet. Each wants a typed result without a mapping layer of its own.</p>
+  <p>One report counts the owners per city, and another counts the visits per pet. Each wants a typed result without a mapping layer of its own.</p>
+  <div class="note">An owners list with three of the columns, or an owner with a list of the pets, is a part of <code>Owner</code> in another shape. That is a projection, and the <a href="/tutorials/projections">projections tutorial</a> shows it.</div>
 
   <h2><span class="hno">02</span>The JPA way</h2>
-  <p>Spring Data JPA offers two routes. An interface projection, which Spring Data implements with a proxy and, for a closed projection like this one, reads only its properties:</p>
-  ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_INTERFACE,
-    java: {file: 'OwnerRepository.java', tag: 'Java · JPA', source: JAVA_JPA_INTERFACE}})}
-  <p>And a class, built from a derived query or a JPQL constructor expression:</p>
+  <p>Spring Data JPA offers two routes. A class, built by a JPQL constructor expression:</p>
   ${editor({file: 'OwnerRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_CONSTRUCTOR,
     java: {file: 'OwnerRepository.java', tag: 'Java · JPA', source: JAVA_JPA_CONSTRUCTOR}})}
-  <p>Both work. Either way the query is written in JPQL against the entities, or as a native query whose rows map onto the projection by column alias.</p>
+  <p>And an interface projection, which Spring Data implements with a proxy. It also takes the rows of a native query:</p>
+  ${editor({file: 'PetRepository.kt', tag: 'Kotlin · JPA', code: CODE_JPA_INTERFACE,
+    java: {file: 'PetRepository.java', tag: 'Java · JPA', source: JAVA_JPA_INTERFACE}})}
+  <p>Both work. The query is JPQL against the entities, or SQL whose rows map onto the interface by column alias.</p>
 
-  <h2><span class="hno">03</span>The Storm way: the columns of an entity</h2>
-  <p>The owners list is a part of <code>Owner</code>, so it is a <a class="tlink" href="/docs/projections#projection-of-an-entity">projection of the entity</a>. It names the entity and lists the columns, and there is no query to write:</p>
-  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_RESULT, sql: SQL_STORM_RESULT,
-    java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'result') + '\n\n' + javaSnippet(JAVA, 'result-use')}})}
-  <p>The mapping comes from <code>Owner</code>, and a component that <code>Owner</code> does not have is a compile error. A projection can also hold related records and lists of children; the <a class="tlink" href="/tutorials/projections">projections tutorial</a> shows both.</p>
-
-  <h2><span class="hno">04</span>The Storm way: computed results</h2>
-  <p>A count per city is not a part of an entity. Its result type is a plain <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns by position. The query builder takes it with a select clause of your own, and the filter and grouping stay metamodel paths:</p>
+  <h2><span class="hno">03</span>The Storm way</h2>
+  <p>The result type is a plain <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns by position. The query builder takes it with a select clause of your own, and the filter and grouping stay metamodel paths:</p>
   ${editor({file: 'ReportService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_BUILDER, sql: SQL_STORM_BUILDER,
     java: {file: 'ReportService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'builder') + '\n\n' + javaSnippet(JAVA, 'builder-use')}})}
   <p>The result is a list of immutable <code>CityCount</code> values, ready to serialize. <code>groupBy</code> takes the relationship and groups by the city's key, in the form each database accepts: <code>GROUP BY c.id</code> here, the full column list on SQL Server and Oracle.</p>
@@ -149,20 +149,19 @@ ${navHtml('tutorials')}
     java: {file: 'VisitService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'aggregate') + '\n\n' + javaSnippet(JAVA, 'aggregate-use')}})}
   <p>The class and the query live and go together. Templates can also expand an entity into its columns and joins; the <a class="tlink" href="/tutorials/sql-templates">SQL templates tutorial</a> shows how.</p>
 
-  <h2><span class="hno">05</span>When the shape is reused</h2>
-  <div class="note">A type that implements <code>Data</code> is selected where you need it. When several places read the same shape, implement <code>Projection</code> instead, and it has a repository of its own. SQL that several places read is a projection too, with <code>@ProjectionQuery</code>. See <a href="/tutorials/projections">Projections</a>.</div>
+  <h2><span class="hno">04</span>When the result is reused</h2>
+  <p>A result that several places read is a type of its own. A <code>Projection</code> with <code>@ProjectionQuery</code> holds the SQL and has a repository, so a typed predicate applies to its columns, the aggregate included. See <a class="tlink" href="/tutorials/projections">Projections</a>.</p>
 
-  <h2><span class="hno">06</span>Side by side</h2>
+  <h2><span class="hno">05</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>Spring Data JPA</th><th>Storm</th></tr>
-    <tr><td>Columns of an entity</td><td>An interface backed by a proxy, or a class with a matching constructor</td><td>A <span class="only-kotlin">data class</span><span class="only-java">record</span> with <code>@ProjectionOf</code></td></tr>
     <tr><td>Computed result</td><td>A JPQL constructor expression, or a projection over a native query</td><td>A <span class="only-kotlin">data class</span><span class="only-java">record</span> with a matching constructor</td></tr>
-    <tr><td>Mapping</td><td>By property name or column alias, or by constructor arguments in JPQL</td><td>From the entity, or by column position</td></tr>
+    <tr><td>Mapping</td><td>By constructor arguments in JPQL, or by column alias</td><td>By column position</td></tr>
     <tr><td>Query language</td><td>JPQL against the entities, or native SQL</td><td>The query builder with your select clause, or SQL templates</td></tr>
-    <tr><td>A shape that several places read</td><td>An entity over the table or a view</td><td>A <code>Projection</code></td></tr>
+    <tr><td>A result that several places read</td><td>An entity over a view, or Hibernate's <code>@Subselect</code></td><td>A <code>Projection</code> with <code>@ProjectionQuery</code></td></tr>
   </table>
 
-  <h2><span class="hno">07</span>Keep going</h2>
+  <h2><span class="hno">06</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/hydration">Hydration</a>
