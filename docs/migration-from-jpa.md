@@ -11,7 +11,7 @@ This guide helps you transition from JPA/Hibernate to Storm. The two frameworks 
 |---------------|-------|
 | Mutable entities with proxies | Immutable records/data classes |
 | Managed persistence context | Stateless operations |
-| Lazy loading by default | Eager loading in single query |
+| Lazy loading by default | The entity graph in one statement, and one more per list of a projection |
 | `@Entity`, `@Id`, `@Column` | `@PK`, `@FK`, `@DbColumn` |
 | JPQL / Criteria API | Type-safe DSL / SQL Templates |
 | EntityManager | ORMTemplate |
@@ -758,7 +758,7 @@ public class BeanValidationCallback implements EntityCallback<Entity<?>> {
 
 After migrating from JPA to Storm, you can expect:
 
-- **No more N+1 queries.** Entity graphs load in a single query by default.
+- **No more N+1 queries.** The types you read decide [how many statements a call takes](relationships.md#statements-per-call), not the number of rows.
 - **No more LazyInitializationException.** No proxies, no surprise database hits.
 - **No more detached entity errors.** Entities are stateless and always safe to use.
 - **Simpler entities.** Records and data classes with a few annotations replace complex JPA mappings.

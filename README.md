@@ -59,7 +59,7 @@ Storm draws on decades of ORM experience but starts from a different premise: ca
 
 | Traditional ORM pain | Storm |
 |----------------------|-------|
-| N+1 queries from lazy loading | Entity graphs load in a single query |
+| N+1 queries from lazy loading | An entity graph is one statement, and the types you read decide how many a call takes |
 | Hidden magic: proxies, implicit flush, cascades | Stateless records, explicit and predictable |
 | Entity state confusion: managed, detached, transient | Immutable records, no state to manage |
 | Entities tied to a session or context | Stateless records, cached and shared across layers |

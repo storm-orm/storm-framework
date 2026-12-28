@@ -51,6 +51,11 @@ ${navHtml('tutorials')}
     <div class="td">Why a JPA list query over a lazy relation runs 1 + N selects, what JOIN FETCH, entity graphs and batch fetching change, and how Storm decides loading in the entity model.</div>
     <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
+  <a class="tcard" href="/tutorials/mapped-collections">
+    <div class="tt">One-to-many and many-to-many<span class="arrow">→</span></div>
+    <div class="td">JPA maps the pets of an owner as a collection on the entity. In Storm the list belongs to the read: a projection with a list reads owners with their pets in two statements, and a query takes the pets of one owner with a filter, an order and a limit.</div>
+    <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
+  </a>
   <a class="tcard" href="/tutorials/projections">
     <div class="tt">Projections: your data in the shape a read needs<span class="arrow">→</span></div>
     <div class="td">A Storm projection is a read-only type over an entity, a database view or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
@@ -58,7 +63,7 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/query-results">
     <div class="tt">Typed query results without an entity<span class="arrow">→</span></div>
-    <div class="td">Spring Data JPA shapes custom results with interface projections and constructor expressions. In Storm, the columns of an entity are a projection of it, and any <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns takes a computed result.</div>
+    <div class="td">A count per city is not a part of any entity. Spring Data JPA takes such a result with an interface projection or a constructor expression. In Storm, any <span class="only-kotlin">data class</span><span class="only-java">record</span> whose constructor matches the selected columns takes it.</div>
     <div class="tm"><span>JPA to Storm</span><span>5 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/pagination">
@@ -80,11 +85,6 @@ ${navHtml('tutorials')}
     <div class="tt">Transactions as blocks<span class="arrow">→</span></div>
     <div class="td">@Transactional applies through a proxy, which skips self-invocation in its default mode. Storm's transaction blocks put the scope in the code, register onCommit callbacks inline, rerun on deadlocks with retries, and run as suspend functions.</div>
     <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
-  </a>
-  <a class="tcard" href="/tutorials/mapped-collections">
-    <div class="tt">Mapped collections vs queried associations<span class="arrow">→</span></div>
-    <div class="td">owner.pets is one property access. Storm queries the association instead: one line that loads when you call it, takes filters and paging, and keeps working when the join table gains columns. Owners with their pets are a projection with a list.</div>
-    <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/object-graphs">
     <div class="tt">Persisting object graphs: cascades vs write sets<span class="arrow">→</span></div>
@@ -112,8 +112,8 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/exposed-n-plus-one">
     <div class="tt">Eager loading and N+1<span class="arrow">→</span></div>
-    <div class="td">Exposed DAO references load lazily, and .with() batches them into one query at each call site. Storm decides loading in the model: an entity field is joined, a Ref field loads when your code asks.</div>
-    <div class="tm"><span>Exposed to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+    <div class="td">Exposed DAO references load lazily, and .with() batches them into one query at each call site. Storm decides loading in the model: an entity field is joined, a Ref field loads when your code asks, and a list in a projection is read for all parents at once.</div>
+    <div class="tm"><span>Exposed to Storm</span><span>6 min read</span><span>Kotlin</span></div>
   </a>
   <a class="tcard" href="/tutorials/exposed-transactions">
     <div class="tt">Transactions translate almost one to one<span class="arrow">→</span></div>

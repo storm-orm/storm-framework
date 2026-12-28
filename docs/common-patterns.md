@@ -123,21 +123,20 @@ The orders are read by one statement and their line items by one more, however m
 
 ### Querying the Children
 
-Fetch the parent entity, then query its children using the foreign key. Assemble the result into a response object that your service or controller returns.
+A query for the children takes conditions, an order and a limit, and returns entities that you can change and write back:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-data class OrderWithItems(
-    val order: Order,
-    val lineItems: List<LineItem>
-)
+interface LineItemRepository : EntityRepository<LineItem, Long> {
 
-fun findOrderWithItems(orderId: Long): OrderWithItems? {
-    val order = orm.entity(Order::class).findById(orderId) ?: return null
-    val lineItems = orm.entity(LineItem::class).findAll(LineItem_.order eq order)
-    return OrderWithItems(order, lineItems)
+    fun findLargest(order: Order, limit: Int): List<LineItem> =
+        select()
+            .where(LineItem_.order eq order)
+            .orderByDescending(LineItem_.quantity)
+            .limit(limit)
+            .resultList
 }
 ```
 
@@ -145,24 +144,22 @@ fun findOrderWithItems(orderId: Long): OrderWithItems? {
 <TabItem value="java" label="Java">
 
 ```java
-public record OrderWithItems(Order order, List<LineItem> lineItems) {}
+public interface LineItemRepository extends EntityRepository<LineItem, Long> {
 
-public Optional<OrderWithItems> findOrderWithItems(long orderId) {
-    return orm.entity(Order.class).findById(orderId)
-        .map(order -> {
-            List<LineItem> lineItems = orm.entity(LineItem.class)
-                .select()
-                .where(LineItem_.order, EQUALS, order)
-                .getResultList();
-            return new OrderWithItems(order, lineItems);
-        });
+    default List<LineItem> findLargest(Order order, int limit) {
+        return select()
+            .where(LineItem_.order, EQUALS, order)
+            .orderByDescending(LineItem_.quantity)
+            .limit(limit)
+            .getResultList();
+    }
 }
 ```
 
 </TabItem>
 </Tabs>
 
-Both queries are visible in the source code, so you can add filtering, sorting, or pagination to the child query without affecting the parent fetch. For the children of many parents, query them once for all parents and [group them by parent](relationships.md#one-to-many), rather than once per parent.
+For the children of many parents, query them once for all parents and [group them by parent](relationships.md#children-grouped-by-their-parent), rather than once per parent.
 
 ---
 

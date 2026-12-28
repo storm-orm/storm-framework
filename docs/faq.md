@@ -205,7 +205,7 @@ Each rule has one home. Product rules go on the request type, invariants in the 
 
 ### How do I prevent N+1 queries?
 
-Two properties make it a non-issue for the entity graph, and neither is something you configure.
+Every database call is a line of code you can see, and the types you read decide [how many statements it takes](relationships.md#statements-per-call), not the number of rows. Nothing about this is configured.
 
 **Storm issues no query you did not ask for.** There is no lazy loading and no persistence context, so reading a field never triggers a statement behind your back. A *hidden* N+1, the kind that appears in production because a template touched a relationship, cannot occur.
 

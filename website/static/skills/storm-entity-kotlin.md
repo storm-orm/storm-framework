@@ -93,7 +93,7 @@ Generation rules:
 4. CIRCULAR REFERENCES ARE NOT SUPPORTED. If Entity A references B and B references A, at least one MUST use `Ref<T>`. Self-references MUST always use `Ref<T>`:
    `@FK val invitedBy: Ref<User>?`
 
-5. NO COLLECTION FIELDS. No `List<Child>` on entities. Query the child side instead: `orm.findAll(User_.city eq city)`.
+5. NO COLLECTION FIELDS on an entity. A read of parents with their children is a projection with a list: `@ProjectionOf(City::class) data class CityView(val id: Int, val name: String, val users: List<UserView>) : Projection<Int>`. To filter, sort or page the children, query the child side: `orm.findAll(User_.city eq city)`.
 
 6. Unique keys:
    - **Single-column (apply by default):** `@UK val email: String` generates a `Metamodel.Key` for type-safe lookups and scrolling. Always add `@UK` when the database has a single-column unique constraint: one annotation, free value.

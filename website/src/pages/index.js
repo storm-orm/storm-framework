@@ -440,8 +440,8 @@ const CSS = `
        whose DOM is mutated per frame by the typewriter (stale tiles render at
        an old scroll offset; #188 and #189 attacked paint and scroll position
        and neither cured it). No scroller, no bug. */
-    .storm-home #code{white-space:pre-wrap;overflow-wrap:break-word;overflow-x:visible;font-size:12.5px;line-height:22px;padding:18px 16px}
-    .storm-home #sqlpanel{white-space:pre-wrap;overflow-wrap:break-word;overflow-x:visible}
+    .storm-home #code{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:visible;font-size:12.5px;line-height:22px;padding:18px 16px}
+    .storm-home #sqlpanel{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:visible}
   }
   /* Reduced motion: the page must arrive finished, not slowed down. This
      retires the color fades of the controls. */
@@ -523,6 +523,39 @@ const SCENES = [
       K("var "),P("cityName = owner."),F("city"),P("()."),F("name"),P("();"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
       C("// Filter across the graph with the generated metamodel.\n"),
       K("var "),P("sunnyvale = owners."),F("findAll"),P("("),F("where"),P("(Owner_.city.name, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P("));") ] } },
+
+  { name:'Lists', file:'OwnerView.kt',
+    caption:"the types you read decide the number of statements, not the rows",
+    code:[ C("// A pet refers to its owner. The view of an owner holds the pets as a list.\n"),
+      K("data class "),T("Pet"),P("("),A("@PK"),P(" "),K("val "),P("id: "),T("Int"),P(" = "),N("0"),P(", "),K("val "),P("name: "),T("String"),P(", "),A("@FK"),P(" "),K("val "),P("owner: "),T("Owner"),P(") : "),T("Entity"),P("<"),T("Int"),P(">\n\n"),
+      A("@ProjectionOf"),P("("),T("Owner"),P("::"),K("class"),P(")\n"),
+      K("data class "),T("OwnerView"),P("(\n"),
+      P("    "),K("val "),P("id: "),T("Int"),P(",\n"),
+      P("    "),K("val "),P("lastName: "),T("String"),P(",\n"),
+      P("    "),K("val "),P("city: "),T("City"),P(",\n"),
+      P("    "),K("val "),P("pets: "),T("List"),P("<"),T("PetView"),P(">   "),C("// found by the foreign key of Pet\n"),
+      P(") : "),T("Projection"),P("<"),T("Int"),P(">\n\n"),
+      A("@ProjectionOf"),P("("),T("Pet"),P("::"),K("class"),P(")\n"),
+      K("data class "),T("PetView"),P("("),K("val "),P("id: "),T("Int"),P(", "),K("val "),P("name: "),T("String"),P(") : "),T("Projection"),P("<"),T("Int"),P(">\n\n"),
+      C("// One statement for the owners, and one for the pets of all of them.\n"),
+      K("val "),P("views = owners."),F("select"),P("("),T("OwnerView"),P("::"),K("class"),P(")\n"),
+      P("    ."),F("where"),P("(Owner_.city.name "),K("eq "),S('"Sunnyvale"'),P(")\n"),
+      P("    .resultList") ],
+    java:{ file:'OwnerView.java', code:[ C("// A pet refers to its owner. The view of an owner holds the pets as a list.\n"),
+      K("record "),T("Pet"),P("("),A("@PK"),P(" "),T("Integer"),P(" id, "),T("String"),P(" name, "),A("@FK"),P(" "),T("Owner"),P(" owner) "),K("implements "),T("Entity"),P("<"),T("Integer"),P("> {}\n\n"),
+      A("@ProjectionOf"),P("("),T("Owner"),P("."),K("class"),P(")\n"),
+      K("record "),T("OwnerView"),P("(\n"),
+      P("    "),T("Integer"),P(" id,\n"),
+      P("    "),T("String"),P(" lastName,\n"),
+      P("    "),T("City"),P(" city,\n"),
+      P("    "),T("List"),P("<"),T("PetView"),P("> pets   "),C("// found by the foreign key of Pet\n"),
+      P(") "),K("implements "),T("Projection"),P("<"),T("Integer"),P("> {}\n\n"),
+      A("@ProjectionOf"),P("("),T("Pet"),P("."),K("class"),P(")\n"),
+      K("record "),T("PetView"),P("("),T("Integer"),P(" id, "),T("String"),P(" name) "),K("implements "),T("Projection"),P("<"),T("Integer"),P("> {}\n\n"),
+      C("// One statement for the owners, and one for the pets of all of them.\n"),
+      K("var "),P("views = owners."),F("select"),P("("),T("OwnerView"),P("."),K("class"),P(")\n"),
+      P("    ."),F("where"),P("(Owner_.city.name, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P(")\n"),
+      P("    ."),F("getResultList"),P("();") ] } },
 
   { name:'Repository', file:'OwnerRepository.kt',
     caption:"your own type-safe queries · CRUD inherited",
@@ -646,7 +679,7 @@ const SCENES = [
       { t:"Enjoyable", d:"Built as the model we wanted to program against ourselves." },
       { t:"Minimalist", d:"Concise entities and one-line queries. No ceremony." },
       { t:"Modern", d:"Keeps pace with modern language features, e.g. coroutine-aware tx.", java:"Keeps pace with modern language features, e.g. records and sealed types." },
-      { t:"Predictable", d:"All database calls are explicit. No surprises like hidden N+1 queries." },
+      { t:"Predictable", d:"Every database call is a line of code you can see. No hidden N+1 queries." },
       { t:"Type-Safe", d:"Columns and types verified at compile time." },
       { t:"Secure", d:"Interpolated values become bind variables, preventing SQL injection." },
       { t:"Immutable", d:"Plain data classes and records, safe to share." },
@@ -678,6 +711,18 @@ const SQL = [
   '<span class="sqlc">-- findAll(Owner_.city.name eq "Sunnyvale")</span>\n'+
   OWNER_GRAPH+
   '<span class="sqlk">WHERE</span> c.name = <span class="sqlq">?</span>',
+
+  '<span class="sqlc">-- the owners in Sunnyvale, with their city and its country</span>\n'+
+  '<span class="sqlk">SELECT</span> o.id, o.last_name, o.city_id, c.name, c.population, c.country_id, co.name\n'+
+  '<span class="sqlk">FROM</span> owner o\n'+
+  '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> o.city_id = c.id\n'+
+  '<span class="sqlk">INNER JOIN</span> country co <span class="sqlk">ON</span> c.country_id = co.id\n'+
+  '<span class="sqlk">WHERE</span> c.name = <span class="sqlq">?</span>\n\n'+
+  '<span class="sqlc">-- the pets of all of them</span>\n'+
+  '<span class="sqlk">SELECT</span> pv.id, pv.name, pv.owner_id\n'+
+  '<span class="sqlk">FROM</span> pet pv\n'+
+  '<span class="sqlk">WHERE</span> pv.owner_id <span class="sqlk">IN</span> (<span class="sqlq">?</span>, <span class="sqlq">?</span>, <span class="sqlq">?</span>)\n'+
+  '<span class="sqlk">ORDER BY</span> pv.id',
 
   '<span class="sqlc">-- findByLastName(lastName)</span>\n'+
   OWNER_GRAPH+
@@ -795,7 +840,7 @@ function plateHtml() {
     `<line class="prule" x1="0" y1="${head}" x2="${width}" y2="${head}"/>` +
     reaches +
     `<text x="0" y="${foot + 30}"><tspan class="pk">WHERE</tspan> c.name = <tspan class="pq">?</tspan></text>` +
-    `<text class="pline" x="${width}" y="${height - 50}">ONE CALL.</text>` +
+    `<text class="pline" x="${width}" y="${height - 50}">ONE GRAPH.</text>` +
     `<text class="pline ol" x="${width}" y="${height - 6}">ONE STATEMENT.</text>` +
     `</svg></div>`;
 }
@@ -961,7 +1006,7 @@ ${stormFieldHtml('home')}
   <div class="split">
   <div class="split-head">
   <h2><span class="hline">What you read</span> <span class="hline ol">is what runs.</span></h2>
-  <p class="lede">Hibernate dates from a time when Java gave you mutable beans, so it manages them: a session tracks every entity, proxies stand in for rows not yet read, and a flush decides when a change becomes SQL. <span class="only-kotlin">Data classes</span><span class="only-java">Records</span> remove the reason for that machinery. Storm maps rows to immutable values and values back to statements, and keeps no state in between: no persistence context, no flush. Every database call is a line of code you can see. Underneath is a thin layer over JDBC.</p>
+  <p class="lede">Hibernate dates from a time when Java gave you mutable beans, so it manages them: a session tracks every entity, proxies stand in for rows not yet read, and a flush decides when a change becomes SQL. <span class="only-kotlin">Data classes</span><span class="only-java">Records</span> remove the reason for that machinery. Storm maps rows to immutable values and values back to statements, and keeps no state in between: no persistence context, no flush. Every database call is a line of code you can see. The types you read decide how many statements it takes, not the number of rows. Underneath is a thin layer over JDBC.</p>
   <p class="lede">That is also why Storm suits a coding agent. An agent is only as right as what it can read, and here the model is the whole schema and every call is a statement in plain sight. Nothing is left for a runtime to decide later.</p>
   </div>
   <div class="points">

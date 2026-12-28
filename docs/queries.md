@@ -8,7 +8,7 @@ All Storm queries are type-safe: the generated metamodel (`User_`, `City_`, etc.
 Key features:
 - **Compile-time checked** -- field references are validated by the metamodel
 - **No string-based queries** -- no risk of typos in column names
-- **Single-query loading** -- related entities load in JOINs, not N+1 queries
+- **One statement for the entity graph** -- related entities load in JOINs, not N+1 queries. See [Statements per Call](relationships.md#statements-per-call)
 - **Two styles** -- quick methods for simple cases, fluent builder for complex queries
 
 ---

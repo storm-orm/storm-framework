@@ -102,7 +102,7 @@ Storm draws inspiration from established ORMs such as Hibernate, but is built fr
 
 | Traditional ORM Pain | Storm Solution |
 |----------------------|----------------|
-| N+1 queries from lazy loading | Entity graphs load in a single query |
+| N+1 queries from lazy loading | An entity graph is one statement, and the types you read decide [how many a call takes](relationships.md#statements-per-call) |
 | Lazy collections, fetch joins and DTO mapping | Projections read a parent with lists of its children, for all parents at once |
 | Hidden magic (proxies, implicit flush, cascades) | Stateless records; explicit, predictable behavior |
 | Entity state confusion (managed/detached/transient) | Immutable records; no state to manage |
@@ -135,9 +135,9 @@ Follow these guides in order to build a solid foundation:
 5. [Entities](entities.md) -- annotations, nullability, naming conventions
 6. [Queries](queries.md) -- the full query DSL and builder reference
 7. [Repositories](repositories.md) -- the repository pattern and custom query methods
-8. [Relationships](relationships.md) -- foreign keys, entity graphs, and many-to-many
-9. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref
-10. [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
+8. [Relationships](relationships.md) -- foreign keys, entity graphs, one-to-many and many-to-many
+9. [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
+10. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref
 
 ### Migrating from JPA
 

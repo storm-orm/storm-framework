@@ -7,13 +7,15 @@ import {
 // Tutorial: eager loading and N+1, Exposed vs Storm. Exposed facts verified
 // against the DAO relationships docs: references load lazily on first use,
 // .with() batch-loads them eagerly per call site, and loaded references are
-// meant to be used within the same transaction.
+// meant to be used within the same transaction. referrersOn declares the many
+// side on the entity, and with() loads it for all parents in one query.
 
 const TITLE = 'Eager Loading and N+1: Exposed vs Storm';
 const DESC =
   'Exposed DAO references load lazily, and .with() batches them into one query ' +
   'at each call site. Storm decides loading in the model: an entity field is ' +
-  'joined in the same query, a Ref field loads when your code asks.';
+  'joined in the same query, a Ref field loads when your code asks, and a list in a ' +
+  'projection is read for all parents at once.';
 
 const CODE_EXPOSED_DAO = [
   K('object '), T('Pets'), P(' : '), T('IntIdTable'), P('('), S('"pet"'), P(') {\n'),
@@ -79,6 +81,41 @@ const CODE_STORM_REF = [
   K('val '), P('owner = pet.owner.'), F('fetch'), P('()   '), C('// loads the owner here, one query'),
 ].join('');
 
+const CODE_EXPOSED_CHILDREN = [
+  K('class '), T('Owner'), P('(id: '), T('EntityID'), P('<'), T('Int'), P('>) : '), T('IntEntity'), P('(id) {\n'),
+  P('    '), K('companion object'), P(' : '), T('IntEntityClass'), P('<'), T('Owner'), P('>('), T('Owners'), P(')\n'),
+  P('    '), K('var '), P('lastName '), K('by'), P(' '), T('Owners'), P('.lastName\n'),
+  P('    '), K('val '), P('pets '), K('by'), P(' '), T('Pet'), P(' '), K('referrersOn'), P(' '), T('Pets'), P('.owner   '), C('// loads lazily, per owner\n'),
+  P('}\n\n'),
+  K('val '), P('lines = '), F('transaction'), P(' {\n'),
+  P('    '), T('Owner'), P('.'), F('all'), P('().'), F('with'), P('('), T('Owner'), P('::pets)\n'),
+  P('        .'), F('map'), P(' { '), S('"${it.lastName}: ${it.pets.joinToString { pet -> pet.name }}"'), P(' }\n'),
+  P('}'),
+].join('');
+
+const CODE_STORM_CHILDREN = [
+  A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
+  K('data class '), T('OwnerView'), P('(\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('lastName: '), T('String'), P(',\n'),
+  P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
+  P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
+  K('data class '), T('PetView'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  K('val '), P('lines = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(').'), F('select'), P('('), T('OwnerView'), P('::'), K('class'), P(').resultList\n'),
+  P('    .'), F('map'), P(' { '), S('"${it.lastName}: ${it.pets.joinToString { pet -> pet.name }}"'), P(' }'),
+].join('');
+
+const SQL_STORM_CHILDREN = [
+  QC('-- one statement for the owners, one for the pets of all of them'), '\n',
+  QK('SELECT'), ' o.id, o.last_name\n',
+  QK('FROM'), ' owner o\n\n',
+  QK('SELECT'), ' pv.id, pv.name, pv.owner_id\n',
+  QK('FROM'), ' pet pv\n',
+  QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
+  QK('ORDER BY'), ' pv.id',
+].join('');
+
 const BODY = `
 ${navHtml('tutorials')}
 
@@ -86,7 +123,7 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Exposed vs Storm: eager loading</div>
   <h1>Eager loading and <span class="grad">N+1</span></h1>
   <p class="dek">Exposed batches lazy references with one call, <code>.with()</code>, made at each call site. Storm decides loading once, in the model, and every query follows it.</p>
-  <div class="meta"><span>Series · Exposed to Storm</span><span>5 min read</span><span>Kotlin</span></div>
+  <div class="meta"><span>Series · Exposed to Storm</span><span>6 min read</span><span>Kotlin</span></div>
   <div class="note only-java">Exposed is a Kotlin library, so this comparison is in Kotlin. For Java, <a class="tlink" href="/tutorials/n-plus-one">Solving the N+1 problem</a> covers the same Storm features.</div>
 
   <h2><span class="hno">01</span>The task</h2>
@@ -106,19 +143,28 @@ ${navHtml('tutorials')}
   ${editor({file: 'Entities.kt', tag: 'Kotlin · Storm', code: CODE_STORM_REF})}
   <p>A loop that fetches a <code>Ref</code> per row is an N+1 you can see in the code. A query that needs the owners resolves them in the same statement with <code>select().fetch(Pet_.owner)</code>, and in development the advice log reports a loop of single fetches (<a class="tlink" href="/tutorials/advice">Statement advice</a>). The <a class="tlink" href="/tutorials/n-plus-one">JPA edition of this tutorial</a> covers both in more depth, and query counts are one-line assertions with <a class="tlink" href="/tutorials/testing">SqlCapture</a>.</p>
 
-  <h2><span class="hno">04</span>Side by side</h2>
+  <h2><span class="hno">04</span>Parents with their children</h2>
+  <p>The other direction is a list of owners with the pets of each. Exposed declares it on the entity with <code>referrersOn</code>, and <code>.with()</code> loads the pets of all owners in one query here too:</p>
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Exposed DAO', code: CODE_EXPOSED_CHILDREN})}
+  <p>In Storm the list belongs to the read. A <a class="tlink" href="/docs/projections#projection-with-lists">projection</a> of the owner holds the pets, and every query that selects <code>OwnerView</code> brings them:</p>
+  ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_CHILDREN, sql: SQL_STORM_CHILDREN})}
+  <p>Both run two statements. The difference is again where the decision sits: at each call site in Exposed, and in the type in Storm. The types you read decide how many statements a call takes, not the number of rows.</p>
+
+  <h2><span class="hno">05</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>Exposed DAO</th><th>Storm</th></tr>
     <tr><td>Default</td><td>Lazy; each reference loads on first read</td><td>Joined in the same query</td></tr>
     <tr><td>Eager loading</td><td><code>.with()</code> per call site, one batched <code>IN</code> query</td><td>The field type: an entity field is always joined</td></tr>
     <tr><td>Choosing laziness</td><td>The default</td><td>A type: <code>Ref&lt;T&gt;</code>, loaded by <code>fetch()</code> or by the query's <code>fetch(...)</code></td></tr>
+    <tr><td>Parents with their children</td><td><code>referrersOn</code> with <code>.with()</code> per call site</td><td>A projection with a <code>List</code></td></tr>
     <tr><td>Result scope</td><td>Loaded references are cached in their transaction</td><td>Plain values, usable anywhere</td></tr>
   </table>
 
-  <h2><span class="hno">05</span>Keep going</h2>
+  <h2><span class="hno">06</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/relationships">Relationships</a>
+    <a href="/docs/projections">Projections</a>
     <a href="/docs/refs">Refs</a>
     <a href="/docs/entity-cache">Entity Cache</a>
     <a href="/docs/comparison">Framework Comparison</a>

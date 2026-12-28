@@ -91,7 +91,7 @@ _Comparison reviewed against Hibernate ORM 7.4.5. Last reviewed: 2026-07-15._
 | **Entities** | Immutable records/data classes | Mutable classes with getters/setters     |
 | **Polymorphism** | Sealed types (Single-Table, Joined, Polymorphic FK); STRING, INTEGER, CHAR discriminators | Class hierarchy (Single-Table, Joined, Table-per-Class); STRING, INTEGER, CHAR discriminators |
 | **State** | Stateless; no persistence context | Managed entities                         |
-| **Loading** | Loading in single query | Lazy loading common              |
+| **Loading** | [One statement for the entity graph](relationships.md#statements-per-call), one more per list | Lazy loading common              |
 | **Graph persistence** | Write sets: explicit, dependency-ordered, call-local | Cascade annotations on mappings |
 | **N+1 Problem** | Prevented by design; requires explicit opt-in | Common pitfall                           |
 | **Queries** | Type-safe DSL, SQL Templates | JPQL, Criteria API                       |
@@ -312,7 +312,7 @@ val books = books.findAll(Book_.store.name eq "Manning")
 - You want the smallest possible entity model and one-line queries
 - Your reads mostly map to entities and projections
 - You prefer plain data classes over interfaces and generated drafts
-- You want relationships loaded in a single query
+- You want an entity and everything behind its foreign keys loaded in one statement
 
 ### When to Choose Jimmer
 
@@ -340,7 +340,7 @@ _Comparison reviewed against Exposed 1.3.1. Last reviewed: 2026-07-15._
 | **APIs** | Unified ORM + SQL Templates | DSL (SQL) + DAO (ORM) |
 | **Table Definition** | Annotations on data classes | DSL objects (`object Users : Table()`) |
 | **Entities (DAO)** | Immutable data classes (Kotlin) / records (Java) | Mutable, extend `Entity` class |
-| **Relationships** | Loading in single query | DSL: explicit joins; DAO: relationship delegates with lazy/eager loading options |
+| **Relationships** | [One statement for the entity graph](relationships.md#statements-per-call), one more per list | DSL: explicit joins; DAO: relationship delegates with lazy/eager loading options |
 | **N+1 Problem** | Prevented by design; requires explicit opt-in | Possible with DAO; mitigated through eager loading or explicit queries |
 | **Coroutines** | First-class from the start | Suspend transaction APIs (JDBC and R2DBC) |
 | **Type Safety** | Metamodel DSL | Column references |
