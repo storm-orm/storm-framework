@@ -109,7 +109,7 @@ class StormQueriesTest {
     void selectedColumnsReadsTheThreeColumns() {
         var rows = queries.selectedColumns(params.nextCityId());
         assertEquals(PETS_PER_CITY, rows.size());
-        assertTrue(rows.contains(new PetRow("Pet00001", "Last00001", "City 1")));
+        assertTrue(rows.contains(new StormQueries.PetRow("Pet00001", "Last00001", "City 1")));
     }
 
     @Test

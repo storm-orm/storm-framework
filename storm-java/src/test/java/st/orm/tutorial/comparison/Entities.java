@@ -72,8 +72,6 @@ record VetSpecialty(
     @FK Ref<Specialty> specialty
 ) implements Entity<VetSpecialtyPk> {}
 
-record PetRow(String petName, String ownerLastName, String cityName) {}
-
 @ProjectionOf(Owner.class)
 record OwnerView(
     Long id,
