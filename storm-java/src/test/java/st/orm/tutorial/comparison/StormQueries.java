@@ -25,7 +25,6 @@ class StormQueries {
     private final EntityRepository<Visit, Long> visits;
     private final EntityRepository<Pet, Long> pets;
     private final EntityRepository<Owner, Long> owners;
-    private final EntityRepository<OwnerCityRef, Long> ownerCityRefs;
     private final EntityRepository<Vet, Long> vets;
 
     StormQueries(ORMTemplate orm) {
@@ -33,7 +32,6 @@ class StormQueries {
         this.visits = orm.entity(Visit.class);
         this.pets = orm.entity(Pet.class);
         this.owners = orm.entity(Owner.class);
-        this.ownerCityRefs = orm.entity(OwnerCityRef.class);
         this.vets = orm.entity(Vet.class);
     }
 
@@ -45,18 +43,21 @@ class StormQueries {
 
     // snippet: joinWithMapping
     List<Pet> joinWithMapping(long base, int rows) {
-        return pets.findAll(where(Pet_.id, GREATER_THAN, base).and(where(Pet_.id, LESS_THAN_OR_EQUAL, base + rows)));
+        return pets.select()
+                .fetch(Pet_.owner.city)
+                .where(where(Pet_.id, GREATER_THAN, base).and(where(Pet_.id, LESS_THAN_OR_EQUAL, base + rows)))
+                .getResultList();
     }
     // end
 
     // snippet: updateById
-    OwnerCityRef updateById(long id) {
+    Owner updateById(long id) {
         return transaction(tx -> {
-            var owner = ownerCityRefs.getById(id);
-            var updated = OwnerCityRef_.builder(owner)
+            var owner = owners.getById(id);
+            var updated = Owner_.builder(owner)
                     .telephone(Params.toggleTelephone(owner.telephone()))
                     .build();
-            ownerCityRefs.update(updated);
+            owners.update(updated);
             return updated;
         });
     }
@@ -107,7 +108,10 @@ class StormQueries {
 
     // snippet: keyset
     List<Pet> keyset(long cursor) {
-        return pets.scroll(Scrollable.of(Pet_.id, Dataset.PAGE_SIZE).after(cursor)).content();
+        return pets.select()
+                .fetch(Pet_.owner.city)
+                .scroll(Scrollable.of(Pet_.id, Dataset.PAGE_SIZE).after(cursor))
+                .content();
     }
     // end
 
@@ -150,7 +154,7 @@ class StormQueries {
                         .lastName(Dataset.lastName(seed))
                         .address(Dataset.address(seed))
                         .telephone(Dataset.telephone(seed))
-                        .city(new City(graph.cityId(), ""))
+                        .city(graph.cityId())
                         .build();
                 var pet = Pet_.builder()
                         .name(Dataset.petName(seed))

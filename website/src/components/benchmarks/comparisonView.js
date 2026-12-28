@@ -145,7 +145,7 @@ const QUERY_ORDER = [
   ['keyset', 'Next page', 'The twenty pets after a given one, with owner and city.'],
   ['objectGraph', 'One-to-many', 'The owners of one city, ordered by id, each with a list of pets. In Storm the result is a projection of the owner, listed with the entities above.'],
   ['manyToMany', 'Many-to-many', 'The vets of one city, ordered by id, each with a list of specialties. A table of its own connects the two. In Storm the result is a projection of the vet, listed with the entities above.'],
-  ['updateById', 'Update', 'Read an owner and write a new telephone number, and only that column. Owner in Storm always loads its city, so Storm uses a second type here that holds the city as a Ref. The other libraries can leave the city out with the type they already have.'],
+  ['updateById', 'Update', 'Read an owner without its city and write a new telephone number, and only that column.'],
   ['batchInsert', 'Batch insert', 'A hundred visits, returning the generated ids.'],
   ['multiStatement', 'Insert and update', 'Insert a visit, then update it, in one transaction.'],
   ['graphInsert', 'Insert a graph', 'Twenty new owners, each with a new pet and a visit for that pet.'],

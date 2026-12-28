@@ -94,7 +94,7 @@ class StormQueriesTest {
     void joinWithMappingLoadsTheWindowWithOwnerAndCity() {
         var pets = queries.joinWithMapping(params.nextWindowBase(100), 100);
         assertEquals(LongStream.rangeClosed(1, 100).boxed().toList(), pets.stream().map(Pet::id).sorted().toList());
-        assertTrue(pets.stream().allMatch(pet -> pet.owner().city().name().startsWith("City ")));
+        assertTrue(pets.stream().allMatch(pet -> pet.owner().city().getOrThrow().name().startsWith("City ")));
     }
 
     @Test
