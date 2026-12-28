@@ -72,7 +72,7 @@ fun pageView(): Page<OwnerView> = select(OwnerView::class).page(Pageable.ofSize(
 - `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. A component is a primary, foreign or unique key where the entity's is, so leave out `@PK`, `@FK` and `@UK`.
 - The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
 - The list needs a mapped `@PK` on the projection that declares it. It holds the rows that refer to the projection: the child entity has an `@FK` to the parent entity, and the child projection leaves that key out.
-- Many-to-many needs no annotation: `roles: List<Role>` in `UserView` reads through the join entity when that entity's primary key is its two foreign keys (`UserRole(@PK val id: UserRolePk, @FK val user: User, @FK val role: Role)`).
+- Many-to-many needs no annotation: `roles: List<Role>` in `UserView` reads through the join entity when that entity's primary key is its two foreign keys (`UserRole` in /storm-entity-kotlin).
 - `@Through` names the entity whose rows connect the list where the rules above give no single answer: a join entity with a key of its own (`@Through(Review::class) val reviewed: List<Product>`), or one of two join entities. `by` names the foreign key to follow where that entity has two to the parent: for `Visit(vet, assistant)`, `@Through(Visit::class, by = "assistant") val assisted: List<VisitView>`, and for `Follow(follower, followed)`, `@Through(Follow::class, by = "followed") val followers: List<User>`.
 - To read the columns of a join entity itself, list it: `grants: List<GrantedRole>` with `data class GrantedRole(val role: Role, val grantedAt: Instant) : Data` as a projection of `UserRole`.
 - An element is a projection or an entity. Prefer a projection with `@ProjectionOf` that leaves out the parent: an entity that holds its parent inline reads and serializes it again for every child. Use the entity when the children are changed and written back, or when it holds the parent as a `Ref`. Entities do not declare lists themselves. The component is a `List`, not a `MutableList`, `Set` or `Map`.
@@ -1156,6 +1156,7 @@ Critical rules:
   countMap.getOrPut(candidate.cell.ref()) { mutableMapOf() }
   ```
 - **Typed ID from `Ref`:** Use `ref.entityId()` (import `st.orm.template.entityId`) to extract a type-safe ID from a `Ref`. Avoid `ref.id()`: it returns `Any` and requires an unsafe cast.
+- **Row of any record:** In code that works with any type, ask `orm.model(type)`: `source` is the type a projection names with `@ProjectionOf` and the type itself otherwise, and `id(record)` is its id, `null` when a projection leaves out its key. Do not read the annotations yourself.
 
 ## Verification
 

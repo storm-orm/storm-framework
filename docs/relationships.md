@@ -401,8 +401,8 @@ data class UserRolePk(
 
 data class UserRole(
     @PK val pk: UserRolePk,
-    @FK val user: User,
-    @FK val role: Role,
+    @FK @Persist(insertable = false, updatable = false) val user: User,
+    @FK @Persist(insertable = false, updatable = false) val role: Role,
     val grantedAt: Instant
 ) : Entity<UserRolePk>
 
@@ -440,8 +440,8 @@ data class AuditLog(
 record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk pk,
-                @FK User user,
-                @FK Role role,
+                @FK @Persist(insertable = false, updatable = false) User user,
+                @FK @Persist(insertable = false, updatable = false) Role role,
                 Instant grantedAt
 ) implements Entity<UserRolePk> {}
 

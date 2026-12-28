@@ -131,13 +131,13 @@ var cities = orm.entity(City.class);
 var users = orm.entity(User.class);
 
 // Insert a city -- the returned object has the database-generated ID
-City city = cities.insertAndFetch(City.builder()
+City city = cities.insertAndFetch(City_.builder()
         .name("Sunnyvale")
         .population(161_884)
         .build());
 
 // Insert a user that references the city
-User user = users.insertAndFetch(User.builder()
+User user = users.insertAndFetch(User_.builder()
         .email("alice@example.com")
         .name("Alice")
         .city(city)
@@ -246,7 +246,7 @@ With Spring's `@Transactional`:
 @Transactional
 public User createUser(String email, String name, City city) {
     return orm.entity(User.class)
-        .insertAndFetch(User.builder()
+        .insertAndFetch(User_.builder()
                 .email(email)
                 .name(name)
                 .city(city)

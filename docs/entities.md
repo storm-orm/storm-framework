@@ -217,8 +217,8 @@ data class UserRolePk(
 
 data class UserRole(
     @PK val userRolePk: UserRolePk,
-    @FK val user: User,
-    @FK val role: Role
+    @FK @Persist(insertable = false, updatable = false) val user: User,
+    @FK @Persist(insertable = false, updatable = false) val role: Role
 ) : Entity<UserRolePk>
 ```
 
@@ -229,13 +229,15 @@ data class UserRole(
 record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
-                @FK User user,
-                @FK Role role
+                @FK @Persist(insertable = false, updatable = false) User user,
+                @FK @Persist(insertable = false, updatable = false) Role role
 ) implements Entity<UserRolePk> {}
 ```
 
 </TabItem>
 </Tabs>
+
+The foreign keys share their columns with the key. The key writes them, and `@Persist(insertable = false, updatable = false)` keeps the foreign keys out of the INSERT and UPDATE statements, so that no column is written twice. See [Many-to-Many](relationships.md#many-to-many) for how to query such an entity.
 
 ---
 

@@ -1346,6 +1346,44 @@ OwnerView owner = pet.owner().fetch();
 
 See [Refs](refs.md) for the full lifecycle, including detached refs and fetch semantics.
 
+## Identifying the Row of a Record
+
+An `Owner` and an `OwnerView` with the same id are the same row, read in two shapes. Code that works with any type, such as an audit log or a link to a page, asks the model which row a record holds: `source` is the type whose rows are read, and `id` is the value that `findById` takes.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+fun rowName(orm: ORMTemplate, record: Data): String {
+    val model = orm.model(record.javaClass.kotlin)
+    return "${model.source.simpleName}/${model.id(record)}"
+}
+
+rowName(orm, owner)      // Owner/1
+rowName(orm, ownerView)  // Owner/1
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@SuppressWarnings("unchecked")
+static <T extends Data> String rowName(ORMTemplate orm, T record) {
+    var model = orm.model((Class<T>) record.getClass());
+    return model.source().getSimpleName() + "/" + model.id(record);
+}
+
+rowName(orm, owner);      // Owner/1
+rowName(orm, ownerView);  // Owner/1
+```
+
+</TabItem>
+</Tabs>
+
+An entity is its own source, and so is a projection without `@ProjectionOf`. The id is `null` for a projection that leaves out its primary key, because the record does not hold it. The `primaryKeyType` of such a model is `Void`, so code can tell by the type alone.
+
+The id of an entity is the value it declares as its key. Where that key is a foreign key, it is the row or the `Ref` it refers to: a `UserProfile` with `@PK @FK val user: User` has a `User` as its id, while a projection of it has the `Int` of that user.
+
 ## Returning a Projection from a Controller
 
 A controller can return a projection as it is. It is a plain data class or record, its lists are read when the query returns, and nothing is loaded while the JSON is written. Who reads the response decides whether you return the view or map it:
@@ -1409,7 +1447,7 @@ The function can rename a field, join two of them or leave a level out, and the 
 For a projection with `@ProjectionOf`:
 
 - Every component, a list apart, has the name of a component of the source, and reads its column. To read a column that no entity maps, name the table with [`@DbTable`](#mapping-to-custom-tables) instead.
-- `@PK`, `@FK` and `@UK` are optional. A component is the key that the source component of the same name is, and an annotation that says the same changes nothing. This holds for every source: an entity, a projection that maps a view or a query, or a `Data` type.
+- `@PK`, `@FK` and `@UK` are optional. A component is the key that the source component of the same name is, and an annotation that says the same changes nothing. This holds for every source: an entity, a projection that maps a view or a query, or a `Data` type. A Kotlin projection of a Java record is the exception: KSP does not see the annotations of the record, so the projection repeats them for its [metamodel](metamodel.md) to have the keys.
 - The primary key keeps the type it has on the source. A projection may leave it out, unless it has a list or a foreign key refers to it.
 - A foreign key keeps its target. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the source is.
 - An inline record has the type it has on the source.
@@ -1429,6 +1467,6 @@ A projection without `@ProjectionOf` maps a view, a table or a query by itself. 
 
 `Projection<ID>` declares the projection's row identity type: the type the id-based operations work with, such as `findById`, `ref(id)`, and `findAllById`. When the primary key component is a foreign key, the row identity is the referenced table's key rather than the component value. A projection with `@PK @FK val basket: Basket` is identified by the basket's `Int` key, so it declares `Projection<Int>`.
 
-Unlike entities, projections expose no `id()` accessor: a projection's row identity is not always derivable from its components. It may differ in type from the primary key component, as above, or it may not be among the mapped columns at all. Operations that need the id of a projection instance take it explicitly, as in `Ref.of(projection, id)`.
+Unlike entities, projections expose no `id()` accessor: a projection's row identity is not always derivable from its components. It may differ in type from the primary key component, as above, or it may not be among the mapped columns at all. Operations that need the id of a projection instance take it explicitly, as in `Ref.of(projection, id)`. For a projection that maps its primary key, [the model](#identifying-the-row-of-a-record) reads the id from the record.
 
 Storm validates the declared type argument against the mapped primary key: a projection that maps the primary key must not declare `Void`, and the declared type must match the key's row identity type. A projection without a primary key component may still declare a row identity type. This supports typed detached refs, while the id-based repository operations require the mapped key.

@@ -139,7 +139,7 @@ Because a reference is always a to-one foreign key, resolving one widens the row
 
 A nullable reference is joined with an outer join, so a row whose foreign key is null yields a null reference, matching how a nullable entity foreign key behaves.
 
-Storm rejects a path that crosses no reference, since everything it names is already part of the record the query selects. It also rejects a reference to a [sealed type](polymorphism.md), whose concrete record is chosen per row from a discriminator rather than by a fixed column layout, so there is no layout to expand the reference into. Fetch those on demand.
+Storm rejects a path that crosses no reference, since everything it names is already part of the record the query selects. It also rejects a reference to a [sealed type](polymorphism.md), whose concrete record is chosen per row from a discriminator rather than by a fixed column layout, so there is no layout to expand the reference into. Fetch those on demand. A reference inside a [compound key](entities.md#composite-primary-keys) is rejected too, as a key is read as the ids that identify the row: declare the foreign key on the entity as well to load the row it refers to.
 
 ### Asking for What the Query Resolved
 
