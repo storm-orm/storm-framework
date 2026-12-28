@@ -129,9 +129,20 @@ owners.update(changedOwners)
 // UPDATE owner SET last_name=? WHERE id=?   (100 rows)
 ```
 
-To keep the number of statements small, at most five combinations of changed columns get a statement of their own. When there are more, the most common ones keep theirs, and the other rows are written in full by one more statement. Combinations with the same number of rows are treated the same, so the result does not depend on the order of the rows. For a stream the choice is made on the first batch of rows, and holds for the rest of the stream.
+To keep the number of statements small, at most five combinations of changed columns get a statement of their own. When there are more, the most common ones keep theirs, and the other rows are written in full by one more statement. Combinations with the same number of rows are treated the same, so the result does not depend on the order of the rows. For more rows than the [batch size](batch-streaming.md#batch-size) the choice is made on the first batch, and a combination that has a statement keeps it for the rows that follow.
 
 `storm.update.max_shapes` sets another number. A higher number writes fewer columns, a lower number sends fewer statements. It applies to batches only: an update of one entity always writes the columns that changed.
+
+The rows are written per statement, and so not always in the order of the list. Two transactions that update the same rows in batches at the same time can therefore end in a [deadlock](error-handling.md#deadlocks-and-serialization-failures), also when both sort their list. The database then ends one of them, and `retries` runs that transaction again:
+
+```kotlin
+transaction(retries = 2) {
+    val batch = owners.findAllById(ownerIds)
+    owners.update(batch.map { it.copy(telephone = telephones.getValue(it.id)) })
+}
+```
+
+When such batches meet often, use `@DynamicUpdate(ENTITY)` on the entity and sort the list by id. The rows then take one statement, in the order of the list, so one transaction waits for the other.
 
 ### Values Changed in Place
 
@@ -167,6 +178,7 @@ Use it for:
 
 - **An entity whose columns belong together and that has no `@Version`.** The row always holds what one transaction wrote. The last transaction still overwrites the others without an error, so a `@Version` is the better choice where you can add one.
 - **Large batches in which the rows change many different columns.** One statement for all rows can be faster than a statement for each combination.
+- **Batches that often update the same rows at the same time.** One statement writes the rows in the order of the list, so a list sorted by id prevents deadlocks.
 
 ---
 

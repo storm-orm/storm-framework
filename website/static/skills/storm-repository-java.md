@@ -437,8 +437,8 @@ List<User> found = users.findAllByRef(List.of(ref1, ref2));
 
 **The update mode decides what a dirty entity writes.** Set it with `@DynamicUpdate` on the entity (/storm-entity-java) or `storm.update.default_mode` globally:
 
-- `FIELD` (default): only the changed columns are written (plus the `@Version` column when present); no change writes nothing. In a batch, rows that change the same columns share a statement. At most `storm.update.max_shapes` combinations of columns (default 5) get a statement of their own; the most common ones keep theirs, and the other rows are written in full by one more statement.
-- `ENTITY`: any change writes the full row; no change writes nothing. A batch always takes one statement. Use it for columns that belong together on an entity without a `@Version`, or for large batches in which the rows change many different columns.
+- `FIELD` (default): only the changed columns are written (plus the `@Version` column when present); no change writes nothing. In a batch, rows that change the same columns share a statement. At most `storm.update.max_shapes` combinations of columns (default 5) get a statement of their own; the most common ones keep theirs, and the other rows are written in full by one more statement. The rows are written per statement, so sorting the list does not prevent a deadlock between two batches: use `retries` on the transaction.
+- `ENTITY`: any change writes the full row; no change writes nothing. A batch always takes one statement, in the order of the rows. Use it for columns that belong together on an entity without a `@Version`, for large batches in which the rows change many different columns, or for batches that often update the same rows at the same time (sort the list by id).
 - `OFF`: no comparison; always write all columns. Predictable unconditional writes for batch/ETL paths.
 
 **The dirty check decides how a field compares.** Set it with `@DynamicUpdate(dirtyCheck = ...)` per entity or `storm.update.dirty_check` globally:

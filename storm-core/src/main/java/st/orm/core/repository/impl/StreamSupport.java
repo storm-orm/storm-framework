@@ -143,8 +143,8 @@ public final class StreamSupport {
      *
      * <p>When there are more keys than the limit allows, the ones with the most elements are kept. Keys with the same
      * number of elements are kept or assigned to the overflow key together, so the result depends on the elements and
-     * not on their order. The choice is made when {@code size} elements wait for it, or at the end of the stream, and
-     * holds for the rest of the stream.</p>
+     * not on their order. The choice is made when {@code size} elements wait for it, or at the end of the stream. A key
+     * that gets partitions of its own keeps them for the rest of the stream.</p>
      *
      * <p>The encounter order of partitions is stable: keys are emitted in encounter order of their first appearance.
      * The overflow key will appear at the point where it is first needed.</p>
