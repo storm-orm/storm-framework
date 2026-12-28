@@ -62,6 +62,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - A converter on a component of a compound key is refused at startup, as one on a primary key of one column is (#1085). The first insert failed with a `ClassCastException`.
 - A query that names a type failed with "Record type expected" when an entity it reads has a `Ref` to a sealed type.
 - The default methods of a repository interface in a named module failed with an `IllegalAccessException` on Java 21 to 23.
+- A repository interface can extend another repository, and a base interface with the entity as another type argument than the first, as in `BaseRepository<Int, Owner>` (#1088).
 - A text in a `@Json` component of a wider type, such as `Any`, was stored without quotes and could not be read again.
 - Jackson 3 refused a missing primitive also without `failOnMissing`, and read a map with enum keys in the order of the enum.
 - The Kotlin metamodel gives a `Ref` field its declared nullability (#1077), and compiles for a component declared through a type alias. Both processors take a foreign key to a type that another processor generates in the same build.

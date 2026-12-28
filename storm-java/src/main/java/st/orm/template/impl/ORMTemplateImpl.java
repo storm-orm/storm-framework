@@ -17,14 +17,11 @@ package st.orm.template.impl;
 
 import static java.lang.System.identityHashCode;
 import static java.lang.reflect.Proxy.newProxyInstance;
-import static java.util.Optional.empty;
+import static st.orm.core.template.impl.ORMTemplateImpl.findGenericType;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Predicate;
 import st.orm.Data;
 import st.orm.Entity;
@@ -141,10 +138,10 @@ public final class ORMTemplateImpl extends QueryTemplateImpl implements ORMTempl
     @Override
     public <R extends Repository> R repository(Class<R> type) {
         var entityRepository = EntityRepository.class.isAssignableFrom(type)
-                ? createEntityRepository(type).orElse(null)
+                ? createEntityRepository(type)
                 : null;
         var projectionRepository = ProjectionRepository.class.isAssignableFrom(type)
-                ? createProjectionRepository(type).orElse(null)
+                ? createProjectionRepository(type)
                 : null;
         Repository repository = createRepository();
         // A class written for the interface calls the implementations directly; the proxy serves where none is.
@@ -210,57 +207,25 @@ public final class ORMTemplateImpl extends QueryTemplateImpl implements ORMTempl
     }
 
     @SuppressWarnings("unchecked")
-    private <T extends Entity<ID>, ID> Optional<EntityRepository<T, ID>> createEntityRepository(Class<?> type) {
-        if (EntityRepository.class.isAssignableFrom(type)) {
-            Class<?> entityClass = null;
-            // Attempt to find the generic interface that directly extends Repository.
-            Type[] genericInterfaces = type.getGenericInterfaces();
-            for (Type genericInterface : genericInterfaces) {
-                if (genericInterface instanceof ParameterizedType parameterizedType) {
-                    Type rawType = parameterizedType.getRawType();
-                    if (rawType instanceof Class && EntityRepository.class.isAssignableFrom((Class<?>) rawType)) {
-                        // The entity class must be the first parameterized type.
-                        Type entityType = parameterizedType.getActualTypeArguments()[0];
-                        if (entityType instanceof Class<?> clazz) {
-                            entityClass = clazz;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (entityClass == null) {
-                throw new IllegalArgumentException("Could not determine entity class for repository: " + type.getSimpleName() + ".");
-            }
-            return Optional.of(entity((Class<T>) entityClass));
-        }
-        return empty();
+    private <T extends Entity<ID>, ID> EntityRepository<T, ID> createEntityRepository(Class<?> type) {
+        return entity((Class<T>) dataClass(type, EntityRepository.class, "entity"));
     }
 
     @SuppressWarnings("unchecked")
-    private <T extends Projection<ID>, ID> Optional<ProjectionRepository<T, ID>> createProjectionRepository(Class<?> type) {
-        if (ProjectionRepository.class.isAssignableFrom(type)) {
-            Class<?> projectionClass = null;
-            // Attempt to find the generic interface that directly extends Repository.
-            Type[] genericInterfaces = type.getGenericInterfaces();
-            for (Type genericInterface : genericInterfaces) {
-                if (genericInterface instanceof ParameterizedType parameterizedType) {
-                    Type rawType = parameterizedType.getRawType();
-                    if (rawType instanceof Class && ProjectionRepository.class.isAssignableFrom((Class<?>) rawType)) {
-                        // The projection class must be the first parameterized type.
-                        Type projectionType = parameterizedType.getActualTypeArguments()[0];
-                        if (projectionType instanceof Class<?> clazz) {
-                            projectionClass = clazz;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (projectionClass == null) {
-                throw new IllegalArgumentException("Could not determine projection class for repository: " + type.getSimpleName() + ".");
-            }
-            return Optional.of(projection((Class<T>) projectionClass));
-        }
-        return empty();
+    private <T extends Projection<ID>, ID> ProjectionRepository<T, ID> createProjectionRepository(Class<?> type) {
+        return projection((Class<T>) dataClass(type, ProjectionRepository.class, "projection"));
+    }
+
+    /**
+     * Returns the data type of a repository interface: the first type argument it supplies for the given repository
+     * type, directly or through the interfaces it extends.
+     */
+    private static Class<?> dataClass(Class<?> type, Class<?> repositoryType, String kind) {
+        return findGenericType(type, repositoryType, 0)
+                .filter(Class.class::isInstance)
+                .map(Class.class::cast)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Could not determine %s class for repository: %s.".formatted(kind, type.getSimpleName())));
     }
 
     private Repository createRepository() {

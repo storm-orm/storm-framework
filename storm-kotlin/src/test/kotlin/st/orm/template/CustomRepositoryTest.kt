@@ -1,5 +1,7 @@
 package st.orm.template
 
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -12,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.ContextConfiguration
 import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.context.junit.jupiter.SpringExtension
+import st.orm.Entity
+import st.orm.Projection
 import st.orm.repository.EntityRepository
 import st.orm.repository.ProjectionRepository
 import st.orm.template.model.City
@@ -64,6 +68,31 @@ internal interface OwnerViewCustomRepo : ProjectionRepository<OwnerView, Int> {
      */
     fun allFirstNames(): List<String> = findAll().map { it.firstName }
 }
+
+/**
+ * Repository that extends another repository.
+ */
+internal interface CapitalCustomRepo : CityCustomRepo
+
+/**
+ * Base repository that takes the entity as its second type argument.
+ */
+internal interface KeyedRepo<ID : Any, E : Entity<ID>> : EntityRepository<E, ID> {
+
+    /**
+     * Default method that delegates to [findAll] and maps the result.
+     */
+    fun ids(): List<ID> = findAll().map { it.id() }
+}
+
+internal interface KeyedCityRepo : KeyedRepo<Int, City>
+
+/**
+ * Base repository that takes the projection as its second type argument.
+ */
+internal interface KeyedViewRepo<ID : Any, P : Projection<ID>> : ProjectionRepository<P, ID>
+
+internal interface KeyedOwnerViewRepo : KeyedViewRepo<Int, OwnerView>
 
 /**
  * Tests for custom repository interfaces with Kotlin default methods.
@@ -160,6 +189,33 @@ internal open class CustomRepositoryTest(
         repo.count() shouldBe 10
         repo.findAll() shouldHaveSize 10
         repo.findById(1).shouldNotBeNull().firstName shouldBe "Betty"
+    }
+
+    // Repositories that extend another repository
+
+    @Test
+    fun `repository extending another repository should use its entity`() {
+        val repo = orm.repository(CapitalCustomRepo::class)
+        repo.count() shouldBe 6
+        repo.findCityById(2).shouldNotBeNull().name shouldBe "Madison"
+    }
+
+    @Test
+    fun `repository should follow its type arguments to the entity`() {
+        orm.repository(KeyedCityRepo::class).ids() shouldContainExactlyInAnyOrder listOf(1, 2, 3, 4, 5, 6)
+    }
+
+    @Test
+    fun `projection repository should follow its type arguments to the projection`() {
+        orm.repository(KeyedOwnerViewRepo::class).count() shouldBe 10
+    }
+
+    @Test
+    fun `repository that leaves the entity open should be refused`() {
+        shouldThrow<IllegalArgumentException> { orm.repository(KeyedRepo::class) }
+            .message shouldBe "Could not determine entity class for repository: KeyedRepo."
+        shouldThrow<IllegalArgumentException> { orm.repository(KeyedViewRepo::class) }
+            .message shouldBe "Could not determine projection class for repository: KeyedViewRepo."
     }
 
     // Proxy behavior tests

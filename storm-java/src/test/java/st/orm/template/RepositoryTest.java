@@ -22,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Entity;
 import st.orm.IntegrityViolation;
 import st.orm.IntegrityViolationException;
 import st.orm.NoResultException;
@@ -29,6 +30,7 @@ import st.orm.NonUniqueResultException;
 import st.orm.Page;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
+import st.orm.Projection;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.Slice;
@@ -65,6 +67,25 @@ public class RepositoryTest {
     }
 
     interface OwnerViewRepository extends ProjectionRepository<OwnerView, Integer> {
+    }
+
+    interface CapitalRepository extends CityRepository {
+    }
+
+    public interface KeyedRepository<ID, E extends Entity<ID>> extends EntityRepository<E, ID> {
+
+        default List<ID> ids() {
+            return select().getResultList().stream().map(Entity::id).toList();
+        }
+    }
+
+    public interface KeyedCityRepository extends KeyedRepository<Integer, City> {
+    }
+
+    interface KeyedViewRepository<ID, P extends Projection<ID>> extends ProjectionRepository<P, ID> {
+    }
+
+    interface KeyedOwnerViewRepository extends KeyedViewRepository<Integer, OwnerView> {
     }
 
     @SuppressWarnings("rawtypes")
@@ -883,15 +904,36 @@ public class RepositoryTest {
     }
 
     @Test
+    public void testRepositoryExtendingAnotherRepository() {
+        assertEquals(6, orm.repository(CapitalRepository.class).count());
+    }
+
+    @Test
+    public void testRepositoryWithTheEntityAsAnotherTypeArgument() {
+        assertEquals(List.of(1, 2, 3, 4, 5, 6), orm.repository(KeyedCityRepository.class).ids().stream().sorted().toList());
+    }
+
+    @Test
+    public void testRepositoryWithTheProjectionAsAnotherTypeArgument() {
+        assertEquals(10, orm.repository(KeyedOwnerViewRepository.class).count());
+    }
+
+    @Test
+    public void testRepositoryThatLeavesTheEntityOpenThrows() {
+        var exception = assertThrows(IllegalArgumentException.class, () -> orm.repository(KeyedRepository.class));
+        assertEquals("Could not determine entity class for repository: KeyedRepository.", exception.getMessage());
+    }
+
+    @Test
     public void testRawEntityRepositoryThrows() {
-        // Raw (non-parameterized) EntityRepository triggers L214: "Could not determine entity class".
-        assertThrows(IllegalArgumentException.class, () -> orm.repository(RawEntityRepository.class));
+        var exception = assertThrows(IllegalArgumentException.class, () -> orm.repository(RawEntityRepository.class));
+        assertEquals("Could not determine entity class for repository: RawEntityRepository.", exception.getMessage());
     }
 
     @Test
     public void testRawProjectionRepositoryThrows() {
-        // Raw (non-parameterized) ProjectionRepository triggers L241: "Could not determine projection class".
-        assertThrows(IllegalArgumentException.class, () -> orm.repository(RawProjectionRepository.class));
+        var exception = assertThrows(IllegalArgumentException.class, () -> orm.repository(RawProjectionRepository.class));
+        assertEquals("Could not determine projection class for repository: RawProjectionRepository.", exception.getMessage());
     }
 
     // Repository proxy - projection proxy with findById (dispatch through ProjectionRepository)
