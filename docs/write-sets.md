@@ -168,7 +168,7 @@ Id-only refs such as `Ref.of(Owner::class, 42)` are pointers to known rows: they
 
 ## Junction Tables
 
-The [many-to-many pattern](relationships.md#many-to-many) models a junction table with a composite primary key holding the key columns, and non-insertable foreign key fields that load the related entities:
+The [many-to-many pattern](relationships.md#many-to-many) models a junction table with a composite primary key holding the key columns, and foreign key fields on the same columns that load the related entities:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -181,8 +181,8 @@ data class UserRolePk(
 
 data class UserRole(
     @PK val userRolePk: UserRolePk,
-    @FK @Persist(insertable = false, updatable = false) val user: User,
-    @FK @Persist(insertable = false, updatable = false) val role: Role
+    @FK val user: User,
+    @FK val role: Role
 ) : Entity<UserRolePk> {
     constructor(user: User, role: Role) : this(UserRolePk(user.id, role.id), user, role)
 }
@@ -195,8 +195,8 @@ data class UserRole(
 record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
-                @FK @Persist(insertable = false, updatable = false) User user,
-                @FK @Persist(insertable = false, updatable = false) Role role
+                @FK User user,
+                @FK Role role
 ) implements Entity<UserRolePk> {
 
     public UserRole(User user, Role role) {
@@ -210,7 +210,7 @@ record UserRole(@PK UserRolePk userRolePk,
 
 The secondary constructor derives the key components from the referenced entities, so call sites pass the entities and never spell out the composite key.
 
-Write sets recognize this shape. A non-insertable foreign key field whose column value is carried by an insertable component of the primary key participates in insert discovery like any other edge: an unsaved entity held by the field is discovered and inserted first, and its generated key is written into the carrying key component before the junction row is inserted. The key components for already-persisted entities are set as usual, so mixed rows work naturally:
+Write sets recognize this shape. A foreign key field whose column is part of the primary key takes part in insert discovery like any other: an unsaved entity held by the field is discovered and inserted first, and its generated key is written into the key component of that column before the junction row is inserted. The key components for already-persisted entities are set as usual, so mixed rows work naturally:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -237,7 +237,7 @@ orm.writeSet().insert(userRole);          // user is inserted first; its key lan
 </TabItem>
 </Tabs>
 
-The unsaved entity's default id in the key component is a placeholder; the write set overwrites it with the generated key. In Java, an unsaved entity from the builder has no id yet, so its id is `null`. Declare the key components as `Integer` or `Long`, because an `int` or `long` cannot hold that value and the constructor fails with a `NullPointerException`. Only when no insertable primary key component carries the column value does the reference fail fast (see below).
+The unsaved entity's default id in the key component is a placeholder; the write set overwrites it with the generated key. In Java, an unsaved entity from the builder has no id yet, so its id is `null`. Declare the key components as `Integer` or `Long`, because an `int` or `long` cannot hold that value and the constructor fails with a `NullPointerException`. Only when the key component has another type than the generated key does the reference fail fast (see below).
 
 ## Update, Upsert and Remove
 
@@ -271,7 +271,7 @@ Write sets keep Storm's fail-fast doctrine. Each of the following raises a descr
 - A dependency cycle that cannot be executed by the dependency-ordering strategy. The write set does not break cycles using nullable intermediate values, deferred constraints, or follow-up updates.
 - An id-only ref with a default id in an insert or upsert set (it cannot describe a new entity; wrap the instance instead).
 - An unsaved entity passed to update or remove.
-- An unsaved entity referenced through a non-insertable foreign key component whose column value is not carried by an insertable primary key component (junction tables carry their key columns inside the composite primary key and do participate; see [Junction Tables](#junction-tables)).
+- An unsaved entity referenced through a foreign key component whose value does not reach the row: one declared `@Persist(insertable = false)` on a column of its own, or one whose column is part of a primary key that cannot take the generated key. The foreign keys of a junction table do participate; see [Junction Tables](#junction-tables).
 
 References to entities outside the effective write set follow the normal repository rules: keyed references only provide foreign key values and are never written; unsaved references fail wherever their key is required as a foreign key value.
 

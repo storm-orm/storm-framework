@@ -130,15 +130,15 @@ record User(@PK Integer id,
 
 ### Composite Primary Keys
 
-For join/junction tables, wrap key columns in a separate data class with raw types only — never `@FK`, entity types, or `Ref<T>` inside the PK class. Declare `@FK` fields on the entity with `@Persist(insertable = false, updatable = false)`.
+For join/junction tables, wrap key columns in a separate data class with raw types only — never `@FK`, entity types, or `Ref<T>` inside the PK class. Declare `@FK` fields on the entity: the key writes their columns, so they need no `@Persist`.
 
 ```kotlin
 data class UserRolePk(val userId: Int, val roleId: Int)
 
 data class UserRole(
     @PK(generation = NONE) val id: UserRolePk,
-    @FK @Persist(insertable = false, updatable = false) val user: User,
-    @FK @Persist(insertable = false, updatable = false) val role: Role
+    @FK val user: User,
+    @FK val role: Role
 ) : Entity<UserRolePk>
 ```
 

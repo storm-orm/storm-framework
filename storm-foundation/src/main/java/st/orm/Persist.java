@@ -31,20 +31,23 @@ import java.lang.annotation.Target;
  * <p>When placed on an inline record field, the annotation is propagated to all child fields of the inline record.
  * Child fields can override the inherited annotation with their own {@code @Persist}.</p>
  *
+ * <p>A component whose column is part of the primary key, such as a foreign key of a join table, needs no annotation:
+ * the primary key writes the column.</p>
+ *
  * <p>Java:
  * <pre>{@code
- * record UserRole(@PK UserRolePk pk,
- *                 @FK @Persist(insertable = false, updatable = false) User user,
- *                 @FK @Persist(insertable = false, updatable = false) Role role
- * ) implements Entity<UserRolePk> {}
+ * record User(@PK Integer id,
+ *             String email,
+ *             @Persist(insertable = false, updatable = false) Instant registeredAt
+ * ) implements Entity<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
- * data class UserRole(@PK val pk: UserRolePk,
- *                     @FK @Persist(insertable = false, updatable = false) val user: User,
- *                     @FK @Persist(insertable = false, updatable = false) val role: Role
- * ) : Entity<UserRolePk>
+ * data class User(@PK val id: Int = 0,
+ *                 val email: String,
+ *                 @Persist(insertable = false, updatable = false) val registeredAt: Instant = Instant.EPOCH
+ * ) : Entity<Int>
  * }</pre>
  */
 @Target({RECORD_COMPONENT, PARAMETER})

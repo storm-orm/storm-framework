@@ -266,12 +266,12 @@ data class UserRolePk(
 
 data class UserRole(
     @PK val userRolePk: UserRolePk,
-    @FK @Persist(insertable = false, updatable = false) val user: User,
-    @FK @Persist(insertable = false, updatable = false) val role: Role
+    @FK val user: User,
+    @FK val role: Role
 ) : Entity<UserRolePk>
 ```
 
-The `@Persist(insertable = false, updatable = false)` annotation indicates that the FK columns overlap with the composite PK columns. The FK fields are used to load the related entities, but the column values come from the PK during insert/update operations. [Write sets](write-sets.md#junction-tables) recognize this shape: a junction row referencing an unsaved entity is inserted after its parent, with the generated key propagated into the composite PK.
+The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities. [Write sets](write-sets.md#junction-tables) recognize this shape: a junction row referencing an unsaved entity is inserted after its parent, with the generated key propagated into the composite PK.
 
 Query through the join entity:
 
@@ -309,12 +309,12 @@ val roles: List<Role> = orm.entity(Role::class)
 record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk userRolePk,
-                @FK @Persist(insertable = false, updatable = false) User user,
-                @FK @Persist(insertable = false, updatable = false) Role role
+                @FK User user,
+                @FK Role role
 ) implements Entity<UserRolePk> {}
 ```
 
-The `@Persist(insertable = false, updatable = false)` annotation indicates that the FK columns overlap with the composite PK columns. The FK fields are used to load the related entities, but the column values come from the PK during insert/update operations.
+The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities.
 
 Query through the join entity:
 
@@ -401,8 +401,8 @@ data class UserRolePk(
 
 data class UserRole(
     @PK val pk: UserRolePk,
-    @FK @Persist(insertable = false, updatable = false) val user: User,
-    @FK @Persist(insertable = false, updatable = false) val role: Role,
+    @FK val user: User,
+    @FK val role: Role,
     val grantedAt: Instant
 ) : Entity<UserRolePk>
 
@@ -440,8 +440,8 @@ data class AuditLog(
 record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(@PK UserRolePk pk,
-                @FK @Persist(insertable = false, updatable = false) User user,
-                @FK @Persist(insertable = false, updatable = false) Role role,
+                @FK User user,
+                @FK Role role,
                 Instant grantedAt
 ) implements Entity<UserRolePk> {}
 

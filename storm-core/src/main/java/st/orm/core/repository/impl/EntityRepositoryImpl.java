@@ -2169,7 +2169,8 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      * optional if the entity is not dirty.
      *
      * <p>The check decides whether an update is issued, so in a read-only transaction the update is refused here,
-     * before an entity that did not change is found to need no statement.</p>
+     * before an entity that did not change is found to need no statement. An entity without a column to update never
+     * needs one, whatever the transaction is.</p>
      *
      * @param entity the entity to check.
      * @param cache the entity cache.
@@ -2177,7 +2178,9 @@ public class EntityRepositoryImpl<E extends Entity<ID>, ID>
      * @throws ReadOnlyTransactionException if the transaction is read-only.
      */
     protected Optional<Set<Metamodel<?, ?>>> getDirty(E entity, @Nullable EntityCache<E, ID> cache) {
-        return refuseUpdateInReadOnlyTransaction() ? ALL_DIRTY : dirtySupport.getDirty(entity, cache);
+        return dirtySupport.isUpdatable() && refuseUpdateInReadOnlyTransaction()
+                ? ALL_DIRTY
+                : dirtySupport.getDirty(entity, cache);
     }
 
     /**

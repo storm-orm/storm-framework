@@ -100,7 +100,7 @@ Generation rules:
    - Wrap key columns in a separate record, with raw column types (e.g., `Integer`, `String`) inside it. Use `Integer`/`Long`, not `int`/`long`, for a component that takes the id of another entity: an unsaved entity from the builder has a `null` id, which the write set replaces with the generated key.
    - **Name the PK record `EntityNamePk`** (e.g., `UserRolePk`, `UserAddressPk`), not `EntityNameId`.
    - Annotate the PK field with `@PK(generation = NONE)`. The PK record is implicitly `@Inline`.
-   - **Place `@FK` fields on the entity itself to load related entities via JOINs.** Add `@Persist(insertable = false, updatable = false)` only to FK fields whose column is already in the PK: they duplicate a PK column, so they must not be inserted or updated twice. FK fields for columns NOT in the PK stay insertable (no `@Persist`).
+   - **Place `@FK` fields on the entity itself to load related entities via JOINs.** A column that is also in the PK is written by the PK, so the FK field needs no `@Persist`. When the two hold different values, the row gets the value of the PK. FK fields for columns NOT in the PK write their own column.
    - **This shape is what a list reads through.** An entity whose primary key is its two foreign keys is a coupling table: `List<Role> roles` in a projection of `User` finds `UserRole` by itself (/storm-query-java).
    - **Add a convenience constructor** that accepts the FK entities or refs and builds the PK, which hides the PK wiring from client code:
    ```java
@@ -108,8 +108,8 @@ Generation rules:
    record UserRolePk(Integer userId, Integer roleId) {}
 
    record UserRole(@PK(generation = NONE) UserRolePk id,
-                   @FK @Persist(insertable = false, updatable = false) User user,
-                   @FK @Persist(insertable = false, updatable = false) Role role
+                   @FK User user,
+                   @FK Role role
    ) implements Entity<UserRolePk> {
        UserRole(User user, Role role) {
            this(new UserRolePk(user.id(), role.id()), user, role);
@@ -123,8 +123,8 @@ Generation rules:
    record UserAddressPk(Integer userId, int addressNumber) {}
 
    record UserAddress(@PK(generation = NONE) UserAddressPk id,
-                      @FK @Persist(insertable = false, updatable = false) User user,  // userId is in the PK: not insertable
-                      @FK City city                                                   // city_id is not in the PK: insertable
+                      @FK User user,  // user_id is in the PK, which writes it
+                      @FK City city   // city_id is not in the PK: written by this field
    ) implements Entity<UserAddressPk> {
        UserAddress(User user, int addressNumber, City city) {
            this(new UserAddressPk(user.id(), addressNumber), user, city);

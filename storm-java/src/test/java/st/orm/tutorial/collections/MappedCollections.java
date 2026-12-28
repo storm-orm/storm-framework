@@ -9,7 +9,6 @@ import java.util.Map;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
-import st.orm.Persist;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.template.ORMTemplate;
@@ -35,8 +34,8 @@ record UserRolePk(int userId, int roleId) {}
 
 record UserRole(
     @PK UserRolePk userRolePk,
-    @FK @Persist(insertable = false, updatable = false) User user,
-    @FK @Persist(insertable = false, updatable = false) Role role
+    @FK User user,
+    @FK Role role
 ) implements Entity<UserRolePk> {}
 // end
 

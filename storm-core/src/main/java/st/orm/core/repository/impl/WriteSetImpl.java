@@ -16,6 +16,7 @@
 package st.orm.core.repository.impl;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.groupingBy;
 
 import java.lang.invoke.MethodType;
 import java.lang.reflect.ParameterizedType;
@@ -56,9 +57,9 @@ import st.orm.mapping.RecordType;
  *
  * <p>Resolves the dependency graph of the passed entities, partitions it into topological levels, and delegates each
  * level to the existing per-type repository batch operations. Generated primary keys are propagated to dependent
- * records by rebuilding the immutable records with the keyed instances, correlated by instance identity. For
- * non-insertable FK components whose column value is carried by a component of the primary key (the junction table
- * pattern), the generated key is additionally written into the carrying key component.</p>
+ * records by rebuilding the immutable records with the keyed instances, correlated by instance identity. For FK
+ * components whose column value is carried by a component of the primary key (the junction table pattern), the
+ * generated key is additionally written into the carrying key component.</p>
  *
  * <p>Instances are stateless per call (all resolution state is method-local; the per-type metadata cache is
  * concurrent) and can safely be shared across threads.</p>
@@ -197,7 +198,7 @@ public final class WriteSetImpl implements WriteSet {
                 if (target == null || !isUnsaved(target)) {
                     continue;
                 }
-                if (!edge.insertable && edge.keyPath == null) {
+                if (!edge.written) {
                     throw new PersistenceException(("Foreign key component '%s.%s' is not insertable but references " +
                             "an unsaved %s, and no insertable primary key component carries its column value, so " +
                             "the write set cannot propagate the generated key. Persist the %s first and set its id " +
@@ -702,12 +703,13 @@ public final class WriteSetImpl implements WriteSet {
 
     /**
      * An FK component of an entity type: the component path from the root record, its kind and its target type.
-     * A non-insertable component whose column value is carried by an insertable component (typically a field of a
-     * composite primary key, as in a junction table) records the carrier's path as {@code keyPath}; generated keys
-     * propagate into the carrier rather than through the component itself.
+     * A component whose column value is carried by the primary key (typically a field of a composite key, as in a
+     * junction table) records the carrier's path as {@code keyPath}; generated keys propagate into the carrier rather
+     * than through the component itself. {@code written} tells whether the value of the component reaches the row, in
+     * a column of its own or in the key.
      */
     private record FkEdge(int[] path, String name, String fieldPath, boolean ref, Class<? extends Data> targetType,
-                          boolean insertable, int @Nullable [] keyPath) {}
+                          boolean written, int @Nullable [] keyPath) {}
 
     private static final class TypeInfo {
         final Model<?, ?> model;
@@ -740,30 +742,56 @@ public final class WriteSetImpl implements WriteSet {
             this.primaryKeyIndex = primaryKeyFieldIndex;
             var edges = new ArrayList<FkEdge>();
             collectFkEdges(recordType, new ArrayList<>(), new ArrayList<>(), true, edges);
-            if (edges.stream().anyMatch(edge -> !edge.insertable)) {
-                resolveKeyCarriers(recordType, edges);
-            }
+            resolveKeyCarriers(recordType, edges);
             this.fkEdges = List.copyOf(edges);
         }
 
         /**
-         * Resolves, for each non-insertable FK component, the insertable component that carries its column value:
-         * the primary key field whose column shares the FK component's column name, as in a junction table whose
-         * key columns live inside a composite primary key. Components with a carrier can join insert
-         * discovery; the generated key is propagated into the carrier instead of through the component itself.
+         * Resolves, for each FK component whose column the primary key writes, the key component that carries the value,
+         * as in a junction table whose key columns live inside a composite primary key. Components with a carrier can
+         * join insert discovery; the generated key is propagated into the carrier instead of through the component
+         * itself. A key component that is a reference itself needs no carrier, as it is discovered on its own.
          */
         private void resolveKeyCarriers(RecordType recordType, List<FkEdge> edges) {
             if (primaryKeyIndex < 0) {
                 return;
             }
-            List<Column> columns = model.declaredColumns();
-            List<Column> primaryKeyColumns = columns.stream()
+            List<Column> primaryKeyColumns = model.declaredColumns().stream()
                     .filter(Column::primaryKey)
-                    .filter(Column::insertable)
                     .toList();
+            var carrierByColumnName = carriersByColumnName(recordType, primaryKeyColumns);
+            // Group the FK columns by the component they belong to; a component mapping to multiple columns
+            // references a composite key, which cannot be carried by a single primary key field.
+            var foreignKeyColumnsByFieldPath = model.declaredColumns().stream()
+                    .filter(Column::foreignKey)
+                    .collect(groupingBy(column -> column.metamodel().fieldPath()));
+            for (int i = 0; i < edges.size(); i++) {
+                FkEdge edge = edges.get(i);
+                List<Column> edgeColumns = foreignKeyColumnsByFieldPath.getOrDefault(edge.fieldPath, List.of());
+                if (edgeColumns.size() != 1 || edgeColumns.getFirst().insertable()) {
+                    continue;
+                }
+                Column edgeColumn = edgeColumns.getFirst();
+                var primaryKeyColumn = primaryKeyColumns.stream()
+                        .filter(column -> column.name().equals(edgeColumn.name()))
+                        .findFirst();
+                if (primaryKeyColumn.isPresent()) {
+                    boolean sameType = wrap(primaryKeyColumn.get().persistedType()).equals(wrap(edgeColumn.persistedType()));
+                    int[] carrier = sameType ? carrierByColumnName.get(edgeColumn.name()) : null;
+                    edges.set(i, new FkEdge(edge.path, edge.name, edge.fieldPath, edge.ref, edge.targetType,
+                            carrier != null || primaryKeyColumn.get().foreignKey(), carrier));
+                }
+            }
+        }
+
+        /**
+         * Returns the path of the primary key field that holds the value of each key column. The result is empty where
+         * the fields and the columns of the key do not correspond one to one.
+         */
+        private Map<String, int[]> carriersByColumnName(RecordType recordType, List<Column> primaryKeyColumns) {
             List<int[]> leafPaths = primaryKeyLeafPaths(recordType.fields().get(primaryKeyIndex), primaryKeyIndex);
             if (leafPaths == null || leafPaths.size() != primaryKeyColumns.size()) {
-                return;
+                return Map.of();
             }
             var carrierByColumnName = new HashMap<String, int[]>();
             for (int i = 0; i < primaryKeyColumns.size(); i++) {
@@ -772,35 +800,11 @@ public final class WriteSetImpl implements WriteSet {
                 // The leaf fields correspond to the primary key columns by declaration order; a type mismatch
                 // indicates the correspondence does not hold, in which case no carriers are resolved.
                 if (!wrap(leafField.type()).equals(wrap(column.persistedType()))) {
-                    return;
+                    return Map.of();
                 }
                 carrierByColumnName.put(column.name(), leafPaths.get(i));
             }
-            // Group the FK columns by the component they belong to; a component mapping to multiple columns
-            // references a composite key, which cannot be carried by a single primary key field.
-            var foreignKeyColumnsByFieldPath = new HashMap<String, List<Column>>();
-            for (Column column : columns) {
-                if (column.foreignKey()) {
-                    foreignKeyColumnsByFieldPath
-                            .computeIfAbsent(column.metamodel().fieldPath(), fieldPath -> new ArrayList<>())
-                            .add(column);
-                }
-            }
-            for (int i = 0; i < edges.size(); i++) {
-                FkEdge edge = edges.get(i);
-                if (edge.insertable) {
-                    continue;
-                }
-                List<Column> edgeColumns = foreignKeyColumnsByFieldPath.get(edge.fieldPath);
-                if (edgeColumns == null || edgeColumns.size() != 1) {
-                    continue;
-                }
-                int[] carrier = carrierByColumnName.get(edgeColumns.getFirst().name());
-                if (carrier != null) {
-                    edges.set(i, new FkEdge(edge.path, edge.name, edge.fieldPath, edge.ref, edge.targetType,
-                            false, carrier));
-                }
-            }
+            return carrierByColumnName;
         }
     }
 

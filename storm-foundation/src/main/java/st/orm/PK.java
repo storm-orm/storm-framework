@@ -49,8 +49,8 @@ import java.lang.annotation.Target;
  * record UserRolePk(int userId, int roleId) {}
  *
  * record UserRole(@PK UserRolePk pk,
- *                 @FK @Persist(insertable = false, updatable = false) User user,
- *                 @FK @Persist(insertable = false, updatable = false) Role role
+ *                 @FK User user,
+ *                 @FK Role role
  * ) implements Entity<UserRolePk> {}
  * }</pre>
  *
@@ -59,14 +59,13 @@ import java.lang.annotation.Target;
  * data class UserRolePk(val userId: Int, val roleId: Int)
  *
  * data class UserRole(@PK val pk: UserRolePk,
- *                     @FK @Persist(insertable = false, updatable = false) val user: User,
- *                     @FK @Persist(insertable = false, updatable = false) val role: Role
+ *                     @FK val user: User,
+ *                     @FK val role: Role
  * ) : Entity<UserRolePk>
  * }</pre>
  *
- * <p>The {@link Persist @Persist} annotation indicates that the FK columns overlap with the composite PK columns.
- * The FK fields are used to load the related entities, but the column values come from the PK during insert/update
- * operations.
+ * <p>The FK columns overlap with the composite PK columns. The FK fields are used to load the related entities, and
+ * the column values come from the PK during insert/update operations.
  *
  * <h2>Primary Key as Foreign Key</h2>
  *

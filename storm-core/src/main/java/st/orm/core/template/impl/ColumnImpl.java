@@ -67,6 +67,13 @@ public record ColumnImpl(
         Metamodel<Data, ?> secondaryMetamodel
 ) implements Column {
 
+    /** Returns this column, written by an insert and an update as given. */
+    ColumnImpl written(boolean insertable, boolean updatable) {
+        return new ColumnImpl(columnName, index, type, persistedType, primaryKey, generation, sequence, foreignKey,
+                foreignKeyGeneration, keyIndex, nullable, insertable, updatable, version, ref, function, metamodel,
+                secondaryMetamodel);
+    }
+
     /**
      * Gets the name of the column.
      *

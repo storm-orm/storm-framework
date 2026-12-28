@@ -9,7 +9,6 @@ import st.orm.DynamicUpdate;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
-import st.orm.Persist;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
@@ -69,8 +68,8 @@ record VetSpecialtyPk(long vetId, long specialtyId) {}
 
 record VetSpecialty(
     @PK(generation = NONE) VetSpecialtyPk id,
-    @FK @Persist(insertable = false, updatable = false) Ref<Vet> vet,
-    @FK @Persist(insertable = false, updatable = false) Ref<Specialty> specialty
+    @FK Ref<Vet> vet,
+    @FK Ref<Specialty> specialty
 ) implements Entity<VetSpecialtyPk> {}
 
 record PetRow(String petName, String ownerLastName, String cityName) {}

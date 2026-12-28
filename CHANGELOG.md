@@ -24,6 +24,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - A query that joins a sealed hierarchy selects it, or one subtype of it, with the fields of the subtype in conditions and ordering (#1073).
 - `Model.source` names the type whose rows a type reads, and `Model.id(record)` reads the id of a record. An `Owner` and an `OwnerView` of the same row have the same source and id.
 - A compound key can hold references, as in `UserRolePk(@FK val user: Ref<User>, @FK val role: Ref<Role>)`. They are read as ids: to `fetch` the row with the query, declare the foreign key on the entity as well.
+- A column that the primary key has as well is written by the key alone, so the foreign keys of a coupling table need no `@Persist(insertable = false, updatable = false)` (#1080). A foreign key that shares only some of its columns with the key writes the others itself.
 
 ### Changed
 
@@ -34,6 +35,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - A list, map or array of entities or projections is refused on an entity, on an inline record, and on a projection without `@ProjectionOf`, unless `@Json` maps it. Such a component could never be read.
 - A foreign key to a type without a primary key is a compile error that names the type to annotate.
 - A SQL template that selects a subtype from its Single-Table hierarchy names the table by its type and has its condition as a `where` element, which adds the discriminator. A template that could reach the rows of another subtype is refused.
+- An update no longer changes the key of a row through a foreign key on a column of that key, and `set` on such a foreign key is refused (#1080). Remove the row and insert another to change the key.
 - A result that does not fit its type says what differs: `PetRow takes 2 columns, but the result has 3.` A value that cannot be read names its column and component.
 - Building a query takes 15 to 25% less time and about a quarter less memory. Threads that build queries at the same time no longer wait for each other, and an `IN` list that binds as one array is compiled once.
 - A `@Json` `Set` read with Jackson keeps the order of its JSON array (#1069).
@@ -54,6 +56,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - A join by a foreign key that only a subtype of a Joined Table hierarchy declares read the key from the base table, which the database rejected.
 - A foreign key of more than one column can be tested for null, and a component of its key can be used in a condition.
 - An entity with a `Ref` to a row whose key is a foreign key could not be written back, and `fetch` failed on such a `Ref`.
+- An update failed for an entity without a column outside its key, and for a joined sealed entity whose base table holds only the key (#1080). The first now sends no statement, and the second writes the table of the subtype.
 - A query that names a type failed with "Record type expected" when an entity it reads has a `Ref` to a sealed type.
 - The default methods of a repository interface in a named module failed with an `IllegalAccessException` on Java 21 to 23.
 - A text in a `@Json` component of a wider type, such as `Any`, was stored without quotes and could not be read again.

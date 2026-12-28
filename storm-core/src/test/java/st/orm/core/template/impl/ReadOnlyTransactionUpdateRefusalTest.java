@@ -62,6 +62,13 @@ class ReadOnlyTransactionUpdateRefusalTest {
     public record Pet(@PK Integer id, String name) implements Entity<Integer> {
     }
 
+    public record PetTagPk(int petId, int tagId) {
+    }
+
+    @DbTable("refusal_pet_tag")
+    public record PetTag(@PK PetTagPk id) implements Entity<PetTagPk> {
+    }
+
     @Discriminator
     @Polymorphic(JOINED)
     @DbTable("refusal_animal")
@@ -161,6 +168,20 @@ class ReadOnlyTransactionUpdateRefusalTest {
             pets.update(new Pet(1, "Rex"));
         });
         assertEquals(new Pet(1, "Rex"), pets.getById(1));
+    }
+
+    @Test
+    void anUpdateWithoutAColumnToWriteIsAcceptedWhateverTheTransactionHasRun() {
+        var petTags = orm.entity(PetTag.class);
+        var petTag = new PetTag(new PetTagPk(1, 2));
+        recording.reset();
+        transaction(READ_ONLY, () -> petTags.update(petTag));
+        assertEquals(List.of(), recording.calls);
+        transaction(READ_ONLY, () -> {
+            pets.count();
+            petTags.update(petTag);
+            petTags.update(List.of(petTag));
+        });
     }
 
     @Test
