@@ -71,6 +71,19 @@ class MetamodelProcessorTest {
         }
     }
 
+    /** A reference as a primary key identifies a row by the key it holds, with or without {@code @FK}. */
+    @Test
+    void projectionIsIdentifiedByTheKeyThatItsReferenceHolds() throws Exception {
+        Compilation compilation = compile("Profile.java", """
+                import st.orm.*;
+
+                record Owner(@PK Integer id, String name) implements Entity<Integer> {}
+                record Profile(@PK Ref<Owner> owner, String bio) implements Projection<Integer> {}
+                @ProjectionOf(Profile.class) record ProfileView(Ref<Owner> owner, String bio) implements Projection<Integer> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
     @Test
     void generatesMetamodelForAnnotatedPlainRecord() throws Exception {
         Compilation compilation = compile("CityStats.java", """

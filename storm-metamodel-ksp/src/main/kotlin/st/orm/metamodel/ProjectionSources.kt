@@ -22,7 +22,6 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
-import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.Modifier
 
 /**
@@ -216,7 +215,7 @@ internal class ProjectionSources(
                     "Use ${entity.name()}, or a projection with @ProjectionOf(${entity.name()}).",
                 property,
             )
-        } else if (isNullable(sourceProperty.type.resolve()) && !isNullable(property.type.resolve())) {
+        } else if (actual(sourceProperty.type.resolve()).isMarkedNullable && !actual(property.type.resolve()).isMarkedNullable) {
             logger.error("${property.path()} is not nullable, but the foreign key ${sourceProperty.path()} is. Declare it nullable.", property)
         }
     }
@@ -254,11 +253,12 @@ internal class ProjectionSources(
 
     /**
      * Returns the type that identifies the rows of a class: the one of its primary key, or of the key that a primary key
-     * refers to when it is a foreign key. Returns `null` when the key is not known.
+     * refers to when it is a foreign key or a reference. Returns `null` when the key is not known.
      */
     private fun rowIdentityType(type: KSClassDeclaration, visited: Set<String>): KSType? {
-        val key = if (isReadable(type) && type.qualified() !in visited) primaryKey(type) else null
-        return if (key?.has(FK) == true) target(key)?.let { rowIdentityType(it, visited + type.qualified()) } else key?.type?.resolve()
+        val key = (if (isReadable(type) && type.qualified() !in visited) primaryKey(type) else null) ?: return null
+        val refersToRow = key.has(FK) || declaration(key.type.resolve())?.qualified() == REF
+        return if (refersToRow) target(key)?.let { rowIdentityType(it, visited + type.qualified()) } else key.type.resolve()
     }
 
     /**
@@ -287,7 +287,7 @@ internal class ProjectionSources(
                     logger.error("${property.path()} holds rows of $rows, $remedy", property)
                 }
             } else if (readOnly != null) {
-                val declared = expand(property.type.resolve()).toString()
+                val declared = actual(property.type.resolve()).toString()
                 logger.error(
                     "${property.path()} is a Mutable$readOnly, but a collection in a record is a value: it is replaced, not changed. " +
                         "Declare it as ${declared.replaceFirst("Mutable$readOnly", readOnly)}.",
@@ -495,7 +495,7 @@ internal class ProjectionSources(
      * the class that declares it, or `null` for any other property and for one that is mapped to a column.
      */
     private fun rowType(property: KSPropertyDeclaration): KSClassDeclaration? {
-        val type = expand(property.type.resolve())
+        val type = actual(property.type.resolve())
         if (declaration(type)?.let { container -> CONTAINERS.any { container.implements(it) } } != true) return null
         return type.arguments.mapNotNull { argument -> argument.type?.resolve()?.let(::declaration) }
             .firstOrNull { it.isEntityOrProjection() }
@@ -512,6 +512,19 @@ internal class ProjectionSources(
     /** Returns whether it is known which properties of a class are columns, which a projection leaves to its source. */
     private fun hasKnownMappings(type: KSClassDeclaration): Boolean = isReadable(type) &&
         (source(type)?.let(::isReadable) ?: !type.has(PROJECTION_OF))
+
+    /**
+     * Returns whether a class, or one that its properties lead to, refers to a type that does not exist, as one that
+     * another processor generates in this round.
+     */
+    fun refersToMissingType(type: KSClassDeclaration): Boolean = refersToMissingType(type, mutableSetOf())
+
+    private fun refersToMissingType(type: KSClassDeclaration, visited: MutableSet<String>): Boolean {
+        if (type.containingFile == null || !type.isRecord() || !visited.add(type.qualified())) return false
+        val properties = properties(type).toList()
+        return properties.any { !isResolved(it.type.resolve()) } ||
+            properties.mapNotNull(::target).any { refersToMissingType(it, visited) }
+    }
 
     private fun isResolved(type: KSType): Boolean = !type.isError && type.arguments.all { argument -> argument.type?.resolve()?.let(::isResolved) != false }
 
@@ -563,7 +576,7 @@ internal class ProjectionSources(
 
     /** Returns the type a property refers to, which is the type argument of a reference. */
     private fun target(property: KSPropertyDeclaration): KSClassDeclaration? {
-        val type = expand(property.type.resolve())
+        val type = actual(property.type.resolve())
         return if (type.declaration.qualifiedName?.asString() == REF) {
             type.arguments.firstOrNull()?.type?.resolve()?.let(::declaration)
         } else {
@@ -575,19 +588,7 @@ internal class ProjectionSources(
         type.superTypes.mapNotNull { declaration(it.resolve()) }.any { Modifier.SEALED in it.modifiers && it.implements(ENTITY) }
 
     /** Returns the class of a type, or `null` when it is not known or not a class. */
-    private fun declaration(type: KSType): KSClassDeclaration? = expand(type).takeUnless { it.isError }?.declaration as? KSClassDeclaration
-
-    /** Returns the type an alias stands for, and any other type itself. */
-    private tailrec fun expand(type: KSType): KSType {
-        val declaration = type.declaration
-        return if (declaration is KSTypeAlias) expand(declaration.type.resolve()) else type
-    }
-
-    /** Returns whether a type is marked nullable, by itself or by the type an alias stands for. */
-    private tailrec fun isNullable(type: KSType): Boolean {
-        val declaration = type.declaration
-        return type.isMarkedNullable || declaration is KSTypeAlias && isNullable(declaration.type.resolve())
-    }
+    private fun declaration(type: KSType): KSClassDeclaration? = actual(type).takeUnless { it.isError }?.declaration as? KSClassDeclaration
 
     /** Returns whether a class is a data class or a Java record. */
     private fun KSClassDeclaration.isRecord(): Boolean = Modifier.DATA in modifiers || implements("java.lang.Record")

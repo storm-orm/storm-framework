@@ -408,12 +408,15 @@ final class ProjectionSources {
 
     /**
      * Returns the type that identifies the rows of a type: the one of its primary key, or of the key that a primary key
-     * refers to when it is a foreign key. Returns {@code null} when the key is not known.
+     * refers to when it is a foreign key or a reference. Returns {@code null} when the key is not known.
      */
     private @Nullable TypeMirror rowIdentityType(TypeElement type, Set<TypeElement> visited) {
         var key = isReadable(type) && visited.add(type) ? primaryKey(type).orElse(null) : null;
-        if (key == null || !key.has(FK)) {
-            return key == null ? null : key.fieldType();
+        if (key == null) {
+            return null;
+        }
+        if (!key.has(FK) && !hasName(asTypeElement(key.fieldType()), REF)) {
+            return key.fieldType();
         }
         var target = target(key);
         return target == null ? null : rowIdentityType(target, visited);
@@ -716,6 +719,36 @@ final class ProjectionSources {
     private boolean hasKnownMappings(TypeElement type) {
         var source = source(type);
         return isReadable(type) && (source != null ? isReadable(source) : !namesSource(type));
+    }
+
+    /**
+     * Returns whether a type of this compilation, a type nested in it or one that their components lead to refers to a
+     * type that does not exist, as one that another processor generates in this round.
+     */
+    boolean refersToMissingType(TypeElement type) {
+        return refersToMissingType(type, new HashSet<>());
+    }
+
+    private boolean refersToMissingType(TypeElement type, Set<TypeElement> visited) {
+        if (!isCompiled.test(type) || !visited.add(type)) {
+            return false;
+        }
+        if (namesSource(type) && source(type) == null) {
+            return true;
+        }
+        var components = isRecord(type) ? components(type) : List.<Component>of();
+        if (!components.stream().allMatch(component -> isResolved(component.fieldType()))) {
+            return true;
+        }
+        var nested = type.getEnclosedElements().stream()
+                .filter(TypeElement.class::isInstance)
+                .map(TypeElement.class::cast);
+        var referred = components.stream()
+                .map(component -> target(component))
+                .filter(Objects::nonNull);
+        return Stream.of(nested, referred, Stream.ofNullable(source(type)))
+                .flatMap(candidates -> candidates)
+                .anyMatch(candidate -> refersToMissingType(candidate, visited));
     }
 
     private static boolean isResolved(TypeMirror type) {

@@ -1445,8 +1445,7 @@ class MetamodelProcessorTest {
         assertTrue("val tags: AbstractMetamodel<T, String, kotlin.collections.List<String>>" in metamodel, metamodel)
         // The alias is nullable, and so is the component.
         assertTrue("val labels: AbstractMetamodel<T, String, kotlin.collections.Set<String>?>" in metamodel, metamodel)
-        // An alias with parameters is written as it is declared.
-        assertTrue("val items: AbstractMetamodel<T, String, Items<Int>>" in metamodel, metamodel)
+        assertTrue("val items: AbstractMetamodel<T, String, kotlin.collections.List<Int>>" in metamodel, metamodel)
         assertTrue("val keeper: OwnerMetamodel<T>" in metamodel, metamodel)
         assertTrue("val former: OwnerRefMetamodel<T, st.orm.Ref<Owner>?>" in metamodel, metamodel)
     }

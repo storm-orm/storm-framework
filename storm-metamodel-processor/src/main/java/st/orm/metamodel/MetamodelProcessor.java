@@ -190,6 +190,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
     /** The top-level types of this compilation, by qualified name. */
     private final Set<String> compiledTypes = new HashSet<>();
 
+    /** The top-level types that refer to a type another processor is yet to generate, by qualified name. */
+    private final Set<String> deferredTypes = new LinkedHashSet<>();
+
     public MetamodelProcessor() {
         this.generatedMetamodelClasses = new HashSet<>();
         this.generatedMetamodelInterfaces = new HashSet<>();
@@ -748,7 +751,18 @@ public final class MetamodelProcessor extends AbstractProcessor {
                 compiledTypes.add(type.getQualifiedName().toString());
             }
         }
-        for (Element element : roundEnv.getRootElements()) {
+        // An element belongs to one round, so a deferred type is looked up again.
+        List<Element> elements = new ArrayList<>(deferredTypes.stream().map(elementUtils::getTypeElement)
+                .filter(Objects::nonNull).toList());
+        deferredTypes.clear();
+        elements.addAll(roundEnv.getRootElements());
+        for (Element element : elements) {
+            // The last round takes a type as it is, and the compiler reports what is missing.
+            if (!roundEnv.processingOver() && element instanceof TypeElement type
+                    && projectionSources.refersToMissingType(type)) {
+                deferredTypes.add(type.getQualifiedName().toString());
+                continue;
+            }
             try {
                 processType(element);
             } catch (Exception e) {

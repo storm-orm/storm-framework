@@ -291,7 +291,7 @@ class MetamodelProcessor(
             .filter { it.isDataClass() && !isInaccessible(it) }
 
         symbols.forEach { clazz ->
-            if (!clazz.validate()) {
+            if (!clazz.validate() || projectionSources.refersToMissingType(clazz)) {
                 deferred.add(clazz)
             } else {
                 try {
@@ -566,19 +566,8 @@ class MetamodelProcessor(
         }
     }
 
-    /**
-     * Resolves the type of a component to the type it stands for. A type alias without parameters stands for the type
-     * it is declared as, with the arguments of that type, and is nullable when the alias or its use is. An alias with
-     * parameters is resolved as it is written, since its arguments are the ones of the alias.
-     */
+    /** Resolves the type of a component to the type it stands for, which is the one behind an alias. */
     private fun KSTypeReference.actual(): KSType = actual(resolve())
-
-    private fun actual(type: KSType): KSType {
-        val alias = type.declaration as? KSTypeAlias ?: return type
-        if (alias.typeParameters.isNotEmpty()) return type
-        val aliased = actual(alias.type.resolve())
-        return if (type.isMarkedNullable) aliased.makeNullable() else aliased
-    }
 
     /**
      * Unwrap Ref<X> -> X for the metamodel generic E.
@@ -1675,8 +1664,11 @@ class MetamodelProcessor(
         val packageName = classDeclaration.packageName.asString()
         val className = nestedName(classDeclaration)
         val instantiatorName = "${generatedName(classDeclaration)}Instantiator"
+        // The type of a property holds the arguments of the type an alias stands for, the one of a parameter those of the alias.
+        val propertyTypes = classDeclaration.getDeclaredProperties().associate { it.simpleName.asString() to it.type }
         val arguments = primaryConstructor.parameters.mapIndexed { index, parameter ->
-            "        args[$index] as ${getKotlinValueTypeName(parameter.type, packageName)}"
+            val type = propertyTypes[parameter.name?.asString()] ?: parameter.type
+            "        args[$index] as ${getKotlinValueTypeName(type, packageName)}"
         }.joinToString(",\n")
         val componentNames = primaryConstructor.parameters.map { it.name?.asString() ?: return }
         val components = componentNames.joinToString(",\n") { "        instance.${escaped(it)}" }
