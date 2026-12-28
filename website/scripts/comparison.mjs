@@ -59,27 +59,17 @@ const MODEL_FILES = {
   hibernateKotlin: [kotlinForm('hibernate', 'Entities')],
   jimmerKotlin: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet'].map((name) => kotlinForm('jimmer', name)),
 };
-// The suite counts a shape made for one workload with the queries, not with the model. So does the
-// page: it is taken out of the model, with a comment in its place, and printed with that query.
-const QUERY_SHAPE = /@DbTable\("owner"\)\n[\s\S]*?\n\) : Entity<Long>\n/;
-const QUERY_SHAPE_NOTE = '// OwnerCityRef: made for one workload, counted with its queries\n';
 
 const link = (site, path) => ({
   file: path.split('/').pop() + (/\.\w+$/.test(path) ? '' : '/'),
   language: path.includes('/java/') ? 'java' : 'kotlin',
   href: `${site}/${/\.\w+$/.test(path) ? 'blob' : 'tree'}/main/${path}`,
 });
-function model(library, path) {
-  let source = uncommented(committed(path));
-  if (library === 'storm') {
-    if (!QUERY_SHAPE.test(source)) throw new Error('The query shape of Storm is not where it was.');
-    source = source.replace(QUERY_SHAPE, QUERY_SHAPE_NOTE);
-  }
-  return source.replace(/^(package|import) .*\n/gm, '').replace(/\n{3,}/g, '\n\n').trim();
-}
+const model = (path) => uncommented(committed(path))
+  .replace(/^(package|import) .*\n/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 const MODELS = Object.fromEntries(Object.entries(MODEL_FILES).map(([library, files]) => [library, {
   ...link(SUITE, files.length === 1 ? files[0] : files[0].replace(/\/[^/]+$/, '')),
-  source: files.map((path) => model(library, path)).join('\n\n'),
+  source: files.map(model).join('\n\n'),
 }]));
 MODELS.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/Entities.java`), source: snippet(javaForm('Entities.java'), 'model')};
 
@@ -160,17 +150,17 @@ function helpersOf(name, all) {
   return [...all.keys()].filter((key) => found.includes(key));
 }
 
-// The queries of a library: `all` holds its members by name, and `shapes` the type made for a workload.
-// The total counts a member that more than one query uses once.
-function queriesOf(all, shapes) {
-  const printed = new Set(Object.values(shapes));
+// The queries of a library: `all` holds its members by name. The total counts a member that more than one
+// query uses once.
+function queriesOf(all) {
+  const printed = new Set();
   const print = (sources) => {
     sources.forEach((source) => printed.add(source));
     return sources.join('\n\n');
   };
   const sourcesOf = (keys) => keys.map((key) => all.get(key));
   const sources = Object.fromEntries(WORKLOADS.map((name) => {
-    const own = print([...sourcesOf(rowTypesOf(name, all)), all.get(name), shapes[name]].filter(Boolean));
+    const own = print([...sourcesOf(rowTypesOf(name, all)), all.get(name)]);
     const helpers = print(sourcesOf(helpersOf(name, all)));
     return [name, helpers ? [own, helpers] : [own]];
   }));
@@ -181,14 +171,11 @@ for (const [library, path] of Object.entries(QUERY_FILES)) {
   const all = members(committed(path));
   const missing = WORKLOADS.filter((name) => !all.has(name));
   if (missing.length) throw new Error(`${library} has no ${missing.join(', ')}.`);
-  const shapes = library === 'storm'
-    ? {updateById: uncommented(committed(MODEL_FILES.storm[0])).match(QUERY_SHAPE)[0].trim()} : {};
-  QUERIES[library] = {...link(SUITE, path), ...queriesOf(all, shapes)};
+  QUERIES[library] = {...link(SUITE, path), ...queriesOf(all)};
 }
 const javaQueries = javaForm('StormQueries.java');
 QUERIES.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/StormQueries.java`),
-  ...queriesOf(new Map([...WORKLOADS, 'PetRow'].map((name) => [name, snippet(javaQueries, name)])),
-    {updateById: snippet(javaForm('Entities.java'), 'ownerCityRef')})};
+  ...queriesOf(new Map([...WORKLOADS, 'PetRow'].map((name) => [name, snippet(javaQueries, name)])))};
 
 const out = fileURLToPath(new URL('../src/components/benchmarks/comparison.js', import.meta.url));
 writeFileSync(out, `// Written by scripts/comparison.mjs from the storm-benchmarks repository. Do not edit.\n` +
