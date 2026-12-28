@@ -49,10 +49,9 @@ const java = (module) => (name) => `bench-${module}/src/main/java/st/orm/benchma
 const kotlinForm = (library, name) => `kotlin-forms/src/main/kotlin/st/orm/benchmarks/forms/${library}/${name}.kt`;
 const MODEL_FILES = {
   storm: [kotlin('storm', 'Entities.kt')],
-  hibernate: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet', 'PetRow'].map(java('hibernate')),
-  // The Lombok form is compiled in the suite and not measured. The row type is the same in both.
-  hibernateLombok: [...['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet'].map((name) => java('hibernate')(name).replace('/main/', '/lombok/')),
-    java('hibernate')('PetRow')],
+  hibernate: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet'].map(java('hibernate')),
+  // The Lombok form is compiled in the suite and not measured.
+  hibernateLombok: ['City', 'Owner', 'PetType', 'Pet', 'Visit', 'Specialty', 'Vet'].map((name) => java('hibernate')(name).replace('/main/', '/lombok/')),
   exposed: [kotlin('exposed', 'Tables.kt')],
   exposedDao: [kotlin('exposed-dao', 'Entities.kt')],
   ktorm: [kotlin('ktorm', 'Tables.kt')],
@@ -116,7 +115,8 @@ function members(source) {
   for (let start = 0; start < lines.length; start++) {
     const name = lines[start].match(/^ {4}(?! )(?!@|\}|\))[^=]*?(?:\b([A-Za-z]\w*)\((?!\))|\b([A-Za-z]\w*)\(\)|interface ([A-Z]\w*)|static final .*?\b([A-Z][A-Z_]+) =|private val (\w+) =)/);
     if (!name) continue;
-    let end = start, depth = 0, opened = false;
+    // A data class has no body to wait for: it ends with its parameters.
+    let end = start, depth = 0, opened = /^ *data class /.test(lines[start]);
     for (; end < lines.length; end++) {
       // Text blocks and strings can hold brackets of their own.
       const code = lines[end].replace(/"(?:[^"\\]|\\.)*"/g, '""');
@@ -140,6 +140,11 @@ function members(source) {
   return result;
 }
 
+// The row a query returns, where the class of the queries declares it. It is printed above the query.
+const isRowType = (source) => /^(?:public )?(?:data class|record) /.test(source);
+const mentions = (text, key) => new RegExp(`\\b${key}\\b`).test(text);
+const rowTypesOf = (name, all) => [...all.keys()].filter((key) => isRowType(all.get(key)) && mentions(all.get(name), key));
+
 // The methods a query calls in its own class, and those that they call. They are printed under the
 // query and counted apart, because more than one query uses them.
 function helpersOf(name, all) {
@@ -147,39 +152,43 @@ function helpersOf(name, all) {
   const visit = (text) => {
     for (const [key, source] of all) {
       const simple = key.split('.').pop();
-      if (key === name || WORKLOADS.includes(simple) || found.includes(key)) continue;
-      if (new RegExp(`\\b${simple}\\b`).test(text)) { found.push(key); visit(source); }
+      if (key === name || WORKLOADS.includes(simple) || found.includes(key) || isRowType(source)) continue;
+      if (mentions(text, simple)) { found.push(key); visit(source); }
     }
   };
   visit(all.get(name));
   return [...all.keys()].filter((key) => found.includes(key));
 }
 
+// The queries of a library: `all` holds its members by name, and `shapes` the type made for a workload.
+// The total counts a member that more than one query uses once.
+function queriesOf(all, shapes) {
+  const printed = new Set(Object.values(shapes));
+  const print = (sources) => {
+    sources.forEach((source) => printed.add(source));
+    return sources.join('\n\n');
+  };
+  const sourcesOf = (keys) => keys.map((key) => all.get(key));
+  const sources = Object.fromEntries(WORKLOADS.map((name) => {
+    const own = print([...sourcesOf(rowTypesOf(name, all)), all.get(name), shapes[name]].filter(Boolean));
+    const helpers = print(sourcesOf(helpersOf(name, all)));
+    return [name, helpers ? [own, helpers] : [own]];
+  }));
+  return {sources, total: [...printed].reduce((sum, source) => sum + countLines(source), 0)};
+}
 const QUERIES = {};
-const HELPER_LINES = {};
 for (const [library, path] of Object.entries(QUERY_FILES)) {
   const all = members(committed(path));
-  const shared = new Set();
-  QUERIES[library] = {...link(SUITE, path), sources: Object.fromEntries(WORKLOADS.map((name) => {
-    if (!all.has(name)) throw new Error(`${library} has no ${name}.`);
-    const helpers = helpersOf(name, all);
-    helpers.forEach((key) => shared.add(key));
-    let source = all.get(name);
-    if (library === 'storm' && name === 'updateById') {
-      source += '\n\n' + uncommented(committed(MODEL_FILES.storm[0])).match(QUERY_SHAPE)[0].trim();
-    }
-    return [name, helpers.length ? [source, helpers.map((key) => all.get(key)).join('\n\n')] : [source]];
-  }))};
-  HELPER_LINES[library] = [...shared].reduce((sum, key) => sum + countLines(all.get(key)), 0);
+  const missing = WORKLOADS.filter((name) => !all.has(name));
+  if (missing.length) throw new Error(`${library} has no ${missing.join(', ')}.`);
+  const shapes = library === 'storm'
+    ? {updateById: uncommented(committed(MODEL_FILES.storm[0])).match(QUERY_SHAPE)[0].trim()} : {};
+  QUERIES[library] = {...link(SUITE, path), ...queriesOf(all, shapes)};
 }
 const javaQueries = javaForm('StormQueries.java');
-QUERIES.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/StormQueries.java`), sources: Object.fromEntries(WORKLOADS.map((name) =>
-  [name, [name === 'updateById'
-    ? `${snippet(javaQueries, name)}\n\n${snippet(javaForm('Entities.java'), 'ownerCityRef')}` : snippet(javaQueries, name)]]))};
-// All of them, with a method that more than one of them uses counted once.
-for (const [library, queries] of Object.entries(QUERIES)) {
-  queries.total = Object.values(queries.sources).reduce((sum, [source]) => sum + countLines(source), 0) + (HELPER_LINES[library] ?? 0);
-}
+QUERIES.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/StormQueries.java`),
+  ...queriesOf(new Map([...WORKLOADS, 'PetRow'].map((name) => [name, snippet(javaQueries, name)])),
+    {updateById: snippet(javaForm('Entities.java'), 'ownerCityRef')})};
 
 const out = fileURLToPath(new URL('../src/components/benchmarks/comparison.js', import.meta.url));
 writeFileSync(out, `// Written by scripts/comparison.mjs from the storm-benchmarks repository. Do not edit.\n` +

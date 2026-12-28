@@ -172,7 +172,7 @@ const queryBody = (key, name) => {
   return listingHtml({language, source: own}) +
     (helpers ? `<p class="mhelp">Helper methods it uses</p>${listingHtml({language, source: helpers})}` : '');
 };
-const queryFoot = (key) => `All eleven together take <span class="only-kotlin">${QUERIES.storm.total}</span><span class="only-java">${QUERIES.stormJava.total}</span> lines in Storm and ${inBothOf(key, (name) => QUERIES[name].total, 'span')} in ${esc(LIBRARIES[key].label)}, with a helper method counted once.`;
+const queryFoot = (key) => `All eleven together take <span class="only-kotlin">${QUERIES.storm.total}</span><span class="only-java">${QUERIES.stormJava.total}</span> lines in Storm and ${inBothOf(key, (name) => QUERIES[name].total, 'span')} in ${esc(LIBRARIES[key].label)}. Code that queries share is counted once.`;
 const queryPanes = (selected) => `<div class="mside us"><div class="mhead"><b>Storm</b><div class="lv" id="qfile-us">${inBoth((key) => queryHead(key, QUERY_DEFAULT))}</div></div><div class="mbody" id="qbody-us">${inBoth((key) => queryBody(key, QUERY_DEFAULT))}</div></div>
     <div class="mside them"><div class="mhead" id="qhead"><select class="qlib" id="qlib" aria-label="Library next to Storm">${libraryOptions(selected)}</select><div class="lv" id="qfile">${inBothOf(selected, (name) => queryHead(name, QUERY_DEFAULT))}</div></div><div class="mbody" id="qbody">${inBothOf(selected, (name) => queryBody(name, QUERY_DEFAULT))}</div></div>`;
 export function queriesHtml(selected) {

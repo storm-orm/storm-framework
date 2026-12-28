@@ -62,6 +62,10 @@ class StormQueries {
     }
     // end
 
+    // snippet: PetRow
+    record PetRow(String petName, String ownerLastName, String cityName) {}
+    // end
+
     // snippet: selectedColumns
     List<PetRow> selectedColumns(long cityId) {
         return pets.select(PetRow.class, sql("${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"))
