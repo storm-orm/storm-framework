@@ -15,14 +15,18 @@
  */
 package st.orm.core;
 
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.GenerationStrategy.NONE;
 import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
+import static st.orm.core.template.TemplateString.raw;
+import static st.orm.core.template.Templates.where;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -32,6 +36,7 @@ import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import st.orm.Data;
 import st.orm.DbColumn;
@@ -123,6 +128,28 @@ public class ProjectionKeysIntegrationTest {
     @ProjectionOf(Unidentified.class)
     public record UnidentifiedMarked(@PK Integer id, String code) implements Projection<Integer> {}
 
+    /** Projections that leave out the key: one of an entity, and one that maps the table itself. */
+    @ProjectionOf(Club.class)
+    public record ClubCode(String code) implements Projection<Integer> {}
+
+    @DbTable("clubs")
+    public record ClubRow(@DbColumn("club_code") String code) implements Projection<Integer> {}
+
+    /** A key that is a foreign key to a row whose key is a foreign key as well. */
+    @DbTable("photos")
+    public record Photo(@PK(generation = NONE) @FK("badge") Badge badge, String file) implements Entity<Badge> {}
+
+    @ProjectionOf(Photo.class)
+    public record PhotoPlain(BadgePlain badge, String file) implements Projection<Integer> {}
+
+    @ProjectionOf(Photo.class)
+    public record PhotoByRef(Ref<Badge> badge, String file) implements Projection<Integer> {}
+
+    /** A row whose key is a club, and that refers to a second club. */
+    @DbTable("rivals")
+    public record Rival(@PK(generation = NONE) @FK("club") Club club, @FK("opponent") Club opponent)
+            implements Entity<Club> {}
+
     private final List<String> statements = new ArrayList<>();
     private ORMTemplate orm;
 
@@ -137,9 +164,11 @@ public class ProjectionKeysIntegrationTest {
                         plays_for INTEGER NOT NULL REFERENCES clubs (club_key), trained_by INTEGER REFERENCES clubs (club_key),
                         PRIMARY KEY (series, number));
                     CREATE TABLE badges (club INTEGER PRIMARY KEY REFERENCES clubs (club_key), color VARCHAR(10) NOT NULL);
+                    CREATE TABLE rivals (club INTEGER PRIMARY KEY REFERENCES clubs (club_key), opponent INTEGER NOT NULL REFERENCES clubs (club_key));
                     INSERT INTO clubs VALUES (1, 'red', 'up'), (2, 'blue', NULL), (3, 'green', NULL);
                     INSERT INTO members VALUES (1, 1, 'Ann', 1, 2), (1, 2, 'Bob', 1, NULL), (2, 1, 'Cas', 2, NULL);
                     INSERT INTO badges VALUES (1, 'gold'), (2, 'silver');
+                    INSERT INTO rivals VALUES (1, 2), (2, 3), (3, 1);
                     """);
         }
         orm = ORMTemplate.of(dataSource);
@@ -229,6 +258,101 @@ public class ProjectionKeysIntegrationTest {
         assertEquals(List.of(club), orm.projection(ClubPlain.class).select().where(club).getResultList());
         var name = assertThrows(PersistenceException.class, () -> Providers.getORMReflection().getId(new MemberName("Ann")));
         assertEquals("No PK found for %s.".formatted(MemberName.class.getName()), name.getMessage());
+    }
+
+    @Test
+    void modelNamesTheTypeWhoseRowsAreRead() {
+        assertEquals(Club.class, orm.model(Club.class).source());
+        assertEquals(Club.class, orm.model(ClubPlain.class).source());
+        assertEquals(Club.class, orm.model(ClubCode.class).source());
+        assertEquals(ClubSize.class, orm.model(ClubSize.class).source());
+        assertEquals(ClubSize.class, orm.model(ClubSizePlain.class).source());
+    }
+
+    private <P extends Projection<ID>, ID> void assertFoundByTheIdOfTheModel(Class<P> type) {
+        var projections = orm.projection(type);
+        var records = projections.findAll();
+        assertFalse(records.isEmpty());
+        for (var record : records) {
+            assertEquals(record, projections.getById(requireNonNull(projections.model().id(record))));
+        }
+    }
+
+    private <E extends Entity<ID>, ID> void assertIdOfTheEntity(Class<E> type) {
+        var entities = orm.entity(type);
+        var records = entities.findAll();
+        assertFalse(records.isEmpty());
+        for (var record : records) {
+            assertEquals(record.id(), entities.model().id(record));
+            assertEquals(record, entities.getById(requireNonNull(entities.model().id(record))));
+        }
+    }
+
+    /** The id that a model reads from a record is the one that the repository finds the record by. */
+    @Test
+    void modelReadsTheIdThatTheRepositoryTakes() {
+        assertIdOfTheEntity(Club.class);
+        assertIdOfTheEntity(Member.class);
+        assertIdOfTheEntity(Badge.class);
+        assertFoundByTheIdOfTheModel(ClubPlain.class);
+        assertFoundByTheIdOfTheModel(ClubMarked.class);
+        assertFoundByTheIdOfTheModel(ClubPlainView.class);
+        assertFoundByTheIdOfTheModel(MemberPlain.class);
+        assertFoundByTheIdOfTheModel(BadgePlain.class);
+        assertFoundByTheIdOfTheModel(BadgeMarked.class);
+        assertFoundByTheIdOfTheModel(ClubSize.class);
+        assertFoundByTheIdOfTheModel(ClubSizePlain.class);
+    }
+
+    @Test
+    void idOfAKeyThatIsAForeignKeyIsTheKeyOfTheReferencedRow() {
+        var club = new ClubPlain(7, "white", null);
+        assertEquals(7, orm.model(BadgePlain.class).id(new BadgePlain(club, "gold")));
+        assertEquals(7, orm.model(ClubSizePlain.class).id(new ClubSizePlain(Ref.of(Club.class, 7), 3)));
+        assertEquals(7, orm.model(PhotoPlain.class).id(new PhotoPlain(new BadgePlain(club, "gold"), "a.png")));
+        assertEquals(7, orm.model(PhotoByRef.class).id(new PhotoByRef(
+                Ref.of(new Badge(new Club(7, "white", null), "gold")), "a.png")));
+    }
+
+    @Test
+    void recordThatHoldsNoKeyHasNoId() {
+        assertNull(orm.model(ClubCode.class).id(new ClubCode("red")));
+        assertEquals(Void.class, orm.model(ClubCode.class).primaryKeyType());
+        assertNull(orm.model(ClubRow.class).id(new ClubRow("red")));
+        assertNull(orm.model(MemberName.class).id(new MemberName("Ann")));
+        // The entity has a key, which it holds no value for before it is stored.
+        assertNull(orm.model(Club.class).id(new Club(null, "white", null)));
+        assertEquals(Integer.class, orm.model(Club.class).primaryKeyType());
+    }
+
+    private static void assertRefused(String message, Executable query) {
+        assertEquals(message, requireNonNull(assertThrows(PersistenceException.class, query).getCause()).getMessage());
+    }
+
+    /** The club that is the key identifies the row, also when the row refers to another club. */
+    @Test
+    void entityThatIsThePrimaryKeyIdentifiesTheRow() {
+        var rivals = orm.entity(Rival.class);
+        var records = rivals.findAll();
+        assertFalse(records.isEmpty());
+        for (var record : records) {
+            assertEquals(List.of(record), rivals.select().where(record.club()).getResultList());
+            assertEquals(List.of(record), orm.query(raw("SELECT \0 FROM \0 WHERE \0", Rival.class, Rival.class, where(record.club())))
+                    .getResultList(Rival.class));
+        }
+    }
+
+    @Test
+    void rowIsNotIdentifiedWithoutAPrimaryKey() {
+        var message = "ClubCode does not map its primary key, so a record or an id cannot identify its rows. Add the component 'id', the primary key of Club.";
+        var clubs = orm.projection(ClubCode.class);
+        assertRefused(message, () -> clubs.findById(1));
+        assertRefused(message, () -> clubs.existsById(1));
+        assertRefused(message, () -> clubs.findAllById(List.of(1, 2)));
+        assertRefused(message, () -> clubs.findByRef(Ref.of(ClubCode.class, 1)));
+        assertRefused(message, () -> clubs.select().where(new ClubCode("red")).getResultList());
+        assertRefused("ClubRow has no primary key, so a record or an id cannot identify its rows. Declare the key of ClubRow with @PK.",
+                () -> orm.projection(ClubRow.class).findById(1));
     }
 
     /** A unique key of the entity orders a scroll, and finds a row, in the projection as well. */

@@ -799,6 +799,7 @@ final class RecordValidation {
         }
         Class<?> current = rootType;
         boolean crossedReference = false;
+        boolean compoundKey = false;
         StringBuilder walked = new StringBuilder();
         for (String segment : path.split("\\.", -1)) {
             if (!walked.isEmpty()) {
@@ -817,6 +818,11 @@ final class RecordValidation {
                         .formatted(path, rootType.getSimpleName(), walked), e);
             }
             if (Ref.class.isAssignableFrom(field.type())) {
+                if (compoundKey) {
+                    // The columns of a key are the ones a foreign key to it holds, so they have one layout.
+                    throw new PersistenceException("Cannot resolve '%s' on %s: '%s' is part of a compound key, whose references are read as the ids that identify the row. Declare the foreign key on the record that has the key as well, or fetch it on demand."
+                            .formatted(path, rootType.getSimpleName(), walked));
+                }
                 Class<? extends Data> target;
                 try {
                     target = getRefDataType(field);
@@ -844,6 +850,8 @@ final class RecordValidation {
                 crossedReference = true;
                 current = target;
             } else {
+                compoundKey = isRecord(field.type()) && !Data.class.isAssignableFrom(field.type())
+                        && (compoundKey || field.isAnnotationPresent(PK.class));
                 current = field.type();
             }
         }

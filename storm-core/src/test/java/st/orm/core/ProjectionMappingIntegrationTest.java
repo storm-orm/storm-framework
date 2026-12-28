@@ -57,6 +57,7 @@ import st.orm.core.model.PetType;
 import st.orm.core.model.Visit;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
+import st.orm.core.model.polymorphic.Dog;
 import st.orm.core.model.polymorphic.JoinedAnimal;
 import st.orm.core.model.polymorphic.JoinedCat;
 import st.orm.core.template.Column;
@@ -228,6 +229,8 @@ public class ProjectionMappingIntegrationTest {
     private record OtherColumn(@PK Integer id, @DbColumn("nick") String firstName) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
+    private record OtherValueType(@PK Integer id, Integer firstName) implements Projection<Integer> {}
+    @ProjectionOf(Owner.class)
     private record OtherInlineType(@PK Integer id, Street address) implements Projection<Integer> {}
 
     private record Street(String address) {}
@@ -254,6 +257,7 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(OtherKeyType.class, "OtherKeyType.id has type Long, but the primary key Owner.id has type Integer.");
         assertRefused(OtherIdType.class, "Projection OtherIdType declares id type String, but the primary key Owner.id identifies rows by Integer.");
         assertRefused(OtherColumn.class, "OtherColumn.firstName takes its column from Owner.firstName. Remove the column name.");
+        assertRefused(OtherValueType.class, "OtherValueType.firstName has type Integer, but Owner.firstName has type String. Use that type, or select a converter with @Convert.");
         assertRefused(OtherInlineType.class, "OtherInlineType.address has type Street, but Owner.address has type Address");
         assertRefused(InlineOverAColumn.class, "InlineOverAColumn.firstName has type Street, but Owner.firstName has type String. An inline record takes its columns from its own components");
     }
@@ -296,6 +300,27 @@ public class ProjectionMappingIntegrationTest {
     void foreignKeyThatIsNullableOnTheEntityIsNullableOnTheProjection() {
         assertRefused(RequiredForeignKey.class, "RequiredForeignKey.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.");
         assertRefused(RequiredRef.class, "RequiredRef.owner is not nullable, but the foreign key Pet.owner is. Declare it nullable.");
+    }
+
+    private record Checkup(@PK Integer id, @FK Ref<Animal> animal) implements Entity<Integer> {}
+    private record CatCheckup(@PK Integer id, @FK Ref<Cat> animal) implements Entity<Integer> {}
+
+    @ProjectionOf(Checkup.class)
+    private record CheckupOfAnimal(Integer id, Ref<Animal> animal) implements Projection<Integer> {}
+    @ProjectionOf(Checkup.class)
+    private record CheckupOfCat(Integer id, Ref<Cat> animal) implements Projection<Integer> {}
+    @ProjectionOf(Checkup.class)
+    private record CheckupOfDog(Integer id, Ref<Dog> animal) implements Projection<Integer> {}
+    @ProjectionOf(CatCheckup.class)
+    private record CatCheckupOfAnimal(Integer id, Ref<Animal> animal) implements Projection<Integer> {}
+
+    /** A foreign key to a sealed entity refers to a row of any of its subtypes, and not to one of them. */
+    @Test
+    void foreignKeyToASealedEntityKeepsItsTarget() {
+        assertEquals(List.of("id", "animal_id"), orm.model(CheckupOfAnimal.class).columns().stream().map(Column::name).toList());
+        assertRefused(CheckupOfCat.class, "CheckupOfCat.animal refers to Cat, but the foreign key Checkup.animal refers to Animal.");
+        assertRefused(CheckupOfDog.class, "CheckupOfDog.animal refers to Dog, but the foreign key Checkup.animal refers to Animal.");
+        assertRefused(CatCheckupOfAnimal.class, "CatCheckupOfAnimal.animal refers to Animal, but the foreign key CatCheckup.animal refers to Cat.");
     }
 
     @Test

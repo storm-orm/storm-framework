@@ -135,7 +135,7 @@ public abstract class JsonConverterSupport implements ORMConverter {
         } catch (Throwable e) {
             throw new SqlTemplateException(e);
         }
-        return toDatabaseValue(value);
+        return serialize(value);    // A string is the value of the field here, and never the stored JSON text.
     }
 
     /**
@@ -147,6 +147,10 @@ public abstract class JsonConverterSupport implements ORMConverter {
         if (value instanceof String && field.type() != String.class) {
             return singletonList(value);
         }
+        return serialize(value);
+    }
+
+    private List<@Nullable Object> serialize(@Nullable Object value) throws SqlTemplateException {
         try {
             return singletonList(value == null ? null : new JsonString(write(value)));
         } catch (Throwable e) {

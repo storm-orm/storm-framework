@@ -19,7 +19,6 @@ import static java.util.Objects.requireNonNull;
 
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
-import st.orm.DefaultJoinType;
 import st.orm.Element;
 import st.orm.JoinType;
 import st.orm.core.template.impl.Elements.Source;
@@ -84,13 +83,12 @@ record Join(
     }
 
     /**
-     * Returns the join a query reads the rows of a selected type from. The row must exist, so an outer join becomes an
-     * inner join. A join of any other type keeps its type.
+     * Returns this join for the rows of a selected type.
      *
+     * @param type the type of the join.
      * @param subtype the selected type when it is a subtype of a single-table hierarchy, or {@code null}.
      */
-    Join selecting(@Nullable Class<? extends Data> subtype) {
-        return new Join(source, sourceAlias, target, targetAlias, type.isOuter() ? DefaultJoinType.INNER : type, autoJoin,
-                subtype);
+    Join selecting(JoinType type, @Nullable Class<? extends Data> subtype) {
+        return new Join(source, sourceAlias, target, targetAlias, type, autoJoin, subtype);
     }
 }

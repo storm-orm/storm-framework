@@ -53,6 +53,7 @@ import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
+import static st.orm.core.template.impl.SqlParser.isRequiredCondition;
 import static st.orm.core.template.impl.SqlParser.removeComments;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
 import static st.orm.core.template.impl.SubtypeDiscriminator.isSingleTableSubtype;
@@ -105,6 +106,7 @@ import st.orm.core.template.impl.Elements.Expression;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Insert;
+import st.orm.core.template.impl.Elements.JoinedTables;
 import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.PathExpression;
 import st.orm.core.template.impl.Elements.PositionExpression;
@@ -307,6 +309,7 @@ class TemplatePreparation {
                 correlate ? parentProcessor.aliasMapper() : null
         );
         var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
+        requireSubtypeRows(bindingContext.fragments(), postProcessedElements);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
                 .toList();
@@ -585,7 +588,8 @@ class TemplatePreparation {
 
     /**
      * Returns the element when the statement allows it: the element that opens a statement belongs to one kind of
-     * statement and occurs once in it, and an element that names a record needs record support.
+     * statement and occurs once in it, except that a statement can select more than one record, and an element that
+     * names a record needs record support.
      *
      * @param element   the element.
      * @param operation the SQL operation.
@@ -598,7 +602,6 @@ class TemplatePreparation {
         if (element instanceof Select it) {
             requireOpening("Select", SELECT, operation);
             requireRecordSupport(it.table());
-            requireSingle("Select", first);
         } else if (element instanceof Insert it) {
             requireOpening("Insert", INSERT, operation);
             requireRecordSupport(it.table());
@@ -981,7 +984,7 @@ class TemplatePreparation {
     private static @Nullable Class<? extends Data> selectedType(Element element) {
         return switch (element) {
             case Select(var type, var ignore) -> type;
-            case SelectedRows(var select) -> select.table();
+            case SelectedRows(var select, var ignore) -> select.table();
             default -> null;
         };
     }
@@ -1072,6 +1075,25 @@ class TemplatePreparation {
     }
 
     /**
+     * Refuses a statement whose WHERE clause can be true without the condition that carries the discriminator, as with
+     * an OR beside it: the statement would read or write the rows of another subtype.
+     */
+    private void requireSubtypeRows(List<String> fragments, List<Element> elements) throws SqlTemplateException {
+        for (int i = 0; i < elements.size(); i++) {
+            if (!(elements.get(i) instanceof Where where) || where.subtype() == null) {
+                continue;
+            }
+            boolean whole = endsWithKeyword(fragments.get(i).stripTrailing(), "WHERE")
+                    && fragments.get(i + 1).isBlank() && i == elements.size() - 1;
+            if (!whole && !isRequiredCondition(fragments, i, template.dialect())) {
+                throw new SqlTemplateException("The WHERE clause of a statement on %1$s, a subtype of the single-table hierarchy %2$s, can be true without its where element, which selects the rows of %1$s by the discriminator. Write the whole condition in the where element, or join it to the rest by AND."
+                        .formatted(where.subtype().getSimpleName(), findSingleTableSealedParent(where.subtype()).orElseThrow().getSimpleName()));
+            }
+            return;
+        }
+    }
+
+    /**
      * Collects custom joins, optionally adds auto-joins derived from record types, and injects joins into the element list.
      *
      * <p>Custom joins are removed from their original positions and injected after the FROM element so join ordering can
@@ -1137,33 +1159,43 @@ class TemplatePreparation {
         addAutoJoins(fromTable, fromTable, customJoins, aliasMapper, tableMapper, joins,
                 referenced.withJoined(redirectedPaths(joinedPaths)), !from.autoJoin());
         addJoinedPathJoins(fromTable, joinedPaths, aliasMapper, tableMapper, joins);
+        boolean leading = true;
         for (var element : mutableElements) {
             var selected = selectedType(element);
             if (selected != null) {
-                requireSelectedRows(fromTable, selected, joins, queryTables, aliasMapper);
+                requireSelectedRows(fromTable, selected, element instanceof SelectedRows rows ? rows.leading() : leading,
+                        joins, queryTables, aliasMapper);
+                leading = false;
             }
         }
-        if (!joins.isEmpty()) {
-            List<ElementNode> elementNodes = new ArrayList<>();
-            elementNodes.add(new ElementNode(from, false));
-            elementNodes.addAll(orderJoins(joins).stream().map(it -> new ElementNode(it, it.autoJoin())).toList());
-            mutableElements.replaceAll(element -> element instanceof From ? new Wrapped(elementNodes) : element);
-        }
+        var joinNodes = orderJoins(joins).stream().map(it -> new ElementNode(it, it.autoJoin())).toList();
+        boolean placed = mutableElements.stream().anyMatch(JoinedTables.class::isInstance);
+        mutableElements.replaceAll(element -> switch (element) {
+            case From ignore when !placed && !joinNodes.isEmpty() ->
+                    new Wrapped(Stream.concat(Stream.of(new ElementNode(from, false)), joinNodes.stream()).toList());
+            case JoinedTables ignore when !joinNodes.isEmpty() -> new Wrapped(joinNodes);
+            default -> element;
+        });
     }
 
     /**
      * Makes the query return the rows of a selected type. The query has to hold the type, the source of a projection, or
      * the hierarchy of a subtype. The rows come from one occurrence of the table, the one a select reads the columns of
-     * the type from, and only the join of that occurrence changes. An outer join is turned into an inner join: the row
-     * must exist, and an outer join would produce empty results. The join of a table that a single-table hierarchy
-     * shares matches the rows of the selected subtype, whether it names the subtype, the hierarchy, or is derived from a
-     * foreign key. A join of two subtypes at once matches no row, and is refused. Any other join of the table is another
-     * occurrence of it, from which nothing is selected, so it keeps its type, as a join onto the table the query is
-     * rooted at does. A table the statement names as text has no join to carry the discriminator of a subtype, so the
-     * subtype is not selected from it.
+     * the type from.
+     *
+     * <p>The first record a query selects is there in each row of its result, so no join returns a row without it: the
+     * join of its occurrence is an inner join, unless it is a right join, which has a row of the table in each of its
+     * own, and a right join of another occurrence is an inner join too. The records after the first can be absent, so
+     * their joins keep their type.</p>
+     *
+     * <p>The join of a table that a single-table hierarchy shares matches the rows of the selected subtype, whether it
+     * names the subtype, the hierarchy, or is derived from a foreign key. A join of two subtypes at once matches no row,
+     * and is refused. A table the statement names as text has no join to carry the discriminator of a subtype, so the
+     * subtype is not selected from it.</p>
      *
      * @param fromTable the root FROM table.
      * @param selected the selected type.
+     * @param leading whether the type is the first one the query selects.
      * @param joins the joins of the statement, in which the join the rows are read from is replaced.
      * @param queryTables the tables the statement holds.
      * @param aliasMapper the alias mapper, in which the tables of the joins are registered.
@@ -1172,6 +1204,7 @@ class TemplatePreparation {
      */
     private static void requireSelectedRows(Class<? extends Data> fromTable,
                                             Class<? extends Data> selected,
+                                            boolean leading,
                                             List<Join> joins,
                                             QueryTables queryTables,
                                             AliasMapper aliasMapper) throws SqlTemplateException {
@@ -1182,26 +1215,38 @@ class TemplatePreparation {
         var subtype = isSingleTableSubtype(held) ? held : null;
         var hierarchy = subtype == null ? null : queryTables.hierarchyOf(subtype);
         var table = hierarchy == null ? held : hierarchy;
-        if (!aliasMapper.isRegistered(table)) {
+        if (!aliasMapper.isRegistered(table) || queryTables.isRootSource(table)) {
             throw notInQuery(selected, held, fromTable);
         }
         var alias = aliasMapper.withoutUse(() -> findSelectedAlias(table, aliasMapper)).orElse("");
+        boolean joined = false;
         for (var it = joins.listIterator(); it.hasNext(); ) {
             var join = it.next();
-            if (join.source().type() != table || !join.sourceAlias().equals(alias)) {
+            if (join.source().type() != table) {
                 continue;
+            }
+            if (!join.sourceAlias().equals(alias)) {
+                if (leading && join.type() == DefaultJoinType.RIGHT) {
+                    it.set(join.selecting(DefaultJoinType.INNER, join.subtype()));
+                }
+                continue;
+            }
+            joined = true;
+            if (!join.autoJoin() && findJoinedSealedParent(table).isPresent()) {
+                throw new SqlTemplateException("Cannot select %1$s from a join of %1$s: its rows span the tables of the joined inheritance hierarchy %2$s, and the join reads one of them. Join %2$s instead."
+                        .formatted(table.getSimpleName(), findJoinedSealedParent(table).get().getSimpleName()));
             }
             if (subtype != null && join.subtype() != null && join.subtype() != subtype) {
                 throw selectsBoth(join.subtype(), subtype, table);
             }
-            if (join.type().isOuter() || (subtype != null && join.subtype() == null)) {
-                it.set(join.selecting(subtype));
+            boolean optional = leading && join.type().isOuter() && join.type() != DefaultJoinType.RIGHT;
+            if (optional || (subtype != null && join.subtype() == null)) {
+                it.set(join.selecting(optional ? DefaultJoinType.INNER : join.type(), subtype));
                 // The join decides which rows there are, so it is in use whether or not a column is read from it.
                 findSelectedAlias(table, aliasMapper);
             }
-            return;
         }
-        if (subtype != null) {
+        if (subtype != null && !joined) {
             throw discriminatorRequired(subtype);
         }
     }
@@ -1972,7 +2017,7 @@ class TemplatePreparation {
             // the other modes select columns of that table alone.
             case Select(var table, var mode) -> (mode == SelectMode.NESTED ? hydratedTables : tables).add(table);
             // A statement that counts or tests the rows of a select holds the tables the select holds.
-            case SelectedRows(var select) ->
+            case SelectedRows(var select, var ignore) ->
                     collectReferencedTablePaths(rootTable, select, paths, tables, hydratedTables, hydratedPaths);
             case DerivedSelect(var table, var keys) -> {
                 hydratedTables.add(table);

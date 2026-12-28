@@ -60,42 +60,52 @@ final class SelectUsage {
             "WITH", "WITHOUT", "ZONE", "SIGNED", "UNSIGNED", "NULLS", "FIRST", "LAST");
 
     /**
+     * What a select list names. The values of its template are not part of it, as a compiled statement keeps it.
+     *
+     * @param fragments the text of the select list.
+     * @param fields the columns it names through the metamodel.
+     * @param complete whether it holds nothing else that can read a column.
+     */
+    record NamedColumns(List<String> fragments, List<Metamodel<?, ?>> fields, boolean complete) {
+
+        /**
+         * Returns what a select list names.
+         *
+         * @param select the select template.
+         */
+        static NamedColumns of(TemplateString select) {
+            var fields = new ArrayList<Metamodel<?, ?>>();
+            boolean complete = true;
+            for (var value : select.values()) {
+                switch (value) {
+                    case Metamodel<?, ?> metamodel -> fields.add(metamodel);
+                    case Columns columns -> fields.addAll(columns.fields());
+                    case Element ignored -> complete = false;
+                    case Record ignored -> complete = false;
+                    case null, default -> {
+                    }
+                }
+            }
+            return new NamedColumns(select.fragments(), fields, complete);
+        }
+    }
+
+    /**
      * Records what the select list reads: the columns of the query's own table it names through the metamodel, as
      * a whole select where it names every column it reads.
      *
-     * @param select the select template.
+     * @param select what the select list names.
      * @param compiler the compiler of the statement.
      * @throws SqlTemplateException if a column's model cannot be built.
      */
-    static void record(TemplateString select, TemplateCompiler compiler) throws SqlTemplateException {
+    static void record(NamedColumns select, TemplateCompiler compiler) throws SqlTemplateException {
         var queryModel = compiler.findQueryModel().orElse(null);
         if (queryModel == null) {
             return;
         }
         Class<? extends Data> fromType = queryModel.getTable().type();
-        var paths = new ArrayList<Metamodel<?, ?>>();
-        boolean whole = true;
-        for (var value : select.values()) {
-            switch (value) {
-                case Metamodel<?, ?> metamodel -> {
-                    if (metamodel.tableType() == fromType) {
-                        paths.add(metamodel);
-                    }
-                }
-                case Columns columns -> {
-                    for (var field : columns.fields()) {
-                        if (field.tableType() == fromType) {
-                            paths.add(field);
-                        }
-                    }
-                }
-                case Element ignored -> whole = false;
-                case Record ignored -> whole = false;
-                case null, default -> {
-                }
-            }
-        }
-        whole = whole && namesNoColumn(select.fragments());
+        var paths = select.fields().stream().filter(field -> field.tableType() == fromType).toList();
+        boolean whole = select.complete() && namesNoColumn(select.fragments());
         var kind = whole ? IndexUsage.Kind.WHOLE_SELECT : IndexUsage.Kind.SELECT;
         if (paths.isEmpty()) {
             if (whole && !ColumnUsage.inJoinedHierarchy(fromType)) {

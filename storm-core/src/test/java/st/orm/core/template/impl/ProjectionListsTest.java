@@ -15,6 +15,7 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -23,6 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.GenerationStrategy.NONE;
 
+import java.io.IOException;
+import java.net.URL;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import st.orm.Entity;
@@ -130,22 +135,44 @@ public class ProjectionListsTest {
                 + "entity whose primary key is a foreign key to each of them connects the two."), exception.getMessage());
     }
 
+    /** Loads the types of this test again, without the index of the metamodel processor. */
+    private static class WithoutTypeIndex extends ClassLoader {
+
+        WithoutTypeIndex() {
+            super(ProjectionListsTest.class.getClassLoader());
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            synchronized (getClassLoadingLock(name)) {
+                if (!name.startsWith(ProjectionListsTest.class.getName()) || findLoadedClass(name) != null) {
+                    return super.loadClass(name, resolve);
+                }
+                try (var resource = requireNonNull(getResourceAsStream(name.replace('.', '/') + ".class"))) {
+                    byte[] bytes = resource.readAllBytes();
+                    return defineClass(name, bytes, 0, bytes.length);
+                } catch (IOException e) {
+                    throw new ClassNotFoundException(name, e);
+                }
+            }
+        }
+
+        @Override
+        public Enumeration<URL> getResources(String name) {
+            return Collections.emptyEnumeration();
+        }
+    }
+
     /** Without the index of the metamodel processor, the entities that could connect the two are not known. */
     @Test
-    void couplingTableIsNotFoundWithoutTheTypeIndex() {
-        var tags = RecordReflection.getRecordFields(ShelfView.class).stream()
+    void couplingTableIsNotFoundWithoutTheTypeIndex() throws ClassNotFoundException {
+        var view = new WithoutTypeIndex().loadClass(ShelfView.class.getName());
+        var tags = RecordReflection.getRecordFields(view).stream()
                 .filter(field -> field.name().equals("tags")).findFirst().orElseThrow();
-        var thread = Thread.currentThread();
-        var loader = thread.getContextClassLoader();
-        thread.setContextClassLoader(new ClassLoader(null) {});
-        try {
-            var exception = assertThrows(SqlTemplateException.class, () -> ProjectionLists.connect(tags));
-            assertEquals("ShelfView.tags cannot be read: Tag declares no foreign key to Shelf, and a coupling table between the two "
-                    + "cannot be found without the type index, which the metamodel processor writes. Let the processor run for the "
-                    + "entities, or name the type that connects them with @Through.", exception.getMessage());
-        } finally {
-            thread.setContextClassLoader(loader);
-        }
+        var exception = assertThrows(SqlTemplateException.class, () -> ProjectionLists.connect(tags));
+        assertEquals("ShelfView.tags cannot be read: Tag declares no foreign key to Shelf, and a coupling table between the two "
+                + "cannot be found without the type index, which the metamodel processor writes. Let the processor run for the "
+                + "entities, or name the type that connects them with @Through.", exception.getMessage());
     }
 
     @Test

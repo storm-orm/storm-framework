@@ -394,4 +394,41 @@ internal open class ModelTest(
         val versionColumn = model.columns.first { it.name == "version" }
         versionColumn.version.shouldBeTrue()
     }
+
+    @Test
+    fun `values should be found by the columns of the model`() {
+        val model = orm.entity(Owner::class).model
+        val owner = orm.entity(Owner::class).findAll().first()
+        val values = model.values(owner)
+        model.columns.filter { it.primaryKey }.map { values[it] } shouldBe listOf(owner.id)
+        model.columns.toSet() shouldBe values.keys
+    }
+
+    // The row that a record holds: its source and its id
+
+    @Test
+    fun `source should be the type that a projection names and the type itself otherwise`() {
+        orm.model(OwnerCard::class).source shouldBe Owner::class
+        orm.model(PetName::class).source shouldBe Pet::class
+        orm.model(Owner::class).source shouldBe Owner::class
+        orm.model(OwnerView::class).source shouldBe OwnerView::class
+    }
+
+    @Test
+    fun `id should find the record it was read from`() {
+        val cards = orm.projection(OwnerCard::class)
+        val card = cards.findAll().first()
+        val id = cards.model.id(card)
+        id shouldBe card.id
+        cards.getById(id.shouldNotBeNull()) shouldBe card
+        val owners = orm.entity(Owner::class)
+        owners.model.id(owners.getById(id)) shouldBe id
+    }
+
+    @Test
+    fun `id should be null when the projection leaves out its key`() {
+        val model = orm.model(PetName::class)
+        model.id(PetName("Leo")).shouldBeNull()
+        model.primaryKeyType shouldBe Void::class
+    }
 }

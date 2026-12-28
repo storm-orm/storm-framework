@@ -76,4 +76,12 @@ public record ColumnImpl(
                 column.metamodel()
         );
     }
+
+    /**
+     * Returns the hash of the column it stands for, which every other component is taken from.
+     */
+    @Override
+    public int hashCode() {
+        return core.hashCode();
+    }
 }

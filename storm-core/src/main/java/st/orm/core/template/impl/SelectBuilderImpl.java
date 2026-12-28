@@ -25,6 +25,7 @@ import static st.orm.core.template.TemplateString.wrap;
 import static st.orm.core.template.Templates.from;
 import static st.orm.core.template.Templates.select;
 import static st.orm.core.template.impl.ExceptionHelper.getExceptionTransformer;
+import static st.orm.core.template.impl.LinkJoinType.LINK;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
 
@@ -55,6 +56,7 @@ import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.DerivedSelect;
 import st.orm.core.template.impl.Elements.Fetch;
+import st.orm.core.template.impl.Elements.JoinedTables;
 import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.Select;
 import st.orm.core.template.impl.Elements.TableSource;
@@ -447,7 +449,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         // The keys are those of the sources, so the join does not depend on what the elements map.
         Metamodel linkedKey = link.elementKey();
         Metamodel elementKey = list.elementKey();
-        return (SelectBuilderImpl<E, E, ?>) elements.innerJoin(link.type())
+        return (SelectBuilderImpl<E, E, ?>) elements.join(LINK, link.type(), "")
                 .on(ignore -> PredicateBuilderFactory.compareWithId(linkedKey, EQUALS, elementKey));
     }
 
@@ -541,7 +543,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         template = TemplateString.combine(template, selectClause, TemplateString.raw("\nFROM \0", from(fromType, true)));
         boolean hasLock = hasLockHint();
         if (hasLock && queryTemplate.dialect().applyLockHintAfterFrom()) {
-            template = TemplateString.combine(template, TemplateString.of("\n"), forLock);
+            template = TemplateString.combine(template, TemplateString.of("\n"), forLock, wrap(new JoinedTables()));
         }
         template = appendJoinsAndWhere(template);
         if (!groupBy.isEmpty()) {
@@ -606,7 +608,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
 
     @Override
     public TemplateString getSubquery() {
-        return subquery(selectClause());
+        return subquery(selectClause(), true);
     }
 
     @Override
@@ -615,16 +617,24 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         // from an index on the joining key; a select list of the query's own is kept, and so are the columns that
         // tell apart the distinct rows an offset skips.
         boolean decidesRows = selectedRecordType() == null || (distinct && offset != null);
-        return subquery(decidesRows ? selectClause() : selectList().rows("1"));
+        // The order does not decide whether there is a row, nor do duplicates, unless an offset skips them.
+        return with(distinct && offset != null, limit, offset)
+                .subquery(decidesRows ? selectClause() : selectList().rows("1"), false);
     }
 
-    private TemplateString subquery(TemplateString selectClause) {
+    private TemplateString subquery(TemplateString selectClause, boolean withOrderBy) {
         if (!hintAtEnd().isEmpty()) {
             throw new PersistenceException("%s takes optimizer hints once per statement, at its end, so a subquery cannot carry one. Put the hint on the outer query."
                     .formatted(queryTemplate.dialect().name()));
         }
         // A subquery asserts nothing to the statement that embeds it.
-        return toTemplateString(selectClause, true, new StatementFacts.Collector());
+        return toTemplateString(selectClause, withOrderBy, new StatementFacts.Collector());
+    }
+
+    /** Returns this query with the given limit and offset, selecting distinct rows or not. */
+    private SelectBuilderImpl<T, R, ID> with(boolean distinct, @Nullable Integer limit, @Nullable Integer offset) {
+        return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
+                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
     }
 
     /**
@@ -636,8 +646,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @Override
     public QueryBuilder<T, R, ID> offset(int offset) {
-        return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+        return with(distinct, limit, offset);
     }
 
     /**
@@ -649,8 +658,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @Override
     public QueryBuilder<T, R, ID> limit(int limit) {
-        return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+        return with(distinct, limit, offset);
     }
 
     /**
@@ -866,10 +874,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         var selectList = selectList();
         boolean rowShape = limit != null || offset != null || !groupBy.isEmpty() || !having.isEmpty();
         if (!rowShape && selectList.keepsRows()) {
-            var first = new SelectBuilderImpl<>(queryTemplate, fromType, selectType, false, join, where, 1, null,
-                    forLock, selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType,
-                    fetchPaths, modelSupplier);
-            return statement(first.toTemplateString(selectList.rows("1"), false, facts));
+            return statement(with(false, 1, null).toTemplateString(selectList.rows("1"), false, facts));
         }
         TemplateString derived = derivedTable(selectList, facts);
         if (derived == null) {
@@ -886,11 +891,12 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
 
     /**
      * Counts the results for a page, as {@link #getResultCount()} does, with advice for the slow statement log that
-     * the count serves a page, and that a slice reads the same page without one.
+     * the count serves a page, and that a slice reads the same page without one. A page has a limit and an offset of
+     * its own, which replace those of this query.
      */
     @Override
     protected long getPageTotal() {
-        return count(Advice.PAGE_COUNT.format());
+        return with(distinct, null, null).count(Advice.PAGE_COUNT.format());
     }
 
     private long count(@Nullable String advisory) {

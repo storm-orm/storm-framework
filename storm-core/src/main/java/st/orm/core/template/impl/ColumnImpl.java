@@ -78,6 +78,15 @@ public record ColumnImpl(
     }
 
     /**
+     * Returns the hash of the position and the name, which tell the columns of a type apart. Every update puts the
+     * columns it writes in a map, so this leaves out the components that add nothing to that.
+     */
+    @Override
+    public int hashCode() {
+        return 31 * index + columnName.name().hashCode();
+    }
+
+    /**
      * Gets the qualified name of the column, including escape characters where necessary.
      *
      * @param dialect the SQL dialect.

@@ -16,11 +16,13 @@
 package st.orm.core.template.impl;
 
 import static java.util.Arrays.asList;
+import static java.util.stream.Collectors.joining;
 import static st.orm.ResolveScope.CASCADE;
 import static st.orm.ResolveScope.INNER;
 import static st.orm.ResolveScope.OUTER;
 import static st.orm.core.template.Templates.alias;
 import static st.orm.core.template.Templates.param;
+import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorType;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
 import static st.orm.core.template.impl.RecordReflection.hasDiscriminator;
@@ -245,8 +247,8 @@ final class QueryModelImpl implements QueryModel {
         var discriminator = SubtypeDiscriminator.of(relation.subtype()).orElseThrow();
         String columnName = discriminator.columnName(template.dialect());
         // A column of the subtype's own table, joined at the relation's path.
-        String path = relation.metamodel().fieldPath();
-        String alias = resolveAlias(source, relation.metamodel().root(), relation.subtype(), path, path, null, columnName);
+        String path = relation.path();
+        String alias = resolveAlias(source, relation.root(), relation.subtype(), path, path, null, columnName);
         return new ColumnExpression(discriminator.value().getClass(), columnName, alias, 0);
     }
 
@@ -277,7 +279,7 @@ final class QueryModelImpl implements QueryModel {
                         || (isJoinedEntity(type) && type.isAssignableFrom(model.type()))) {
                     // Also works for sealed entities and for Ref<SealedParent> used against a concrete
                     // subtype table in joined table inheritance.
-                    return model.getPrimaryKeyMetamodel().orElseThrow();
+                    return getPrimaryKeyMetamodel();
                 }
                 if (tableMapper.isUnique(type)) {
                     var m = model.findMetamodel(type);
@@ -291,19 +293,39 @@ final class QueryModelImpl implements QueryModel {
                     // Entity-typed primary key: the object is the root's primary key value (e.g., a junction
                     // table keyed by an entity whose table also appears elsewhere in the join graph). Mirrors
                     // the primary-key fallback for scalar values below.
-                    return model.getPrimaryKeyMetamodel().orElseThrow();
+                    return getPrimaryKeyMetamodel();
                 }
                 throw new SqlTemplateException("Cannot uniquely identify object in expression: multiple matches found for type %s. Ensure the expression resolves to a single, unambiguous metamodel path.".formatted(type.getSimpleName()));
             }
+            var primaryKey = getPrimaryKeyMetamodel();
             if (isPrimaryKeyValue(object, model.primaryKeyType())) {
-                return model.getPrimaryKeyMetamodel().orElseThrow();
+                return primaryKey;
             }
             throw new SqlTemplateException("Cannot identify object in expression: no matching metamodel path found for %s. Ensure the expression references a valid field or relationship defined in the entity model.".formatted(object.getClass().getSimpleName()));
         }
         // We cannot check the metamodel in case of an empty list. In this case, we return a root metamodel and deal
         // with the empty list later.
-        return model.getPrimaryKeyMetamodel()
-                .orElseThrow(() -> new SqlTemplateException("Cannot identify object in expression: no matching metamodel path found. Ensure the expression references a valid field or relationship defined in the entity model."));
+        return getPrimaryKeyMetamodel();
+    }
+
+    /**
+     * Returns the metamodel of the primary key, by which a record, a ref or an id identifies a row of the root table.
+     *
+     * @return the metamodel of the primary key.
+     * @throws SqlTemplateException if the root table is read by a type that maps no primary key.
+     */
+    private Metamodel<?, ?> getPrimaryKeyMetamodel() throws SqlTemplateException {
+        var primaryKey = model.getPrimaryKeyMetamodel();
+        if (primaryKey.isPresent()) {
+            return primaryKey.get();
+        }
+        String type = model.type().getSimpleName();
+        String source = model.source().getSimpleName();
+        throw new SqlTemplateException(findPkField(model.source())
+                .map(key -> "%s does not map its primary key, so a record or an id cannot identify its rows. Add the component '%s', the primary key of %s."
+                        .formatted(type, key.name(), source))
+                .orElseGet(() -> "%s has no primary key, so a record or an id cannot identify its rows. Declare the key of %s with @PK."
+                        .formatted(type, source)));
     }
 
     /**
@@ -594,6 +616,15 @@ final class QueryModelImpl implements QueryModel {
             }
         }
         if (multiValues.isEmpty() && column == null) {
+            var columns = model.getColumns(metamodel);
+            if (columns.size() > 1 && path == metamodel) {
+                if (operator == Operator.IS_NULL || operator == Operator.IS_NOT_NULL) {
+                    return nullCheck(operator, columns, qualified);
+                }
+                if (operator instanceof Operator.Membership) {
+                    return operator.format(qualified.apply(columns.getFirst()));   // The empty list names no column.
+                }
+            }
             column = qualified.apply(model.getSingleColumn(metamodel));
         }
         if (path != metamodel) {
@@ -750,6 +781,18 @@ final class QueryModelImpl implements QueryModel {
             }
             return map;
         }
+    }
+
+    /**
+     * Renders the test for null of a value in more than one column, as Storm reads it: a foreign key refers to no row
+     * when one of its columns is null, and a record without a table of its own is null when all of them are.
+     */
+    private static String nullCheck(Operator operator, List<Column> columns, Function<Column, String> qualified) {
+        boolean foreignKey = columns.stream().allMatch(Column::foreignKey);
+        String separator = foreignKey == (operator == Operator.IS_NULL) ? " OR " : " AND ";
+        return columns.stream()
+                .map(column -> operator.format(qualified.apply(column)))
+                .collect(joining(separator, "(", ")"));
     }
 
     /**
@@ -1085,9 +1128,6 @@ final class QueryModelImpl implements QueryModel {
                 alias = aliasMapper.findAlias(navigated, INNER).orElse(null);
                 if (alias == null) {
                     alias = aliasMapper.findAlias(navigated, OUTER).orElse(null);
-                }
-                if (alias == null && navigated.path().isEmpty()) {
-                    alias = aliasMapper.findProjectionAlias(navigated.tableType()).orElse(null);
                 }
                 if (alias == null) {
                     throw new SqlTemplateException("Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(

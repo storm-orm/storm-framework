@@ -59,13 +59,16 @@ final class QueryTables {
     private final @Nullable Class<? extends Data> root;
     private final boolean autoJoin;
     private final Set<Class<? extends Data>> named;
+    private final Set<Class<? extends Data>> linked;
     private final Map<Class<? extends Data>, Class<? extends Data>> heldTypes = new ConcurrentHashMap<>();
     private final Map<Class<? extends Data>, Set<String>> selectedPaths = new ConcurrentHashMap<>();
 
-    private QueryTables(@Nullable Class<? extends Data> root, boolean autoJoin, Set<Class<? extends Data>> named) {
+    private QueryTables(@Nullable Class<? extends Data> root, boolean autoJoin, Set<Class<? extends Data>> named,
+                        Set<Class<? extends Data>> linked) {
         this.root = root;
         this.autoJoin = autoJoin;
         this.named = named;
+        this.linked = linked;
     }
 
     /**
@@ -74,7 +77,7 @@ final class QueryTables {
      * @param root the query's own table.
      */
     static QueryTables of(Class<? extends Data> root) {
-        return new QueryTables(root, true, Set.of());
+        return new QueryTables(root, true, Set.of(), Set.of());
     }
 
     /**
@@ -86,6 +89,7 @@ final class QueryTables {
         Class<? extends Data> root = null;
         boolean autoJoin = false;
         Set<Class<? extends Data>> named = new HashSet<>();
+        Set<Class<? extends Data>> linked = new HashSet<>();
         for (Element element : elements) {
             switch (element) {
                 case From from -> {
@@ -94,12 +98,17 @@ final class QueryTables {
                 }
                 case WrittenTable(var table, var ignore) -> root = table;
                 case Table(var table, var ignore) -> named.add(table);
-                case Join join when join.source().type() != null -> named.add(join.source().type());
+                case Join join when join.source().type() != null -> {
+                    named.add(join.source().type());
+                    if (join.type() == LinkJoinType.LINK) {
+                        linked.add(join.source().type());
+                    }
+                }
                 default -> {
                 }
             }
         }
-        return new QueryTables(root, autoJoin, named);
+        return new QueryTables(root, autoJoin, named, linked);
     }
 
     /**
@@ -108,6 +117,15 @@ final class QueryTables {
      */
     boolean isNamed(Class<? extends Data> table) {
         return named.contains(table);
+    }
+
+    /**
+     * Returns whether the query's own table is a projection of the given type. Both read the same rows, so the type
+     * names the query's own table, whichever other rows of it the graph of the projection holds, unless the query joins
+     * the type itself.
+     */
+    boolean isRootSource(Class<? extends Data> type) {
+        return root != null && !isNamed(type) && ProjectionSource.find(root).filter(type::equals).isPresent();
     }
 
     /**
@@ -164,10 +182,11 @@ final class QueryTables {
      * Returns the paths at which the query reads a type from the graph of its own table, with the empty path for the
      * table itself, or no path for a type the query reads from the join that names it, or does not hold.
      *
-     * <p>A type has one place in a query, whatever else the query names. The graph comes first where it holds the type
-     * without being asked, which is at a foreign key held as a record. A join that names the type comes next. A
-     * reference is followed last, as a path beyond one joins the table on demand. More than one path leaves the type
-     * ambiguous, which alias resolution reports.</p>
+     * <p>A type has one place in a query, whatever else the query names. The query's own table comes first, which a
+     * projection is of its source as well. The graph comes next where it holds the type without being asked, which is at
+     * a foreign key held as a record. A join that names the type comes after that, and before the graph for the rows a
+     * list goes through. A reference is followed last, as a path beyond one joins the table on demand. More than one
+     * path leaves the type ambiguous, which alias resolution reports.</p>
      *
      * @param table the type.
      */
@@ -181,8 +200,11 @@ final class QueryTables {
     }
 
     private Set<String> findSelectedPathsTo(Class<? extends Data> table) throws SqlTemplateException {
-        if (table == root) {
+        if (table == root || isRootSource(table)) {
             return Set.of("");
+        }
+        if (linked.contains(table)) {
+            return Set.of();
         }
         var eager = eagerPathsTo(table);
         if (!eager.isEmpty() || isNamed(table)) {

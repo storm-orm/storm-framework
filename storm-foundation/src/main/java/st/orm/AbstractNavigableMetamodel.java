@@ -63,7 +63,7 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     }
 
     /**
-     * Equality is based on {@link #tableType()}, {@link #path()} and {@link #field()}, matching
+     * Equality is based on {@link #root()}, {@link #tableType()}, {@link #path()} and {@link #field()}, matching
      * {@link AbstractMetamodel}, so a navigation-only node and a full metamodel that reach the same field through the
      * same path compare equal.
      */
@@ -71,16 +71,17 @@ public abstract class AbstractNavigableMetamodel<T extends Data, E> implements N
     public final boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof Navigable<?, ?> other)) return false;
-        return Objects.equals(this.table().fieldType(), other.table().fieldType())
-                && Objects.equals(this.path, other.path())
-                && Objects.equals(this.field, other.field());
+        return Objects.equals(this.path, other.path())
+                && Objects.equals(this.field, other.field())
+                && Objects.equals(this.table().fieldType(), other.table().fieldType())
+                && Objects.equals(this.root(), other.root());
     }
 
     @Override
     public final int hashCode() {
         int cached = hash;
         if (cached == 0) {
-            cached = Objects.hash(table().fieldType(), path, field);
+            cached = Objects.hash(root(), table().fieldType(), path, field);
             hash = cached;
         }
         return cached;

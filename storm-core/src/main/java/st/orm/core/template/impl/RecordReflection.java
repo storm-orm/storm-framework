@@ -244,13 +244,19 @@ final class RecordReflection {
     }
 
     /**
+     * Returns the type a foreign key refers to as the field declares it, which is a sealed entity for a foreign key to a
+     * row of any of its subtypes.
+     */
+    static Class<?> getReferredType(RecordField field) throws SqlTemplateException {
+        return Ref.class.isAssignableFrom(field.type()) ? getRefDataType(field) : field.type();
+    }
+
+    /**
      * Resolves the entity type a foreign key field refers to, unwrapping {@link Ref} fields and selecting the
      * first permitted subclass for sealed entity hierarchies.
      */
     static Class<?> getFkTargetType(RecordField field) throws SqlTemplateException {
-        Class<?> fkType = Ref.class.isAssignableFrom(field.type())
-                ? getRefDataType(field)
-                : field.type();
+        Class<?> fkType = getReferredType(field);
         if (fkType.isSealed() && isSealedEntity(fkType)) {
             Class<?>[] permitted = fkType.getPermittedSubclasses();
             if (permitted != null && permitted.length > 0) {
@@ -1020,28 +1026,26 @@ final class RecordReflection {
         if (!columnNames.isEmpty()) {
             return columnNames;
         }
+        return getKeyColumns(field, foreignKeyResolver, columnNameResolver);
+    }
+
+    /**
+     * Returns the column name(s) of a primary key field, or of a component of a compound key: those of the foreign key
+     * when it is one, those of its components when it is a record, and its own column otherwise.
+     */
+    private static List<ColumnName> getKeyColumns(RecordField field,
+                                                  ForeignKeyResolver foreignKeyResolver,
+                                                  ColumnNameResolver columnNameResolver) throws SqlTemplateException {
         if (field.isAnnotationPresent(FK.class)) {
-            // If the primary key component is also a foreign key, return the foreign key column names.
             return getForeignKeys(field, foreignKeyResolver, columnNameResolver);
         }
-        DbColumn[] dbColumns = field.getAnnotations(DbColumn.class);
-        RecordType fieldType = REFLECTION.findRecordType(field.type()).orElse(null);
-        if (fieldType != null) {
-            var leaves = new ArrayList<KeyLeaf>();
-            flattenKeyField(field, new ArrayList<>(), new HashSet<>(), leaves);
-            columnNames = new ArrayList<>(leaves.size());
-            for (int i = 0; i < leaves.size(); i++) {
-                var leafField = leaves.get(i).field();
-                DbColumn nestedDbColumn = i < dbColumns.length
-                        ? dbColumns[i]
-                        : leafField.getAnnotation(DbColumn.class);    // Top level is prioritized over nested.
-                String name = columnNameResolver.resolveColumnName(leafField);
-                columnNames.add(new ColumnName(name, nestedDbColumn != null && nestedDbColumn.escape()));
-            }
-        } else {
-            DbColumn dbColumn = dbColumns.length > 0 ? dbColumns[0] : null;
-            String name = columnNameResolver.resolveColumnName(field);
-            columnNames = List.of(new ColumnName(name, dbColumn != null && dbColumn.escape()));
+        var recordType = REFLECTION.findRecordType(field.type()).orElse(null);
+        if (recordType == null) {
+            return List.of(getColumnName(field, columnNameResolver));
+        }
+        var columnNames = new ArrayList<ColumnName>();
+        for (var component : recordType.fields()) {
+            columnNames.addAll(getKeyColumns(component, foreignKeyResolver, columnNameResolver));
         }
         return columnNames;
     }
@@ -1090,16 +1094,7 @@ final class RecordReflection {
             String name = foreignKeyResolver.resolveColumnName(field, getTableType(fkType));
             return List.of(new ColumnName(name, dbColumn != null && dbColumn.escape()));
         }
-        columnNames = new ArrayList<>(leaves.size());
-        for (int i = 0; i < leaves.size(); i++) {
-            var leafField = leaves.get(i).field();
-            DbColumn nestedDbColumn = i < dbColumns.length
-                    ? dbColumns[i]
-                    : leafField.getAnnotation(DbColumn.class); // Top-level prioritized.
-            String name = columnNameResolver.resolveColumnName(leafField);
-            columnNames.add(new ColumnName(name, nestedDbColumn != null && nestedDbColumn.escape()));
-        }
-        return columnNames;
+        return getKeyColumns(findPkField(keyType).orElseThrow(), foreignKeyResolver, columnNameResolver);
     }
 
     // ---- Sealed type hierarchy support ----

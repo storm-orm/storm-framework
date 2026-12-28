@@ -21,9 +21,9 @@ import static java.util.function.BinaryOperator.minBy;
 import static java.util.stream.Collectors.joining;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
-import static st.orm.core.template.impl.RecordReflection.getFkTargetType;
 import static st.orm.core.template.impl.RecordReflection.getPkLeaves;
 import static st.orm.core.template.impl.RecordReflection.getRecordFields;
+import static st.orm.core.template.impl.RecordReflection.getReferredType;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
 
 import java.lang.reflect.ParameterizedType;
@@ -282,23 +282,27 @@ public final class ProjectionLists {
         Class<?> parent = ProjectionSource.sourceOf(field.declaringType());
         var elementSource = (Class<? extends Data>) ProjectionSource.sourceOf(requireNonNull(elementType(field)));
         var through = field.getAnnotation(Through.class);
-        var holder = holder(path, through, parent, elementSource);
+        var holder = through == null
+                ? holder(path, field, parent, elementSource)
+                : holder(path, through);
         String parentKey = parentKey(path, through == null ? "" : through.by(), holder, parent);
         return new Connection(holder, parentKey,
                 holder == elementSource ? null : elementKey(path, holder, parentKey, elementSource));
     }
 
     /**
-     * Returns the type whose rows refer to the projection: the one {@link Through} names, else the source of the
-     * elements when it has a foreign key to the source of the projection, else the one coupling table between the two.
+     * Returns the type whose rows refer to the projection when no annotation names it: the source of the elements when
+     * it has a foreign key to the source of the projection, and the one coupling table between the two otherwise.
      */
-    private static Class<? extends Data> holder(String path, @Nullable Through through, Class<?> parent,
+    private static Class<? extends Data> holder(String path, RecordField field, Class<?> parent,
                                                 Class<? extends Data> elementSource) throws SqlTemplateException {
-        if (through == null) {
-            return foreignKeysTo(elementSource, parent).isEmpty()
-                    ? couplingTable(path, parent, elementSource)
-                    : elementSource;
-        }
+        return foreignKeysTo(elementSource, parent).isEmpty()
+                ? couplingTable(path, field.declaringType().getClassLoader(), parent, elementSource)
+                : elementSource;
+    }
+
+    /** Returns the type that {@link Through} names, whose rows refer to the projection. */
+    private static Class<? extends Data> holder(String path, Through through) throws SqlTemplateException {
         var holder = through.value();
         if (!isReadByItself(holder) || ProjectionSource.find(holder).isPresent()) {
             throw new SqlTemplateException("%s cannot go through %s. @Through names a record or data class that maps a table or a query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf."
@@ -377,19 +381,21 @@ public final class ProjectionLists {
      * <p>The entities are those of the type index, which the metamodel processor writes. Two rows of such a table
      * cannot connect the same pair, so it adds nothing to a list but the other side. Entities that map the same table
      * by the same columns are one coupling table, read through the first of them by name.</p>
+     *
+     * @param classLoader the class loader of the projection, by which every thread finds the same entities.
      */
-    private static Class<? extends Data> couplingTable(String path, Class<?> parent, Class<?> elementSource)
-            throws SqlTemplateException {
+    private static Class<? extends Data> couplingTable(String path, ClassLoader classLoader, Class<?> parent,
+                                                       Class<?> elementSource) throws SqlTemplateException {
         var found = new TreeMap<String, Class<? extends Data>>();
         if (parent != elementSource) {
-            for (var type : TypeDiscovery.getDataTypes()) {
+            for (var type : TypeDiscovery.getDataTypes(classLoader)) {
                 String key = couplingKey(type, parent, elementSource);
                 if (key != null) {
                     found.merge(key, type, minBy(comparing(Class::getName)));
                 }
             }
         }
-        if (found.isEmpty() && !TypeDiscovery.isIndexAvailable()) {
+        if (found.isEmpty() && !TypeDiscovery.isIndexAvailable(classLoader)) {
             throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s, and a coupling table between the two cannot be found without the type index, which the metamodel processor writes. Let the processor run for the entities, or name the type that connects them with @Through."
                     .formatted(path, elementSource.getSimpleName(), parent.getSimpleName()));
         }
@@ -456,7 +462,7 @@ public final class ProjectionLists {
         var foreignKeys = new ArrayList<String>();
         for (var field : getRecordFields(type)) {
             if (field.isAnnotationPresent(FK.class)) {
-                if (target.test(getFkTargetType(field))) {
+                if (target.test(getReferredType(field))) {
                     foreignKeys.add(prefix + field.name());
                 }
             } else if (isRecord(field.type()) && getORMConverter(field).isEmpty()) {

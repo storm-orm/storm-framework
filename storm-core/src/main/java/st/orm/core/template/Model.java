@@ -22,7 +22,9 @@ import java.util.SequencedMap;
 import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
+import st.orm.Entity;
 import st.orm.Metamodel;
+import st.orm.ProjectionOf;
 import st.orm.SqlTemplateException;
 import st.orm.mapping.RecordType;
 
@@ -66,6 +68,16 @@ public interface Model<E extends Data, ID> {
      * @return the record type.
      */
     Class<E> type();
+
+    /**
+     * Returns the type whose rows this type reads: the source that a projection names with {@link ProjectionOf}, and the
+     * type itself otherwise. A projection and its source have the same rows, so together with {@link #id(Data)} it
+     * tells which row a record holds.
+     *
+     * @return the source of the projection, or {@link #type()} where the type names none.
+     * @since 1.18
+     */
+    Class<? extends Data> source();
 
     /**
      * Returns {@code true} if this model represents a joined inheritance entity (Joined Table inheritance),
@@ -140,6 +152,23 @@ public interface Model<E extends Data, ID> {
      * @since 1.2
      */
     boolean isDefaultPrimaryKey(@Nullable ID pk);
+
+    /**
+     * Returns the id of a record: the value that the id-based operations of a repository identify its row by.
+     *
+     * <p>For an entity this is {@link Entity#id()}. For a projection it is the value of its primary key, or the key of
+     * the row that this primary key refers to when it is a foreign key. The id of an entity with such a key is the row or
+     * the reference it declares, so there the ids of an entity and of its projection differ.</p>
+     *
+     * <p>The id is {@code null} for every record of a type that maps no primary key, which is when
+     * {@link #primaryKeyType()} is {@code Void}. An entity that is not stored yet has the default value of its key,
+     * which {@link #isDefaultPrimaryKey(Object)} recognizes.</p>
+     *
+     * @param record the record to return the id of.
+     * @return the id of the record, or {@code null} if the record holds none.
+     * @since 1.18
+     */
+    @Nullable ID id(E record);
 
     /**
      * Returns the metamodel of the primary key, if present.

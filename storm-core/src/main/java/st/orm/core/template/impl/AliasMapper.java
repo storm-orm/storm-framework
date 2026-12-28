@@ -304,6 +304,9 @@ final class AliasMapper {
             if (hierarchy != null && (!metamodel.fieldPath().isEmpty() || !level.isRegistered(metamodel.root()))) {
                 return findAlias(metamodel, scope).orElseThrow(exceptionSupplier);
             }
+            if (level != null && level.queryTables.isRootSource(metamodel.root())) {
+                return level.ownAlias();
+            }
             var placement = level == null || hierarchy != null ? Placement.ROOT : placement(metamodel.root(), scope);
             if (placement.origin() != null) {
                 // A type the query reads from the join that names it is that join, whichever occurrences a path registers.
@@ -311,7 +314,10 @@ final class AliasMapper {
             }
             return getAlias(table.fieldType(), null, null, scope, dialect, exceptionSupplier);
         }
-        var placement = placement(metamodel.root(), scope);
+        var placement = placementBeyond(metamodel.root(), scope);
+        if (placement == null) {
+            throw exceptionSupplier.get();
+        }
         return getAlias(table.fieldType(), placement.prefix().isEmpty() ? path : placement.prefix() + "." + path,
                 placement.origin(), scope, dialect, exceptionSupplier);
     }
@@ -321,9 +327,9 @@ final class AliasMapper {
      * from it, or at the join that names the root, whose alias is then the origin of the occurrences the path reaches.
      * The nearest level the scope admits that registers the root decides, and the tables of that level say which of the
      * three it is, as {@link QueryTables#selectedPathsTo(Class)} states; a root no level registers starts at the
-     * query's own table, which leaves the path to resolve by itself or to be reported. So does a root the query reads at
-     * more than one path, which resolution by type reports. A path rooted at a subtype starts at the hierarchy whose
-     * table holds its rows, unless the query reads the subtype by itself.
+     * query's own table, and so does a root the query reads at more than one path: both are for resolution by type to
+     * report. A path rooted at a subtype starts at the hierarchy whose table holds its rows, unless the query reads the
+     * subtype by itself.
      *
      * @param root the table the path is rooted at.
      * @param scope the scope the path resolves in.
@@ -355,12 +361,40 @@ final class AliasMapper {
     }
 
     /**
-     * Returns the nearest level the scope admits that registers a type, or the hierarchy the type is a subtype of, or
-     * {@code null} when no level does.
+     * Returns where a path that leads beyond its root starts, as {@link #placement(Class, ResolveScope)} states, or
+     * {@code null} if the query does not hold the root. The query's own table can have a field of the same name, which
+     * the path does not mean.
+     *
+     * @throws SqlTemplateException if the query holds the root more than once, so the path cannot tell which one it is.
+     */
+    private @Nullable Placement placementBeyond(Class<? extends Data> root, ResolveScope scope) throws SqlTemplateException {
+        var level = levelOf(root, scope);
+        if (level == null) {
+            return null;
+        }
+        var hierarchy = level.hierarchyOf(root);
+        var table = hierarchy == null ? root : hierarchy;
+        var paths = level.queryTables.selectedPathsTo(table);
+        if (paths.size() < 2 || level.isOwnTable(table)) {
+            return placement(root, scope);
+        }
+        var occurrences = level.collectAliasEntries(table, null, null, 0)
+                .filter(entry -> entry.level() == 0 && entry.origin() == null)
+                .toList();
+        var occurrence = level.findOccurrenceWithoutRepeatedTable(occurrences, 0);
+        if (occurrence == null) {
+            throw multiplePathsFoundException(table, paths.stream().sorted().toList());
+        }
+        return new Placement(requireNonNull(occurrence.path()), null, null);
+    }
+
+    /**
+     * Returns the nearest level the scope admits that registers a type, a projection of it as the query's own table, or
+     * the hierarchy it is a subtype of, or {@code null} when no level does.
      */
     private @Nullable AliasMapper levelOf(Class<? extends Data> type, ResolveScope scope) throws SqlTemplateException {
         for (var mapper = scope == OUTER ? parent : this; mapper != null; mapper = mapper.parent) {
-            if (mapper.isRegistered(type) || mapper.hierarchyOf(type) != null) {
+            if (mapper.isRegistered(type) || mapper.queryTables.isRootSource(type) || mapper.hierarchyOf(type) != null) {
                 return mapper;
             }
             if (scope == INNER) {
@@ -431,8 +465,11 @@ final class AliasMapper {
             // The query's own table is named before a join of the same table.
             return mapper.findAlias(hierarchy, mapper.isOwnTable(hierarchy) ? "" : null, null, INNER);
         }
-        var placement = placement(root, scope);
+        if (mapper != null && mapper.queryTables.isRootSource(root)) {
+            return Optional.of(mapper.ownAlias());
+        }
         if (path.isEmpty()) {
+            var placement = placement(root, scope);
             if (placement.origin() != null) {
                 return Optional.of(use(table, placement.origin(), requireNonNull(placement.level())));
             }
@@ -440,8 +477,11 @@ final class AliasMapper {
                     ? findAlias(table, null, scope)
                     : findAlias(table, placement.prefix(), null, scope);
         }
-        return findAlias(table, placement.prefix().isEmpty() ? path : placement.prefix() + "." + path,
-                placement.origin(), scope);
+        var placement = placementBeyond(root, scope);
+        return placement == null
+                ? empty()
+                : findAlias(table, placement.prefix().isEmpty() ? path : placement.prefix() + "." + path,
+                        placement.origin(), scope);
     }
 
     /**
@@ -566,25 +606,17 @@ final class AliasMapper {
             // Table is registered, but alias could not be resolved (due to empty registration). Revert to full table name.
             return getTableName(table, tableNameResolver, schemaResolver).qualified(dialect);
         }
-        var projection = scope == OUTER ? Optional.<String>empty() : findProjectionAlias(table);
-        return projection.orElseThrow(exceptionSupplier);
+        throw exceptionSupplier.get();
     }
 
-    /**
-     * Returns the alias of the query's own table when it is a projection of the given source. Both read the same rows,
-     * so a column the projection leaves out is read through the source. It answers only for a source that no query in
-     * scope holds by itself, whose own occurrence a path names first.
-     *
-     * @param source the type a path is rooted at.
-     * @return the alias, or empty when the query's own table is not a projection of the source.
-     */
-    public Optional<String> findProjectionAlias(Class<? extends Data> source) {
+    /** Returns the alias of the query's own table at this nesting level. */
+    private String ownAlias() {
         return aliasMap.values().stream()
                 .flatMap(SequencedCollection::stream)
                 .filter(occurrence -> "".equals(occurrence.path()) && occurrence.origin() == null)
-                .filter(occurrence -> ProjectionSource.find(occurrence.table()).filter(source::equals).isPresent())
                 .map(TableAlias::alias)
-                .findFirst();
+                .findFirst()
+                .orElseThrow();
     }
 
     /**
@@ -898,11 +930,12 @@ final class AliasMapper {
             if (!aliases.add(alias)) {
                 throw new SqlTemplateException("Table alias returns the same alias %s multiple times.".formatted(alias));
             }
+            alias = dialect.getSafeIdentifier(alias);   // As it is rendered, and as the other aliases are held.
         } while (!tester.test(alias));
         if (alias.isEmpty()) {
             throw new SqlTemplateException("Table alias for %s is empty.".formatted(table.getSimpleName()));
         }
-        return dialect.getSafeIdentifier(alias);
+        return alias;
     }
 
     static SqlTemplateException multiplePathsFoundException(Class<?> table, List<String> paths) {

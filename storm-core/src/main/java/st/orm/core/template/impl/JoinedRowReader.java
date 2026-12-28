@@ -128,6 +128,11 @@ final class JoinedRowReader<T> {
             return opened;
         }
 
+        /** Lets go of the record, so the next row starts one: an element can be in the lists of two parents. */
+        void close() {
+            record = null;
+        }
+
         /** Adds an element to the list of the record this level holds. */
         void add(PendingRecord<?> element) {
             requireNonNull(requireNonNull(record).elements()).add(element);
@@ -190,6 +195,7 @@ final class JoinedRowReader<T> {
                 continue;
             }
             var record = level.open(resultSet);
+            levels.subList(i + 1, levels.size()).forEach(Level::close);
             if (i == 0) {
                 rows.add(new KeyedQuery.Row<>((PendingRecord<T>) record, cursorValues.read()));
             } else {

@@ -345,13 +345,12 @@ public class TemplatePreparationTest {
 
     // ==================== resolveElements: duplicate statement elements ====================
 
+    /** A template can select more than one record, by its type or by an element. */
     @Test
-    public void testDuplicateSelectElementThrows() {
-        // Two Select elements should throw.
-        // Covers line 536.
-        var exception = assertThrows(SqlTemplateException.class,
-                () -> TEMPLATE.process(raw("SELECT \0 \0 FROM test_entity", select(TestEntity.class), select(TestEntity.class))));
-        assertTrue(exception.getMessage().contains("Only a single Select element is allowed"));
+    public void testMoreThanOneSelectElementIsAccepted() throws SqlTemplateException {
+        var elements = TEMPLATE.process(raw("SELECT \0, \0 FROM \0", select(TestEntity.class), select(TestEntity.class), TestEntity.class));
+        var types = TEMPLATE.process(raw("SELECT \0, \0 FROM \0", TestEntity.class, TestEntity.class, TestEntity.class));
+        assertEquals(types.statement(), elements.statement());
     }
 
     @Test

@@ -289,11 +289,13 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
     }
 
     /**
-     * Returns whether a path the query orders by is the primary key of its rows. The query joins no table, so a path
-     * with the name of the key is the key, whether it is named on the projection or on its source.
+     * Returns whether a path the query orders by is the primary key of its rows, named on the projection or on its
+     * source.
      */
     private static boolean isKey(Metamodel<?, ?> path, Metamodel<?, ?> primaryKey) {
-        return !(path instanceof SqlFunction.Call<?, ?>) && path.fieldPath().equals(primaryKey.fieldPath());
+        return !(path instanceof SqlFunction.Call<?, ?>)
+                && path.fieldPath().equals(primaryKey.fieldPath())
+                && ProjectionSource.sourceOf(path.root()) == ProjectionSource.sourceOf(primaryKey.root());
     }
 
     /** Returns the types of the primary key columns of a type, or of its source. */

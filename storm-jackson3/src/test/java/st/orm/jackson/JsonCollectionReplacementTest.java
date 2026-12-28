@@ -15,6 +15,7 @@
  */
 package st.orm.jackson;
 
+import static java.util.Comparator.reverseOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -24,10 +25,12 @@ import static st.orm.core.template.ORMTemplate.of;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,9 +38,14 @@ import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.Json;
 import st.orm.PK;
+import st.orm.PersistenceException;
 import st.orm.jackson.model.Account;
 import st.orm.jackson.model.Account_;
 import st.orm.test.StormTest;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * A collection in a record is a value: a {@code @Json} component declared as {@code List}, {@code Set}, {@code Map}
@@ -150,5 +158,72 @@ public class JsonCollectionReplacementTest {
         assertEquals(List.of(List.of("a", "c"), List.of("b")), nested.matrix());
         assertEquals(Map.of("a", List.of("b", "c")), nested.index());
         assertEquals(new Profile("Alice", List.of("al", "ally")), nested.profile());
+    }
+
+    public enum Color { RED, GREEN, BLUE }
+
+    public record Ordered(@Json Set<Integer> set,
+                          @Json HashSet<Integer> hashSet,
+                          @Json Map<Color, Integer> colors,
+                          @Json Map<String, Map<Color, Set<Integer>>> nested) {}
+
+    @Test
+    public void setsAndMapsKeepTheOrderOfTheJson() {
+        var ordered = of(dataSource)
+                .query("SELECT '[30,1,17]', '[30,1,17]', '{\"BLUE\":1,\"RED\":2}', '{\"a\":{\"GREEN\":[30,1,17],\"RED\":[]}}'")
+                .getSingleResult(Ordered.class);
+        assertEquals(List.of(30, 1, 17), List.copyOf(ordered.set()));
+        assertEquals(List.of(30, 1, 17), List.copyOf(ordered.hashSet()));
+        assertEquals(List.of(Color.BLUE, Color.RED), List.copyOf(ordered.colors().keySet()));
+        assertEquals(List.of(Color.GREEN, Color.RED), List.copyOf(ordered.nested().get("a").keySet()));
+        assertEquals(List.of(30, 1, 17), List.copyOf(ordered.nested().get("a").get(Color.GREEN)));
+        assertEquals(Map.of(Color.BLUE, 1, Color.RED, 2), ordered.colors());
+    }
+
+    /** Reads a set in the reverse of its natural order. */
+    public static final class ReverseSetDeserializer extends ValueDeserializer<Set<String>> {
+        @Override
+        public Set<String> deserialize(JsonParser parser, DeserializationContext context) {
+            var values = new TreeSet<String>(reverseOrder());
+            values.addAll(List.of(parser.readValueAs(String[].class)));
+            return values;
+        }
+    }
+
+    public record Reversed(@Json @JsonDeserialize(using = ReverseSetDeserializer.class) Set<String> values) {}
+
+    @Test
+    public void theDeserializerOfASetIsUsed() {
+        var reversed = of(dataSource).query("SELECT '[\"a\",\"c\",\"b\"]'").getSingleResult(Reversed.class);
+        assertEquals(List.of("c", "b", "a"), List.copyOf(reversed.values()));
+    }
+
+    public record Counts(int count, long total, boolean active, String name) {}
+
+    public record WithCounts(@Json Counts counts) {}
+
+    public record WithStrictCounts(@Json(failOnMissing = true) Counts counts) {}
+
+    @Test
+    public void aMissingPrimitiveIsItsDefaultUnlessTheFieldRefusesIt() {
+        var query = "SELECT '{\"name\":\"a\"}'";
+        assertEquals(new Counts(0, 0, false, "a"), of(dataSource).query(query).getSingleResult(WithCounts.class).counts());
+        assertThrows(PersistenceException.class, () -> of(dataSource).query(query).getSingleResult(WithStrictCounts.class));
+        assertEquals(new Counts(0, 0, false, "a"), of(dataSource)
+                .query("SELECT '{\"count\":null,\"total\":null,\"active\":null,\"name\":\"a\"}'")
+                .getSingleResult(WithCounts.class).counts());
+    }
+
+    @DbTable("account")
+    public record AnyAccount(@PK Integer id, String name, @Json Object aliases) implements Entity<Integer> {}
+
+    /** The value of the field is a text and not the JSON of one. */
+    @Test
+    public void aTextInAFieldOfAWiderTypeIsReadAsItWasWritten() {
+        var accounts = of(dataSource).entity(AnyAccount.class);
+        for (Object value : List.of("abc", "5", "{", List.of("a", 1), 5)) {
+            accounts.update(new AnyAccount(1, "Alice", value));
+            assertEquals(value, accounts.getById(1).aliases());
+        }
     }
 }

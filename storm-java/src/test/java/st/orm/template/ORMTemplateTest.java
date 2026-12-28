@@ -30,11 +30,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Data;
 import st.orm.EntityCallback;
 import st.orm.NoResultException;
 import st.orm.NonUniqueResultException;
 import st.orm.PersistenceException;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.Ref;
+import st.orm.SqlTemplateException;
 import st.orm.repository.EntityRepository;
 import st.orm.repository.ProjectionRepository;
 import st.orm.template.model.City;
@@ -501,6 +505,32 @@ public class ORMTemplateTest {
         assertEquals("city", model.name());
         assertEquals(City.class, model.type());
         assertEquals(Integer.class, model.primaryKeyType());
+    }
+
+    @ProjectionOf(City.class)
+    public record CityName(Integer id, String name) implements Projection<Integer> {}
+
+    @ProjectionOf(City.class)
+    public record CityLabel(String name) implements Data {}
+
+    @Test
+    public void testValuesAreFoundByTheColumnsOfTheModel() throws SqlTemplateException {
+        var city = orm.entity(City.class).getById(1);
+        var values = orm.model(City.class).values(city);
+        assertEquals(List.of(city.id(), city.name()), orm.model(City.class).columns().stream().map(values::get).toList());
+    }
+
+    @Test
+    public void testModelNamesTheSourceAndReadsTheId() {
+        var projections = orm.projection(CityName.class);
+        assertEquals(City.class, projections.model().source());
+        assertEquals(City.class, orm.model(City.class).source());
+        var city = projections.findAll().getFirst();
+        var id = projections.model().id(city);
+        assertEquals(city.id(), id);
+        assertEquals(city, projections.getById(id));
+        assertEquals(id, orm.entity(City.class).model().id(orm.entity(City.class).getById(id)));
+        assertNull(orm.model(CityLabel.class).id(new CityLabel("Madison")));
     }
 
     @Test

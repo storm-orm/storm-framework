@@ -57,10 +57,17 @@ public final class TypeDiscovery {
      * @since 1.14
      */
     public static boolean isIndexAvailable() {
-        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
-        if (classLoader == null) {
-            classLoader = TypeDiscovery.class.getClassLoader();
-        }
+        return isIndexAvailable(contextClassLoader());
+    }
+
+    /**
+     * Whether a compile-time type index is present for the Data types of the given class loader, whichever thread asks.
+     *
+     * @param classLoader the class loader to read the index through.
+     * @return {@code true} if it has a Data index resource.
+     * @since 1.18
+     */
+    public static boolean isIndexAvailable(ClassLoader classLoader) {
         String resourceName = INDEX_DIRECTORY + DATA_TYPE + ".idx";
         try {
             return classLoader.getResources(resourceName).hasMoreElements();
@@ -74,7 +81,23 @@ public final class TypeDiscovery {
      * Returns all discovered subtypes of st.orm.Data based on the index file.
      */
     public static List<Class<? extends Data>> getDataTypes() {
-        return loadTypes(DATA_TYPE, Data.class);
+        return getDataTypes(contextClassLoader());
+    }
+
+    /**
+     * Returns the subtypes of st.orm.Data in the index of the given class loader, whichever thread asks.
+     *
+     * @param classLoader the class loader to read the index and the types through.
+     * @since 1.18
+     */
+    public static List<Class<? extends Data>> getDataTypes(ClassLoader classLoader) {
+        return loadTypes(DATA_TYPE, Data.class, classLoader);
+    }
+
+    /** Returns the class loader of the application the current thread serves. */
+    private static ClassLoader contextClassLoader() {
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        return classLoader == null ? TypeDiscovery.class.getClassLoader() : classLoader;
     }
 
     /**
@@ -93,7 +116,7 @@ public final class TypeDiscovery {
      */
     public static List<Class<? extends Converter<?, ?>>> getConverterTypes() {
         //noinspection unchecked
-        return (List<Class<? extends Converter<?, ?>>>) (Object) loadTypes(CONVERTER_TYPE, Converter.class);
+        return (List<Class<? extends Converter<?, ?>>>) (Object) loadTypes(CONVERTER_TYPE, Converter.class, contextClassLoader());
     }
 
     /**
@@ -186,10 +209,7 @@ public final class TypeDiscovery {
     }
 
     private static List<Class<?>> loadClasses(String typeFqName) {
-        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
-        if (classLoader == null) {
-            classLoader = TypeDiscovery.class.getClassLoader();
-        }
+        ClassLoader classLoader = contextClassLoader();
         String resourceName = INDEX_DIRECTORY + typeFqName + ".idx";
         List<String> classNames = loadResourceLines(classLoader, resourceName);
         if (classNames.isEmpty()) {
@@ -207,11 +227,7 @@ public final class TypeDiscovery {
         return result;
     }
 
-    private static <T> List<Class<? extends T>> loadTypes(String typeFqName, Class<T> expectedType) {
-        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
-        if (classLoader == null) {
-            classLoader = TypeDiscovery.class.getClassLoader();
-        }
+    private static <T> List<Class<? extends T>> loadTypes(String typeFqName, Class<T> expectedType, ClassLoader classLoader) {
         String resourceName = INDEX_DIRECTORY + typeFqName + ".idx";
         List<String> classNames = loadResourceLines(classLoader, resourceName);
         if (classNames.isEmpty()) {

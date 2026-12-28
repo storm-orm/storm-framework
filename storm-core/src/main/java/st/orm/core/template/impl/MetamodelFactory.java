@@ -282,15 +282,7 @@ public final class MetamodelFactory {
         if (path.isEmpty()) return null;
         try {
             StringBuilder effectiveField = new StringBuilder(getRecordField(fieldResolutionClass, path).name());
-            String effectivePath = stripLast(path);
-            while (!effectivePath.isEmpty()) {
-                RecordField parent = getRecordField(fieldResolutionClass, effectivePath);
-                if (Data.class.isAssignableFrom(parent.type()) || Ref.class.isAssignableFrom(parent.type())) {
-                    break;
-                }
-                effectiveField.insert(0, parent.name() + ".");
-                effectivePath = stripLast(effectivePath);
-            }
+            String effectivePath = foldInlineParents(fieldResolutionClass, stripLast(path), effectiveField);
             if (effectivePath.isEmpty()) return null;
             RecordField referenceField = getRecordField(fieldResolutionClass, effectivePath);
             Class<?> referencedType = Ref.class.isAssignableFrom(referenceField.type())
@@ -302,6 +294,29 @@ public final class MetamodelFactory {
         } catch (SqlTemplateException | RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * Walks up from a field until a table boundary, and makes the inline records it passes part of the field, as they
+     * stay on the table. A Ref foreign key is a table boundary too: the referenced table is joined and queried beyond
+     * the reference, so the reference is where the field begins, even when the referenced table is itself reached beyond
+     * another reference (chained or self-referential references).
+     *
+     * @param path the path of the record that declares the field.
+     * @param field the name of the field, which takes in the inline records.
+     * @return the path of the foreign key to the table that holds the field, or the empty path for the root table.
+     */
+    private static String foldInlineParents(Class<? extends Data> fieldResolutionClass, String path, StringBuilder field)
+            throws SqlTemplateException {
+        while (!path.isEmpty()) {
+            RecordField parent = getRecordField(fieldResolutionClass, path);
+            if (Data.class.isAssignableFrom(parent.type()) || Ref.class.isAssignableFrom(parent.type())) {
+                break;
+            }
+            field.insert(0, parent.name() + ".");
+            path = stripLast(path);
+        }
+        return path;
     }
 
     /**
@@ -455,18 +470,9 @@ public final class MetamodelFactory {
                     isColumn = true;
                 }
             }
-            // Walk up until we hit the table boundary; everything below becomes part of field(), everything above
-            // (including the FK field) becomes path(). A Ref foreign key is a table boundary too: the referenced table
-            // is joined and queried beyond the reference, so the reference is where field() begins, even when the
-            // referenced table is itself reached beyond another reference (chained or self-referential references).
-            while (!effectivePath.isEmpty()) {
-                RecordField parent = getRecordField(fieldResolutionClass, effectivePath);
-                if (Data.class.isAssignableFrom(parent.type()) || Ref.class.isAssignableFrom(parent.type())) {
-                    break;
-                }
-                effectiveField.insert(0, parent.name() + ".");
-                effectivePath = stripLast(effectivePath);
-            }
+            // Everything below the table boundary becomes part of field(), everything above (including the FK field)
+            // becomes path().
+            effectivePath = foldInlineParents(fieldResolutionClass, effectivePath, effectiveField);
             // A reference carries the target's primary key: Ref.id() reads it without fetching the target, because the
             // key is the foreign key column on the row itself. The metamodel mirrors that, so the target's primary key
             // reached through a reference resolves to that column, while any other column of the target resolves in
@@ -479,12 +485,15 @@ public final class MetamodelFactory {
             // Only the column the query resolves to is rewritten. Value extraction keeps following the requested path,
             // which still crosses the reference, so reading a value beyond a reference stays rejected for every path
             // alike instead of handing back the reference itself.
-            if (!effectivePath.isEmpty()) {
+            //
+            // A key that is a relation itself keeps its path, as a fetch names the row it refers to by that path. Its
+            // column is the same one, which canonical(Metamodel) resolves it to.
+            if (!effectivePath.isEmpty() && !Data.class.isAssignableFrom(fieldType)) {
                 RecordField referenceField = getRecordField(fieldResolutionClass, effectivePath);
                 if (Ref.class.isAssignableFrom(referenceField.type())
                         && isPrimaryKeyName(getRefDataType(referenceField), effectiveField.toString())) {
                     effectiveField = new StringBuilder(referenceField.name());
-                    effectivePath = stripLast(effectivePath);
+                    effectivePath = foldInlineParents(fieldResolutionClass, stripLast(effectivePath), effectiveField);
                     primaryKeyThroughReference = true;
                 }
             }

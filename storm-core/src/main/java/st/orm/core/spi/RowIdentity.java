@@ -22,7 +22,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import st.orm.Data;
 import st.orm.Entity;
+import st.orm.PK;
 import st.orm.Ref;
 import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
@@ -34,9 +36,9 @@ import st.orm.mapping.RecordType;
  * non-key column of the entity, and of each entity its foreign keys reach. Structural equality on it is therefore
  * wider than the identity it denotes: two representations of the same row diverge whenever a non-key column does
  * not round-trip bit-exact (a second-precision timestamp column, a database-managed column, a numeric scale
- * difference). Normalization reduces such a key to its scalar form: an entity contributes only its own primary
- * key, applied recursively, a ref contributes the key it wraps, and a composite key record contributes its
- * components, normalized element-wise.
+ * difference). Normalization reduces such a key to its scalar form: an entity, or a projection of one, contributes only
+ * its own primary key, applied recursively, a ref contributes the key it wraps, and a composite key record contributes
+ * its components, normalized element-wise.
  * Composite keys are detected through the pluggable reflection support, covering Java records and Kotlin data
  * classes alike.</p>
  *
@@ -66,7 +68,7 @@ public final class RowIdentity {
     };
 
     private static boolean requiresNormalization(Class<?> type, Set<Class<?>> visited) {
-        if (Ref.class.isAssignableFrom(type) || Entity.class.isAssignableFrom(type)) {
+        if (Ref.class.isAssignableFrom(type) || Data.class.isAssignableFrom(type)) {
             return true;
         }
         if (!visited.add(type)) {
@@ -213,6 +215,9 @@ public final class RowIdentity {
             return normalize(entity.id());
         }
         RecordType recordType = ReflectionHolder.REFLECTION.getRecordType(id.getClass());
+        if (id instanceof Data data && recordType.fields().stream().anyMatch(field -> field.isAnnotationPresent(PK.class))) {
+            return normalize(ReflectionHolder.REFLECTION.getId(data));
+        }
         int fieldCount = recordType.fields().size();
         List<Object> normalized = new ArrayList<>(fieldCount);
         for (int i = 0; i < fieldCount; i++) {

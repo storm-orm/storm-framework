@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Date;
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Entity;
 import st.orm.Metamodel;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
@@ -33,6 +35,7 @@ import st.orm.core.model.polymorphic.Dog;
 import st.orm.core.model.polymorphic.JoinedAnimal;
 import st.orm.core.template.Column;
 import st.orm.core.template.ORMTemplate;
+import st.orm.mapping.ColumnNameResolver;
 
 /**
  * Integration tests for {@code ModelImpl} covering model introspection, column metadata,
@@ -570,5 +573,37 @@ public class ModelImplIntegrationTest {
         // Pet expands type (PetType) and owner (Owner -> Address -> City).
         assertTrue(allValues.size() > model.declaredColumns().size(),
                 "Pet values() should expand foreign key columns");
+    }
+
+    // Columns as keys
+
+    /** Templates that name the columns alike share the columns of a type, also when their name resolvers differ. */
+    @Test
+    public void testColumnsAreEqualByValueAndHashApart() {
+        var columns = ORMTemplate.of(dataSource).model(Visit.class).columns();
+        assertEquals(columns.size(), columns.stream().map(Object::hashCode).distinct().count());
+        ColumnNameResolver sameNames = field -> ColumnNameResolver.DEFAULT.resolveColumnName(field);
+        var sameColumns = ORMTemplate.of(dataSource, decorator -> decorator.withColumnNameResolver(sameNames)).model(Visit.class).columns();
+        assertNotSame(columns, sameColumns);
+        assertEquals(columns, sameColumns);
+        assertEquals(columns.hashCode(), sameColumns.hashCode());
+        var otherColumns = ORMTemplate.of(dataSource, decorator -> decorator.withColumnNameResolver(ColumnNameResolver.toUpperCase(ColumnNameResolver.DEFAULT))).model(Visit.class).columns();
+        assertNotEquals(columns.getFirst(), otherColumns.getFirst());
+    }
+
+    // The row that a record of a sealed entity holds
+
+    @Test
+    public void testSealedEntityModelReadsTheIdOfItsSubtypes() {
+        var orm = ORMTemplate.of(dataSource);
+        for (var type : List.of(Animal.class, JoinedAnimal.class)) {
+            var animals = orm.entity((Class) type);
+            assertEquals(type, animals.model().source());
+            var records = (List<Entity<?>>) animals.findAll();
+            assertFalse(records.isEmpty());
+            for (var record : records) {
+                assertEquals(record.id(), animals.model().id(record));
+            }
+        }
     }
 }

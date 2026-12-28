@@ -15,6 +15,8 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.Locale.ROOT;
+import static java.util.stream.Collectors.joining;
 import static st.orm.SelectMode.PK;
 import static st.orm.core.template.TemplateString.wrap;
 import static st.orm.core.template.impl.FunctionCalls.isCall;
@@ -43,7 +45,7 @@ import st.orm.core.template.impl.Elements.SelectedRows;
  *
  * <ul>
  *   <li>A field does not decide on the rows.</li>
- *   <li>A record does: a row without it is not returned.</li>
+ *   <li>The first record does: a row without it is not returned. Any other record can be absent.</li>
  *   <li>SQL the template writes can, as an aggregate makes one row of all.</li>
  * </ul>
  *
@@ -65,8 +67,14 @@ record SelectList(Class<? extends Data> fromType, List<TemplateString> items, bo
     /** Stands for a value of the template, as in {@link TemplateString#raw(String, Object...)}. */
     private static final String VALUE = "\0";
 
-    /** The end of an expression that has no name of its own: a parenthesis, a value or a column with its table. */
-    private static final Pattern UNNAMED = Pattern.compile("(?:\\)|\0|\\.[^\\s.,()*]+)$");
+    /**
+     * The end of an expression that has no name of its own: a parenthesis, a value or a column with its table. An
+     * expression without a space has none either, whatever it is.
+     */
+    private static final Pattern UNNAMED = Pattern.compile("(?:\\)|\0|\\.[^\\s.,()*]+)$|^[^\\s*]+$");
+
+    /** The start of the names given to the columns of a derived table. */
+    private static final String NAME = "column_";
 
     static SelectList of(TemplateString template, Class<? extends Data> fromType, SqlDialect dialect) {
         if (isValue(template)) {
@@ -119,17 +127,22 @@ record SelectList(Class<? extends Data> fromType, List<TemplateString> items, bo
     }
 
     /**
-     * Returns the select clause that selects the given expression for each row that has the records of this list.
+     * Returns the select clause that selects the given expression for each row of this list.
      *
      * @param expression the expression, which can be empty.
      */
     TemplateString rows(String expression) {
         var clause = TemplateString.of(expression);
+        boolean leading = true;
         for (var item : items) {
             var record = record(item);
-            if (record != null && record.table() != fromType) {
-                clause = TemplateString.combine(clause, wrap(new SelectedRows(record)));
+            if (record == null) {
+                continue;
             }
+            if (record.table() != fromType) {
+                clause = TemplateString.combine(clause, wrap(new SelectedRows(record, leading)));
+            }
+            leading = false;
         }
         return clause;
     }
@@ -144,15 +157,16 @@ record SelectList(Class<? extends Data> fromType, List<TemplateString> items, bo
     @Nullable
     TemplateString derived(boolean distinct, SqlDialect dialect) {
         var columns = new ArrayList<TemplateString>();
+        String name = unusedName();
         for (var item : items) {
             var record = record(item);
             if (record == null) {
-                columns.add(named(item, columns.size() + 1, dialect));
+                columns.add(named(item, name + (columns.size() + 1), dialect));
             } else if (distinct || this.distinct) {
                 if (findPkField(record.table()).isEmpty()) {
                     return null;
                 }
-                columns.add(named(wrap(new Select(record.table(), PK)), columns.size() + 1, dialect));
+                columns.add(named(wrap(new Select(record.table(), PK)), name + (columns.size() + 1), dialect));
             }
         }
         if (columns.isEmpty()) {
@@ -162,11 +176,21 @@ record SelectList(Class<? extends Data> fromType, List<TemplateString> items, bo
                 TemplateString.join(", ", columns), rows(""));
     }
 
+    /** Returns a start for the names of columns that the template does not have in a name of its own. */
+    private String unusedName() {
+        String sql = items.stream().flatMap(item -> item.fragments().stream()).collect(joining(VALUE)).toLowerCase(ROOT);
+        String name = NAME;
+        while (sql.contains(name)) {
+            name += "_";
+        }
+        return name;
+    }
+
     /** Names the column, unless it can have a name already. */
-    private static TemplateString named(TemplateString item, int position, SqlDialect dialect) {
+    private static TemplateString named(TemplateString item, String name, SqlDialect dialect) {
         String sql = clearQuotedText(String.join(VALUE, item.fragments()), dialect);
         boolean unnamed = UNNAMED.matcher(sql).find() && !(sql.endsWith(VALUE) && isSql(item.values().getLast()));
-        return unnamed ? TemplateString.combine(item, TemplateString.of(" AS column_" + position)) : item;
+        return unnamed ? TemplateString.combine(item, TemplateString.of(" AS " + name)) : item;
     }
 
     /** Returns whether the value stands for SQL that can hold names or more than one column. */

@@ -17,11 +17,10 @@ package st.orm.jackson.spi;
 
 import static java.util.Objects.requireNonNull;
 import static tools.jackson.databind.DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES;
+import static tools.jackson.databind.DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES;
 import static tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES;
 
 import com.fasterxml.jackson.annotation.JsonTypeName;
-import java.util.LinkedHashSet;
-import java.util.Set;
 import st.orm.Json;
 import st.orm.core.spi.ORMConverter;
 import st.orm.core.template.impl.BoundedCache;
@@ -69,10 +68,13 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
         var key = MapperKey.of(json, typeReference.getType(), serializerClass, deserializerClass);
         this.mapper = MAPPER_CACHE.getOrCompute(key, () -> {
             var builder = JsonMapper.builder();
+            // Added first, so the deserializers of the application and of the field come before it.
+            builder.addModule(new JsonOrderModule());
             builder.findAndAddModules();
             // Set, not left to the library's defaults, which differ between Jackson versions.
             builder.configure(FAIL_ON_UNKNOWN_PROPERTIES, json.failOnUnknown());
             builder.configure(FAIL_ON_MISSING_CREATOR_PROPERTIES, json.failOnMissing());
+            builder.configure(FAIL_ON_NULL_FOR_PRIMITIVES, false);
             for (var sealedType : key.sealedTypes()) {
                 builder.registerSubtypes(getPermittedSubtypes(sealedType));
             }
@@ -81,8 +83,6 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
             // A collection or map of final types writes by its declared type, so the collection's runtime class is
             // never introspected.
             builder.addModule(new DeclaredContainerTypeModule());
-            // A set keeps the order of its JSON array, as a list and a map do.
-            builder.addModule(new SimpleModule("StormOrderedSet").addAbstractTypeMapping(Set.class, LinkedHashSet.class));
             // Register custom serializers/deserializers if specified.
             if (serializerClass != null || deserializerClass != null) {
                 var customModule = new SimpleModule();

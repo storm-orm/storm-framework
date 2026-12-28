@@ -18,20 +18,27 @@ package st.orm.template.impl
 import st.orm.Data
 import st.orm.template.Column
 import st.orm.template.Model
+import kotlin.LazyThreadSafetyMode.PUBLICATION
 import kotlin.reflect.KClass
 
+/**
+ * Converts its columns once they are asked for, which keeps it cheap to look up a model for the id or the source of a
+ * single record.
+ */
 internal class ModelImpl<E : Data, ID : Any>(
     internal val core: st.orm.core.template.Model<E, ID>,
-    override val columns: List<Column> = core.columns().map(::ColumnImpl),
-    override val declaredColumns: List<Column> = core.declaredColumns().map(::ColumnImpl),
-    override val queryColumns: List<Column> = core.queryColumns().map(::ColumnImpl),
 ) : Model<E, ID> {
 
+    override val columns: List<Column> by lazy(PUBLICATION) { core.columns().map(::ColumnImpl) }
+    override val declaredColumns: List<Column> by lazy(PUBLICATION) { core.declaredColumns().map(::ColumnImpl) }
+    override val queryColumns: List<Column> by lazy(PUBLICATION) { core.queryColumns().map(::ColumnImpl) }
     override val schema: String get() = core.schema()
     override val name: String get() = core.name()
     override val type: KClass<E> get() = core.type().kotlin
+    override val source: KClass<out Data> get() = core.source().kotlin
     override val primaryKeyType: KClass<ID> get() = core.primaryKeyType().kotlin
     override fun isDefaultPrimaryKey(pk: ID?): Boolean = core.isDefaultPrimaryKey(pk)
+    override fun id(record: E): ID? = core.id(record)
     override fun forEachValue(columns: List<Column>, record: E, consumer: (Column, Any?) -> Unit) {
         core.forEachValue(columns.map { c -> (c as ColumnImpl).core }, record, { c, v -> consumer(ColumnImpl(c), v) })
     }

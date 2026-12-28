@@ -15,6 +15,9 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.Collections.frequency;
+import static java.util.Locale.ROOT;
+import static java.util.stream.IntStream.range;
 import static st.orm.spi.SqlOperation.DELETE;
 import static st.orm.spi.SqlOperation.INSERT;
 import static st.orm.spi.SqlOperation.SELECT;
@@ -22,8 +25,11 @@ import static st.orm.spi.SqlOperation.UNDEFINED;
 import static st.orm.spi.SqlOperation.UPDATE;
 
 import java.util.List;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.TemplateString;
@@ -37,6 +43,16 @@ final class SqlParser {
 
     /** The length of each of the keywords that tell the operation: SELECT, INSERT, UPDATE and DELETE. */
     private static final int KEYWORD_LENGTH = 6;
+
+    /** Stands for a value of the template. */
+    private static final String VALUE = "\0";
+
+    /** A word, or any other character that is no space. */
+    private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}_]+|\\S");
+
+    /** The keywords a clause of a statement starts with, where the condition of its WHERE clause starts or ends. */
+    private static final Set<String> CLAUSES = Set.of("WHERE", "GROUP", "HAVING", "WINDOW", "ORDER", "LIMIT", "OFFSET",
+            "FETCH", "UNION", "EXCEPT", "INTERSECT", "RETURNING");
 
     private SqlParser() {
     }
@@ -165,6 +181,66 @@ final class SqlParser {
             }
         }
         return false;
+    }
+
+    /**
+     * Returns whether each row of a statement meets the condition that a value of its template stands for: the value is
+     * the WHERE clause of the statement, or one of the conditions the clause joins by AND, in parentheses or not. With
+     * an OR beside it or a NOT before it, the clause can be true without the condition.
+     *
+     * @param fragments the fragments of the template.
+     * @param index the index of the value.
+     * @param dialect the SQL dialect.
+     */
+    static boolean isRequiredCondition(List<String> fragments, int index, SqlDialect dialect) {
+        String sql = clearQuotedText(String.join(VALUE, fragments), dialect);
+        var tokens = TOKEN.matcher(sql).results().map(token -> token.group().toUpperCase(ROOT)).toList();
+        var values = range(0, tokens.size()).filter(i -> tokens.get(i).equals(VALUE)).toArray();
+        if (values.length != fragments.size() - 1) {
+            return false;   // A comment holds a value, so the text does not tell which one the condition is.
+        }
+        int before = values[index] - 1;
+        int after = values[index] + 1;
+        while (before >= 0 && Set.of("WHERE", "AND", "(").contains(tokens.get(before))) {
+            var start = findEnd(tokens, before, -1);
+            var end = findEnd(tokens, after, 1);
+            if (start.isEmpty() || end.isEmpty() || start.getAsInt() < 0) {
+                return false;
+            }
+            if (!tokens.get(start.getAsInt()).equals("(")) {
+                var preceding = tokens.subList(0, start.getAsInt());
+                return tokens.get(start.getAsInt()).equals("WHERE")
+                        && frequency(preceding, "(") == frequency(preceding, ")");   // Not the one of a subquery.
+            }
+            // The conditions are in parentheses, which are a condition themselves.
+            before = start.getAsInt() - 1;
+            after = end.getAsInt() + 1;
+        }
+        return false;
+    }
+
+    /**
+     * Walks over the conditions that AND joins, and returns the index of the token they end at: the parenthesis around
+     * them, the keyword of a clause, or the end of the statement. Returns nothing if there is an OR among them.
+     */
+    private static OptionalInt findEnd(List<String> tokens, int from, int step) {
+        String opening = step > 0 ? "(" : ")";
+        String closing = step > 0 ? ")" : "(";
+        int depth = 0;
+        int i = from;
+        for (; i >= 0 && i < tokens.size(); i += step) {
+            String token = tokens.get(i);
+            if (token.equals(opening)) {
+                depth++;
+            } else if (token.equals(closing) && depth-- == 0) {
+                break;
+            } else if (depth == 0 && CLAUSES.contains(token)) {
+                break;
+            } else if (depth == 0 && (token.equals("OR") || token.equals("XOR"))) {
+                return OptionalInt.empty();
+            }
+        }
+        return OptionalInt.of(i);
     }
 
     private static String removeWithClause(String sql, SqlDialect dialect) {

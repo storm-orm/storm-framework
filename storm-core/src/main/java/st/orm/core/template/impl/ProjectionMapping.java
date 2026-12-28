@@ -19,8 +19,8 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
-import static st.orm.core.template.impl.RecordReflection.getFkTargetType;
 import static st.orm.core.template.impl.RecordReflection.getRecordFields;
+import static st.orm.core.template.impl.RecordReflection.getReferredType;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
 import static st.orm.core.template.impl.RecordValidation.boxed;
 import static st.orm.core.template.impl.RecordValidation.rowIdentityType;
@@ -244,17 +244,21 @@ final class ProjectionMapping {
             return "%s has type %s, but %s converts its column to %s. Use that type, or select a converter with @Convert."
                     .formatted(path, field.type().getSimpleName(), sourcePath, sourceField.type().getSimpleName());
         }
+        if (!sameType && !ProjectionSource.declaresValueMapping(field) && getORMConverter(field).isEmpty()) {
+            return "%s has type %s, but %s has type %s. Use that type, or select a converter with @Convert."
+                    .formatted(path, field.type().getSimpleName(), sourcePath, sourceField.type().getSimpleName());
+        }
         return "";
     }
 
     private static String validateForeignKey(RecordField field, RecordField sourceField, String path, String sourcePath)
             throws SqlTemplateException {
-        var source = ProjectionSource.sourceOf(getFkTargetType(sourceField));
+        var source = ProjectionSource.sourceOf(getReferredType(sourceField));
         if (!Data.class.isAssignableFrom(field.type()) && !Ref.class.isAssignableFrom(field.type())) {
             return "%s has type %s, but %s is a foreign key to %s. Use %4$s, Ref<%4$s>, or a projection with @ProjectionOf(%4$s)."
                     .formatted(path, field.type().getSimpleName(), sourcePath, source.getSimpleName());
         }
-        var target = getFkTargetType(field);
+        var target = getReferredType(field);
         if (ProjectionSource.sourceOf(target) != source) {
             return "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
                     .formatted(path, target.getSimpleName(), sourcePath, source.getSimpleName());

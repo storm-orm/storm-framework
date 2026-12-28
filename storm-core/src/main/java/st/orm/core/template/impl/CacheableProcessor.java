@@ -137,6 +137,31 @@ final class CacheableProcessor implements ElementProcessor<Cacheable> {
     }
 
     /**
+     * Returns the shape of a value that a template holds by itself, to the degree that it can impact the compiled SQL.
+     *
+     * @param value the value to inspect.
+     * @param ignoreArity whether collections of every size share their shape.
+     * @return the shape of the value, or {@code null} when it has none the cache can key on.
+     * @throws SqlTemplateException if the shape cannot be determined.
+     */
+    static @Nullable Object getValueShape(@Nullable Object value, boolean ignoreArity) throws SqlTemplateException {
+        return switch (value) {
+            case null -> CONSTANT_SHAPE;
+            case Collection<?> c -> getArityShape(c.size(), ignoreArity);
+            case Object[] a -> getArityShape(a.length, ignoreArity);
+            case Iterable<?> ignore -> null;    // We cannot get the size of an iterable.
+            default -> getTypeShape(value);
+        };
+    }
+
+    private static @Nullable Object getArityShape(int size, boolean ignoreArity) {
+        if (ignoreArity) {
+            return List.of(ARITY_ERASED);
+        }
+        return size <= MAX_ARITY ? List.of(size) : null;
+    }
+
+    /**
      * Returns the shape of a collection: its size and the shape of its elements. Only sizes up to {@link #MAX_ARITY}
      * have a shape of their own, to prevent the cache from growing too large.
      *
@@ -179,9 +204,11 @@ final class CacheableProcessor implements ElementProcessor<Cacheable> {
             if (value == null) {
                 continue;
             }
+            // A constant with a body is of a class of its own.
+            var valueType = value instanceof Enum<?> constant ? constant.getDeclaringClass() : value.getClass();
             if (type == null) {
-                type = value.getClass();
-            } else if (type != value.getClass()) {
+                type = valueType;
+            } else if (type != valueType) {
                 return null;
             }
         }

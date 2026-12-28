@@ -72,14 +72,15 @@ public final class Elements {
      * Stands for the select whose rows a statement counts or tests, where that select would return them.
      *
      * <p>Renders nothing. The statement is prepared as the select is: it holds the joins the select reads its rows
-     * from, so a row without a record of the selected table is not a row of the result, and it resolves the columns
+     * from, so a row without the first record of the select list is not a row of the result, and it resolves the columns
      * the select reads, so it is refused wherever the select is. No column is read, which leaves a join the rows do not
      * depend on out of the statement.</p>
      *
      * @param select the select the statement counts or tests the rows of.
+     * @param leading whether it is the first record of the select list, which each row of the result has.
      * @since 1.18
      */
-    public record SelectedRows(Select select) implements Element {
+    public record SelectedRows(Select select, boolean leading) implements Element {
         public SelectedRows {
             requireNonNull(select, "select");
         }
@@ -363,6 +364,14 @@ public final class Elements {
             this(null);
         }
     }
+
+    /**
+     * Marks the place of the joins of the FROM element, where the statement has something between the two. The joins
+     * follow the table itself in a statement without it.
+     *
+     * @since 1.18
+     */
+    public record JoinedTables() implements Element {}
 
     /**
      * Renders a WHERE condition from the expression, or from {@code bindVars} placeholders for batch execution.
