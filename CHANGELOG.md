@@ -12,6 +12,57 @@ for the CLI, to [npm](https://www.npmjs.com/package/@storm-orm/cli)
 
 ## [Unreleased]
 
+A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a view of an entity, and a `List` in it holds the rows that refer to it, such as the pets of an owner, over as many levels as it declares. A query selects such a view wherever it holds the entity. Counts and pages agree with the rows for joined types and sealed hierarchies, a compound key can hold references, and a query takes less time and memory to build.
+
+### Added
+
+- `@ProjectionOf(Owner::class)` names the type a projection takes its rows, columns, conversions and keys from (#1064): an entity, or another type that maps a table or a `@ProjectionQuery`. `@PK`, `@FK` and `@UK` are optional in it, and a component that the source does not have is an error.
+- A projection with `@ProjectionOf` can hold lists (#1064): `val pets: List<PetView>`, or a list of the entity `Pet`. An owner without pets has an empty list, a page counts owners, and each list is read by one statement for all owners.
+- A list finds its rows by a foreign key of its elements or through a coupling table, so `val roles: List<Role>` in a view of `User` needs no annotation (#1064). `@Through(Review::class)` names another type that connects the two, and `by` the foreign key to follow where that type has more than one.
+- `joined = true` on `@Through` reads a list in the statement of its parents, which saves a round trip for one row or a page of them (#1064). The slow statement log reports the advice `joined-list` where such a statement can read many rows.
+- A query selects a projection wherever it holds its source (#1064): `owners.select(OwnerView::class)` with the paths of `Owner`, and `pets.select(OwnerView::class)` for the owners of the pets.
+- A query that joins a sealed hierarchy selects it, or one subtype of it, with the fields of the subtype in conditions and ordering (#1073).
+- `Model.source` names the type whose rows a type reads, and `Model.id(record)` reads the id of a record. An `Owner` and an `OwnerView` of the same row have the same source and id.
+- A compound key can hold references, as in `UserRolePk(@FK val user: Ref<User>, @FK val role: Ref<Role>)`. They are read as ids: to `fetch` the row with the query, declare the foreign key on the entity as well.
+
+### Changed
+
+- **Breaking:** a `@Json` component declared as `List`, `Set`, `Map` or `Collection` holds an unmodifiable collection after a read (#1069). A change in place was lost without an error when the row was updated in the transaction that read it. Replace the collection instead: `users.update(user.copy(tags = user.tags + "vip"))`.
+- **Breaking:** the Kotlin metamodel processor reports a `MutableList`, `MutableSet`, `MutableMap` or `MutableCollection` component as a compile error (#1069).
+- **Breaking:** `selectFrom(A, B)` without a template selects the columns of `B`, as `select(B)` does. It filled `B` with the columns of `A` by position.
+- **Breaking:** `select(type)` and `selectFrom(from, type)` without a template take a `Data` type only. Another class needs a template that names its columns.
+- A list, map or array of entities or projections is refused on an entity, on an inline record, and on a projection without `@ProjectionOf`, unless `@Json` maps it. Such a component could never be read.
+- A foreign key to a type without a primary key is a compile error that names the type to annotate.
+- A SQL template that selects a subtype from its Single-Table hierarchy names the table by its type and has its condition as a `where` element, which adds the discriminator. A template that could reach the rows of another subtype is refused.
+- A result that does not fit its type says what differs: `PetRow takes 2 columns, but the result has 3.` A value that cannot be read names its column and component.
+- Building a query takes 15 to 25% less time and about a quarter less memory. Threads that build queries at the same time no longer wait for each other, and an `IN` list that binds as one array is compiled once.
+- A `@Json` `Set` read with Jackson keeps the order of its JSON array (#1069).
+- The generated Kotlin `OwnerRefMetamodel` has a second type parameter for its value (#1077). Only code that writes that type by hand has to add it.
+
+### Fixed
+
+- Two statements could share one compiled statement and return the wrong rows. This happened when they differed only in the table a path starts from, in the type of a record or `Ref` in a template condition, or in the number of values of a list in a template.
+- A table whose alias is a keyword, such as `on` for `OrderNote`, had that alias twice in one query, so a correlated subquery on the same table compared a row with itself.
+- A path of a type the query does not hold, or holds twice, is refused. It could name a column of the query's own table, also in an `update()` or a `delete()`.
+- A count, a page total, `exists()` and an `EXISTS` subquery agree with the rows of a query that selects a type it joins by a nullable foreign key. They included the rows without that type.
+- A subtype selected from its Single-Table hierarchy, by a foreign key or by a cross join returns the rows of that subtype only.
+- A `RIGHT JOIN` of the selected type became an inner join, and so did a second `LEFT JOIN` of the same table.
+- `getResultCount()`, `page()` and `exists()` failed on a template whose columns share a name (#1076), and on a distinct query ordered by another column than its key.
+- `exists()` on distinct rows returned false where an offset left a row, and the total of a page kept the limit of the query that the page replaces.
+- An `EXISTS` subquery kept the order and the `DISTINCT` of its query, which a database can reject.
+- `forUpdate()` and `forShare()` placed the lock hint of SQL Server after the joins instead of after the table.
+- A join by a foreign key that only a subtype of a Joined Table hierarchy declares read the key from the base table, which the database rejected.
+- A foreign key of more than one column can be tested for null, and a component of its key can be used in a condition.
+- An entity with a `Ref` to a row whose key is a foreign key could not be written back, and `fetch` failed on such a `Ref`.
+- A query that names a type failed with "Record type expected" when an entity it reads has a `Ref` to a sealed type.
+- The default methods of a repository interface in a named module failed with an `IllegalAccessException` on Java 21 to 23.
+- A text in a `@Json` component of a wider type, such as `Any`, was stored without quotes and could not be read again.
+- Jackson 3 refused a missing primitive also without `failOnMissing`, and read a map with enum keys in the order of the enum.
+- The Kotlin metamodel gives a `Ref` field its declared nullability (#1077), and compiles for a component declared through a type alias. Both processors take a foreign key to a type that another processor generates in the same build.
+- `model.values(record)[column]` returned null in Kotlin.
+
+## [1.17.0] - 2026-12-27
+
 The Java API is now fully supported: it is feature complete, uses no preview features and runs on JDK 21 or later. SQL templates are written as `sql(...)`, checked at compile time and safe from SQL injection, and the metamodel generates a builder for every record. In both languages an operator declares the values it takes, the compiler checks the SQL text of a template, and nested types get a metamodel. Reads take less memory, most of all in a read-only transaction and for JSON.
 
 ### Added
@@ -485,6 +536,10 @@ Feature release centered on the reified Kotlin query API. Breaking changes are a
 For releases prior to 1.3.2, see the
 [GitHub Releases](https://github.com/storm-orm/storm-framework/releases) page.
 
+[1.17.0]: https://github.com/storm-orm/storm-framework/releases/tag/v1.17.0
+[1.16.1]: https://github.com/storm-orm/storm-framework/releases/tag/v1.16.1
+[1.16.0]: https://github.com/storm-orm/storm-framework/releases/tag/v1.16.0
+[1.15.0]: https://github.com/storm-orm/storm-framework/releases/tag/v1.15.0
 [1.14.1]: https://github.com/storm-orm/storm-framework/releases/tag/v1.14.1
 [1.14.0]: https://github.com/storm-orm/storm-framework/releases/tag/v1.14.0
 [1.13.1]: https://github.com/storm-orm/storm-framework/releases/tag/v1.13.1
