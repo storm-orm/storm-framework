@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.ContextConfiguration
 import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.context.junit.jupiter.SpringExtension
+import st.orm.Data
 import st.orm.Entity
 import st.orm.PK
 import st.orm.PersistenceException
@@ -479,6 +480,17 @@ internal open class ORMReflectionImplTest(
     data class NoPKEntity(
         val name: String,
     ) : Entity<Int>
+
+    data class DataWithNullableKey(
+        @PK val clinicId: Int?,
+        val name: String,
+    ) : Data
+
+    @Test
+    fun `getId should return null when the PK field holds no value`() {
+        reflection.getId(DataWithNullableKey(clinicId = null, name = "Test")).shouldBeNull()
+        reflection.getId(DataWithNullableKey(clinicId = 7, name = "Test")) shouldBe 7
+    }
 
     @Test
     fun `getId should throw when no PK field exists`() {

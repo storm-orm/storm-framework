@@ -824,7 +824,7 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
         requireNonNull(record, "record");
         var metamodels = accessors(record).metamodels();
         for (var column : columns) {
-            if (!column.foreignKey() || column.foreignKeyGeneration() == GenerationStrategy.NONE) {
+            if (!column.foreignKey()) {
                 continue;
             }
             var metamodel = metamodels[column.index() - 1];
@@ -843,10 +843,10 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             } else {
                 continue;
             }
-            if (foreignKeyId != null && REFLECTION.isDefaultValue(foreignKeyId)) {
+            if (foreignKeyId == null || column.foreignKeyGeneration() != GenerationStrategy.NONE && REFLECTION.isDefaultValue(foreignKeyId)) {
                 throw new PersistenceException(
-                        "Foreign key '%s.%s' has a default primary key value. "
-                                .formatted(record.getClass().getSimpleName(), column.name())
+                        "Foreign key '%s.%s' has %s primary key value. "
+                                .formatted(record.getClass().getSimpleName(), column.name(), foreignKeyId == null ? "no" : "a default")
                         + "This typically indicates an unsaved entity is being used as a reference. "
                         + "Ensure the referenced entity has been persisted before using it as a foreign key, "
                         + "or insert the whole graph in one operation via writeSet().");

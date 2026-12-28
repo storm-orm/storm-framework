@@ -55,6 +55,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - `forUpdate()` and `forShare()` placed the lock hint of SQL Server after the joins instead of after the table.
 - A join by a foreign key that only a subtype of a Joined Table hierarchy declares read the key from the base table, which the database rejected.
 - A foreign key of more than one column can be tested for null, and a component of its key can be used in a condition.
+- An entity whose key component is not named `id` could not be inserted with a null key: it failed with "No PK found" (#1083). `id()` returns null for it.
+- A nullable foreign key to an entity without a key value was stored as null for a `Ref` (#1083). It is refused, as a foreign key to an unsaved entity with a default key is.
 - An entity with a `Ref` to a row whose key is a foreign key could not be written back, and `fetch` failed on such a `Ref`.
 - An update failed for an entity without a column outside its key, and for a joined sealed entity whose base table holds only the key (#1080). The first now sends no statement, and the second writes the table of the subtype.
 - A query that names a type failed with "Record type expected" when an entity it reads has a `Ref` to a sealed type.
