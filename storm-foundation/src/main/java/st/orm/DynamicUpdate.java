@@ -40,7 +40,7 @@ import java.lang.annotation.Target;
  *
  * <p>If not specified, the default {@link UpdateMode} applies. The default can be configured via the
  * {@code storm.update.default_mode} property (see {@link StormConfig}). If the property is not set, the default
- * update mode is {@link UpdateMode#ENTITY}.</p>
+ * update mode is {@link UpdateMode#FIELD}: an update writes the columns that changed.</p>
  *
  * <p>The dirty checking strategy can be configured separately. By default, dirty checking is instance-based, meaning
  * that reference changes are detected using instance identity rather than semantic value comparison.</p>
@@ -59,16 +59,15 @@ import java.lang.annotation.Target;
  *
  * <h2>General rules</h2>
  * <ul>
- *   <li>Dirty checking applies to entities read within a transaction context.</li>
+ *   <li>Dirty checking applies to entities read within a transaction context. An entity that was not read in the
+ *       transaction is updated in full.</li>
  *   <li>Dirty checking is applied only to updates performed via the entity repository.</li>
- *   <li>Manual or bulk SQL updates bypass dirty checking and may leave cached entities stale.</li>
- *   <li>Field-level updates are a performance optimization and may fall back to full-row updates to preserve batching
- *       efficiency. This does not affect dirty detection.</li>
- *   <li>Unless configured otherwise, entity observation is automatically disabled for {@code READ_UNCOMMITTED}
- *       transactions. At this isolation level, the application expects to see uncommitted changes from other
- *       transactions. Caching observed state would mask these changes, contradicting the requested isolation
- *       semantics. When observation is disabled, all entities are treated as dirty, resulting in full-row
- *       updates.</li>
+ *   <li>A statement that writes rows by a condition clears the observed state of its entity type, and raw SQL clears
+ *       all observed state. An entity read before such a statement is updated in full.</li>
+ *   <li>A value that is changed in place, such as an element of an array, is not detected as a change. Replace the
+ *       value instead.</li>
+ *   <li>A batch in which the entities change many different combinations of columns updates part of the entities in
+ *       full, see {@link UpdateMode#FIELD}.</li>
  * </ul>
  *
  * @since 1.7

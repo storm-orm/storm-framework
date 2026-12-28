@@ -21,12 +21,14 @@ import static java.util.Spliterators.spliteratorUnknownSize;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
@@ -109,7 +111,7 @@ public final class StreamSupport {
      * most {@code size} elements. Chunks are emitted as soon as they reach {@code size}. When the input stream is
      * exhausted, any remaining partial chunks are flushed.</p>
      *
-     * <p>This overload does not limit the number of distinct keys (no overflow partition is used).</p>
+     * <p>This overload does not limit the number of distinct keys.</p>
      *
      * @param stream the input stream.
      * @param size the maximum number of elements per partition chunk.
@@ -125,25 +127,24 @@ public final class StreamSupport {
             int size,
             Function<V, K> partitionFunction
     ) {
-        return partitioned(stream, size, partitionFunction, MAX_VALUE, null);
+        return partitions(stream, new Partitioner<>(size, partitionFunction, key -> false, MAX_VALUE, null));
     }
 
     /**
-     * Partitions a stream into keyed chunks of a fixed maximum size, while limiting the number of distinct partition
-     * keys and routing excess keys to a dedicated overflow partition.
+     * Partitions a stream into keyed chunks of a fixed maximum size, with a limit on the number of keys of one kind.
      *
-     * <p>Elements are grouped by {@code partitionFunction}. At most {@code maxPartitions} distinct partition keys are
-     * allowed in total. One slot is always reserved for {@code overflowKey}, even if it is not encountered in the input
-     * stream. This means the maximum number of "normal" keys derived from {@code partitionFunction} is
-     * {@code maxPartitions - 1}.</p>
+     * <p>Elements are grouped by {@code partitionFunction}. For each key, elements are accumulated into chunks of at
+     * most {@code size} elements. Chunks are emitted as soon as they reach {@code size}. When the input stream is
+     * exhausted, any remaining partial chunks are flushed.</p>
      *
-     * <p>If a new element would introduce a new "normal" key beyond this limit, the element is assigned to
-     * {@code overflowKey} instead. If {@code maxPartitions} is {@code 1}, all elements are assigned to
-     * {@code overflowKey}.</p>
+     * <p>At most {@code maxLimitedKeys} of the keys accepted by {@code limitedKeys} get partitions of their own, and
+     * the elements of the others are assigned to {@code overflowKey}. The limit does not concern the overflow key or
+     * the keys that {@code limitedKeys} does not accept.</p>
      *
-     * <p>For each key, elements are accumulated into chunks of at most {@code size} elements. Chunks are emitted as
-     * soon as they reach {@code size}. When the input stream is exhausted, any remaining partial chunks are
-     * flushed.</p>
+     * <p>When there are more keys than the limit allows, the ones with the most elements are kept. Keys with the same
+     * number of elements are kept or assigned to the overflow key together, so the result depends on the elements and
+     * not on their order. The choice is made when {@code size} elements wait for it, or at the end of the stream. A key
+     * that gets partitions of its own keeps them for the rest of the stream.</p>
      *
      * <p>The encounter order of partitions is stable: keys are emitted in encounter order of their first appearance.
      * The overflow key will appear at the point where it is first needed.</p>
@@ -151,105 +152,175 @@ public final class StreamSupport {
      * @param stream the input stream.
      * @param size the maximum number of elements per partition chunk.
      * @param partitionFunction function used to derive the partition key from an element.
-     * @param maxPartitions the maximum number of distinct partition keys allowed in total, including the reserved
-     *                      overflow slot.
-     * @param overflowKey the key used as a sink for elements whose original partition would
-     *                    exceed the configured limit.
+     * @param limitedKeys accepts the keys the limit applies to.
+     * @param maxLimitedKeys the maximum number of these keys that get partitions of their own.
+     * @param overflowKey the key of the elements whose own key exceeds the limit.
      * @param <K> the partition key type.
      * @param <V> the element type.
      * @return a stream of partitions.
-     * @throws IllegalArgumentException if {@code size <= 0} or {@code maxPartitions <= 0}.
-     * @throws NullPointerException if {@code overflowKey} is null and {@code maxPartitions != Integer.MAX_VALUE}.
-     * @since 1.7
+     * @throws IllegalArgumentException if {@code size <= 0} or {@code maxLimitedKeys <= 0}.
+     * @since 1.18
      */
-    public static <V, K> Stream<Partition<K, V>> partitioned(
+    public static <K, V> Stream<Partition<K, V>> partitioned(
             Stream<V> stream,
             int size,
             Function<V, K> partitionFunction,
-            int maxPartitions,
-            @Nullable K overflowKey
+            Predicate<K> limitedKeys,
+            int maxLimitedKeys,
+            K overflowKey
     ) {
-        requireNonNull(stream, "stream");
-        requireNonNull(partitionFunction, "partitionFunction");
-        if (size <= 0) {
-            throw new IllegalArgumentException("size must be > 0");
-        }
-        if (maxPartitions <= 0) {
-            throw new IllegalArgumentException("maxPartitions must be > 0");
-        }
-        if (maxPartitions != MAX_VALUE) {
-            requireNonNull(overflowKey, "overflowKey");
-        }
+        requireNonNull(overflowKey, "overflowKey");
+        return partitions(stream, new Partitioner<>(size, partitionFunction,
+                key -> limitedKeys.test(key) && !key.equals(overflowKey), maxLimitedKeys, overflowKey));
+    }
+
+    private static <K, V> Stream<Partition<K, V>> partitions(Stream<V> stream, Partitioner<K, V> partitioner) {
         final Iterator<V> iterator = stream.iterator();
         var out = new Iterator<Partition<K, V>>() {
-            // Keep buffers in encounter order of first-seen keys.
-            private final Map<K, ArrayList<V>> buffers = new LinkedHashMap<>();
-            private final Deque<Partition<K, V>> ready = new ArrayDeque<>();
-            private boolean finished = false;
-
             @Override
             public boolean hasNext() {
-                fillReadyIfNeeded();
-                return !ready.isEmpty();
+                while (partitioner.ready.isEmpty() && iterator.hasNext()) {
+                    partitioner.add(iterator.next());
+                }
+                if (partitioner.ready.isEmpty()) {
+                    partitioner.flush();
+                }
+                return !partitioner.ready.isEmpty();
             }
 
             @Override
             public Partition<K, V> next() {
-                fillReadyIfNeeded();
-                return ready.removeFirst();
-            }
-
-            private void fillReadyIfNeeded() {
-                if (!ready.isEmpty() || finished) {
-                    return;
-                }
-                while (ready.isEmpty() && iterator.hasNext()) {
-                    V element = iterator.next();
-                    K originalKey = partitionFunction.apply(element);
-                    K key = chooseKey(originalKey);
-                    List<V> buffer = buffers.computeIfAbsent(key, k -> new ArrayList<>(Math.min(size, 16)));
-                    buffer.add(element);
-                    if (buffer.size() >= size && size != MAX_VALUE) {
-                        ArrayList<V> slice = new ArrayList<>(size);
-                        for (int i = 0; i < size; i++) slice.add(buffer.get(i));
-                        buffer.subList(0, size).clear();
-                        ready.addLast(new Partition<>(key, List.copyOf(slice)));
-                        if (buffer.isEmpty()) buffers.remove(key);
-                    }
-                }
-                if (ready.isEmpty() && !finished) {
-                    finished = true;
-                    for (var entry : buffers.entrySet()) {
-                        if (!entry.getValue().isEmpty()) {
-                            ready.addLast(new Partition<>(entry.getKey(), List.copyOf(entry.getValue())));
-                        }
-                    }
-                    buffers.clear();
-                }
-            }
-
-            private K chooseKey(K originalKey) {
-                if (maxPartitions == MAX_VALUE) {
-                    return originalKey;
-                }
-                if (buffers.containsKey(originalKey)) {
-                    return originalKey;
-                }
-                // Treat the overflow key as a separate reserved slot.
-                if (originalKey != null && originalKey.equals(overflowKey)) {
-                    return overflowKey;
-                }
-                int normalKeys = buffers.containsKey(overflowKey) ? buffers.size() - 1 : buffers.size();
-                int maxNormalKeys = Math.max(0, maxPartitions - 1);
-                // Allow introducing new normal keys until we hit the normal-key cap.
-                if (normalKeys < maxNormalKeys) {
-                    return originalKey;
-                }
-                // Otherwise, route to overflow.
-                return overflowKey;
+                hasNext();
+                // Throws a NoSuchElementException when there are no more elements.
+                return partitioner.ready.removeFirst();
             }
         };
         return java.util.stream.StreamSupport.stream(spliteratorUnknownSize(out, 0), false)
                 .onClose(stream::close);
+    }
+
+    /**
+     * The elements of one key that are not in a partition yet.
+     */
+    private static final class Group<K, V> {
+        private final K key;
+        private final List<V> elements = new ArrayList<>();
+
+        /** Whether it is still to be decided that the key gets partitions of its own. */
+        private boolean waiting;
+
+        Group(K key, boolean waiting) {
+            this.key = key;
+            this.waiting = waiting;
+        }
+    }
+
+    /**
+     * Assigns elements to partitions.
+     */
+    private static final class Partitioner<K, V> {
+        private final int size;
+        private final Function<V, K> partitionFunction;
+        private final Predicate<K> limitedKeys;
+        private final int maxLimitedKeys;
+        private final @Nullable K overflowKey;
+
+        /** The partitions that can be processed. */
+        private final Deque<Partition<K, V>> ready = new ArrayDeque<>();
+
+        /** The groups in encounter order of their keys, without the keys that were assigned to the overflow key. */
+        private final Map<K, Group<K, V>> groups = new LinkedHashMap<>();
+
+        /** The number of limited keys that have partitions of their own. */
+        private int admittedKeys = 0;
+
+        /** The number of elements in groups that wait for a decision. */
+        private int waitingElements = 0;
+
+        Partitioner(int size, Function<V, K> partitionFunction, Predicate<K> limitedKeys, int maxLimitedKeys,
+                    @Nullable K overflowKey) {
+            if (size <= 0) {
+                throw new IllegalArgumentException("size must be > 0");
+            }
+            if (maxLimitedKeys <= 0) {
+                throw new IllegalArgumentException("maxLimitedKeys must be > 0");
+            }
+            this.size = size;
+            this.partitionFunction = requireNonNull(partitionFunction, "partitionFunction");
+            this.limitedKeys = requireNonNull(limitedKeys, "limitedKeys");
+            this.maxLimitedKeys = maxLimitedKeys;
+            this.overflowKey = overflowKey;
+        }
+
+        void add(V element) {
+            Group<K, V> group = group(partitionFunction.apply(element));
+            group.elements.add(element);
+            if (!group.waiting) {
+                emitIfFull(group);
+            } else if (++waitingElements == size) {
+                admit();
+            }
+        }
+
+        void flush() {
+            admit();
+            groups.values().stream()
+                    .filter(group -> !group.elements.isEmpty())
+                    .forEach(this::emit);
+        }
+
+        private Group<K, V> group(K key) {
+            var group = groups.get(key);
+            if (group != null) {
+                return group;
+            }
+            boolean limited = limitedKeys.test(key);
+            if (limited && admittedKeys == maxLimitedKeys) {
+                return group(overflowKey);
+            }
+            group = new Group<>(key, limited);
+            groups.put(key, group);
+            return group;
+        }
+
+        /**
+         * Decides which of the waiting keys get partitions of their own. When there are more than the limit leaves
+         * room for, those are the keys with more elements than the largest key there is no room for.
+         */
+        private void admit() {
+            var waiting = groups.values().stream().filter(group -> group.waiting).toList();
+            int room = maxLimitedKeys - admittedKeys;
+            int excess = waiting.size() <= room ? 0 : waiting.stream()
+                    .map(group -> group.elements.size())
+                    .sorted(Comparator.reverseOrder())
+                    .toList()
+                    .get(room);
+            for (var group : waiting) {
+                if (group.elements.size() > excess) {
+                    group.waiting = false;
+                    admittedKeys++;
+                    emitIfFull(group);
+                } else {
+                    groups.remove(group.key);
+                    var overflow = group(overflowKey);
+                    for (V element : group.elements) {
+                        overflow.elements.add(element);
+                        emitIfFull(overflow);
+                    }
+                }
+            }
+            waitingElements = 0;
+        }
+
+        private void emitIfFull(Group<K, V> group) {
+            if (group.elements.size() == size) {
+                emit(group);
+            }
+        }
+
+        private void emit(Group<K, V> group) {
+            ready.addLast(new Partition<>(group.key, List.copyOf(group.elements)));
+            group.elements.clear();
+        }
     }
 }

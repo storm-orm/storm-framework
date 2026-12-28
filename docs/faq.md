@@ -530,7 +530,7 @@ users.collect { processUser(it) }
 
 ### How does dirty checking work?
 
-When you read an entity within a transaction, Storm stores the original field values in the entity cache. When you later call `update()` with a modified copy, Storm compares the new values against the cached original to determine which fields actually changed. In `FIELD` mode, only the changed columns appear in the UPDATE statement. In `ENTITY` mode, Storm issues a full-row update but can skip the statement entirely if nothing changed. See [Dirty Checking](dirty-checking.md) for configuration details.
+When you read an entity within a transaction, Storm stores the original field values in the entity cache. When you later call `update()` with a modified copy, Storm compares the new values against the cached original. Only the changed columns appear in the UPDATE statement, and no statement is sent when nothing changed. An entity that was not read in the same transaction is written in full. See [Dirty Checking](dirty-checking.md) for the other update modes.
 
 ---
 

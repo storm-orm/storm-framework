@@ -73,6 +73,8 @@ orm.entity(User.class).update(updatedUsers);
 </TabItem>
 </Tabs>
 
+An update writes only the columns that changed since the transaction read the row, so the batch has one statement for the rows that change the same columns. The example above changes one column, and takes one statement. When the rows change many different columns, the most common combinations get a statement of their own and the other rows are written in full by one more. See [Changes in a Batch](dirty-checking.md#changes-in-a-batch).
+
 Each entity's update expects one row. A driver may answer a batch entry with `Statement.SUCCESS_NO_INFO`, a success whose row count it does not report, which a plain update accepts. A `@Version` update, and the update of a Joined Table subtype's extension row, need the count, since zero rows marks a conflict or a changed subtype: such a batch fails with a `PersistenceException` saying the check cannot be verified.
 
 ### Batch Remove

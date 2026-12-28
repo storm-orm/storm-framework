@@ -46,6 +46,8 @@ import st.orm.UnexpectedRowCountException;
 import st.orm.core.template.Column;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.SqlInterceptor;
+import st.orm.core.template.TemplateString;
+import st.orm.core.template.Templates;
 
 /**
  * A column that the primary key and another component both map is written by the key alone.
@@ -367,5 +369,17 @@ class KeyColumnIntegrationTest {
                 .insert(List.of(new TextPersonRole(new TextPersonRolePk("0", 7), carl, "b"))));
         assertTrue(exception.getMessage().startsWith("Foreign key component 'TextPersonRole.person' is not insertable but references an unsaved Person"), exception.getMessage());
         assertEquals(2, orm.entity(Person.class).count());
+    }
+
+    @Test
+    void aTemplateHasNoSetClauseWithoutAColumnToUpdate() {
+        var link = new PersonRoleLink(new PersonRolePk(1, 7), Ref.of(ANN), Ref.of(ADMIN));
+        for (var assignments : List.of(Templates.set(link), Templates.set(orm.createBindVars()))) {
+            var exception = assertThrows(PersistenceException.class, () -> orm.query(TemplateString.raw("""
+                    UPDATE \0
+                    SET \0
+                    WHERE \0""", PersonRoleLink.class, assignments, link)).prepare());
+            assertTrue(exception.getMessage().contains("PersonRoleLink has no column that an update can set."), exception.getMessage());
+        }
     }
 }

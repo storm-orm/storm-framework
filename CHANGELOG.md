@@ -28,6 +28,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 
 ### Changed
 
+- **Breaking:** an update writes only the columns that changed since the transaction read the row (#1103): `UpdateMode.FIELD` is the default, instead of `ENTITY`, which writes the whole row. Two transactions that change different columns of a row now both keep their change. Columns that belong together, such as a start and an end date, need a `@Version`, or `@DynamicUpdate(ENTITY)` to be written together. `storm.update.default_mode=ENTITY` restores the whole row for every entity.
+- `storm.update.max_shapes` counts per batch (#1103): the most common combinations of changed columns get a statement of their own, and the other rows are written in full. The order of the rows has no influence. An update of one entity always writes the changed columns. A batch whose rows change different columns writes them per statement, so sorting the list no longer prevents a deadlock between two such batches: use `retries` on the transaction.
 - **Breaking:** a `@Json` component declared as `List`, `Set`, `Map` or `Collection` holds an unmodifiable collection after a read (#1069). A change in place was lost without an error when the row was updated in the transaction that read it. Replace the collection instead: `users.update(user.copy(tags = user.tags + "vip"))`.
 - **Breaking:** the Kotlin metamodel processor reports a `MutableList`, `MutableSet`, `MutableMap` or `MutableCollection` component as a compile error (#1069).
 - **Breaking:** `selectFrom(A, B)` without a template selects the columns of `B`, as `select(B)` does. It filled `B` with the columns of `A` by position.
@@ -62,6 +64,9 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - A nullable foreign key to an entity without a key value was stored as null for a `Ref` (#1083). It is refused, as a foreign key to an unsaved entity with a default key is.
 - An entity with a `Ref` to a row whose key is a foreign key could not be written back, and `fetch` failed on such a `Ref`.
 - An update failed for an entity without a column outside its key, and for a joined sealed entity whose base table holds only the key (#1080). The first now sends no statement, and the second writes the table of the subtype.
+- A batch in `FIELD` mode with more combinations of changed columns than `storm.update.max_shapes` wrote unchanged rows in full, and failed on the new rows of an upsert (#1103).
+- A column that `beforeUpdate` sets was not written by an upsert of a collection in `FIELD` mode (#1103). The callback now runs before the check for changes, as it does for an update, and so also for a row that did not change.
+- A batch update of a versioned Joined Table hierarchy failed in `FIELD` mode when only the columns of the subtype changed (#1103).
 - A converter on a component of a compound key is refused at startup, as one on a primary key of one column is (#1085). The first insert failed with a `ClassCastException`.
 - A query that names a type failed with "Record type expected" when an entity it reads has a `Ref` to a sealed type.
 - The default methods of a repository interface in a named module failed with an `IllegalAccessException` on Java 21 to 23.

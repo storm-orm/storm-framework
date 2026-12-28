@@ -73,7 +73,7 @@ import kotlin.time.toJavaDuration
  *         dataSource = HikariDataSource(hikariConfig)
  *
  *         // Option C: override Storm config
- *         config = StormConfig.of(mapOf("storm.update.default_mode" to "FIELD"))
+ *         config = StormConfig.of(mapOf("storm.update.default_mode" to "ENTITY"))
  *
  *         // Optional: schema validation
  *         schemaValidation = "warn"

@@ -251,7 +251,7 @@ owners.update {
 - **Both builders refuse a Joined Table entity** (sealed type or subtype), whose rows span two tables.
 - **A subtype of a Single-Table hierarchy is an entity of its own**, with its own repository: every statement on it carries the discriminator, so a select, `findById`, `count`, `update()`, `delete()` and `removeAll` see its rows only, and an insert writes the discriminator. A SQL template on it needs a `where` element to carry the discriminator; one with its condition written out as text is refused.
 
-**Never create a second, partial entity for a table that already has one** just to write a few of its columns. Rows the transaction did not read take the `update()` builder. An entity it did read takes `update(entity)`, with `@DynamicUpdate(FIELD)` on the entity (/storm-entity-kotlin) to write only the changed columns.
+**Never create a second, partial entity for a table that already has one** just to write a few of its columns. Rows the transaction did not read take the `update()` builder. An entity it did read takes `update(entity)`, which writes only the changed columns.
 
 **Compute a change from a column's current value in `set`.** A counter, a stock level or a balance is an `update()` with the computation in `set`, never a read, a change in application code and `update(entity)`:
 
@@ -522,9 +522,9 @@ val upserted: List<User> = users.upsertAndFetch(listOf(user1, user2))
 **Inside a transaction, Storm drops updates that change nothing.** Storm observes entity state as it reads and compares against it when `update()` is called. The observed state lives in the transaction context, never on the entity, and is discarded at commit. For an entity read in the same transaction:
 
 - **Nothing changed: no SQL at all.** `orm update user` with an unmodified instance executes no statement, so read-modify-write code can pass entities back unconditionally.
-- **Anything changed: full-row UPDATE** (default `ENTITY` mode). One stable SQL shape per entity keeps JDBC batching effective.
+- **Anything changed: an UPDATE of the changed columns** (default `FIELD` mode). Two transactions that change different columns of a row both keep their change.
 
-**Treat the skipped UPDATE as an optimization, not a guarantee.** Suppression applies inside a transaction, to entities read in that same transaction, through entity-repository updates. Outside a transaction, for an entity constructed rather than read, or once the observed state is gone, Storm falls back to a full-row UPDATE: a redundant write, never a wrong one. Joined-inheritance entities (`@Polymorphic(JOINED)` hierarchies) are checked per table: an unchanged entity writes nothing and a change in the base or the extension table writes that table only.
+**Treat this as an optimization, not a guarantee.** It applies inside a transaction, to entities read in that same transaction, through entity-repository updates. Outside a transaction, for an entity constructed rather than read, or once the observed state is gone, Storm writes the full row. To write only what a request changed, read the entity in the transaction and copy the new values into it. Joined-inheritance entities (`@Polymorphic(JOINED)` hierarchies) are checked per table: an unchanged entity writes nothing and a change in the base or the extension table writes that table only.
 
 **Delete-and-reinsert and dirty checking are mutually exclusive.** Inserts are never dirty-checked, and freshly constructed rows carry no observed state, so clearing rows and re-inserting the desired set writes every row every time.
 
@@ -532,8 +532,8 @@ val upserted: List<User> = users.upsertAndFetch(listOf(user1, user2))
 
 **The update mode decides what a dirty entity writes.** Set it with `@DynamicUpdate` on the entity (/storm-entity-kotlin) or `storm.update.default_mode` globally:
 
-- `ENTITY` (default): any change writes the full row; no change writes nothing.
-- `FIELD`: only the changed columns are written (plus the `@Version` column when present). Every distinct combination of changed columns is its own SQL shape, so batches split per shape. After `storm.update.max_shapes` distinct shapes (default 5) Storm falls back to full-row updates to preserve batching.
+- `FIELD` (default): only the changed columns are written (plus the `@Version` column when present); no change writes nothing. In a batch, rows that change the same columns share a statement. At most `storm.update.max_shapes` combinations of columns (default 5) get a statement of their own; the most common ones keep theirs, and the other rows are written in full by one more statement. The rows are written per statement, so sorting the list does not prevent a deadlock between two batches: use `retries` on the transaction.
+- `ENTITY`: any change writes the full row; no change writes nothing. A batch always takes one statement. Use it for columns that belong together on an entity without a `@Version`, or for large batches in which the rows change many different columns.
 - `OFF`: no comparison; always write all columns. Predictable unconditional writes for batch/ETL paths.
 
 **The dirty check decides how a field compares.** Set it with `@DynamicUpdate(dirtyCheck = ...)` per entity or `storm.update.dirty_check` globally:
@@ -547,7 +547,7 @@ val upserted: List<User> = users.upsertAndFetch(listOf(user1, user2))
 - Under `INSTANCE`, substituting a different instance with the same id marks the FK column dirty and costs a redundant write of the same value.
 - `Ref<T>` fields compare by the id the ref carries.
 
-**Dirty checking decides what to write; it does not detect concurrent writers.** `FIELD` narrows what a stale write overwrites but does not prevent it. Lost-update protection is `@Version` (optimistic locking) for a record edited across two requests, and a computation in the database (the `update()` builder, above) for a change made from a column's current value. No setting in this section changes either.
+**Dirty checking decides what to write; it does not detect concurrent writers.** Writing only the changed columns narrows what a stale write overwrites but does not prevent it: the last change of a column wins, and columns that belong together can end up with one value of each writer. Lost-update protection is `@Version` (optimistic locking) for a record edited across two requests, and a computation in the database (the `update()` builder, above) for a change made from a column's current value. No setting in this section changes either.
 
 **Bulk mutations bypass dirty checking**, and Storm invalidates observed state so later comparisons stay truthful:
 

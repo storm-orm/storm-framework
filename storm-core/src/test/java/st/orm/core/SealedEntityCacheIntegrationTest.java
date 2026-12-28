@@ -447,10 +447,10 @@ public class SealedEntityCacheIntegrationTest {
     }
 
     @Test
-    void singleTableUpdateOfAChangeWritesTheRow() {
+    void singleTableUpdateWritesTheChangedColumn() {
         var animals = ORMTemplate.of(dataSource).entity(Animal.class);
         var cat = (Cat) animals.getById(1);
-        assertEquals(List.of(FULL_ANIMAL_UPDATE),
+        assertEquals(List.of("UPDATE animal SET name = ? WHERE id = ?"),
                 statements(() -> animals.update(new Cat(cat.id(), "Shadow", cat.indoor()))));
         assertEquals(new Cat(1, "Shadow", true), animals.getById(1));
     }
@@ -483,7 +483,7 @@ public class SealedEntityCacheIntegrationTest {
         var cat = (NamedCat) animals.getById(1);
         assertEquals(List.of(), statements(() -> animals.update(new NamedCat(cat.id(), cat.name(), cat.indoor()))));
         var dog = (NamedDog) animals.getById(3);
-        assertEquals(List.of(FULL_ANIMAL_UPDATE),
+        assertEquals(List.of("UPDATE animal SET name = ? WHERE id = ?"),
                 statements(() -> animals.update(new NamedDog(dog.id(), new Name("Bruno"), dog.weight()))));
         assertEquals(new NamedDog(3, new Name("Bruno"), 30), animals.getById(3));
     }

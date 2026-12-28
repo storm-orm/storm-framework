@@ -107,7 +107,7 @@ install(Storm) {
     dataSource = myDataSource
 
     // Storm config: auto-read from HOCON if not provided
-    config = StormConfig.of(mapOf(UPDATE_DEFAULT_MODE to "FIELD"))
+    config = StormConfig.of(mapOf(UPDATE_DEFAULT_MODE to "ENTITY"))
 
     // Schema migrations: runs after the DataSource is available, before validation
     migration { dataSource ->
@@ -526,8 +526,8 @@ Storm ORM properties control runtime behavior for features like dirty checking, 
 ```hocon
 storm {
     update {
-        defaultMode = "ENTITY"           # ENTITY, FIELD, or OFF
-        dirtyCheck = "INSTANCE"          # INSTANCE or FIELD
+        defaultMode = "FIELD"            # FIELD, ENTITY, or OFF
+        dirtyCheck = "INSTANCE"          # INSTANCE or VALUE
         maxShapes = 5
     }
     entityCache {

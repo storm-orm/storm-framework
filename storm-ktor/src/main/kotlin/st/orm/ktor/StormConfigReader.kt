@@ -40,7 +40,7 @@ import st.orm.StormConfig.VALIDATION_STRICT
  * ```
  * storm {
  *     update {
- *         defaultMode = "ENTITY"
+ *         defaultMode = "FIELD"
  *         dirtyCheck = "INSTANCE"
  *         maxShapes = 5
  *     }

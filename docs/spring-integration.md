@@ -566,7 +566,7 @@ The starter binds Spring properties and builds a `StormConfig` that is passed to
 storm:
   ansi-escaping: false
   update:
-    default-mode: ENTITY
+    default-mode: FIELD
     dirty-check: INSTANCE
     max-shapes: 5
   entity-cache:

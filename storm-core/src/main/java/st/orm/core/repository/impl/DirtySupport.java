@@ -46,6 +46,7 @@ import st.orm.core.spi.Providers;
 import st.orm.core.spi.RowIdentity;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
+import st.orm.core.template.impl.BoundedCache;
 import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
 
@@ -57,18 +58,19 @@ import st.orm.mapping.RecordType;
  *
  * <p>The result of this comparison is interpreted according to {@link UpdateMode}:</p>
  * <ul>
- *   <li>{@link UpdateMode#ENTITY}: column-level dirty checking is used only to decide whether any change exists; if so,
- *       a full-row UPDATE is generated.</li>
  *   <li>{@link UpdateMode#FIELD}: column-level dirty checking is used to select which columns are included in the
  *       UPDATE.</li>
+ *   <li>{@link UpdateMode#ENTITY}: column-level dirty checking is used only to decide whether any change exists; if so,
+ *       a full-row UPDATE is generated.</li>
  * </ul>
  *
- * <p>The default update mode can be configured via the {@code storm.update.default_mode} property
- * (see {@link StormConfig}).</p>
+ * <p>The default is {@link UpdateMode#FIELD}. Another default can be configured via the
+ * {@code storm.update.default_mode} property (see {@link StormConfig}).</p>
  *
- * <p>When dynamic updates are enabled, different UPDATE statement shapes may be generated depending on which fields are
- * dirty. The {@code storm.update.max_shapes} property limits the number of distinct shapes that may be generated.
- * Once the limit is exceeded, a full-entity update is used to preserve batching efficiency.</p>
+ * <p>In {@link UpdateMode#FIELD} each combination of dirty columns, or shape, has an UPDATE statement of its own. An
+ * update of one entity always writes the dirty columns. A batch keeps at most {@code storm.update.max_shapes} shapes,
+ * the most common ones, and writes the other entities in full, so that a batch takes a limited number of
+ * statements.</p>
  *
  * <p>Dirty checking is performed for all <strong>updatable columns</strong> of the entity. This includes any record
  * components that map to columns that can be updated (as defined by {@link Column#updatable()}). Non-updatable columns
@@ -104,6 +106,12 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
     private static final ORMReflection REFLECTION = Providers.getORMReflection();
     private static final DirtyCheckMetrics dirtyCheckMetrics = DirtyCheckMetrics.getInstance();
 
+    /**
+     * The number of shapes kept per entity. A shape that drops out is built again when it is used, so this bounds the
+     * memory for an entity whose columns change in very many combinations.
+     */
+    static final int CACHED_SHAPES = 256;
+
     // Implementation note: dirty field checks can be performed efficiently due to the immutable record types.
 
     /**
@@ -123,7 +131,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
     private final UpdateMode updateMode;
     private final DirtyCheck dirtyCheck;
     private final Column versionColumn;
-    private final ConcurrentMap<BitSet, Set<Metamodel<?, ?>>> dirtyFieldsCache = new ConcurrentHashMap<>();
+    private final BoundedCache<BitSet, Set<Metamodel<?, ?>>> dirtyFieldsCache = new BoundedCache<>(CACHED_SHAPES);
 
     /**
      * Whether the model is of a sealed entity, whose columns are rooted at the subtype that first declares their
@@ -138,18 +146,16 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
      */
     private final ConcurrentMap<Class<?>, Metamodel<Data, ?>[]> subtypeMetamodels = new ConcurrentHashMap<>();
     private final boolean updatable;
-    private final UpdateMode defaultUpdateMode;
     private final DirtyCheck defaultDirtyCheck;
     private final int maxShapes;
 
     DirtySupport(Model<E, ID> model, StormConfig config) {
         this.model = model;
-        this.defaultUpdateMode = getEnum(config, UPDATE_DEFAULT_MODE, UpdateMode.class, UpdateMode.ENTITY);
         this.defaultDirtyCheck = getEnum(config, UPDATE_DIRTY_CHECK, DirtyCheck.class, DirtyCheck.INSTANCE);
         this.maxShapes = Math.max(1, getInt(config, UPDATE_MAX_SHAPES, 5));
         RecordType recordType = model.recordType();
         this.sealed = model.type().isSealed();
-        this.updateMode = getUpdateMode(recordType);
+        this.updateMode = getUpdateMode(recordType, config);
         this.dirtyCheck = getDirtyCheck(recordType);
         this.updatable = model.declaredColumns().stream().anyMatch(Column::updatable);
         this.versionColumn = model.declaredColumns().stream().filter(Column::version).findAny().orElse(null);
@@ -200,7 +206,8 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
      * Returns the effective {@link UpdateMode} for the given record type using the given config for defaults.
      *
      * <p>If the record type is annotated with {@link DynamicUpdate}, the annotation value is used. Otherwise, the
-     * configured default update mode applies.</p>
+     * mode of the {@code storm.update.default_mode} property applies (see {@link StormConfig}). If the property is
+     * not set, the mode is {@link UpdateMode#FIELD}.</p>
      *
      * @param recordType the entity record type.
      * @param config the Storm configuration to use for the default update mode.
@@ -211,24 +218,7 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
         if (dynamicUpdate != null) {
             return dynamicUpdate.value();
         }
-        return getEnum(config, UPDATE_DEFAULT_MODE, UpdateMode.class, UpdateMode.ENTITY);
-    }
-
-    /**
-     * Returns the effective {@link UpdateMode} for the given record type.
-     *
-     * <p>If the record type is annotated with {@link DynamicUpdate}, the annotation value is used. Otherwise, the
-     * globally configured default update mode applies.</p>
-     *
-     * <p>The default update mode can be configured via the {@code storm.update.default_mode} property
-     * (see {@link StormConfig}). If the property is not set, the default is {@link UpdateMode#ENTITY}.</p>
-     *
-     * @param recordType the entity record type.
-     * @return the effective update mode for the given record type.
-     */
-    public UpdateMode getUpdateMode(RecordType recordType) {
-        DynamicUpdate dynamicUpdate = dynamicUpdate(recordType);
-        return dynamicUpdate == null ? defaultUpdateMode : dynamicUpdate.value();
+        return getEnum(config, UPDATE_DEFAULT_MODE, UpdateMode.class, FIELD);
     }
 
     /**
@@ -256,15 +246,12 @@ public final class DirtySupport<E extends Entity<ID>, ID> {
     }
 
     /**
-     * Returns the maximum number of distinct update shapes that may be generated when dynamic updates are enabled.
+     * Returns the maximum number of shapes that a batch updates with a statement of their own. The entities of the
+     * other shapes are updated in full, by one statement.
      *
-     * <p>This value is configured via the {@code storm.update.max_shapes} property (see {@link StormConfig}). It limits the number of
-     * different column combinations that UPDATE statements may be generated for.</p>
+     * <p>This value is configured via the {@code storm.update.max_shapes} property (see {@link StormConfig}).</p>
      *
-     * <p>If the limit is exceeded, a full-entity update is used to avoid excessive statement fan-out and preserve
-     * batching efficiency.</p>
-     *
-     * @return the maximum number of allowed update shapes
+     * @return the maximum number of shapes of a batch.
      */
     public int getMaxShapes() {
         return maxShapes;

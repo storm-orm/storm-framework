@@ -134,7 +134,7 @@ Start with the entity where its own shape fits the read. Storm checks it against
 | The children you query, grouped by their parent | [`resultGroupedBy`](queries.md#grouped-results) on the query for the children |
 | Values collected across several tables into one column | [JSON aggregation](json.md#json-aggregation) |
 
-A projection is not for writes. To change a few columns, use the entity of the table: the [`update()` builder](queries.md#updating-rows-by-condition) sets only the columns it names, and [`@DynamicUpdate(FIELD)`](dirty-checking.md) writes only the columns that changed.
+A projection is not for writes. To change a few columns, use the entity of the table: the [`update()` builder](queries.md#updating-rows-by-condition) sets only the columns it names, and an [update of an entity](dirty-checking.md) writes only the columns that changed.
 
 ### One View per Entity
 

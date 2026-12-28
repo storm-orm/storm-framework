@@ -265,6 +265,12 @@ Exactly one pair of callbacks fires per entity; they are never combined. The fol
 
 The practical consequence is that you do not need to override all three pairs. If you only override `beforeInsert` and `beforeUpdate`, you already cover the routed upsert paths. For the SQL-level upsert path, `beforeUpsert` delegates to `beforeInsert` by default, so insert callbacks cover all three paths out of the box. Override `beforeUpsert` only when you need different behavior for the SQL-level upsert case.
 
+### Updates of Unchanged Entities
+
+`beforeUpdate` runs before Storm [compares the entity](dirty-checking.md) with what the transaction read, so a column that the callback sets is written with the columns the caller changed. The callback also runs for an entity without a change. When nothing has changed after the callback either, no statement is sent and `afterUpdate` does not run.
+
+A callback that always sets a column, such as an updated-at timestamp, therefore turns every update into a write, also when the caller changed nothing.
+
 ### "After" Callback Entity State
 
 The "after" callbacks receive exactly what the calling method reports to its caller, and no more. The method name at the call site therefore tells you what the callback will see:

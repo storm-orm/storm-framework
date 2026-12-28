@@ -387,7 +387,7 @@ var orm = ORMTemplate.of(dataSource, config);
 
 ### Impact on Dirty Checking
 
-If an entity's cache entry is cleaned up before you call `update()`, Storm falls back to a full-row update. This is correct but less optimal. With the `default` retention mode, this rarely happens. If you use `light` retention and observe frequent fallbacks, consider:
+If an entity's cache entry is cleaned up before you call `update()`, Storm does not know what changed and writes the whole row. With the `default` retention mode, this rarely happens. If you use `light` retention and see it often, consider:
 
 - Switching to `default` retention
 - Keeping references to entities until update
@@ -397,7 +397,7 @@ If an entity's cache entry is cleaned up before you call `update()`, Storm falls
 
 ## Dirty Checking Integration
 
-The entity cache serves a dual purpose beyond query optimization: it stores the original state of entities at the time they were read. This original state is the baseline for dirty checking. When you update an entity, Storm compares the new values against the cached original to determine which fields changed, producing a minimal UPDATE statement. Without the cache, Storm falls back to updating all columns.
+The entity cache serves a dual purpose beyond query optimization: it stores the original state of entities at the time they were read. This original state is the baseline for dirty checking. When you update an entity, Storm compares the new values against the cached original and writes the columns that changed. Without the original state, Storm writes all columns.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -411,8 +411,7 @@ transaction {
 
     // Storm compares against cached state
     users.update(updated)
-    // With FIELD mode: UPDATE user SET name = ? WHERE id = ?
-    // With ENTITY mode: Full row update, but skipped if unchanged
+    // UPDATE user SET name = ? WHERE id = ?
 }
 ```
 
@@ -428,8 +427,7 @@ transaction(tx -> {
 
     // Storm compares against cached state
     users.update(updated);
-    // With FIELD mode: UPDATE user SET name = ? WHERE id = ?
-    // With ENTITY mode: Full row update, but skipped if unchanged
+    // UPDATE user SET name = ? WHERE id = ?
     return null;
 });
 ```

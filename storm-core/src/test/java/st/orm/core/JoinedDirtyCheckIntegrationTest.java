@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.transaction.annotation.Isolation.REPEATABLE_READ;
 import static org.springframework.transaction.annotation.Propagation.REQUIRED;
 import static st.orm.Polymorphic.Strategy.JOINED;
-import static st.orm.UpdateMode.FIELD;
+import static st.orm.StormConfig.UPDATE_MAX_SHAPES;
+import static st.orm.UpdateMode.ENTITY;
 import static st.orm.UpdateMode.OFF;
 import static st.orm.core.template.SqlInterceptor.observe;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +29,7 @@ import st.orm.Entity;
 import st.orm.OptimisticLockException;
 import st.orm.PK;
 import st.orm.Polymorphic;
+import st.orm.StormConfig;
 import st.orm.UnexpectedRowCountException;
 import st.orm.Version;
 import st.orm.core.model.polymorphic.JoinedAnimal;
@@ -45,30 +48,33 @@ import st.orm.core.template.ORMTemplate;
 public class JoinedDirtyCheckIntegrationTest {
 
     private static final String BASE = "UPDATE joined_animal SET dtype = ?, name = ? WHERE id = ?";
+    private static final String BASE_NAME = "UPDATE joined_animal SET name = ? WHERE id = ?";
     private static final String CAT = "UPDATE joined_cat SET indoor = ? WHERE id = ?";
     private static final String DOG = "UPDATE joined_dog SET weight = ? WHERE id = ?";
     private static final String VERSIONED_BASE =
             "UPDATE versioned_joined_animal SET dtype = ?, name = ?, version = version + 1 WHERE id = ? AND version = ?";
     private static final String VERSIONED_CAT = "UPDATE versioned_joined_cat SET indoor = ?, lives = ? WHERE id = ?";
+    private static final String VERSION =
+            "UPDATE versioned_joined_animal SET version = version + 1 WHERE id = ? AND version = ?";
 
     @Autowired
     private DataSource dataSource;
 
-    @DynamicUpdate(FIELD)
+    @DynamicUpdate(ENTITY)
     @Discriminator
     @Polymorphic(JOINED)
     @DbTable("joined_animal")
-    public sealed interface FieldJoinedAnimal extends Entity<Integer> permits FieldJoinedCat, FieldJoinedDog {
+    public sealed interface FullJoinedAnimal extends Entity<Integer> permits FullJoinedCat, FullJoinedDog {
     }
 
     @Discriminator("JoinedCat")
     @DbTable("joined_cat")
-    public record FieldJoinedCat(@PK Integer id, String name, boolean indoor) implements FieldJoinedAnimal {
+    public record FullJoinedCat(@PK Integer id, String name, boolean indoor) implements FullJoinedAnimal {
     }
 
     @Discriminator("JoinedDog")
     @DbTable("joined_dog")
-    public record FieldJoinedDog(@PK Integer id, String name, int weight) implements FieldJoinedAnimal {
+    public record FullJoinedDog(@PK Integer id, String name, int weight) implements FullJoinedAnimal {
     }
 
     @DynamicUpdate(OFF)
@@ -108,24 +114,24 @@ public class JoinedDirtyCheckIntegrationTest {
             implements VersionedJoinedAnimal {
     }
 
-    @DynamicUpdate(FIELD)
+    @DynamicUpdate(ENTITY)
     @Discriminator
     @Polymorphic(JOINED)
     @DbTable("versioned_joined_animal")
-    public sealed interface FieldVersionedJoinedAnimal extends Entity<Integer>
-            permits FieldVersionedJoinedCat, FieldVersionedJoinedDog {
+    public sealed interface FullVersionedJoinedAnimal extends Entity<Integer>
+            permits FullVersionedJoinedCat, FullVersionedJoinedDog {
     }
 
     @Discriminator("Cat")
     @DbTable("versioned_joined_cat")
-    public record FieldVersionedJoinedCat(@PK Integer id, String name, boolean indoor, int lives,
-                                          @Version int version) implements FieldVersionedJoinedAnimal {
+    public record FullVersionedJoinedCat(@PK Integer id, String name, boolean indoor, int lives,
+                                         @Version int version) implements FullVersionedJoinedAnimal {
     }
 
     @Discriminator("Dog")
     @DbTable("versioned_joined_dog")
-    public record FieldVersionedJoinedDog(@PK Integer id, String name, int weight, @Version int version)
-            implements FieldVersionedJoinedAnimal {
+    public record FullVersionedJoinedDog(@PK Integer id, String name, int weight, @Version int version)
+            implements FullVersionedJoinedAnimal {
     }
 
     private List<String> statements(Runnable action) {
@@ -159,7 +165,7 @@ public class JoinedDirtyCheckIntegrationTest {
     void changeOfABaseColumnWritesTheBaseTable() {
         var animals = orm().entity(JoinedAnimal.class);
         var cat = (JoinedCat) animals.getById(1);
-        assertEquals(List.of(BASE), statements(() -> animals.update(new JoinedCat(cat.id(), "Shadow", cat.indoor()))));
+        assertEquals(List.of(BASE_NAME), statements(() -> animals.update(new JoinedCat(cat.id(), "Shadow", cat.indoor()))));
         assertEquals(new JoinedCat(1, "Shadow", true), animals.getById(1));
     }
 
@@ -177,7 +183,7 @@ public class JoinedDirtyCheckIntegrationTest {
     void changeInBothTablesWritesBoth() {
         var animals = orm().entity(JoinedAnimal.class);
         var cat = (JoinedCat) animals.getById(1);
-        assertEquals(List.of(BASE, CAT), statements(() -> animals.update(new JoinedCat(cat.id(), "Shadow", false))));
+        assertEquals(List.of(BASE_NAME, CAT), statements(() -> animals.update(new JoinedCat(cat.id(), "Shadow", false))));
         assertEquals(new JoinedCat(1, "Shadow", false), animals.getById(1));
     }
 
@@ -210,32 +216,29 @@ public class JoinedDirtyCheckIntegrationTest {
         assertEquals(List.of(BASE, CAT), statements(() -> animals.update(cat)));
     }
 
-    // One entity, written by its changed columns.
+    // One entity whose tables are written in full.
 
     @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
     @Test
-    void fieldModeWritesTheChangedColumnsOfEachTable() {
-        var animals = orm().entity(FieldVersionedJoinedAnimal.class);
-        var cat = (FieldVersionedJoinedCat) animals.getById(1);
-        assertEquals(List.of(
-                "UPDATE versioned_joined_animal SET name = ?, version = version + 1 WHERE id = ? AND version = ?",
-                "UPDATE versioned_joined_cat SET lives = ? WHERE id = ?"),
-                statements(() -> animals.update(
-                        new FieldVersionedJoinedCat(cat.id(), "Shadow", cat.indoor(), 8, cat.version()))));
-        assertEquals(new FieldVersionedJoinedCat(1, "Shadow", true, 8, 1), animals.getById(1));
+    void entityModeWritesTheChangedTablesInFull() {
+        var animals = orm().entity(FullVersionedJoinedAnimal.class);
+        var cat = (FullVersionedJoinedCat) animals.getById(1);
+        assertEquals(List.of(VERSIONED_BASE, VERSIONED_CAT), statements(() -> animals.update(
+                new FullVersionedJoinedCat(cat.id(), "Shadow", cat.indoor(), 8, cat.version()))));
+        assertEquals(new FullVersionedJoinedCat(1, "Shadow", true, 8, 1), animals.getById(1));
     }
 
     @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
     @Test
-    void fieldModeWritesOnlyTheTableThatChanged() {
-        var animals = orm().entity(FieldJoinedAnimal.class);
-        var cat = (FieldJoinedCat) animals.getById(1);
-        assertEquals(List.of("UPDATE joined_animal SET name = ? WHERE id = ?"),
-                statements(() -> animals.update(new FieldJoinedCat(cat.id(), "Shadow", cat.indoor()))));
-        var renamed = (FieldJoinedCat) animals.getById(1);
-        assertEquals(List.of(CAT),
-                statements(() -> animals.update(new FieldJoinedCat(renamed.id(), renamed.name(), false))));
-        assertEquals(new FieldJoinedCat(1, "Shadow", false), animals.getById(1));
+    void entityModeWritesOnlyTheTableThatChanged() {
+        var animals = orm().entity(FullJoinedAnimal.class);
+        var cat = (FullJoinedCat) animals.getById(1);
+        assertEquals(List.of(BASE), statements(() -> animals.update(
+                new FullJoinedCat(cat.id(), "Shadow", cat.indoor()))));
+        var renamed = (FullJoinedCat) animals.getById(1);
+        assertEquals(List.of(CAT), statements(() -> animals.update(
+                new FullJoinedCat(renamed.id(), renamed.name(), false))));
+        assertEquals(new FullJoinedCat(1, "Shadow", false), animals.getById(1));
     }
 
     // The version is in the base table and guards the whole entity.
@@ -245,22 +248,20 @@ public class JoinedDirtyCheckIntegrationTest {
     void changeOfAnExtensionColumnIncrementsTheVersion() {
         var animals = orm().entity(VersionedJoinedAnimal.class);
         var cat = (VersionedJoinedCat) animals.getById(1);
-        assertEquals(List.of(VERSIONED_BASE, VERSIONED_CAT), statements(() -> animals.update(
-                new VersionedJoinedCat(cat.id(), cat.name(), cat.indoor(), 8, cat.version()))));
+        assertEquals(List.of(VERSION, "UPDATE versioned_joined_cat SET lives = ? WHERE id = ?"),
+                statements(() -> animals.update(
+                        new VersionedJoinedCat(cat.id(), cat.name(), cat.indoor(), 8, cat.version()))));
         assertEquals(new VersionedJoinedCat(1, "Whiskers", true, 8, 1), animals.getById(1));
     }
 
     @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
     @Test
-    void fieldModeIncrementsTheVersionForAChangeOfAnExtensionColumn() {
-        var animals = orm().entity(FieldVersionedJoinedAnimal.class);
-        var cat = (FieldVersionedJoinedCat) animals.getById(1);
-        assertEquals(List.of(
-                "UPDATE versioned_joined_animal SET version = version + 1 WHERE id = ? AND version = ?",
-                "UPDATE versioned_joined_cat SET lives = ? WHERE id = ?"),
-                statements(() -> animals.update(
-                        new FieldVersionedJoinedCat(cat.id(), cat.name(), cat.indoor(), 8, cat.version()))));
-        assertEquals(new FieldVersionedJoinedCat(1, "Whiskers", true, 8, 1), animals.getById(1));
+    void entityModeIncrementsTheVersionForAChangeOfAnExtensionColumn() {
+        var animals = orm().entity(FullVersionedJoinedAnimal.class);
+        var cat = (FullVersionedJoinedCat) animals.getById(1);
+        assertEquals(List.of(VERSIONED_BASE, VERSIONED_CAT), statements(() -> animals.update(
+                new FullVersionedJoinedCat(cat.id(), cat.name(), cat.indoor(), 8, cat.version()))));
+        assertEquals(new FullVersionedJoinedCat(1, "Whiskers", true, 8, 1), animals.getById(1));
     }
 
     @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
@@ -312,7 +313,7 @@ public class JoinedDirtyCheckIntegrationTest {
         var whiskers = (JoinedCat) animals.getById(1);
         var luna = (JoinedCat) animals.getById(2);
         var rex = (JoinedDog) animals.getById(3);
-        assertEquals(List.of(BASE, DOG), statements(() -> animals.update(List.of(
+        assertEquals(List.of(BASE_NAME, DOG), statements(() -> animals.update(List.of(
                 new JoinedCat(whiskers.id(), "Shadow", whiskers.indoor()),
                 luna,
                 new JoinedDog(rex.id(), rex.name(), 12)))));
@@ -332,14 +333,15 @@ public class JoinedDirtyCheckIntegrationTest {
 
     @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
     @Test
-    void batchOfOneChangeAcrossSubtypesWritesEachExtensionTable() {
+    void batchOfChangesInTheExtensionTablesIncrementsTheVersions() {
         var animals = orm().entity(VersionedJoinedAnimal.class);
         var whiskers = (VersionedJoinedCat) animals.getById(1);
         var luna = (VersionedJoinedCat) animals.getById(2);
         var rex = (VersionedJoinedDog) animals.getById(3);
         assertEquals(List.of(
-                VERSIONED_BASE,
-                VERSIONED_CAT,
+                VERSION,
+                CAT.replace("joined_cat", "versioned_joined_cat"),
+                VERSION,
                 "UPDATE versioned_joined_dog SET weight = ? WHERE id = ?"),
                 statements(() -> animals.update(List.of(
                         new VersionedJoinedCat(whiskers.id(), whiskers.name(), false, 9, whiskers.version()),
@@ -348,6 +350,39 @@ public class JoinedDirtyCheckIntegrationTest {
         assertEquals(new VersionedJoinedCat(1, "Whiskers", false, 9, 1), animals.getById(1));
         assertEquals(new VersionedJoinedCat(2, "Luna", true, 7, 1), animals.getById(2));
         assertEquals(new VersionedJoinedDog(3, "Rex", 12, 1), animals.getById(3));
+    }
+
+    @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
+    @Test
+    void entityModeBatchOfOneChangeAcrossSubtypesWritesEachExtensionTable() {
+        var animals = orm().entity(FullVersionedJoinedAnimal.class);
+        var whiskers = (FullVersionedJoinedCat) animals.getById(1);
+        var rex = (FullVersionedJoinedDog) animals.getById(3);
+        assertEquals(List.of(
+                VERSIONED_BASE,
+                VERSIONED_CAT,
+                "UPDATE versioned_joined_dog SET weight = ? WHERE id = ?"),
+                statements(() -> animals.update(List.of(
+                        new FullVersionedJoinedCat(whiskers.id(), whiskers.name(), false, 9, whiskers.version()),
+                        new FullVersionedJoinedDog(rex.id(), rex.name(), 12, rex.version())))));
+        assertEquals(new FullVersionedJoinedCat(1, "Whiskers", false, 9, 1), animals.getById(1));
+        assertEquals(new FullVersionedJoinedDog(3, "Rex", 12, 1), animals.getById(3));
+    }
+
+    @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)
+    @Test
+    void batchPastTheNumberOfCombinationsWritesBothTables() {
+        var animals = ORMTemplate.of(dataSource, StormConfig.of(Map.of(UPDATE_MAX_SHAPES, "1")))
+                .entity(JoinedAnimal.class);
+        var whiskers = (JoinedCat) animals.getById(1);
+        var luna = (JoinedCat) animals.getById(2);
+        var rex = (JoinedDog) animals.getById(3);
+        assertEquals(List.of(BASE, CAT, DOG), statements(() -> animals.update(List.of(
+                new JoinedCat(whiskers.id(), "Shadow", whiskers.indoor()),
+                new JoinedDog(rex.id(), rex.name(), 12),
+                luna))));
+        assertEquals(new JoinedCat(1, "Shadow", true), animals.getById(1));
+        assertEquals(new JoinedDog(3, "Rex", 12), animals.getById(3));
     }
 
     @Transactional(propagation = REQUIRED, isolation = REPEATABLE_READ)

@@ -8,7 +8,7 @@ This page defines key terms used throughout the Storm documentation.
 An entity whose primary key is made of its two foreign keys, such as `UserRole` between `User` and `Role`. A list of a projection reads through it without an annotation: `roles: List<Role>` in a view of a user. See [Many-to-Many Lists](projections.md#many-to-many-lists).
 
 **Dirty Checking**
-The process of determining which fields of an entity have changed since it was last read from the database. Storm compares the current entity state against the observed state stored in the transaction context. Only changed columns are included in the UPDATE statement. Because entities are immutable, dirty checking is fast and requires no bytecode manipulation. See [Dirty Checking](dirty-checking.md).
+The process of determining which fields of an entity have changed since it was last read from the database. Storm compares the current entity state against the observed state stored in the transaction context. Only the changed columns are included in the UPDATE statement; a row that the transaction did not read is written in full. Because entities are immutable, dirty checking is fast and requires no bytecode manipulation. See [Dirty Checking](dirty-checking.md).
 
 **Entity**
 A Kotlin data class or Java record that implements the `Entity<ID>` interface and maps to a database table. Entities support full CRUD operations (insert, update, remove) through repositories. They are stateless and immutable, with no proxies or hidden state. See [Entities](entities.md).

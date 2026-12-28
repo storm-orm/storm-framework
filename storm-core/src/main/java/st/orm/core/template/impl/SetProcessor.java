@@ -109,7 +109,7 @@ final class SetProcessor implements ElementProcessor<Set> {
                     }
                 }
             }
-            if (set.bindVars() instanceof BindVarsImpl vars) {
+            if (set.bindVars() instanceof BindVarsImpl vars && !columns.isEmpty()) {
                 var queryModel = binder.getQueryModel();
                 var table = queryModel.getTable();
                 //noinspection unchecked
@@ -153,7 +153,7 @@ final class SetProcessor implements ElementProcessor<Set> {
         var model = (Model<Data, ?>) compiler.getModel(table.type());
         var columns = getColumns(model, fields);
         var mapped = model.values(columns, record);
-        return renderSet(columns, table.alias(), compiler, column -> compiler.mapParameter(mapped.get(column)));
+        return renderSet(columns, table, compiler, column -> compiler.mapParameter(mapped.get(column)));
     }
 
     /**
@@ -171,8 +171,13 @@ final class SetProcessor implements ElementProcessor<Set> {
             //noinspection unchecked
             var model = (Model<Data, ?>) compiler.getModel(table.type());
             var columns = getColumns(model, fields);
-            compiler.mapBindVars((int) columns.stream().filter(column -> !column.version()).count());
-            return renderSet(columns, table.alias(), compiler, column -> "?");
+            int parameters = (int) columns.stream().filter(column -> !column.version()).count();
+            // The statement computes the version, so a clause that sets nothing else takes no parameters. This is the
+            // base table of a joined entity of which only the extension table changed.
+            if (parameters > 0) {
+                compiler.mapBindVars(parameters);
+            }
+            return renderSet(columns, table, compiler, column -> "?");
         }
         throw new SqlTemplateException("Unsupported BindVars type in SET clause. Expected a standard BindVars implementation.");
     }
@@ -184,15 +189,20 @@ final class SetProcessor implements ElementProcessor<Set> {
      * drifting on dialect-specific rendering.
      *
      * @param columns the columns to assign, in model order.
-     * @param alias the table alias, or an empty string when unaliased.
+     * @param table the table to update.
      * @param compiler the active compiler context.
      * @param parameterSql renders the parameter fragment for a non-version column.
      * @return the compiled SET clause.
+     * @throws SqlTemplateException if there is no column to assign.
      */
-    private CompiledElement renderSet(List<Column> columns, String alias,
+    private CompiledElement renderSet(List<Column> columns, AliasedTable table,
                                       TemplateCompiler compiler,
-                                      Function<Column, String> parameterSql) {
+                                      Function<Column, String> parameterSql) throws SqlTemplateException {
+        if (columns.isEmpty()) {
+            throw new SqlTemplateException("%s has no column that an update can set.".formatted(table.type().getSimpleName()));
+        }
         var dialect = compiler.dialect();
+        String alias = table.alias();
         String prefix = alias.isEmpty() ? "" : alias + ".";
         List<String> assignments = new ArrayList<>();
         for (var column : columns) {
