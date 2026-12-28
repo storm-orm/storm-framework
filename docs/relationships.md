@@ -3,11 +3,14 @@
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-Automatic relationship loading is a core part of Storm's design. The database owns your data model, and your entities capture it as immutable classes. When you define a foreign key, Storm automatically joins the related entity and returns complete, fully populated records in a single query.
+A relationship has two directions, and Storm reads both. The database owns your data model, and your entities capture it as immutable classes:
+
+- **The row you refer to.** A `User` declares its `City` with `@FK`. Every read of a user joins the city and returns it with the user, fully populated.
+- **The rows that refer to you.** The users of a city are a `List` in a projection of `City`. Storm finds them by the same foreign key, for all cities of the result at once. See [One-to-Many](#one-to-many).
 
 This design enables:
 
-- **Single-query loading.** One query returns the complete entity graph, so the declared relationships never cost a query each, and nothing loads behind your back.
+- **Loading you can count.** An entity and everything behind its foreign keys is one statement, and a list is one more. Nothing loads behind your back. See [Statements per Call](#statements-per-call).
 - **Type-safe path expressions.** Filter on joined fields with full IDE support, including auto-completion across relationships: `User_.city.name eq "Sunnyvale"`
 - **Concise syntax.** No manual joins, no fetch configuration, no lazy loading surprises.
 - **Predictable behavior.** What you define is what you get. The entity structure *is* the query structure.
@@ -725,7 +728,7 @@ Storm's approach:
 
 | Benefit | Description |
 |---------|-------------|
-| **Predictable queries** | The call decides the statements, and never the data: one for a `find` or `select`, and one more for each [list of a projection](projections.md#how-lists-are-read) |
+| **Predictable queries** | The types you read decide [how many statements a call takes](#statements-per-call), not the number of rows |
 | **No session required** | Entities work anywhere, no transaction scope needed |
 | **Transparent behavior** | What you query is what you get |
 | **Simple debugging** | Easy to trace and optimize SQL |
@@ -747,6 +750,25 @@ A `Ref` removes the join from every read but keeps the relationship queryable: y
 The self-reference above is navigable too: `Category_.parent.name` joins the category table to itself, so it filters on the parent's name. The typed metamodel navigates a cycle two hops deep; deeper cyclic paths are named as strings. See [Refs](refs.md), [Querying Through Refs](refs.md#querying-through-refs) and [Cyclic References](metamodel.md#cyclic-references) for details.
 
 Deciding which edges to cut, and which to leave inlined, is a design question in its own right. See [Entity Design](entity-design.md).
+
+## Statements per Call
+
+Every database call is a line of code you can see. The types you read decide how many statements it takes, not the number of rows.
+
+| Call | Statements |
+|---|---|
+| A read of entities or projections, with everything behind their foreign keys | One |
+| A read of a [projection with lists](projections.md#how-lists-are-read) | One for the parents, and one per list for all parents together. A [joined list](projections.md#joined-lists) is part of the statement of its parents |
+| [`page`](pagination-and-scrolling.md) | One for the rows, and one for the total when the page is full |
+| [`fetch()`](refs.md) on a `Ref` | One, or none where the [entity cache](entity-cache.md) of the transaction has the row |
+| An insert, update or remove of a collection | One, [sent in batches](batch-streaming.md#batch-size). With [`@DynamicUpdate(FIELD)`](dirty-checking.md), an update has one per set of changed columns |
+| An [upsert](upserts.md) of a collection | One. Where the database generates the key, one for the rows without a key and one for the rows with a key |
+| A write that returns the rows, such as `insertAndFetch` | One more, to read them |
+| A [write set](write-sets.md) | One per type, for each level of foreign keys between the rows |
+
+Large amounts of data are read in portions. A list takes one more statement for each further 1,000 parents, and [`windows(size)`](batch-streaming.md#windows) takes one per window.
+
+A test can hold you to these numbers: [`SqlCapture`](testing.md#verifying-query-counts) counts the statements that a block of code runs.
 
 ## Tips
 

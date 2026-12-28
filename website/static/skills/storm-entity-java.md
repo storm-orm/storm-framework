@@ -83,7 +83,7 @@ Generation rules:
 
 5. CIRCULAR REFERENCES ARE NOT SUPPORTED. At least one side MUST use `Ref<T>`. Self-references MUST use `Ref<T>`: `@Nullable @FK Ref<User> invitedBy`.
 
-6. NO COLLECTION FIELDS. Query the "many" side instead.
+6. NO COLLECTION FIELDS on an entity. A read of parents with their children is a projection with a list: `@ProjectionOf(City.class) record CityView(Integer id, String name, List<UserView> users) implements Projection<Integer> {}`. To filter, sort or page the children, query the "many" side.
 
 7. Naming: camelCase maps to snake_case automatically, and a FK appends `_id`.
    - **Override individual names** with `@DbTable("custom_name")` / `@DbColumn("custom_name")`. For a table in another schema: `@DbTable(name = "custom_name", schema = "other_schema")`.
