@@ -200,6 +200,25 @@ class MetamodelProcessor(
         private const val QUERY_COLUMN = "st.orm.QueryColumn"
         private const val QUERY_COLUMNS = "st.orm.QueryColumns"
 
+        /**
+         * Returns the `@QueryColumn` annotations on the declaration in declaration order: direct annotations (a repeated
+         * annotation may be presented as several) and the ones a `@QueryColumns` container holds.
+         */
+        internal fun queryColumnAnnotations(classDeclaration: KSClassDeclaration): List<KSAnnotation> = classDeclaration.annotations.flatMap { annotation ->
+            when (annotation.annotationType.resolve().declaration.qualifiedName?.asString()) {
+                QUERY_COLUMN -> sequenceOf(annotation)
+                QUERY_COLUMNS -> when (val value = annotationArgument(annotation, "value")) {
+                    is List<*> -> value.asSequence().filterIsInstance<KSAnnotation>()
+                    is Array<*> -> value.asSequence().filterIsInstance<KSAnnotation>()
+                    else -> emptySequence()
+                }
+                else -> emptySequence()
+            }
+        }.toList()
+
+        internal fun annotationArgument(annotation: KSAnnotation, name: String): Any? = annotation.arguments.firstOrNull { it.name?.asString() == name }?.value
+            ?: annotation.defaultArguments.firstOrNull { it.name?.asString() == name }?.value
+
         private const val K_BOOLEAN = "kotlin.Boolean"
         private const val K_BYTE = "kotlin.Byte"
         private const val K_SHORT = "kotlin.Short"
@@ -501,25 +520,6 @@ class MetamodelProcessor(
         }
         return result.toList()
     }
-
-    /**
-     * Returns the `@QueryColumn` annotations on the declaration in declaration order: direct annotations (a repeated
-     * annotation may be presented as several) and the ones a `@QueryColumns` container holds.
-     */
-    private fun queryColumnAnnotations(classDeclaration: KSClassDeclaration): List<KSAnnotation> = classDeclaration.annotations.flatMap { annotation ->
-        when (annotation.annotationType.resolve().declaration.qualifiedName?.asString()) {
-            QUERY_COLUMN -> sequenceOf(annotation)
-            QUERY_COLUMNS -> when (val value = annotationArgument(annotation, "value")) {
-                is List<*> -> value.asSequence().filterIsInstance<KSAnnotation>()
-                is Array<*> -> value.asSequence().filterIsInstance<KSAnnotation>()
-                else -> emptySequence()
-            }
-            else -> emptySequence()
-        }
-    }.toList()
-
-    private fun annotationArgument(annotation: KSAnnotation, name: String): Any? = annotation.arguments.firstOrNull { it.name?.asString() == name }?.value
-        ?: annotation.defaultArguments.firstOrNull { it.name?.asString() == name }?.value
 
     /**
      * Renders the `E` type of a query column's metamodel as a component's addressed type renders, with star

@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import java.util.List;
+import java.util.function.Supplier;
 import st.orm.Data;
 import st.orm.SelectMode;
 import st.orm.SqlTemplateException;
@@ -104,6 +105,17 @@ interface QueryModel {
      * @return the compiled SQL fragment representing the expression.
      */
     String compileExpression(Expression expression, TemplateCompiler compiler);
+
+    /**
+     * Compiles the condition of an explicit join of a table. The condition says which rows the join adds, so a path
+     * rooted at the joined table names those rows, also where the query holds the table at another place.
+     *
+     * @param table the joined table.
+     * @param alias the alias of the join.
+     * @param condition compiles the condition into its SQL representation.
+     * @return the compiled SQL fragment representing the condition.
+     */
+    String compileJoinCondition(Class<? extends Data> table, String alias, Supplier<String> condition);
 
     /**
      * Binds all parameters required by the given expression to the provided binder.

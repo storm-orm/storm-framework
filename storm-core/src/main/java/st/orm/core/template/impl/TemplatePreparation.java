@@ -573,6 +573,8 @@ class TemplatePreparation {
     ) throws SqlTemplateException {
         List<Element> resolvedValues = new ArrayList<>();
         Element first = null;
+        From from = null;
+        List<Class<? extends Data>> named = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
             var v = values.get(i);
             // Most values of a built query are elements already.
@@ -583,7 +585,20 @@ class TemplatePreparation {
                     || element instanceof UpdateTarget || element instanceof Delete)) {
                 first = element;
             }
+            if (element instanceof From it) {
+                from = it;
+            } else if (element instanceof Table(var table, var ignore)) {
+                named.add(table);
+            }
             resolvedValues.add(ProjectionPaths.atSource(element));
+        }
+        if (from != null && from.source() instanceof TableSource(var table)) {
+            for (var type : named) {
+                String message = ProjectionPaths.validateNamed(type, table, from.autoJoin());
+                if (!message.isEmpty()) {
+                    throw new SqlTemplateException(message);
+                }
+            }
         }
         return resolvedValues;
     }

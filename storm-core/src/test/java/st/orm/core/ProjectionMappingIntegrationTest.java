@@ -496,7 +496,7 @@ public class ProjectionMappingIntegrationTest {
         assertMessage(NoKeyToElement.class, "NoKeyToElement.cities cannot be read: Pet declares no foreign key to City. The list holds rows "
                 + "of the type it goes through, or the rows they refer to.");
         assertMessage(AmbiguousParent.class, "AmbiguousParent.others is ambiguous: PetPair refers to Pet by more than one foreign key: "
-                + "PetPair.first, PetPair.second. Name the one to follow: @Projected(\"first\").");
+                + "PetPair.first, PetPair.second. Name the one to follow: @Projected(\"first\", through = PetPair).");
         assertMessage(UnknownKey.class, "UnknownKey.others follows the path 'third' from PetPair, but PetPair has no component 'third'.");
         assertMessage(KeyToAnotherType.class, "KeyToAnotherType.pets follows the path 'first' from PetPair, which refers to Pet. The path of a "
                 + "list ends at a foreign key to PetType.");

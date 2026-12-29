@@ -1389,6 +1389,15 @@ class MetamodelProcessorTest {
                 @PK val id: Int, @Projected("owner") val pets: List<PetName>, @Projected("name") val owners: List<Owner>,
                 @Projected("owner.street") val others: List<PetName>,
             ) : Projection<Int>
+            @QueryColumn(field = "nameFolded", type = String::class)
+            data class Folded(@PK val id: Int, val name: String, @FK val owner: Owner) : Entity<Int>
+            @QueryColumn(field = "nameFolded", type = String::class)
+            @QueryColumn(field = "nameUpper", type = String::class)
+            @ProjectionOf(Folded::class)
+            data class FoldedLine(@PK val id: Int, @Projected("owner.name") val ownerName: String) : Projection<Int>
+            @QueryColumn(field = "nameLower", type = String::class)
+            @ProjectionOf(Folded::class)
+            data class FoldedName(@PK val id: Int, val name: String) : Projection<Int>
             """.trimIndent(),
             "Wrong.misspelled follows the path 'owner.nme' from Pet, but Owner has no component 'nme'.",
             "Wrong.beyond follows the path 'name.first' from Pet, but 'name' is one column, which has no components.",
@@ -1416,8 +1425,12 @@ class MetamodelProcessorTest {
             "MeterView.key is marked as @PK, but Meter.amount is not the primary key of Meter. Remove @PK.",
             "HolderOfHolder.stay refers to StayTitle, which maps a component by path from Stay.",
             "HolderOfList.city refers to CityPets, which has a list.",
+            "FoldedLine maps a component by path, so its query column 'nameUpper' is one of Folded. Declare it on Folded.",
         )
         assertFalse("which maps a component by path from City" in messages, messages)
+        // The source declares the one, and a projection that maps no property by path has query columns of its own.
+        assertFalse("query column 'nameFolded'" in messages, messages)
+        assertFalse("query column 'nameLower'" in messages, messages)
         // The caller fills this class.
         assertFalse("Filled.pet" in messages, messages)
     }
@@ -1776,7 +1789,7 @@ class MetamodelProcessorTest {
             "ThroughKeyless.owners cannot go through Keyless, which has no primary key. Declare the key of Keyless with @PK.",
             "ThroughQuery.owners cannot go through PetLink, which reads a query. Declare a list of PetLink instead, or of a projection of it.",
             "Unnamed.buyers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. " +
-                "Name the one to follow: @Projected(\"seller\").",
+                "Name the one to follow: @Projected(\"seller\", through = Transfer).",
             "UnknownKey.sales follows the path 'third' from Transfer, but Transfer has no component 'third'.",
             "UnknownOwnerKey.owners follows the path 'nope' from Owner, but Owner has no component 'nope'.",
             "NoKeyToParent.owners cannot be read: Pet declares no foreign key to City. Name the path from Pet to the foreign key with " +

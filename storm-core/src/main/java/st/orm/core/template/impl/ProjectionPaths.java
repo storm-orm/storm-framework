@@ -15,6 +15,7 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.stream.Collectors.joining;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.RecordReflection.getRecordFields;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
@@ -23,6 +24,7 @@ import static st.orm.core.template.impl.RecordReflection.isRecord;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -161,6 +163,40 @@ final class ProjectionPaths {
                 ? join
                 : new Join(source, join.sourceAlias(), target, join.targetAlias(), join.type(), join.autoJoin(),
                         join.subtype());
+    }
+
+    /**
+     * Validates that a query which names a projection that maps a component by path, by a join or by a table with an
+     * alias, does not hold the source of that projection already. Such a projection is read from the rows of its source,
+     * and a type has one place in a query: the query's own table, or the table that a foreign key of it leads to. A path
+     * of the projection names that place, so nothing can be read from the rows the query adds by naming the projection.
+     *
+     * @param named the type the query names.
+     * @param from the type the query selects from.
+     * @param autoJoin whether the query joins the tables that its own table refers to.
+     * @return an empty string if the query can read the type from where it names it, otherwise an error message.
+     * @throws SqlTemplateException if a converter cannot be resolved.
+     */
+    static String validateNamed(Class<? extends Data> named, Class<? extends Data> from, boolean autoJoin)
+            throws SqlTemplateException {
+        if (!mapsPaths(named)) {
+            return "";
+        }
+        var source = tableOf(named);
+        var table = tableOf(from);
+        var paths = RecordReflection.selectedOccurrences(table).entrySet().stream()
+                .filter(occurrence -> occurrence.getValue() == source && (autoJoin || occurrence.getKey().isEmpty()))
+                .map(Entry::getKey)
+                .toList();
+        if (paths.isEmpty()) {
+            return "";
+        }
+        String place = paths.contains("")
+                ? "which the query selects from"
+                : "which %s holds at %s".formatted(table.getSimpleName(),
+                        paths.stream().map("'%s'"::formatted).collect(joining(", ")));
+        return "Cannot join %1$s: it maps a component by path and is read from the rows of %2$s, %3$s. A path of %1$s names those rows, and not the rows of the join. Leave the join out, or join %2$s to add other rows of it."
+                .formatted(named.getSimpleName(), source.getSimpleName(), place);
     }
 
     /**

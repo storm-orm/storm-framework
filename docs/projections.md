@@ -1566,6 +1566,7 @@ For a projection with `@ProjectionOf`:
 - A component may select a conversion of its own with `@Convert` or `@Json`.
 - `@Projected` states a path, a type to go through or `joined`, and the last two apply to lists only. Without `@ProjectionOf` on the type it is an error.
 - A projection that maps a component by path can be the foreign key of another projection with `@ProjectionOf`. An entity, or a projection that maps a table by itself, refers to it as a `Ref`.
+- A projection that maps a component by path is read from the rows of its source, which a query holds once. A query whose own table is the source, or refers to it by a foreign key it joins, selects the projection from those rows, and a join of the projection is refused there. Join the entity to add other rows of it.
 
 A projection without `@ProjectionOf` maps a view, a table or a query by itself. It has no source to take its keys from, so it declares its own `@PK` and `@FK`.
 

@@ -1848,6 +1848,15 @@ class MetamodelProcessorTest {
                 record MeterView(@Projected("amount.value") int amount, @Projected("tag.value") String tag, @Projected("") String empty,
                                  @PK @Projected("amount") Integer key) implements Data {}
                 @ProjectionOf(Owner.class) record OwnerMeters(@PK Integer id, @Projected("owner") List<Meter> meters) implements Projection<Integer> {}
+                @QueryColumn(field = "nameFolded", type = String.class)
+                record Folded(@PK Integer id, String name, @FK Owner owner) implements Entity<Integer> {}
+                @QueryColumn(field = "nameFolded", type = String.class)
+                @QueryColumn(field = "nameUpper", type = String.class)
+                @ProjectionOf(Folded.class)
+                record FoldedLine(@PK Integer id, @Projected("owner.name") String ownerName) implements Projection<Integer> {}
+                @QueryColumn(field = "nameLower", type = String.class)
+                @ProjectionOf(Folded.class)
+                record FoldedName(@PK Integer id, String name) implements Projection<Integer> {}
                 @ProjectionOf(Pet.class)
                 record Wrong(@Projected("owner.nme") String misspelled,
                              @Projected("name.first") String beyond,
@@ -1902,8 +1911,12 @@ class MetamodelProcessorTest {
                 "MeterView.empty has a @Projected that names no path and no type to go through, and joins nothing. Remove @Projected.",
                 "MeterView.key is marked as @PK, but Meter.amount is not the primary key of Meter. Remove @PK.",
                 "HolderOfHolder.stay refers to StayTitle, which maps a component by path from Stay.",
-                "HolderOfList.city refers to CityPets, which has a list.");
+                "HolderOfList.city refers to CityPets, which has a list.",
+                "FoldedLine maps a component by path, so its query column 'nameUpper' is one of Folded. Declare it on Folded.");
         assertFalse(errors.contains("which maps a component by path from City"), errors);
+        // The source declares the one, and a projection that maps no component by path has query columns of its own.
+        assertFalse(errors.contains("query column 'nameFolded'"), errors);
+        assertFalse(errors.contains("query column 'nameLower'"), errors);
         // The caller fills this record, and no foreign key of a number leads to a type.
         assertFalse(errors.contains("Filled.pet"), errors);
         assertFalse(errors.contains("OwnerMeters.meters"), errors);
@@ -2044,7 +2057,7 @@ class MetamodelProcessorTest {
                 "ThroughKeyless.owners cannot go through Keyless, which has no primary key. Declare the key of Keyless with @PK.",
                 "ThroughQuery.owners cannot go through PetLink, which reads a query. Declare a list of PetLink instead, or of a projection of it.",
                 "Unnamed.buyers is ambiguous: Transfer refers to Owner by more than one foreign key: Transfer.seller, Transfer.buyer. "
-                        + "Name the one to follow: @Projected(\"seller\").",
+                        + "Name the one to follow: @Projected(\"seller\", through = Transfer).",
                 "UnknownKey.sales follows the path 'third' from Transfer, but Transfer has no component 'third'.",
                 "UnknownOddKey.odd follows the path 'other' from Odd, but Odd has no component 'other'.",
                 "NoKeyToParent.owners cannot be read: Pet declares no foreign key to City. Name the path from Pet to the foreign key with "

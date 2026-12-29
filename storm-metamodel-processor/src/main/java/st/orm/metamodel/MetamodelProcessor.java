@@ -705,7 +705,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * Returns the {@code @QueryColumn} mirrors on the element in declaration order: a direct annotation, or the
      * {@code @QueryColumns} container javac synthesizes for a repeated one (or that the source names explicitly).
      */
-    private static List<AnnotationMirror> queryColumnMirrors(Element element) {
+    static List<AnnotationMirror> queryColumnMirrors(Element element) {
         List<AnnotationMirror> mirrors = new ArrayList<>();
         for (AnnotationMirror annotationMirror : element.getAnnotationMirrors()) {
             String annotationName = annotationMirror.getAnnotationType().toString();

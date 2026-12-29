@@ -218,6 +218,71 @@ public class BuilderIntegrationTest {
     }
 
     @Test
+    public void joinConditionNamesTheJoinedRowsOfATableTheQueryHolds() {
+        // A visit holds its pet, so the pet table is in the query twice. A path of Pet in the condition of the join
+        // names the rows the join adds, and a path of Visit the pet of the visit.
+        var orm = ORMTemplate.of(dataSource);
+        var statements = new ArrayList<String>();
+        long sameId = observe(sql -> statements.add(sql.statement()), () -> orm.selectFrom(Visit.class)
+                .innerJoin(Pet.class).on(it -> it.where(Visit_.id, EQUALS, Pet_.id))
+                .getResultCount());
+        assertTrue(statements.getLast().endsWith("FROM visit v\nINNER JOIN pet p ON v.id = p.id"), statements.getLast());
+        assertEquals(13, sameId);
+        // The condition next to the keys of the join, with the keys named by a table or by the predicate itself.
+        String keyed = "FROM visit v\nINNER JOIN pet p ON v.pet_id = p.id AND (p.name = ?)";
+        long leo = observe(sql -> statements.add(sql.statement()), () -> orm.selectFrom(Visit.class)
+                .innerJoin(Pet.class).on(Visit.class, it -> it.where(Pet_.name, EQUALS, "Leo"))
+                .getResultCount());
+        assertTrue(statements.getLast().endsWith(keyed), statements.getLast());
+        assertEquals(2, leo);
+        assertEquals(2, observe(sql -> statements.add(sql.statement()), () -> orm.selectFrom(Visit.class)
+                .innerJoin(Pet.class).on(it -> it.where(Visit_.pet.id, EQUALS, Pet_.id).and(it.where(Pet_.name, EQUALS, "Leo")))
+                .getResultCount()));
+        assertTrue(statements.getLast().endsWith(keyed), statements.getLast());
+        // A condition written as a template.
+        assertEquals(13, observe(sql -> statements.add(sql.statement()), () -> orm.selectFrom(Visit.class)
+                .innerJoin(Pet.class).on(TemplateString.raw("\0 = \0", Visit_.id, Pet_.id))
+                .getResultCount()));
+        assertTrue(statements.getLast().endsWith("FROM visit v\nINNER JOIN pet p ON v.id = p.id"), statements.getLast());
+        // The pets born on the day of a visit, which are other pets than the one of the visit.
+        observe(sql -> statements.add(sql.statement()), () -> orm.selectFrom(Visit.class)
+                .innerJoin(Pet.class).on(it -> it.where(Pet_.birthDate, EQUALS, Visit_.visitDate))
+                .getResultCount());
+        assertTrue(statements.getLast().endsWith("FROM visit v\nINNER JOIN pet p ON p.birth_date = v.visit_date"), statements.getLast());
+        // A path of another joined table names the rows of that join.
+        assertEquals(2, observe(sql -> statements.add(sql.statement()), () -> orm.selectFrom(Owner.class)
+                .innerJoin(Pet.class).on(Owner.class)
+                .innerJoin(Visit.class).on(it -> it.where(Visit_.pet.id, EQUALS, Pet_.id).and(it.where(Pet_.name, EQUALS, "Leo")))
+                .getResultCount()));
+        assertTrue(statements.getLast().endsWith("INNER JOIN pet p ON p.owner_id = o.id\nINNER JOIN visit v ON v.pet_id = p.id AND (p.name = ?)"), statements.getLast());
+        // A pair holds two pets, neither of which the condition means.
+        assertEquals(3, observe(sql -> statements.add(sql.statement()), () -> orm.selectFrom(PetPair.class)
+                .innerJoin(Pet.class).on(it -> it.where(PetPair_.id, EQUALS, Pet_.id))
+                .getResultCount()));
+        assertTrue(statements.getLast().endsWith("FROM pet_pair pp\nINNER JOIN pet p ON pp.id = p.id"), statements.getLast());
+    }
+
+    @Test
+    public void joinConditionReadsTheJoinedTableAlone() {
+        // The owner of the joined pet is another table, which is not joined when the condition is read.
+        var orm = ORMTemplate.of(dataSource);
+        String message = "The condition of the join of Pet names a column of Owner at 'owner', a table beyond the rows the "
+                + "join adds, which the condition cannot read. Compare the columns of Pet itself, or name the table by a path from ";
+        var held = assertThrows(PersistenceException.class, () -> orm.selectFrom(Visit.class)
+                .innerJoin(Pet.class).on(it -> it.where(Visit_.id, EQUALS, Pet_.id).and(it.where(Pet_.owner.lastName, EQUALS, "Davis")))
+                .getResultCount());
+        assertTrue(held.getMessage().contains(message + "Visit."), held.getMessage());
+        var heldTwice = assertThrows(PersistenceException.class, () -> orm.selectFrom(PetPair.class)
+                .innerJoin(Pet.class).on(it -> it.where(PetPair_.id, EQUALS, Pet_.id).and(it.where(Pet_.owner.lastName, EQUALS, "Davis")))
+                .getResultCount());
+        assertTrue(heldTwice.getMessage().contains(message + "PetPair."), heldTwice.getMessage());
+        var notHeld = assertThrows(PersistenceException.class, () -> orm.selectFrom(Vet.class)
+                .innerJoin(Pet.class).on(it -> it.where(Vet_.id, EQUALS, Pet_.id).and(it.where(Pet_.owner.lastName, EQUALS, "Davis")))
+                .getResultCount());
+        assertTrue(notHeld.getMessage().contains(message + "Vet."), notHeld.getMessage());
+    }
+
+    @Test
     public void testInnerJoinAlternativeEntityByTable() {
         // A second entity mapping the pet table: Visit's foreign key references the
         // Pet entity, but the join resolves by table match.

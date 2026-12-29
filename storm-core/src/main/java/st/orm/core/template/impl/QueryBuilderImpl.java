@@ -47,6 +47,7 @@ import st.orm.Order;
 import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Scrollable;
+import st.orm.SqlTemplateException;
 import st.orm.Window;
 import st.orm.core.spi.PositionFactory;
 import st.orm.core.template.Column;
@@ -630,6 +631,18 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
      */
     @SuppressWarnings("unchecked")
     private QueryBuilder<Data, R, ID> addJoin(Join join) {
+        if (join.source() instanceof TableSource(var table) && !(join.type() instanceof FilterJoinType)) {
+            // The rows of a semi-join or anti-join are those of a query of its own, in which the table has its own place.
+            String message;
+            try {
+                message = ProjectionPaths.validateNamed(table, fromType, true);
+            } catch (SqlTemplateException e) {
+                throw new PersistenceException(e);
+            }
+            if (!message.isEmpty()) {
+                throw new PersistenceException(message);
+            }
+        }
         var added = ProjectionPaths.atSource(join);
         FilterJoinPlacement.verify(queryTemplate, tableOf(fromType), this.join, added);
         List<Join> copy = new ArrayList<>(this.join);

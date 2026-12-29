@@ -63,6 +63,7 @@ import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.OwnerPrimaryPet;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetPair;
 import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Specialty;
@@ -331,6 +332,37 @@ public class ProjectionPathIntegrationTest {
                 .map(PetLine::petName).sorted().toList());
         assertEquals(orm.entity(Visit.class).count(),
                 orm.selectFrom(Visit.class).innerJoin(PetKeys.class).on(Visit.class).getResultCount());
+    }
+
+    /** A projection that maps a component by path is read from its source, which has one place in a query. */
+    @Test
+    void joinOfAProjectionWhoseSourceTheQueryHoldsIsRefused() {
+        String cannotJoin = "Cannot join PetCard: it maps a component by path and is read from the rows of Pet, ";
+        String remedy = ". A path of PetCard names those rows, and not the rows of the join. Leave the join out, or join Pet to "
+                + "add other rows of it.";
+        var held = assertThrows(PersistenceException.class,
+                () -> orm.selectFrom(Visit.class).innerJoin(PetCard.class).on(Visit.class));
+        assertEquals(cannotJoin + "which Visit holds at 'pet'" + remedy, held.getMessage());
+        var heldTwice = assertThrows(PersistenceException.class,
+                () -> orm.selectFrom(PetPair.class).innerJoin(PetCard.class).on(PetPair.class));
+        assertEquals(cannotJoin + "which PetPair holds at 'first', 'second'" + remedy, heldTwice.getMessage());
+        var own = assertThrows(PersistenceException.class,
+                () -> orm.selectFrom(Pet.class).innerJoin(PetCard.class).on(Pet.class));
+        assertEquals(cannotJoin + "which the query selects from" + remedy, own.getMessage());
+        var ownProjection = assertThrows(PersistenceException.class,
+                () -> orm.selectFrom(PetCard.class).leftJoin(PetCard.class).on(PetCard.class));
+        assertEquals(cannotJoin + "which the query selects from" + remedy, ownProjection.getMessage());
+        // A table with an alias in a template is such a join.
+        var template = assertThrows(PersistenceException.class, () -> orm.query(raw("SELECT \0 FROM \0 INNER JOIN \0 ON c.id = v.id",
+                PetCard.class, from(Visit.class, "v", true), table(PetCard.class, "c"))).getResultList(PetCard.class));
+        assertTrue(messages(template).contains(cannotJoin + "which Visit holds at 'pet'" + remedy), () -> messages(template));
+        var ownTemplate = assertThrows(PersistenceException.class, () -> orm.query(raw("SELECT COUNT(*) FROM \0 INNER JOIN \0 ON c.id = p.id",
+                from(Pet.class, "p", false), table(PetCard.class, "c"))).getSingleResult(Long.class));
+        assertTrue(messages(ownTemplate).contains(cannotJoin + "which the query selects from" + remedy), () -> messages(ownTemplate));
+        // A semi-join reads its rows in a query of its own, and the pets of the visits are read without a join.
+        assertEquals(orm.entity(Visit.class).count(),
+                orm.selectFrom(Visit.class).semiJoin(PetCard.class).on(Visit.class).getResultCount());
+        assertEquals(orm.entity(Visit.class).count(), orm.entity(Visit.class).select(PetCard.class).getResultList().size());
     }
 
     @Test

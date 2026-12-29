@@ -189,8 +189,29 @@ internal class ProjectionSources(
             )
         }
         checkIdType(type, source)
+        checkQueryColumns(type, source)
         checkCycle(type, listOf())
     }
+
+    /**
+     * Reports a query column of a projection that maps a property by path which the source does not declare. Such a
+     * projection is read from the rows of its source, so a column that a query names is one of the source.
+     */
+    private fun checkQueryColumns(type: KSClassDeclaration, source: KSClassDeclaration) {
+        if (!mapsPaths(type, mutableSetOf())) return
+        val declared = queryColumnFields(source)
+        for (field in queryColumnFields(type) - declared) {
+            logger.error(
+                "${type.name()} maps a component by path, so its query column '$field' is one of ${source.name()}. Declare it on ${source.name()}.",
+                type,
+            )
+        }
+    }
+
+    /** Returns the fields of the query columns a class declares. */
+    private fun queryColumnFields(type: KSClassDeclaration): Set<String> = MetamodelProcessor.queryColumnAnnotations(type)
+        .mapNotNull { MetamodelProcessor.annotationArgument(it, "field") as? String }
+        .toSet()
 
     /**
      * Reports `@Projected` on a property it does not apply to, among those of a class and of its `@Inline` records.
@@ -486,7 +507,7 @@ internal class ProjectionSources(
             logger.error(
                 "$path is ambiguous: $name refers to ${source.name()} by more than one foreign key: " +
                     "${certain.joinToString(", ") { "$name.${it.path}" }}. " +
-                    "Name the one to follow: @Projected(\"${certain.first().path}\").",
+                    "Name the one to follow: @Projected(\"${certain.first().path}\"${if (holdsElements) "" else ", through = $name"}).",
                 list,
             )
             return

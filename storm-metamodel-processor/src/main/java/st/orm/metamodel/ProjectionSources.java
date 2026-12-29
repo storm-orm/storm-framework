@@ -359,7 +359,34 @@ final class ProjectionSources {
                     .formatted(joined.stream().map(Component::toString).collect(joining(" and ")), type.getSimpleName()));
         }
         checkIdType(type, source);
+        checkQueryColumns(type, source);
         findCycle(type, new LinkedHashMap<>());
+    }
+
+    /**
+     * Reports a query column of a projection that maps a component by path which the source does not declare. Such a
+     * projection is read from the rows of its source, so a column that a query names is one of the source.
+     */
+    private void checkQueryColumns(TypeElement type, TypeElement source) {
+        if (!mapsPaths(type, new HashSet<>())) {
+            return;
+        }
+        var declared = queryColumnFields(source);
+        for (String field : queryColumnFields(type)) {
+            if (!declared.contains(field)) {
+                error(type, "%1$s maps a component by path, so its query column '%2$s' is one of %3$s. Declare it on %3$s."
+                        .formatted(type.getSimpleName(), field, source.getSimpleName()));
+            }
+        }
+    }
+
+    /** Returns the fields of the query columns a type declares. */
+    private static List<String> queryColumnFields(TypeElement type) {
+        return MetamodelProcessor.queryColumnMirrors(type).stream()
+                .flatMap(declaration -> declaration.getElementValues().entrySet().stream())
+                .filter(attribute -> attribute.getKey().getSimpleName().contentEquals("field"))
+                .map(attribute -> String.valueOf(attribute.getValue().getValue()))
+                .toList();
     }
 
     /**
@@ -669,9 +696,10 @@ final class ProjectionSources {
             return;
         }
         if (certain.size() > 1) {
-            error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Projected(\"%5$s\")."
+            error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Projected(\"%5$s\"%6$s)."
                     .formatted(list, holder.getSimpleName(), source.getSimpleName(), names(holder, certain),
-                            certain.getFirst().path()));
+                            certain.getFirst().path(),
+                            holder.equals(elementSource) ? "" : ", through = " + holder.getSimpleName()));
             return;
         }
         if (!holder.equals(elementSource)) {

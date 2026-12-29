@@ -53,6 +53,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 
 - Two statements could share one compiled statement and return the wrong rows. This happened when they differed only in the table a path starts from, in the type of a record or `Ref` in a template condition, or in the number of values of a list in a template.
 - A table whose alias is a keyword, such as `on` for `OrderNote`, had that alias twice in one query, so a correlated subquery on the same table compared a row with itself.
+- The condition of a join names the rows the join adds, also where the query's own table refers to the joined entity (#1116). On a query of visits, `innerJoin<Pet>().on(Pet_.birthDate eq Visit_.visitDate)` compared the pet of the visit and joined every pet, and the same condition as a template was refused as ambiguous.
 - A path of a type the query does not hold, or holds twice, is refused. It could name a column of the query's own table, also in an `update()` or a `delete()`.
 - A count, a page total, `exists()` and an `EXISTS` subquery agree with the rows of a query that selects a type it joins by a nullable foreign key. They included the rows without that type.
 - A subtype selected from its Single-Table hierarchy, by a foreign key or by a cross join returns the rows of that subtype only.

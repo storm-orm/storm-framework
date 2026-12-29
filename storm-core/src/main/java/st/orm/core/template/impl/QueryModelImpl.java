@@ -39,6 +39,7 @@ import java.util.NoSuchElementException;
 import java.util.SequencedMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import st.orm.BindVars;
@@ -356,6 +357,11 @@ final class QueryModelImpl implements QueryModel {
         } catch (SqlTemplateException e) {
             throw new UncheckedSqlTemplateException(e);
         }
+    }
+
+    @Override
+    public String compileJoinCondition(Class<? extends Data> table, String alias, Supplier<String> condition) {
+        return aliasMapper.inConditionOf(table, alias, condition);
     }
 
     /**
@@ -1140,8 +1146,11 @@ final class QueryModelImpl implements QueryModel {
                     alias = aliasMapper.findAlias(navigated, OUTER).orElse(null);
                 }
                 if (alias == null) {
-                    throw new SqlTemplateException("Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
-                            columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
+                    throw new SqlTemplateException(aliasMapper.isConditionOf(navigated.root())
+                            ? "The condition of the join of %1$s names a column of %2$s at '%3$s', a table beyond the rows the join adds, which the condition cannot read. Compare the columns of %1$s itself, or name the table by a path from %4$s."
+                                    .formatted(navigated.root().getSimpleName(), tableType.getSimpleName(), navigated.path(), model.type().getSimpleName())
+                            : "Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                                    columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
                 }
             } else if (!navigated.path().isEmpty()) {
                 alias = aliasMapper.findOwnAlias(navigated.root(), navigated.tableType(), navigated.path()).orElse(null);

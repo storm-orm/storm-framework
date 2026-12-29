@@ -171,7 +171,7 @@ public class ColumnComparisonIntegrationTest {
                 .innerJoin(Pet.class).on(Visit.class, it -> it.where(Pet_.owner.firstName, EQUALS, Owner_.firstName))
                 .getResultList());
         var message = e.getCause().getMessage();
-        assertTrue(message.contains("Owner is not part of this query rooted at Owner"), message);
+        assertTrue(message.contains("The condition of the join of Pet names a column of Owner at 'owner', a table beyond the rows the join adds"), message);
     }
 
     @Test

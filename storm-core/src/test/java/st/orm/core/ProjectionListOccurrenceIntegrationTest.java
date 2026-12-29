@@ -341,7 +341,10 @@ public class ProjectionListOccurrenceIntegrationTest {
         assertEquals(List.of(11), staff.stream().map(StaffWithBossRef::id).toList());
     }
 
-    /** A query that joins the source itself names that join, unless the projection reads a row of the source as well. */
+    /**
+     * A query that joins the source itself names that join, unless the projection reads a row of the source as well: the
+     * source then names that row, and the condition of the join the rows the join adds.
+     */
     @Test
     void conditionOnTheSourceThatTheQueryJoins() {
         Metamodel<Staff, String> name = Metamodel.of(Staff.class, "name");
@@ -349,11 +352,12 @@ public class ProjectionListOccurrenceIntegrationTest {
                 .on(raw("\0 = \0", Metamodel.of(Staff.class, "boss"), Metamodel.of(StaffWithBossRef.class, "id")))
                 .where(name, EQUALS, "bob").getResultList();
         assertEquals(List.of(10), bosses.stream().map(StaffWithBossRef::id).toList());
-        var ambiguous = orm.projection(StaffWithBossEntity.class).select().innerJoin(Staff.class)
+        // Ann is the boss of bob and of cid, and only bob has a report to join.
+        var reportsToAnn = capture(() -> orm.projection(StaffWithBossEntity.class).select().innerJoin(Staff.class)
                 .on(raw("\0 = \0", Metamodel.of(Staff.class, "boss"), Metamodel.of(StaffWithBossEntity.class, "id")))
-                .where(name, EQUALS, "bob");
-        var exception = assertThrows(PersistenceException.class, ambiguous::getResultList);
-        assertTrue(exception.getMessage().contains("Multiple paths found for Staff"), exception::getMessage);
+                .where(name, EQUALS, "ann").getResultList());
+        assertEquals(List.of(11), reportsToAnn.stream().map(StaffWithBossEntity::id).toList(), statements::toString);
+        assertTrue(statements.getFirst().contains("INNER JOIN occ_staff s ON s.boss_id = swbe.id\nWHERE s1.name = ?"), statements::toString);
     }
 
     /** The projection does not read the row of the source as a whole, and the boss is another row than the one a path names. */

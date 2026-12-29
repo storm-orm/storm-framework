@@ -284,7 +284,7 @@ public final class ProjectionLists {
                 : parentPath != null ? elementSource : holder(path, field, parent, elementSource);
         String parentKey = parentPath != null
                 ? requireParentKey(path, parentPath, holder, parent)
-                : parentKey(path, holder, parent);
+                : parentKey(path, holder, parent, holder != elementSource);
         return new Connection(holder, parentKey,
                 holder == elementSource ? null : elementKey(path, holder, parentKey, elementSource));
     }
@@ -332,17 +332,22 @@ public final class ProjectionLists {
         return parentPath;
     }
 
-    /** Returns the one foreign key of the holder that refers to the source of the projection. */
-    private static String parentKey(String path, Class<?> holder, Class<?> parent) throws SqlTemplateException {
+    /**
+     * Returns the one foreign key of the holder that refers to the source of the projection.
+     *
+     * @param through whether the list goes through the holder, which the path of the list then starts at.
+     */
+    private static String parentKey(String path, Class<?> holder, Class<?> parent, boolean through)
+            throws SqlTemplateException {
         var foreignKeys = foreignKeysTo(holder, parent);
         if (foreignKeys.isEmpty()) {
             throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s. Name the path from %2$s to the foreign key with @Projected(\"...\")."
                     .formatted(path, holder.getSimpleName(), parent.getSimpleName()));
         }
         if (foreignKeys.size() > 1) {
-            throw new SqlTemplateException("%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Projected(\"%5$s\")."
+            throw new SqlTemplateException("%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Projected(\"%5$s\"%6$s)."
                     .formatted(path, holder.getSimpleName(), parent.getSimpleName(), names(holder, foreignKeys),
-                            foreignKeys.getFirst()));
+                            foreignKeys.getFirst(), through ? ", through = " + holder.getSimpleName() : ""));
         }
         return foreignKeys.getFirst();
     }
