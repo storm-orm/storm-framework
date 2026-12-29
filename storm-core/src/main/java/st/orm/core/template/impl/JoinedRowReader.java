@@ -26,7 +26,8 @@ import org.jspecify.annotations.Nullable;
 import st.orm.SqlTemplateException;
 
 /**
- * Reads the rows of a {@link JoinedLists} statement into records, each with the elements of the list it joins.
+ * Reads a result in which a record can have more than one row into records, as the one of a {@link JoinedLists}
+ * statement is, which reads each record with the elements of the list it joins.
  *
  * <p>The rows of one record follow each other, so a record is read from its first row, and the columns it repeats on
  * the rows after it are not decoded.</p>
@@ -57,7 +58,11 @@ final class JoinedRowReader<T> {
     /** Reads the values that go with a record from its first row. */
     @FunctionalInterface
     interface CursorValues {
-        Object[] read() throws SQLException;
+
+        /**
+         * @param key the key of the record, which is read already.
+         */
+        Object[] read(Object[] key) throws SQLException;
     }
 
     /** A level of the result, with the record its current rows belong to. */
@@ -66,6 +71,9 @@ final class JoinedRowReader<T> {
         private final ValueReader[] columns;
         private final ValueReader[] keys;
         private final boolean innermost;
+
+        /** Whether a record can have more than one row, which its key then tells. */
+        private final boolean spansRows;
 
         /** The key of the record this level holds. */
         private final Object[] key;
@@ -80,9 +88,10 @@ final class JoinedRowReader<T> {
             for (int i = 0; i < columns.length; i++) {
                 columns[i] = readers.of(mapper.getParameterTypes()[i], level.offset() + i + 1);
             }
-            // A record of the innermost level has a row of its own, so its key only tells whether there is one.
             this.innermost = innermost;
-            this.keys = new ValueReader[innermost ? 1 : level.keyTypes().size()];
+            this.spansRows = !innermost || level.repeats();
+            // The key of a record with a row of its own only tells whether there is one.
+            this.keys = new ValueReader[spansRows ? level.keyTypes().size() : 1];
             this.key = new Object[keys.length];
             this.rowKey = new Object[keys.length];
             for (int i = 0; i < keys.length; i++) {
@@ -112,7 +121,7 @@ final class JoinedRowReader<T> {
          * Returns whether the row whose key was read belongs to the record this level holds.
          */
         boolean holdsRow() {
-            return !innermost && record != null && Arrays.equals(rowKey, key);
+            return spansRows && record != null && Arrays.equals(rowKey, key);
         }
 
         /** Reads the record of the row whose key was read, which the level holds from here. */
@@ -129,6 +138,8 @@ final class JoinedRowReader<T> {
             PendingRecord<?> opened = mapper.newInstance(args);
             if (!innermost) {
                 opened = opened.withElements();
+            }
+            if (spansRows) {
                 System.arraycopy(rowKey, 0, key, 0, key.length);
             }
             record = opened;
@@ -152,15 +163,15 @@ final class JoinedRowReader<T> {
     private int rowCount;
 
     /**
-     * @param lists the statement the rows are of.
+     * @param levels the levels of the result, from the rows of the query to the innermost elements.
      * @param readers resolves the reader of a column.
      * @param mappers creates the mapper of a level.
      * @param cursorValues reads the values that go with a record.
      */
-    JoinedRowReader(JoinedLists lists, ValueReaders readers, Mappers mappers, CursorValues cursorValues)
+    JoinedRowReader(List<JoinedLists.Level> levels, ValueReaders readers, Mappers mappers, CursorValues cursorValues)
             throws SQLException {
-        for (var level : lists.levels()) {
-            levels.add(new Level(level, level == lists.levels().getLast(), readers, mappers));
+        for (var level : levels) {
+            this.levels.add(new Level(level, level == levels.getLast(), readers, mappers));
         }
         this.cursorValues = cursorValues;
     }
@@ -208,9 +219,11 @@ final class JoinedRowReader<T> {
                 return false;
             }
             var record = level.open(resultSet);
-            levels.subList(i + 1, levels.size()).forEach(Level::close);
+            for (int inner = i + 1; inner < levels.size(); inner++) {
+                levels.get(inner).close();
+            }
             if (i == 0) {
-                rows.add(new KeyedQuery.Row<>((PendingRecord<T>) record, cursorValues.read()));
+                rows.add(new KeyedQuery.Row<>((PendingRecord<T>) record, cursorValues.read(level.key)));
             } else {
                 levels.get(i - 1).add(record);
             }

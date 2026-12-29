@@ -312,6 +312,15 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     }
 
     /**
+     * Executes the query reading the given columns from each row alongside the mapped result, except for a row with the
+     * same values in those columns as the row before it.
+     */
+    List<KeyedQuery.Row<R>> getDistinctRows(List<Metamodel<T, ?>> columns) {
+        Class<?>[] types = columns.stream().map(SelectBuilderImpl::cursorValueType).toArray(Class<?>[]::new);
+        return keyedQuery(null, columns, List.of(), new StatementFacts.Collector()).getDistinctRows(selectType, types);
+    }
+
+    /**
      * Creates the query of the statement that joins the given lists, or of the one that selects the rows of this
      * builder with the given columns and expressions alongside them.
      */

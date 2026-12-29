@@ -300,8 +300,8 @@ internal open class ProjectionListTest(
     fun `a list goes through the type that links both sides`() {
         val types = capture { orm.entity(PetType::class).select(TypeWithOwners::class).resultList }
         statements shouldHaveSize 2
-        // Jean has two cats, so the pets link her to the type twice.
-        types.single { it.name == "cat" }.owners shouldBe listOf(OwnerCard(1, "Betty"), OwnerCard(6, "Jean"), OwnerCard(6, "Jean"))
+        // Jean has two cats, and is in the list once.
+        types.single { it.name == "cat" }.owners shouldBe listOf(OwnerCard(1, "Betty"), OwnerCard(6, "Jean"))
         val joined = capture { orm.entity(PetType::class).select(TypeWithJoinedOwners::class).resultList }
         statements shouldHaveSize 1
         joined.associate { it.id to it.owners } shouldBe types.associate { it.id to it.owners }

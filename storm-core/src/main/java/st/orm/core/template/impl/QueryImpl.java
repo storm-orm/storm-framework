@@ -79,6 +79,7 @@ import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.impl.CallSiteCapture.BuiltBy;
+import st.orm.core.template.impl.JoinedRowReader.CursorValues;
 import st.orm.spi.QueryContext;
 import st.orm.spi.QueryContext.ExecutionKind;
 import st.orm.spi.QueryObserver;
@@ -874,9 +875,17 @@ class QueryImpl implements Query, KeyedQuery {
         if (ProjectionLists.of(type).isEmpty()) {
             return firstRows(readKeyedRows(type, cursorTypes, columnCount -> objectMapper(columnCount, type)), size);
         }
-        var rows = getPendingRows(type, lists, cursorTypes, size);
+        return complete(type, getPendingRows(type, lists, cursorTypes, size));
+    }
+
+    @Override
+    public <T> List<KeyedQuery.Row<T>> getDistinctRows(Class<T> type, Class<?>[] cursorTypes) {
+        return complete(type, readDistinctRows(type, cursorTypes)).content();
+    }
+
+    /** Constructs the given records with their lists, once the statement that read the records is closed. */
+    private <T> KeyedQuery.Rows<T> complete(Class<T> type, KeyedQuery.Rows<PendingRecord<T>> rows) {
         try {
-            // The statement that read the rows is closed by now.
             return new ProjectionListReader(environment.queryTemplate()).complete(type, rows);
         } catch (SqlTemplateException e) {
             throw exceptionTransformer.apply(e);
@@ -990,17 +999,39 @@ class QueryImpl implements Query, KeyedQuery {
     private <T> KeyedQuery.Rows<PendingRecord<T>> readJoinedRows(Class<T> type, JoinedLists lists,
                                                                  Class<?>[] cursorTypes, int size) {
         return read(type, (resultSet, rowCount) -> {
-            var metaData = resultSet.getMetaData();
+            var cursor = CursorReader.of(environment, lists.cursor(), 0, cursorTypes, resultSet.getMetaData());
             var calendarSupplier = calendarSupplier();
-            var cursor = CursorReader.of(environment, lists.cursor(), 0, cursorTypes, metaData);
-            var reader = new JoinedRowReader<T>(lists, (columnType, position) -> {
-                var column = columnReaderFor(columnType, metaData, position, environment.dialect());
-                return row -> readColumn(column, row, position, calendarSupplier, columnType, null);
-            }, this::pendingMapper, () -> cursor.read(resultSet, calendarSupplier));
-            var rows = reader.read(resultSet, size);
-            rowCount.accept(reader.rowCount());
-            return rows;
+            return readRecords(resultSet, lists.levels(), ignore -> cursor.read(resultSet, calendarSupplier), size, rowCount);
         });
+    }
+
+    /**
+     * Executes the query and reads a record from every row, except from one whose cursor values are those of the row
+     * before it.
+     */
+    private <T> KeyedQuery.Rows<PendingRecord<T>> readDistinctRows(Class<T> type, Class<?>[] cursorTypes) {
+        return read(type, (resultSet, rowCount) -> {
+            var metaData = resultSet.getMetaData();
+            int columnCount = metaData.getColumnCount() - appendedColumns(environment.cursorColumns());
+            var cursor = CursorReader.of(environment, environment.cursorColumns(), columnCount, cursorTypes, metaData);
+            var level = new JoinedLists.Level(type, 0, columnCount, cursor.columnTypes(), cursor.columnPositions(), true);
+            return readRecords(resultSet, List.of(level), cursor::build, Integer.MAX_VALUE, rowCount);
+        });
+    }
+
+    /** Reads the first records of a result in which a record can have more than one row. */
+    private <T> KeyedQuery.Rows<PendingRecord<T>> readRecords(ResultSet resultSet, List<JoinedLists.Level> levels,
+                                                              CursorValues cursorValues, int size,
+                                                              IntConsumer rowCount) throws SQLException {
+        var metaData = resultSet.getMetaData();
+        var calendarSupplier = calendarSupplier();
+        var reader = new JoinedRowReader<T>(levels, (columnType, position) -> {
+            var column = columnReaderFor(columnType, metaData, position, environment.dialect());
+            return row -> readColumn(column, row, position, calendarSupplier, columnType, null);
+        }, this::pendingMapper, cursorValues);
+        var rows = reader.read(resultSet, size);
+        rowCount.accept(reader.rowCount());
+        return rows;
     }
 
     private static Supplier<Calendar> calendarSupplier() {
@@ -1478,6 +1509,32 @@ class QueryImpl implements Query, KeyedQuery {
                 mappers[i] = mapper;
             }
             return new CursorReader(positions, readers, mappers);
+        }
+
+        /** Returns the types of the columns the values are built from. */
+        List<Class<?>> columnTypes() throws SqlTemplateException {
+            var types = new ArrayList<Class<?>>();
+            for (var mapper : mappers) {
+                types.addAll(List.of(mapper.getParameterTypes()));
+            }
+            return types;
+        }
+
+        /** Returns the positions of the columns the values are built from. */
+        List<Integer> columnPositions() {
+            return Arrays.stream(positions).flatMapToInt(Arrays::stream).boxed().toList();
+        }
+
+        /** Builds the values from the values of their columns. */
+        Object[] build(Object[] columns) throws SQLException {
+            Object[] cursor = new Object[mappers.length];
+            int from = 0;
+            for (int i = 0; i < mappers.length; i++) {
+                int to = from + positions[i].length;
+                cursor[i] = mappers[i].newInstance(Arrays.copyOfRange(columns, from, to));
+                from = to;
+            }
+            return cursor;
         }
 
         Object[] read(ResultSet resultSet, Supplier<Calendar> calendarSupplier) throws SQLException {

@@ -107,6 +107,13 @@ public final class ProjectionLists {
             return link == null && !foreignKey.path().isEmpty() ? foreignKey.root() : elementType;
         }
 
+        /**
+         * Returns whether more than one row can lead from a projection to the same element, which is in the list once.
+         */
+        boolean repeats() {
+            return link != null && !link.distinct();
+        }
+
         @Override
         public String toString() {
             return "%s.%s".formatted(declaringType.getSimpleName(), name);
@@ -117,12 +124,10 @@ public final class ProjectionLists {
      * The type a list goes through: its rows refer to the projection and to the elements of the list.
      *
      * @param type the coupling table, or the type that {@link Projected#through()} names.
-     * @param key the primary key of the type, which tells apart two rows that link the same element.
      * @param elementKey the primary key of the elements as the foreign key of the type holds it.
-     * @param distinct whether the type connects a pair once, as a coupling table does, so that no element is in a
-     *                 list twice.
+     * @param distinct whether the type connects a pair once, as a coupling table does.
      */
-    record Link(Class<? extends Data> type, Metamodel<?, ?> key, Metamodel<?, ?> elementKey, boolean distinct) {}
+    record Link(Class<? extends Data> type, Metamodel<?, ?> elementKey, boolean distinct) {}
 
     /** The lists per type, in declaration order; a type that cannot be read has no entry. */
     private static final ClassValue<List<ProjectionList>> LISTS = new ClassValue<>() {
@@ -541,7 +546,7 @@ public final class ProjectionLists {
         }
         var holder = connection.holder();
         String keyName = findPkField(elementSource).orElseThrow().name();
-        return new Link(holder, keyOf(holder), Metamodel.of(holder, "%s.%s".formatted(elementKey, keyName)),
+        return new Link(holder, Metamodel.of(holder, "%s.%s".formatted(elementKey, keyName)),
                 couplingKey(holder, parent, elementSource) != null);
     }
 

@@ -16,6 +16,8 @@
 package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 import static st.orm.Operator.IN;
 import static st.orm.core.template.SqlInterceptor.observe;
@@ -44,6 +46,7 @@ import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetPair;
 import st.orm.core.model.PetType;
@@ -202,6 +205,12 @@ public class ProjectionThroughIntegrationTest {
     @ProjectionOf(PetType.class)
     public record TypeOwnerNames(@PK Integer id, @Projected(through = PetRow.class) List<OwnerName> owners) implements Projection<Integer> {}
 
+    @ProjectionOf(PetType.class)
+    public record TypeOwnersBoth(@PK Integer id,
+                                 @Projected(through = Pet.class) List<OwnerName> owners,
+                                 @Projected(through = Pet.class, joined = true) List<OwnerName> joined)
+            implements Projection<Integer> {}
+
     @Autowired
     private DataSource dataSource;
 
@@ -270,7 +279,26 @@ public class ProjectionThroughIntegrationTest {
     @Test
     void listGoesThroughATypeThatIsNoEntity() {
         var named = orm.entity(PetType.class).select(TypeOwnerNames.class).where(Ref.of(PetType.class, 1)).getSingleResult();
-        assertEquals(List.of(3, 3, 8, 10), named.owners().stream().map(OwnerName::id).toList());
+        assertEquals(List.of(3, 8, 10), named.owners().stream().map(OwnerName::id).toList());
+    }
+
+    /** The last element of one list is the first of the next. */
+    @Test
+    void elementIsInTheListOfEveryRowItBelongsTo() {
+        var types = orm.entity(PetType.class);
+        types.insert(List.of(new PetType(8, "horse"), new PetType(9, "pony")));
+        var jean = orm.entity(Owner.class).getById(6);
+        for (int type : List.of(8, 9)) {
+            for (String name : List.of("Star", "Moon")) {
+                orm.entity(Pet.class).insert(new Pet(0, name, LocalDate.of(2024, 1, 1), Ref.of(PetType.class, type), jean));
+            }
+        }
+        var read = types.select(TypeOwnersBoth.class).where(PetType_.id, IN, List.of(8, 9)).getResultList();
+        assertEquals(2, read.size());
+        for (var type : read) {
+            assertEquals(List.of(new OwnerName(6, "Jean")), type.owners());
+            assertEquals(type.owners(), type.joined());
+        }
     }
 
     @Test
@@ -316,28 +344,28 @@ public class ProjectionThroughIntegrationTest {
                 ORDER BY r.k1, l1.k1""", statements.getFirst());
     }
 
-    /** An element that leaves out its key, and a link that can connect a pair twice, each take a key column. */
+    /** An element that leaves out its key takes a key column, which also tells the rows of the same element. */
     @Test
     void keyIsSelectedApartOnlyWhereTheResultLacksIt() {
         capture(() -> orm.entity(PetType.class).select(TypeNamesJoined.class).where(Ref.of(PetType.class, 0)).getResultList());
         assertEquals("""
-                SELECT r.c1, l1.c1, l1.k1, t1.k3
+                SELECT r.c1, l1.c1, l1.k1
                 FROM (
                   SELECT pt.id AS c1, pt.id AS k1
                   FROM pet_type pt
                   WHERE pt.id = ?
                 ) r
                 LEFT JOIN (
-                  SELECT p.type_id AS k1, p.owner_id AS k2, p.id AS k3
+                  SELECT p.type_id AS k1, p.owner_id AS k2
                   FROM pet p
                 ) t1 ON t1.k1 = r.k1
                 LEFT JOIN (
                   SELECT ofn.first_name AS c1, ofn.id AS k1
                   FROM owner ofn
                 ) l1 ON l1.k1 = t1.k2
-                ORDER BY r.k1, l1.k1, t1.k3""", statements.getFirst());
+                ORDER BY r.k1, l1.k1""", statements.getFirst());
         var cats = orm.entity(PetType.class).select(TypeNamesJoined.class).where(Ref.of(PetType.class, 0)).getSingleResult();
-        assertEquals(List.of(new OwnerFirstName("Betty"), new OwnerFirstName("Jean"), new OwnerFirstName("Jean")), cats.owners());
+        assertEquals(List.of(new OwnerFirstName("Betty"), new OwnerFirstName("Jean")), cats.owners());
     }
 
     @Test
@@ -359,20 +387,18 @@ public class ProjectionThroughIntegrationTest {
         assertEquals(4, page.totalCount());
     }
 
-    /** The owners of the cats and of the dogs, with an owner once for each pet of the type. */
+    /** The owners of the cats and of the dogs. Jean has two cats, and Eduardo has two dogs. */
     private static final List<TypeOwners> TYPES = List.of(
             new TypeOwners(0, "cat", List.of(
                     new OwnerPets(1, "Betty", List.of(new PetName("Leo"))),
-                    new OwnerPets(6, "Jean", List.of(new PetName("Samantha"), new PetName("Max"))),
                     new OwnerPets(6, "Jean", List.of(new PetName("Samantha"), new PetName("Max"))))),
             new TypeOwners(1, "dog", List.of(
-                    new OwnerPets(3, "Eduardo", List.of(new PetName("Rosy"), new PetName("Jewel"))),
                     new OwnerPets(3, "Eduardo", List.of(new PetName("Rosy"), new PetName("Jewel"))),
                     new OwnerPets(8, "Maria", List.of(new PetName("Mulligan"))),
                     new OwnerPets(10, "Carlos", List.of(new PetName("Lucky"))))));
 
     @Test
-    void elementIsInTheListOnceForEveryLink() {
+    void elementIsInTheListOnce() {
         var types = capture(() -> orm.entity(PetType.class).select(TypeOwners.class)
                 .where(PetType_.id, IN, List.of(0, 1))
                 .orderBy(PetType_.id)
@@ -380,10 +406,17 @@ public class ProjectionThroughIntegrationTest {
         assertEquals(TYPES, types);
         // The types, their owners, and the pets of the owners.
         assertEquals(3, statements.size(), statements::toString);
+        // The rows that lead to the same owner follow each other.
+        assertEquals("""
+                SELECT op.id, op.first_name, p.type_id
+                FROM owner op
+                INNER JOIN pet p ON p.owner_id = op.id
+                WHERE p.type_id IN (?, ?)
+                ORDER BY p.type_id, op.id""", statements.get(1));
     }
 
     @Test
-    void joinedLevelsKeepTheRowsOfEveryLinkApart() {
+    void joinedElementIsInTheListOnceAtEveryLevel() {
         var types = capture(() -> orm.entity(PetType.class).select(TypeOwnersJoined.class)
                 .where(PetType_.id, IN, List.of(0, 1))
                 .orderBy(PetType_.id)
@@ -401,12 +434,11 @@ public class ProjectionThroughIntegrationTest {
         var types = capture(() -> orm.entity(PetType.class).select(TypeOwnerTypes.class)
                 .where(PetType_.id, IN, List.of(0, 5)).orderBy(PetType_.id).getResultList());
         assertEquals(3, statements.size(), statements::toString);
-        // Jean has two cats, so she is under the cats twice, each time with the types of both.
+        // Jean has two cats, so two rows lead to her, and two from her to their type.
         assertEquals(List.of(
                 new TypeOwnerTypes(0, List.of(
                         new OwnerTypes(1, List.of(cat)),
-                        new OwnerTypes(6, List.of(cat, cat)),
-                        new OwnerTypes(6, List.of(cat, cat)))),
+                        new OwnerTypes(6, List.of(cat)))),
                 new TypeOwnerTypes(5, List.of(new OwnerTypes(2, List.of(new TypeName("hamster")))))), types);
         var joined = capture(() -> orm.entity(PetType.class).select(TypeOwnerTypesJoined.class)
                 .where(PetType_.id, IN, List.of(0, 5)).orderBy(PetType_.id).getResultList());
@@ -424,7 +456,7 @@ public class ProjectionThroughIntegrationTest {
                 .where(Ref.of(PetType.class, 1))
                 .getResultList();
         assertEquals(List.of(new TypeOwnerEntities(1,
-                List.of(owners.getById(3), owners.getById(3), owners.getById(8), owners.getById(10)))), types);
+                List.of(owners.getById(3), owners.getById(8), owners.getById(10)))), types);
     }
 
     @Test
@@ -449,6 +481,45 @@ public class ProjectionThroughIntegrationTest {
         assertEquals(specialties.select(SpecialtyPets.class).orderByDescending(VetSpecialty_.id).getResultList(),
                 specialties.select(SpecialtyPetsJoined.class).orderByDescending(VetSpecialty_.id).getResultList().stream()
                         .map(specialty -> new SpecialtyPets(specialty.id(), specialty.pets())).toList());
+    }
+
+    /** Betty and Harold are both named Davis, so the order of the query leaves them equal. */
+    @Test
+    void conditionAndOrderOfTheQueryKeepTheElementsOnce() {
+        var owners = orm.entity(Owner.class);
+        var separate = owners.select(OwnerTypes.class).where(Owner_.id, GREATER_THAN_OR_EQUAL, 2)
+                .orderBy(Owner_.lastName, Owner_.id).limit(5).getResultList();
+        var joined = capture(() -> owners.select(OwnerTypesJoined.class).where(Owner_.id, GREATER_THAN_OR_EQUAL, 2)
+                .orderBy(Owner_.lastName, Owner_.id).limit(5).getResultList());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(separate, joined.stream().map(owner -> new OwnerTypes(owner.id(), owner.types())).toList());
+        // The order of the query comes first, then the key of the owner, and then the one of the type.
+        assertTrue(statements.getFirst().endsWith("ORDER BY r.k2, r.k1, l1.k1"), statements::toString);
+    }
+
+    /** Two keys that share a column are two elements, and a key that repeats is one. */
+    @Test
+    void compoundKeysAreComparedAsAWhole() {
+        // Max went to the surgery of Douglas already.
+        for (int specialty : List.of(3, 2, 3)) {
+            orm.query("INSERT INTO visit (visit_date, pet_id, vet_id, specialty_id) VALUES ('2024-01-01', 8, 3, %d)".formatted(specialty))
+                    .executeUpdate();
+        }
+        var surgery = new VetSpecialtyPK(3, 2);
+        var dentistry = new VetSpecialtyPK(3, 3);
+        var pets = orm.entity(Pet.class);
+        var both = List.of(new SpecialtyLink(surgery), new SpecialtyLink(dentistry));
+        assertEquals(both, pets.select(PetSpecialties.class).where(Pet_.id, EQUALS, 8).getSingleResult().specialties());
+        assertEquals(both, pets.select(PetSpecialtiesJoined.class).where(Pet_.id, EQUALS, 8).getSingleResult().specialties());
+
+        var specialties = orm.entity(VetSpecialty.class);
+        var max = List.of(new PetName("Max"));
+        for (var specialty : specialties.select(SpecialtyPets.class).getResultList()) {
+            assertEquals(both.contains(new SpecialtyLink(specialty.id())) ? max : List.of(), specialty.pets());
+        }
+        for (var specialty : specialties.select(SpecialtyPetsJoined.class).getResultList()) {
+            assertEquals(both.contains(new SpecialtyLink(specialty.id())) ? max : List.of(), specialty.pets());
+        }
     }
 
     @Test

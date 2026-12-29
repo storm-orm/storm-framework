@@ -156,8 +156,7 @@ public @interface Projected {
      * <p>The list holds the rows of the type when the elements are of that type or a projection of it, and otherwise the
      * rows they refer to. The type maps a table or a query by itself. A list that holds the rows it refers to needs a
      * type that maps a table, with a primary key and one foreign key to the elements besides the one the list follows.
-     * An element is in such a list once for every row that refers to it, in the order of the primary key of the
-     * elements.</p>
+     * An element is in the list once, also when more than one row refers to it.</p>
      */
     Class<? extends Data> through() default Data.class;
 

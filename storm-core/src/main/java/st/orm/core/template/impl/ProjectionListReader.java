@@ -62,37 +62,26 @@ final class ProjectionListReader {
         for (var row : rows.content()) {
             records.add(row.value());
         }
-        var completed = complete(type, records);
-        var content = new ArrayList<Row<T>>(completed.size());
-        for (int i = 0; i < completed.size(); i++) {
-            content.add(new Row<>(completed.get(i), rows.content().get(i).cursor()));
+        completeLists(type, records);
+        var content = new ArrayList<Row<T>>(records.size());
+        for (var row : rows.content()) {
+            content.add(new Row<>(row.value().construct(), row.cursor()));
         }
         return new Rows<>(content, rows.more());
     }
 
-    /**
-     * Completes the lists of the given records and constructs them.
-     *
-     * @param type the type of the records.
-     * @param records the records to complete, in the order of the result.
-     * @return the records, in the same order.
-     * @throws SqlTemplateException if a record could not be created.
-     */
-    private <T> List<T> complete(Class<T> type, List<PendingRecord<T>> records) throws SqlTemplateException {
-        if (!records.isEmpty()) {
-            for (var list : ProjectionLists.of(type)) {
-                if (list.joined() && records.getFirst().elements() != null) {
-                    constructElements(list, list.elementType(), records);
-                } else {
-                    readElements(list, list.elementType(), records);
-                }
+    /** Completes the lists of the given records, which can be constructed from then on. */
+    private <T> void completeLists(Class<T> type, List<PendingRecord<T>> records) throws SqlTemplateException {
+        if (records.isEmpty()) {
+            return;
+        }
+        for (var list : ProjectionLists.of(type)) {
+            if (list.joined() && records.getFirst().elements() != null) {
+                constructElements(list, list.elementType(), records);
+            } else {
+                readElements(list, list.elementType(), records);
             }
         }
-        var completed = new ArrayList<T>(records.size());
-        for (var record : records) {
-            completed.add(record.construct());
-        }
-        return completed;
     }
 
     /** Constructs the elements that were joined to the records and sets them on the records. */
@@ -103,7 +92,11 @@ final class ProjectionListReader {
         for (var record : records) {
             pending.addAll((List<PendingRecord<E>>) (List<?>) requireNonNull(record.elements()));
         }
-        var elements = complete(elementType, pending);
+        completeLists(elementType, pending);
+        var elements = new ArrayList<E>(pending.size());
+        for (var element : pending) {
+            elements.add(element.construct());
+        }
         int from = 0;
         for (var record : records) {
             int to = from + requireNonNull(record.elements()).size();
@@ -147,10 +140,15 @@ final class ProjectionListReader {
         // The foreign key and the primary key are those of the source, so a projection can leave them out. The foreign
         // key of a list that goes through a link is one of the link, which the query joins.
         var foreignKey = (Metamodel) list.foreignKey();
-        var builder = (SelectBuilderImpl) SelectBuilderImpl.selectElements(template, list)
-                .where(foreignKey, IN, keys)
-                .orderBy((Metamodel) list.elementKey());
-        return builder.getKeyedRows(List.of(foreignKey), List.of(), Integer.MAX_VALUE).content();
+        var elementKey = (Metamodel) list.elementKey();
+        var query = SelectBuilderImpl.selectElements(template, list).where(foreignKey, IN, keys);
+        if (list.repeats()) {
+            // In the order of both keys, the rows that lead to the same element follow each other.
+            return ((SelectBuilderImpl) query.orderBy(foreignKey, elementKey))
+                    .getDistinctRows(List.of(foreignKey, elementKey));
+        }
+        return ((SelectBuilderImpl) query.orderBy(elementKey))
+                .getKeyedRows(List.of(foreignKey), List.of(), Integer.MAX_VALUE).content();
     }
 
     private static Object key(ProjectionList list, PendingRecord<?> record) {
