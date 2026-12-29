@@ -529,6 +529,9 @@ final class RecordReflection {
      * <p>Traversal follows the same graph as {@link #isTypeSelected(Class, Class)}: entity foreign keys and inline
      * records, stopping at references. Every edge is to-one, so an occurrence is determined by any occurrence its
      * path extends — one owner is one city — which is what lets a grouping cover more than the table it names.</p>
+     *
+     * <p>The paths of a projection that maps a component by path are those from its source, and the tables its
+     * components are read from are among the occurrences.</p>
      */
     static SequencedMap<String, Class<? extends Data>> selectedOccurrences(Class<?> source)
             throws SqlTemplateException {
@@ -543,6 +546,14 @@ final class RecordReflection {
             throws SqlTemplateException {
         if (Data.class.isAssignableFrom(source)) {
             occurrences.put(path, (Class<? extends Data>) source);
+        }
+        if (ProjectionPaths.mapsPaths(source)) {
+            var projection = (Class<? extends Data>) source;
+            for (String tablePath : ProjectionPaths.tablePaths(projection)) {
+                occurrences.put(tablePath, (Class<? extends Data>) ProjectionSource.referredType(
+                        ProjectionSource.follow(ProjectionPaths.tableOf(projection), tablePath).getLast()));
+            }
+            return;
         }
         for (var field : getTableFields(source)) {
             if (Ref.class.isAssignableFrom(field.type()) || !isRecord(field.type())) {
@@ -564,6 +575,10 @@ final class RecordReflection {
         }
         if (!visited.add(source)) {
             return false;
+        }
+        if (ProjectionPaths.mapsPaths(source)) {
+            return selectedOccurrences(source).values().stream()
+                    .anyMatch(table -> ProjectionSource.sourceOf(table) == ProjectionSource.sourceOf(target));
         }
         for (var field : getTableFields(source)) {
             if (Ref.class.isAssignableFrom(field.type()) || !isRecord(field.type())) {

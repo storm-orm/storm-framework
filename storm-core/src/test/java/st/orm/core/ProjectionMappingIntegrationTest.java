@@ -43,11 +43,12 @@ import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Persist;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
+import st.orm.QueryColumn;
 import st.orm.Ref;
-import st.orm.Through;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
@@ -208,7 +209,7 @@ public class ProjectionMappingIntegrationTest {
 
     @Test
     void componentThatTheSourceDoesNotHaveIsRefused() {
-        assertRefused(Misspelled.class, "Misspelled.fristName is not a component of Owner. Use the name of a component of Owner, or map the column on Owner.");
+        assertRefused(Misspelled.class, "Misspelled.fristName is not a component of Owner. Use the name of a component of Owner, name the path it reads with @Projected, or map the column on Owner.");
         assertRefused(OwnColumn.class, "OwnColumn.nickname is not a component of Owner.");
         assertRefused(OwnListColumn.class, "OwnListColumn.pets is not a component of Owner.");
     }
@@ -401,13 +402,14 @@ public class ProjectionMappingIntegrationTest {
         assertRefused(SealedList.class, "SealedList.animals is a list of JoinedAnimal.", "not a sealed entity or one of its subtypes");
         assertRefused(SubtypeList.class, "SubtypeList.cats is a list of JoinedCat.", "not a sealed entity or one of its subtypes");
         assertMessage(PlainList.class, "PlainList.pets cannot be read: PlainPet declares no foreign key to Owner, and no entity whose "
-                + "primary key is a foreign key to each of them connects the two. Name the type that connects them with @Through.");
+                + "primary key is a foreign key to each of them connects the two. Name the type that connects them with "
+                + "@Projected(through = ...), or the path from PlainPet to Owner with @Projected(\"...\").");
         assertRefused(ColumnList.class, "ColumnList.pets is a list of PetName", "Remove @DbColumn");
         assertRefused(WithoutKey.class, "WithoutKey declares the list WithoutKey.pets, so it must map its primary key");
         assertRefused(Unconnected.class, "Unconnected.pets cannot be read: Pet declares no foreign key to City, and no entity");
         assertMessage(Ambiguous.class, "Ambiguous.visits is ambiguous: PetPair refers to Pet by more than one foreign key: PetPair.first, "
-                + "PetPair.second. Name the one to follow: @Through(PetPair, by = \"first\").");
-        assertRefused(AmbiguousEntity.class, "AmbiguousEntity.pairs is ambiguous", "@Through(PetPair, by = \"first\").");
+                + "PetPair.second. Name the one to follow: @Projected(\"first\").");
+        assertRefused(AmbiguousEntity.class, "AmbiguousEntity.pairs is ambiguous", "@Projected(\"first\").");
         assertRefused(InvalidElement.class, "OtherTarget.owner refers to City");
     }
 
@@ -429,77 +431,225 @@ public class ProjectionMappingIntegrationTest {
     private record NodeView(@PK Integer id, List<NodeView> children) implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
-    private record ThroughOnColumn(@PK Integer id, @Through(Pet.class) String name) implements Projection<Integer> {}
+    private record ThroughOnColumn(@PK Integer id, @Projected(through = Pet.class) String name) implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
-    private record ThroughProjection(@PK Integer id, @Through(PetName.class) List<Owner> owners) implements Projection<Integer> {}
+    private record ThroughProjection(@PK Integer id, @Projected(through = PetName.class) List<Owner> owners) implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
-    private record ThroughSubtype(@PK Integer id, @Through(JoinedCat.class) List<Owner> owners) implements Projection<Integer> {}
+    private record ThroughSubtype(@PK Integer id, @Projected(through = JoinedCat.class) List<Owner> owners) implements Projection<Integer> {}
 
     private record Keyless(@FK PetType type, @FK Owner owner) implements Data {}
 
     @ProjectionOf(PetType.class)
-    private record ThroughKeyless(@PK Integer id, @Through(Keyless.class) List<Owner> owners) implements Projection<Integer> {}
+    private record ThroughKeyless(@PK Integer id, @Projected(through = Keyless.class) List<Owner> owners) implements Projection<Integer> {}
 
     @ProjectionQuery("SELECT id, type_id, owner_id FROM pet")
     private record PetLink(@PK Integer id, @FK PetType type, @FK Owner owner) implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
-    private record ThroughQuery(@PK Integer id, @Through(PetLink.class) List<Owner> owners) implements Projection<Integer> {}
+    private record ThroughQuery(@PK Integer id, @Projected(through = PetLink.class) List<Owner> owners) implements Projection<Integer> {}
 
     @ProjectionOf(City.class)
-    private record NoKeyToParent(@PK Integer id, @Through(Pet.class) List<Owner> owners) implements Projection<Integer> {}
+    private record NoKeyToParent(@PK Integer id, @Projected(through = Pet.class) List<Owner> owners) implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
-    private record NoKeyToElement(@PK Integer id, @Through(Pet.class) List<City> cities) implements Projection<Integer> {}
+    private record NoKeyToElement(@PK Integer id, @Projected(through = Pet.class) List<City> cities) implements Projection<Integer> {}
 
     /** A pair refers to its pets twice, and the list does not say by which key. */
     @ProjectionOf(Pet.class)
-    private record AmbiguousParent(@PK Integer id, @Through(PetPair.class) List<Pet> others) implements Projection<Integer> {}
+    private record AmbiguousParent(@PK Integer id, @Projected(through = PetPair.class) List<Pet> others) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    private record UnknownKey(@PK Integer id, @Through(value = PetPair.class, by = "third") List<Pet> others)
+    private record UnknownKey(@PK Integer id, @Projected(value = "third", through = PetPair.class) List<Pet> others)
             implements Projection<Integer> {}
 
     /** Names a key of the pair that does not refer to the type. */
     @ProjectionOf(PetType.class)
-    private record KeyToAnotherType(@PK Integer id, @Through(value = PetPair.class, by = "first") List<Pet> pets)
+    private record KeyToAnotherType(@PK Integer id, @Projected(value = "first", through = PetPair.class) List<Pet> pets)
             implements Projection<Integer> {}
 
     private record Handover(@PK Integer id, @FK PetType type, @FK Owner from, @FK Owner to) implements Entity<Integer> {}
 
     @ProjectionOf(PetType.class)
-    private record AmbiguousElement(@PK Integer id, @Through(Handover.class) List<Owner> owners) implements Projection<Integer> {}
+    private record AmbiguousElement(@PK Integer id, @Projected(through = Handover.class) List<Owner> owners) implements Projection<Integer> {}
 
     /** A type that cannot be read itself. */
     private record InvalidHolder(@PK Integer id, @FK PetType type, @FK Owner owner, List<Pet> pets) implements Entity<Integer> {}
 
     @ProjectionOf(PetType.class)
-    private record ThroughInvalidHolder(@PK Integer id, @Through(InvalidHolder.class) List<Owner> owners) implements Projection<Integer> {}
+    private record ThroughInvalidHolder(@PK Integer id, @Projected(through = InvalidHolder.class) List<Owner> owners) implements Projection<Integer> {}
 
     @Test
     void listThatCannotGoThroughTheTypeItNamesIsRefused() {
-        assertMessage(ThroughOnColumn.class, "ThroughOnColumn.name is not a list of a projection with @ProjectionOf, so @Through does not "
-                + "apply to it. Remove @Through.");
-        assertMessage(ThroughProjection.class, "ThroughProjection.owners cannot go through PetName. @Through names a record or data class "
+        assertMessage(ThroughOnColumn.class, "ThroughOnColumn.name is not a list of rows, so through and joined do not apply to it. "
+                + "Remove them from @Projected.");
+        assertMessage(ThroughProjection.class, "ThroughProjection.owners cannot go through PetName. The type to go through is a record or data class "
                 + "that maps a table or a query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf.");
-        assertRefused(ThroughSubtype.class, "ThroughSubtype.owners cannot go through JoinedCat. @Through names a record or data class");
+        assertRefused(ThroughSubtype.class, "ThroughSubtype.owners cannot go through JoinedCat. The type to go through is a record or data class");
         assertMessage(ThroughKeyless.class, "ThroughKeyless.owners cannot go through Keyless, which has no primary key. Declare the key of "
                 + "Keyless with @PK.");
         assertMessage(ThroughQuery.class, "ThroughQuery.owners cannot go through PetLink, which reads a query. Declare a list of PetLink "
                 + "instead, or of a projection of it.");
-        assertMessage(NoKeyToParent.class, "NoKeyToParent.owners cannot be read: Pet declares no foreign key to City.");
+        assertMessage(NoKeyToParent.class, "NoKeyToParent.owners cannot be read: Pet declares no foreign key to City. "
+                + "Name the path from Pet to the foreign key with @Projected(\"...\").");
         assertMessage(NoKeyToElement.class, "NoKeyToElement.cities cannot be read: Pet declares no foreign key to City. The list holds rows "
-                + "of the type @Through names, or the rows they refer to.");
+                + "of the type it goes through, or the rows they refer to.");
         assertMessage(AmbiguousParent.class, "AmbiguousParent.others is ambiguous: PetPair refers to Pet by more than one foreign key: "
-                + "PetPair.first, PetPair.second. Name the one to follow: @Through(PetPair, by = \"first\").");
-        assertMessage(UnknownKey.class, "UnknownKey.others names the foreign key 'third', but PetPair declares no such foreign key to Pet.");
-        assertMessage(KeyToAnotherType.class, "KeyToAnotherType.pets names the foreign key 'first', but PetPair declares no such foreign key "
-                + "to PetType.");
+                + "PetPair.first, PetPair.second. Name the one to follow: @Projected(\"first\", through = PetPair).");
+        assertMessage(UnknownKey.class, "UnknownKey.others follows the path 'third' from PetPair, but PetPair has no component 'third'.");
+        assertMessage(KeyToAnotherType.class, "KeyToAnotherType.pets follows the path 'first' from PetPair, which refers to Pet. The path of a "
+                + "list ends at a foreign key to PetType.");
         assertMessage(AmbiguousElement.class, "AmbiguousElement.owners is ambiguous: Handover refers to Owner by more than one foreign key: "
                 + "Handover.from, Handover.to. Declare a list of Handover instead, or of a projection of it, which holds the keys it shows.");
         assertRefused(ThroughInvalidHolder.class, "InvalidHolder.pets holds rows of Pet, which only a projection with @ProjectionOf can have.");
+    }
+
+    @ProjectionOf(Pet.class)
+    private record WrongPath(@PK Integer id, @Projected("owner.lastNme") String lastName) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record BeyondColumn(@Projected("name.first") String first) implements Data {}
+
+    @ProjectionOf(Adoption.class)
+    private record ThroughSealed(@Projected("animal.name") String name) implements Data {}
+
+    @DbTable("adoption")
+    private record Adoption(@PK Integer id, @FK Animal animal) implements Entity<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record NotNullable(@Projected("owner.lastName") String lastName) implements Data {}
+
+    @ProjectionOf(Pet.class)
+    private record OtherType(@Nullable @Projected("owner.lastName") Integer lastName) implements Data {}
+
+    @ProjectionOf(Pet.class)
+    private record KeyOfOtherRow(@PK @Projected("owner.id") Integer ownerId) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record KeyOfOtherColumn(@PK @Projected("name") String name) implements Projection<String> {}
+
+    private record Tag(String value) {}
+
+    public static class TagConverter implements Converter<String, Tag> {
+        @Override
+        public @Nullable String toDatabase(@Nullable Tag value) {
+            return value == null ? null : value.value();
+        }
+
+        @Override
+        public @Nullable Tag fromDatabase(@Nullable String dbValue) {
+            return dbValue == null ? null : new Tag(dbValue);
+        }
+    }
+
+    @DbTable("pet")
+    private record TaggedPet(@PK Integer id, @Convert(converter = TagConverter.class) Tag name) implements Entity<Integer> {}
+
+    @ProjectionOf(TaggedPet.class)
+    private record BeyondConverter(@Projected("name.value") String tag) implements Data {}
+
+    @ProjectionOf(Pet.class)
+    private record NoForeignKey(@FK @Projected("name") Owner owner) implements Data {}
+
+    @ProjectionOf(Pet.class)
+    private record OtherForeignKey(@Nullable @Projected("owner") City owner) implements Data {}
+
+    @ProjectionOf(Pet.class)
+    private record NamedColumn(@DbColumn("n") @Projected("name") String petName) implements Data {}
+
+    @ProjectionOf(Pet.class)
+    private record StatesNothing(@Projected String name) implements Data {}
+
+    @ProjectionOf(Pet.class)
+    private record PetWithList(@PK Integer id, @Projected("name") String title, List<Visit> visits) implements Projection<Integer> {}
+
+    @DbTable("visit")
+    private record VisitOfList(@PK Integer id, @FK Ref<PetWithList> pet) implements Entity<Integer> {}
+
+    @ProjectionOf(VisitOfList.class)
+    private record PathToList(@Projected("pet.visits") Integer visits) implements Data {}
+
+    @ProjectionOf(VisitOfList.class)
+    private record PathToPath(@Projected("pet.title") String title) implements Data {}
+
+    @Test
+    void pathThatDoesNotFitTheComponentIsRefused() {
+        assertMessage(WrongPath.class, "WrongPath.lastName follows the path 'owner.lastNme' from Pet, but Owner has no component 'lastNme'.");
+        assertMessage(BeyondColumn.class, "BeyondColumn.first follows the path 'name.first' from Pet, but 'name' is one column, which has no "
+                + "components.");
+        assertMessage(ThroughSealed.class, "ThroughSealed.name follows the path 'animal.name' from Adoption, but Animal is a sealed type, "
+                + "whose components differ per row. End the path at the foreign key to it.");
+        assertMessage(NotNullable.class, "NotNullable.lastName is not nullable, but Pet.owner on its path is. Declare it nullable.");
+        assertMessage(OtherType.class, "OtherType.lastName has type Integer, but Pet.owner.lastName has type String. Use that type, or select "
+                + "a converter with @Convert.");
+        assertMessage(KeyOfOtherRow.class, "KeyOfOtherRow.ownerId is marked as @PK, but Pet.owner.id is not the primary key of Pet. Remove @PK.");
+        assertMessage(KeyOfOtherColumn.class, "KeyOfOtherColumn.name is marked as @PK, but Pet.name is not the primary key of Pet. Remove @PK.");
+        assertMessage(BeyondConverter.class, "BeyondConverter.tag follows the path 'name.value' from TaggedPet, but 'name' is one column, "
+                + "which has no components.");
+        assertMessage(NoForeignKey.class, "NoForeignKey.owner is marked as @FK, but Pet.name is no foreign key. Remove @FK.");
+        assertRefused(OtherForeignKey.class, "OtherForeignKey.owner refers to City, but the foreign key Pet.owner refers to Owner.");
+        assertMessage(NamedColumn.class, "NamedColumn.petName takes its column from Pet.name. Remove the column name.");
+        assertMessage(StatesNothing.class, "StatesNothing.name has a @Projected that names no path and no type to go through, and joins "
+                + "nothing. Remove @Projected.");
+        assertMessage(PathToList.class, "PathToList.visits follows the path 'pet.visits' from VisitOfList, but 'visits' is a list of "
+                + "PetWithList, which holds rows of another table.");
+        assertMessage(PathToPath.class, "PathToPath.title follows the path 'pet.title' from VisitOfList, but PetWithList maps 'title' by path "
+                + "itself. Refer to Pet in place of PetWithList.");
+    }
+
+    @DbTable("pet")
+    private record PathOnEntity(@PK Integer id, @Projected("name") String title) implements Entity<Integer> {}
+
+    private record TitlePart(@Projected("name") String title) {}
+
+    @DbTable("pet")
+    private record PathInInlineRecord(@PK Integer id, TitlePart part) implements Entity<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    private record PetTitle(@PK Integer id, @Projected("name") String title) implements Projection<Integer> {}
+
+    @DbTable("visit")
+    private record VisitOfTitle(@PK Integer id, @FK PetTitle pet) implements Entity<Integer> {}
+
+    private record Subject(@FK PetTitle pet) {}
+
+    @DbTable("visit")
+    private record VisitOfSubject(@PK Integer id, Subject subject) implements Entity<Integer> {}
+
+    @QueryColumn(field = "nameLower", type = String.class)
+    @ProjectionOf(Pet.class)
+    private record WithQueryColumn(@PK Integer id, @Projected("name") String title) implements Projection<Integer> {}
+
+    @Test
+    void pathOutsideAProjectionOfASourceIsRefused() {
+        String message = " is not a component of a projection with @ProjectionOf, so @Projected does not apply to it. Remove @Projected.";
+        assertMessage(PathOnEntity.class, "PathOnEntity.title" + message);
+        assertMessage(PathInInlineRecord.class, "TitlePart.title" + message);
+        String held = " refers to PetTitle, which maps a component by path from Pet. Such a projection is part of a projection with "
+                + "@ProjectionOf, and of no other type. Refer to it as Ref<PetTitle>, or to Pet.";
+        assertMessage(VisitOfTitle.class, "VisitOfTitle.pet" + held);
+        assertMessage(VisitOfSubject.class, "Subject.pet" + held);
+        assertMessage(WithQueryColumn.class, "WithQueryColumn maps a component by path, so its query column 'nameLower' is one of Pet. "
+                + "Declare it on Pet.");
+    }
+
+    @ProjectionOf(Owner.class)
+    private record ListPathToColumn(@PK Integer id, @Projected("pet.name") List<Visit> visits) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record ListPathToOther(@PK Integer id, @Projected("pet") List<Visit> visits) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    private record ListPathToNothing(@PK Integer id, @Projected("pet.keeper") List<Visit> visits) implements Projection<Integer> {}
+
+    @Test
+    void pathOfAListLeadsToTheProjection() {
+        String end = " The path of a list ends at a foreign key to Owner.";
+        assertMessage(ListPathToColumn.class, "ListPathToColumn.visits follows the path 'pet.name' from Visit, which is no foreign key." + end);
+        assertMessage(ListPathToOther.class, "ListPathToOther.visits follows the path 'pet' from Visit, which refers to Pet." + end);
+        assertMessage(ListPathToNothing.class, "ListPathToNothing.visits follows the path 'pet.keeper' from Visit, but Pet has no component "
+                + "'keeper'.");
     }
 
     private record CityTypeKey(int cityId, int typeId) {}
@@ -528,9 +678,10 @@ public class ProjectionMappingIntegrationTest {
     @Test
     void listWithoutOneCouplingTableIsRefused() {
         assertMessage(CityWithTypes.class, "CityWithTypes.types is ambiguous: CityType and CityTypeAgain each connect City and PetType. "
-                + "Name one of them with @Through.");
+                + "Name one of them with @Projected(through = ...).");
         assertMessage(TypeWithOwners.class, "TypeWithOwners.owners cannot be read: Owner declares no foreign key to PetType, and no entity "
-                + "whose primary key is a foreign key to each of them connects the two. Name the type that connects them with @Through.");
+                + "whose primary key is a foreign key to each of them connects the two. Name the type that connects them with "
+                + "@Projected(through = ...), or the path from Owner to PetType with @Projected(\"...\").");
         assertRefused(TypeWithTypes.class, "TypeWithTypes.types cannot be read: PetType declares no foreign key to PetType, and no entity");
     }
 
@@ -742,7 +893,7 @@ public class ProjectionMappingIntegrationTest {
 
     private record EntityWithList(@PK Integer id, List<Pet> pets) implements Entity<Integer> {}
 
-    private record EntityWithJoinedList(@PK Integer id, @Through(value = Pet.class, joined = true) List<PetName> pets) implements Entity<Integer> {}
+    private record EntityWithJoinedList(@PK Integer id, @Projected(through = Pet.class, joined = true) List<PetName> pets) implements Entity<Integer> {}
 
     private record ProjectionWithoutSource(@PK Integer id, List<PetName> pets) implements Projection<Integer> {}
 
@@ -777,7 +928,7 @@ public class ProjectionMappingIntegrationTest {
     private record WithSet(@PK Integer id, Set<PetName> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    private record WithCollection(@PK Integer id, @Through(value = Pet.class, joined = true) Collection<? extends PetName> pets) implements Data {}
+    private record WithCollection(@PK Integer id, @Projected(through = Pet.class, joined = true) Collection<? extends PetName> pets) implements Data {}
 
     @ProjectionOf(Owner.class)
     private record WithMap(@PK Integer id, Map<Integer, PetName> pets) implements Data {}
@@ -823,20 +974,20 @@ public class ProjectionMappingIntegrationTest {
     }
 
     @ProjectionOf(Owner.class)
-    private record JoinedColumn(@PK Integer id, @Through(value = Pet.class, joined = true) String firstName) implements Projection<Integer> {}
+    private record JoinedColumn(@PK Integer id, @Projected(through = Pet.class, joined = true) String firstName) implements Projection<Integer> {}
 
-    private record JoinedEntityColumn(@PK Integer id, @Through(value = Pet.class, joined = true) String name) implements Entity<Integer> {}
+    private record JoinedEntityColumn(@PK Integer id, @Projected(through = Pet.class, joined = true) String name) implements Entity<Integer> {}
 
     @ProjectionOf(Owner.class)
     private record JoinedTwice(@PK Integer id,
-                               @Through(value = Pet.class, joined = true) List<PetName> pets,
-                               @Through(value = Pet.class, joined = true) List<PetName> others)
+                               @Projected(through = Pet.class, joined = true) List<PetName> pets,
+                               @Projected(through = Pet.class, joined = true) List<PetName> others)
             implements Projection<Integer> {}
 
     @Test
     void joinedIsRefusedWhereItCannotApply() {
-        assertRefused(JoinedColumn.class, "JoinedColumn.firstName is not a list of a projection with @ProjectionOf, so @Through does not apply to it.");
-        assertRefused(JoinedEntityColumn.class, "JoinedEntityColumn.name is not a list of a projection with @ProjectionOf");
+        assertRefused(JoinedColumn.class, "JoinedColumn.firstName is not a list of rows, so through and joined do not apply to it.");
+        assertRefused(JoinedEntityColumn.class, "JoinedEntityColumn.name is not a component of a projection with @ProjectionOf");
         assertRefused(JoinedTwice.class, "JoinedTwice.pets and JoinedTwice.others are joined to the same rows of JoinedTwice, and would multiply each other's rows. Keep joined on one of them.");
     }
 }

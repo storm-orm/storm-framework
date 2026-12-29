@@ -59,6 +59,7 @@ final class AliasMapper {
     private final TableNameResolver tableNameResolver;
     private final SchemaResolver schemaResolver;
     private boolean recordsUse = true;
+    private @Nullable JoinedTable conditionOf;
 
     /**
      * The place of an occurrence of a table in a query. The extension table of a subtype in a joined hierarchy has the
@@ -137,6 +138,14 @@ final class AliasMapper {
      * @param alias the alias of the query's own table.
      */
     private record Redirect(String origin, String prefix, Class<? extends Data> table, String alias) {}
+
+    /**
+     * An explicitly joined table whose condition is being resolved.
+     *
+     * @param table the joined table.
+     * @param alias the alias of the join.
+     */
+    private record JoinedTable(Class<? extends Data> table, String alias) {}
 
     /**
      * A resolution of aliases, which fails when the query does not hold a table or holds it more than once.
@@ -361,7 +370,8 @@ final class AliasMapper {
      * three it is, as {@link QueryTables#selectedPathsTo(Class)} states; a root no level registers starts at the
      * query's own table, and so does a root the query reads at more than one path: both are for resolution by type to
      * report. A path rooted at a subtype starts at the hierarchy whose table holds its rows, unless the query reads the
-     * subtype by itself.
+     * subtype by itself. In the condition of a join, a path rooted at the joined table starts at that join, as
+     * {@link #inConditionOf(Class, String, Supplier)} states.
      *
      * @param root the table the path is rooted at.
      * @param scope the scope the path resolves in.
@@ -378,6 +388,9 @@ final class AliasMapper {
         var subtype = hierarchy == null ? null : root;
         if (mapper.isOwnTable(table)) {
             return subtype == null ? Placement.ROOT : new Placement("", null, null, subtype);
+        }
+        if (mapper.isConditionOf(table)) {
+            return new Placement("", requireNonNull(mapper.conditionOf).alias(), mapper, subtype);
         }
         var paths = mapper.queryTables.selectedPathsTo(table);
         if (paths.size() == 1) {
@@ -408,7 +421,7 @@ final class AliasMapper {
         var hierarchy = level.hierarchyOf(root);
         var table = hierarchy == null ? root : hierarchy;
         var paths = level.queryTables.selectedPathsTo(table);
-        if (paths.size() < 2 || level.isOwnTable(table)) {
+        if (paths.size() < 2 || level.isOwnTable(table) || level.isConditionOf(table)) {
             return placement(root, scope);
         }
         var occurrences = level.collectAliasEntries(table, Place.BY_TYPE, 0)
@@ -456,6 +469,34 @@ final class AliasMapper {
      */
     private boolean isOwnTable(Class<? extends Data> type) {
         return aliasMap.getOrDefault(type, List.of()).stream().anyMatch(entry -> entry.place().equals(Place.OWN_TABLE));
+    }
+
+    /**
+     * Returns whether the type is the table of the join whose condition is being resolved at this nesting level.
+     */
+    boolean isConditionOf(Class<? extends Data> type) {
+        return conditionOf != null && conditionOf.table() == type;
+    }
+
+    /**
+     * Resolves the condition of an explicit join. The condition says which rows the join adds, so a path rooted at the
+     * joined table names those rows, also where the query holds the table at another place: at a foreign key of its own
+     * table, which a path rooted at that table names. The query's own table keeps its place, as a path cannot tell it
+     * from a join of the same table.
+     *
+     * @param table the joined table.
+     * @param alias the alias of the join.
+     * @param condition compiles the condition.
+     * @return what the condition compiles to.
+     * @param <T> what the condition compiles to.
+     */
+    <T> T inConditionOf(Class<? extends Data> table, String alias, Supplier<T> condition) {
+        conditionOf = new JoinedTable(table, alias);
+        try {
+            return condition.get();
+        } finally {
+            conditionOf = null;
+        }
     }
 
     /**

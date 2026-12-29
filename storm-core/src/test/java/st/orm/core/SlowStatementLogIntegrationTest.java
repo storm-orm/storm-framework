@@ -27,9 +27,9 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Metamodel;
 import st.orm.PK;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
-import st.orm.Through;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
@@ -275,7 +275,7 @@ public class SlowStatementLogIntegrationTest {
     public record PetName(String name) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerPets(@PK Integer id, Address address, @Through(value = Pet.class, joined = true) List<PetName> pets) implements Projection<Integer> {}
+    public record OwnerPets(@PK Integer id, Address address, @Projected(through = Pet.class, joined = true) List<PetName> pets) implements Projection<Integer> {}
 
     @Test
     public void testASlowLineShowsAdviceOnAJoinedListOfManyRows() {
@@ -293,7 +293,7 @@ public class SlowStatementLogIntegrationTest {
                 () -> owners.select().where(Metamodel.key(city), EQUALS, 2).getResultList())) {
             String message = capture(Level.WARN, read).getFirst().getFormattedMessage();
             assertTrue(message.contains(advice), message);
-            assertTrue(message.contains("remove joined from the @Through of OwnerPets.pets"), message);
+            assertTrue(message.contains("remove joined from the @Projected of OwnerPets.pets"), message);
         }
         // A page, or rows read by their keys, are the few rows the annotation is for.
         for (var read : List.<Supplier<?>>of(() -> owners.select().orderBy(id).limit(100).getResultList(),

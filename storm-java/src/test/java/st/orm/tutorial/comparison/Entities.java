@@ -7,10 +7,10 @@ import java.util.List;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
-import st.orm.Through;
 
 // snippet: model
 record City(
@@ -91,6 +91,6 @@ record VetView(
     Long id,
     String firstName,
     String lastName,
-    @Through(value = VetSpecialty.class, joined = true) List<Specialty> specialties
+    @Projected(joined = true) List<Specialty> specialties
 ) implements Projection<Long> {}
 // end

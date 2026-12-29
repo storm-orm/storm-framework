@@ -22,6 +22,7 @@ import static st.orm.ResolveScope.INNER;
 import static st.orm.ResolveScope.OUTER;
 import static st.orm.core.template.Templates.alias;
 import static st.orm.core.template.Templates.param;
+import static st.orm.core.template.impl.ProjectionPaths.tableOf;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorType;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
@@ -38,6 +39,7 @@ import java.util.NoSuchElementException;
 import java.util.SequencedMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import st.orm.BindVars;
@@ -248,7 +250,10 @@ final class QueryModelImpl implements QueryModel {
         String columnName = discriminator.columnName(template.dialect());
         // A column of the subtype's own table, joined at the relation's path.
         String path = relation.path();
-        String alias = resolveAlias(source, relation.root(), relation.subtype(), path, path, null, columnName);
+        String alias = ProjectionPaths.mapsPaths(relation.root())
+                ? sourceAlias(ProjectionPaths.tableOf(relation.root()), relation.subtype(),
+                        ProjectionPaths.sourcePath(relation.root(), path), columnName)
+                : resolveAlias(source, relation.root(), relation.subtype(), path, path, null, columnName);
         return new ColumnExpression(discriminator.value().getClass(), columnName, alias, 0);
     }
 
@@ -275,7 +280,7 @@ final class QueryModelImpl implements QueryModel {
                 default -> null;
             };
             if (type != null) {
-                if (model.type().isAssignableFrom(type)
+                if (model.type().isAssignableFrom(type) || model.type() == tableOf(type)
                         || (isJoinedEntity(type) && type.isAssignableFrom(model.type()))) {
                     // Also works for sealed entities and for Ref<SealedParent> used against a concrete
                     // subtype table in joined table inheritance.
@@ -352,6 +357,11 @@ final class QueryModelImpl implements QueryModel {
         } catch (SqlTemplateException e) {
             throw new UncheckedSqlTemplateException(e);
         }
+    }
+
+    @Override
+    public String compileJoinCondition(Class<? extends Data> table, String alias, Supplier<String> condition) {
+        return aliasMapper.inConditionOf(table, alias, condition);
     }
 
     /**
@@ -1088,6 +1098,12 @@ final class QueryModelImpl implements QueryModel {
                                                 @Nullable Metamodel<?, ?> navigated) {
         try {
             var metamodel = column.metamodel();
+            if (navigated == null && ProjectionPaths.mapsPaths(metamodel.root())) {
+                var place = MetamodelFactory.canonical(metamodel);
+                String columnName = column.qualifiedName(template.dialect());
+                return new ColumnExpression(column.type(), columnName,
+                        sourceAlias(place.root(), place.tableType(), place.path(), columnName), column.index());
+            }
             var held = isRootedAt(source, metamodel.root()) ? source : metamodel.root();
             String alias = resolveAlias(held, metamodel.root(), metamodel.tableType(), metamodel.path(), metamodel.fieldPath(),
                     navigated, column.qualifiedName(template.dialect()));
@@ -1130,8 +1146,11 @@ final class QueryModelImpl implements QueryModel {
                     alias = aliasMapper.findAlias(navigated, OUTER).orElse(null);
                 }
                 if (alias == null) {
-                    throw new SqlTemplateException("Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
-                            columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
+                    throw new SqlTemplateException(aliasMapper.isConditionOf(navigated.root())
+                            ? "The condition of the join of %1$s names a column of %2$s at '%3$s', a table beyond the rows the join adds, which the condition cannot read. Compare the columns of %1$s itself, or name the table by a path from %4$s."
+                                    .formatted(navigated.root().getSimpleName(), tableType.getSimpleName(), navigated.path(), model.type().getSimpleName())
+                            : "Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                                    columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
                 }
             } else if (!navigated.path().isEmpty()) {
                 alias = aliasMapper.findOwnAlias(navigated.root(), navigated.tableType(), navigated.path()).orElse(null);
@@ -1143,11 +1162,7 @@ final class QueryModelImpl implements QueryModel {
         boolean ownTable = isRootedAt(model.type(), root);
         var held = ownTable || navigated != null ? root : queryTables.heldType(root);
         if (held != root) {
-            // A projection the query selects from the rows of its source.
-            return path.isEmpty() && held == model.type()
-                    ? table.alias()
-                    : aliasMapper.findSourceAlias(held, tableType, path)
-                            .orElseThrow(() -> aliasNotFound(columnName, tableType));
+            return sourceAlias(held, tableType, path, columnName);
         }
         if (ownTable) {
             alias = path.isEmpty()
@@ -1171,6 +1186,24 @@ final class QueryModelImpl implements QueryModel {
             throw aliasNotFound(columnName, tableType);
         }
         return alias;
+    }
+
+    /**
+     * Returns the alias of a table that a projection reads which the query selects from the rows of its source.
+     *
+     * @param source the source of the projection.
+     * @param tableType the type of the table, as the projection or its source holds it.
+     * @param path the path from the source to the table.
+     * @param columnName the name of the column to read, for the message of a column the query does not hold.
+     * @return the alias.
+     * @throws SqlTemplateException if the query holds no table at the path.
+     */
+    private String sourceAlias(Class<? extends Data> source, Class<? extends Data> tableType, String path,
+                               String columnName) throws SqlTemplateException {
+        return path.isEmpty() && source == model.type()
+                ? table.alias()
+                : aliasMapper.findSourceAlias(source, tableType, path)
+                        .orElseThrow(() -> aliasNotFound(columnName, tableType));
     }
 
     /**

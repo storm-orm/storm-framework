@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,10 +38,10 @@ import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Scrollable;
-import st.orm.Through;
 import st.orm.core.template.SqlInterceptor;
 import st.orm.template.model.Owner;
 import st.orm.template.model.Pet;
@@ -58,11 +59,18 @@ public class ProjectionListTest {
     public record VisitItem(@PK Integer id) implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
-    public record PetItem(@PK Integer id, String name, @FK PetType type, @Through(value = Visit.class, joined = true) List<VisitItem> visits)
+    public record PetItem(@PK Integer id, String name, @FK PetType type, @Projected(through = Visit.class, joined = true) List<VisitItem> visits)
             implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
     public record OwnerItem(@PK Integer id, String firstName, List<PetItem> pets) implements Projection<Integer> {}
+
+    /** Its generated metamodel has the fields of the projection, whose columns are those the paths lead to. */
+    @ProjectionOf(Pet.class)
+    public record PetSummary(@PK Integer id,
+                             @Projected("name") String petName,
+                             @Nullable @Projected("owner.lastName") String ownerLastName,
+                             @Nullable @Projected("owner.address.city.name") String cityName) implements Projection<Integer> {}
 
     @Autowired
     private DataSource dataSource;
@@ -108,6 +116,23 @@ public class ProjectionListTest {
         var ownersOfPets = orm.selectFrom(Pet.class, OwnerItem.class);
         assertEquals(12, ownersOfPets.getResultList().size());
         assertEquals(12, ownersOfPets.getResultCount());
+    }
+
+    @Test
+    void componentReadsTheColumnItsPathLeadsTo() {
+        var orm = ORMTemplate.of(dataSource);
+        var expected = List.of(new PetSummary(7, "Samantha", "Coleman", "Monona"), new PetSummary(8, "Max", "Coleman", "Monona"));
+        var summaries = orm.projection(PetSummary.class).select()
+                .where(ProjectionListTest_.PetSummary_.cityName, EQUALS, "Monona")
+                .orderBy(ProjectionListTest_.PetSummary_.id);
+        var ofColeman = capture(() -> summaries.getResultList()).stream()
+                .filter(pet -> "Coleman".equals(pet.ownerLastName())).toList();
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(expected, ofColeman);
+        assertEquals(ofColeman, orm.entity(Pet.class).select(PetSummary.class)
+                .where(Metamodel.<Pet, String>of(Pet.class, "owner.lastName"), EQUALS, "Coleman")
+                .orderBy(Metamodel.<Pet, Integer>of(Pet.class, "id"))
+                .getResultList());
     }
 
     @Test

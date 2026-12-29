@@ -49,12 +49,12 @@ import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.Scrollable;
-import st.orm.Through;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.QueryBuilder;
 
@@ -62,7 +62,7 @@ import st.orm.core.template.QueryBuilder;
  * Projection list conformance: a projection reads the same lists on every database, whether they are joined into the
  * statement of the query or read by statements of their own.
  *
- * <p>Each list is read by a statement of its own, and a {@link Joined} one by the statement that reads the rows it is
+ * <p>Each list is read by a statement of its own, and a {@linkplain Projected#joined() joined} one by the statement that reads the rows it is
  * joined to. A query whose rows cannot be joined, as a distinct one, reads its joined lists apart as well. Every read
  * runs all three ways here and returns equal values: the same rows in the same order, with the same elements in
  * theirs.</p>
@@ -97,7 +97,7 @@ public abstract class AbstractProjectionListConformanceTest {
 
     /** The owners of {@link OwnerView}, with the pets joined to them and the visits to the pets. */
     @ProjectionOf(Owner.class)
-    public record OwnerJoined(@PK Integer id, String name, @Through(value = Pet.class, joined = true) List<PetJoined> pets) implements Projection<Integer> {
+    public record OwnerJoined(@PK Integer id, String name, @Projected(joined = true) List<PetJoined> pets) implements Projection<Integer> {
 
         OwnerView view() {
             return new OwnerView(id, name, pets.stream()
@@ -106,7 +106,7 @@ public abstract class AbstractProjectionListConformanceTest {
     }
 
     @ProjectionOf(Pet.class)
-    public record PetJoined(@PK Integer id, @Nullable BigDecimal weight, @FK Kind kind, @Through(value = Visit.class, joined = true) List<VisitView> visits)
+    public record PetJoined(@PK Integer id, @Nullable BigDecimal weight, @FK Kind kind, @Projected(joined = true) List<VisitView> visits)
             implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
@@ -114,7 +114,7 @@ public abstract class AbstractProjectionListConformanceTest {
 
     /** Two lists beside each other, of which one can be joined. */
     @ProjectionOf(Owner.class)
-    public record OwnerLists(@PK Integer id, List<PetName> names, @Through(value = Pet.class, joined = true) List<PetView> pets)
+    public record OwnerLists(@PK Integer id, List<PetName> names, @Projected(joined = true) List<PetView> pets)
             implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
@@ -134,14 +134,14 @@ public abstract class AbstractProjectionListConformanceTest {
     public record OwnerCounts(@PK Integer id, List<PetCountView> counts) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerCountsJoined(@PK Integer id, @Through(value = PetCount.class, joined = true) List<PetCountView> counts) implements Projection<Integer> {}
+    public record OwnerCountsJoined(@PK Integer id, @Projected(joined = true) List<PetCountView> counts) implements Projection<Integer> {}
 
     /** The owners that have a pet of a kind: the pets link the two. */
     @ProjectionOf(Kind.class)
-    public record KindOwners(@PK Integer id, @Through(Pet.class) List<OwnerName> owners) implements Projection<Integer> {}
+    public record KindOwners(@PK Integer id, @Projected(through = Pet.class) List<OwnerName> owners) implements Projection<Integer> {}
 
     @ProjectionOf(Kind.class)
-    public record KindOwnersJoined(@PK Integer id, @Through(value = Pet.class, joined = true) List<OwnerName> owners)
+    public record KindOwnersJoined(@PK Integer id, @Projected(through = Pet.class, joined = true) List<OwnerName> owners)
             implements Projection<Integer> {}
 
     public record OwnerKindKey(int ownerId, int kindId) {}
@@ -156,7 +156,23 @@ public abstract class AbstractProjectionListConformanceTest {
     public record OwnerKinds(@PK Integer id, List<Kind> kinds) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerKindsJoined(@PK Integer id, @Through(value = OwnerKind.class, joined = true) List<Kind> kinds)
+    public record OwnerKindsJoined(@PK Integer id, @Projected(joined = true) List<Kind> kinds)
+            implements Projection<Integer> {}
+
+    /** A row of a visit with columns of the pet, its owner and its kind, which the paths lead to. */
+    @ProjectionOf(Visit.class)
+    public record VisitSummary(@PK Integer id,
+                               @Projected("pet.name") String petName,
+                               @Projected("pet.owner.name") String ownerName,
+                               @Projected("pet.owner.id") Integer ownerId,
+                               @Projected("pet.kind.name") String kindName) implements Projection<Integer> {}
+
+    /** The visits of an owner, which are two foreign keys away. */
+    @ProjectionOf(Owner.class)
+    public record OwnerVisits(@PK Integer id, @Projected("pet.owner") List<VisitSummary> visits) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerVisitsJoined(@PK Integer id, @Projected(value = "pet.owner", joined = true) List<VisitSummary> visits)
             implements Projection<Integer> {}
 
     /** A query of owners, written once for the projections that read them. */
@@ -362,6 +378,36 @@ public abstract class AbstractProjectionListConformanceTest {
         var joined = capture(() -> owners.select(OwnerKindsJoined.class).orderBy(id).limit(3).getResultList());
         assertEquals(1, statements.size(), statements::toString);
         assertEquals(batched, joined.stream().map(owner -> new OwnerKinds(owner.id(), owner.kinds())).toList());
+    }
+
+    @Test
+    public void componentReadsTheColumnItsPathLeadsTo() {
+        var id = Metamodel.<VisitSummary, Integer>of(VisitSummary.class, "id");
+        var ownerName = Metamodel.<VisitSummary, String>of(VisitSummary.class, "ownerName");
+        var visits = capture(() -> orm.projection(VisitSummary.class).select().where(ownerName, EQUALS, "owner5").orderBy(id)
+                .getResultList());
+        assertEquals(1, statements.size(), statements::toString);
+        // The pets of owner 4 and their visits: pet 45 has one.
+        assertEquals(List.of(new VisitSummary(450, "pet45", "owner5", 4, "cat")), visits);
+        var all = orm.projection(VisitSummary.class).select().orderBy(id).getResultList();
+        assertEquals(orm.entity(Visit.class).count(), all.size());
+        assertEquals(all, orm.entity(Visit.class).select(VisitSummary.class).orderBy(Metamodel.<Visit, Integer>of(Visit.class, "id"))
+                .getResultList());
+        assertEquals(all.subList(0, 3), orm.projection(VisitSummary.class).select().scroll(Scrollable.of(Metamodel.key(id), 3)).content());
+    }
+
+    @Test
+    public void listFollowsThePathToItsParent() {
+        var id = Metamodel.<Owner, Integer>of(Owner.class, "id");
+        var owners = orm.entity(Owner.class);
+        var batched = capture(() -> owners.select(OwnerVisits.class).orderBy(id).getResultList());
+        assertEquals(2, statements.size(), statements::toString);
+        assertEquals(9, batched.size());
+        assertEquals(List.of(new VisitSummary(450, "pet45", "owner5", 4, "cat")), batched.get(3).visits());
+        assertEquals(orm.entity(Visit.class).count(), batched.stream().mapToLong(owner -> owner.visits().size()).sum());
+        var joined = capture(() -> owners.select(OwnerVisitsJoined.class).orderBy(id).getResultList());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(batched, joined.stream().map(owner -> new OwnerVisits(owner.id(), owner.visits())).toList());
     }
 
     @Test

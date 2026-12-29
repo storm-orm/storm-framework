@@ -60,7 +60,7 @@ See [Spring Integration: Spring Boot Starter](spring-integration.md#spring-boot-
 | `Entity<ID>` | Marker interface for entity records. Implement this on your Java records to enable repository operations. | [Entities](entities.md) |
 | `Projection<ID>` | Marker interface for projection records. | [Projections](projections.md) |
 | `@ProjectionOf(Owner.class)` | Declares a projection of an entity: its mapping comes from the entity, and it can hold lists of related rows. | [Projection of an Entity](projections.md#projection-of-an-entity) |
-| `@Through(Review.class)` | Names the entity whose rows connect a list of a projection, the foreign key to follow (`by`), and whether the list is read with its parents (`joined`). A list needs it only where Storm cannot find the connection itself. | [Many-to-Many Lists](projections.md#many-to-many-lists) |
+| `@Projected("owner.lastName")` | Names the path a component of a projection reads, where that is not the component of the same name. On a list it names the foreign key to follow, the entity whose rows connect the list (`through`), and whether the list is read with its parents (`joined`). | [Columns of Other Tables](projections.md#columns-of-other-tables) |
 | `StormConfig` | Immutable configuration holder. Pass to `ORMTemplate.of()` to override defaults. | [Configuration](configuration.md) |
 
 ## Metamodel Generation

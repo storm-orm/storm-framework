@@ -17,6 +17,7 @@ package st.orm.core.template.impl;
 
 import static java.util.List.copyOf;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toSet;
 import static st.orm.ResolveScope.CASCADE;
 import static st.orm.ResolveScope.INNER;
 import static st.orm.core.spi.Providers.getORMConverter;
@@ -572,6 +573,8 @@ class TemplatePreparation {
     ) throws SqlTemplateException {
         List<Element> resolvedValues = new ArrayList<>();
         Element first = null;
+        From from = null;
+        List<Class<? extends Data>> named = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
             var v = values.get(i);
             // Most values of a built query are elements already.
@@ -582,7 +585,20 @@ class TemplatePreparation {
                     || element instanceof UpdateTarget || element instanceof Delete)) {
                 first = element;
             }
-            resolvedValues.add(element);
+            if (element instanceof From it) {
+                from = it;
+            } else if (element instanceof Table(var table, var ignore)) {
+                named.add(table);
+            }
+            resolvedValues.add(ProjectionPaths.atSource(element));
+        }
+        if (from != null && from.source() instanceof TableSource(var table)) {
+            for (var type : named) {
+                String message = ProjectionPaths.validateNamed(type, table, from.autoJoin());
+                if (!message.isEmpty()) {
+                    throw new SqlTemplateException(message);
+                }
+            }
         }
         return resolvedValues;
     }
@@ -1345,7 +1361,7 @@ class TemplatePreparation {
             for (var selected : hydratedTables) {
                 if (selected != table && table != fromTable
                         && (queryTables.heldType(selected) == table || queryTables.hierarchyOf(selected) == table)) {
-                    addForeignKeyPaths(getRecordType(selected), "", paths);
+                    ProjectionPaths.addTablePaths(getRecordType(selected), "", paths);
                 }
             }
             // The columns of a joined hierarchy are spread over its extension tables, so a column of its own needs a join.
@@ -1948,6 +1964,7 @@ class TemplatePreparation {
         for (Element element : elements) {
             collectReferencedTablePaths(rootTable, element, paths, tables, hydratedTables, hydratedPaths);
         }
+        hydratedPaths = pathsAtSource(elements, hydratedPaths);
         // Custom joins are lifted out of the element list before this runs, so their targets are inspected here.
         for (Join join : customJoins) {
             if (join.target() instanceof TableTarget target) {
@@ -1968,7 +1985,7 @@ class TemplatePreparation {
                     if (!path.isEmpty()) {
                         paths.add(path);
                     }
-                    addForeignKeyPaths(getRecordType(table), path, paths);
+                    ProjectionPaths.addTablePaths(getRecordType(table), path, paths);
                 }
             }
         }
@@ -1980,28 +1997,6 @@ class TemplatePreparation {
             }
         }
         return new ReferencedPaths(paths, hydrated);
-    }
-
-    /**
-     * Records the paths of the foreign keys a record holds as records, whose tables a select of the record reads.
-     *
-     * @param type the record type.
-     * @param path the path the record is selected at, empty for the query's own table or an explicitly joined one.
-     * @param paths the paths to add to.
-     */
-    private void addForeignKeyPaths(RecordType type, String path, Set<String> paths) throws SqlTemplateException {
-        for (var field : type.fields()) {
-            if (!isRecord(field.type())) {
-                continue;
-            }
-            String fieldPath = path.isEmpty() ? field.name() : path + "." + field.name();
-            if (field.isAnnotationPresent(FK.class)) {
-                paths.add(fieldPath);
-                addForeignKeyPaths(getRecordType(field.type()), fieldPath, paths);
-            } else if (!field.isAnnotationPresent(PK.class) && getORMConverter(field).isEmpty()) {
-                addForeignKeyPaths(getRecordType(field.type()), fieldPath, paths);
-            }
-        }
     }
 
     private void collectReferencedTablePaths(Class<? extends Data> rootTable,
@@ -2126,13 +2121,33 @@ class TemplatePreparation {
     private void addReferencedTablePath(Class<? extends Data> rootTable,
                                         Metamodel<?, ?> metamodel,
                                         Set<String> paths) {
-        if (OuterPaths.isOuter(metamodel) || !isRootedAt(rootTable, metamodel.root())) {
+        if (OuterPaths.isOuter(metamodel)) {
             return;     // A path named in an enclosing query takes no join in this one.
+        }
+        metamodel = ProjectionPaths.atSource(metamodel);
+        if (!isRootedAt(rootTable, metamodel.root())) {
+            return;
         }
         String path = metamodel.path();
         if (!path.isEmpty()) {
             paths.add(path);
         }
+    }
+
+    /**
+     * Returns the paths of the references a query resolves, from its own table. They are named from the type the query
+     * selects, which can be a projection that maps them by path.
+     */
+    private static Set<String> pathsAtSource(List<Element> elements, Set<String> fetched) {
+        if (fetched.isEmpty()) {
+            return fetched;
+        }
+        return elements.stream()
+                .map(TemplatePreparation::selectedType)
+                .filter(type -> type != null && ProjectionPaths.mapsPaths(type))
+                .findFirst()
+                .map(type -> fetched.stream().map(path -> ProjectionPaths.sourcePath(type, path)).collect(toSet()))
+                .orElse(fetched);
     }
 
     /**

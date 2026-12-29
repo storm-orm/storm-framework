@@ -31,9 +31,9 @@ import st.orm.Data;
 import st.orm.Element;
 import st.orm.Metamodel;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.SqlFunction;
 import st.orm.SqlTemplateException;
-import st.orm.Through;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.QueryTemplate;
 import st.orm.core.template.TemplateString;
@@ -42,7 +42,7 @@ import st.orm.core.template.impl.Elements.Subquery;
 import st.orm.core.template.impl.ProjectionLists.ProjectionList;
 
 /**
- * One statement that reads a projection together with its {@link Through#joined() joined} list, and with the one of
+ * One statement that reads a projection together with its {@link Projected#joined() joined} list, and with the one of
  * the elements in turn. The other lists are read by statements of their own.
  *
  * <p>Every level is a derived table with its own joins, and each level is joined to the one before it. A derived table
@@ -163,7 +163,7 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
                           List<? extends Metamodel<?, ?>> columns) throws SqlTemplateException {
         var lists = LISTS.get(type);
         var primaryKey = lists.lists().getFirst().key();
-        var rows = new DerivedTable(ROWS, type, true);
+        var rows = new DerivedTable(ROWS, type, type, true);
         var key = rows.addKey(primaryKey, lists.levels().getFirst().keyTypes().size());
         var orderBy = new ArrayList<String>();
         boolean ordersByKey = false;
@@ -242,13 +242,13 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
         /** Adds the rows of the query, whose derived table is the one the statement starts with. */
         void addRows(Class<? extends Data> type, Metamodel<?, ?> primaryKey) throws SqlTemplateException {
             var keyTypes = keyTypes(type);
-            key = new DerivedTable(ROWS, type, true).addKey(primaryKey, keyTypes.size());
+            key = new DerivedTable(ROWS, type, type, true).addKey(primaryKey, keyTypes.size());
             addLevel(ROWS, type, keyTypes, List.of(), List.of());
         }
 
         /** Joins the elements of a list to the level that holds it, by way of the link the list goes through. */
         void addElements(ProjectionList list) throws SqlTemplateException {
-            var elements = new DerivedTable("l" + levels.size(), list.elementType(), true);
+            var elements = new DerivedTable("l" + levels.size(), list.elementType(), list.elementTable(), true);
             var elementKeyTypes = keyTypes(list.elementType());
             var parentKey = key;
             List<Class<?>> linkKeyTypes = List.of();
@@ -260,7 +260,7 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
                 key = elements.addKey(list.elementKey(), elementKeyTypes.size());
                 join(elements, foreignKey, parentKey);
             } else {
-                var links = new DerivedTable("t" + levels.size(), link.type(), false);
+                var links = new DerivedTable("t" + levels.size(), link.type(), link.type(), false);
                 var foreignKey = links.addKey(list.foreignKey(), parentKey.size());
                 var linkedKey = links.addKey(link.elementKey(), elementKeyTypes.size());
                 // Two rows of a link can refer to the same element, which is then in the list once for each.
@@ -283,7 +283,7 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
                     .collect(joining(" AND "));
             joins = TemplateString.combine(joins, TemplateString.of("\nLEFT JOIN "),
                     table.toTemplateString(select -> TemplateString.combine(TemplateString.of("SELECT "), select,
-                            TemplateString.raw("\nFROM \0", from(table.type, true)))),
+                            TemplateString.raw("\nFROM \0", from(table.table, true)))),
                     TemplateString.of(" ON " + condition));
         }
 
@@ -313,6 +313,7 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
     private static final class DerivedTable {
         private final String alias;
         private final Class<? extends Data> type;
+        private final Class<? extends Data> table;
         private final boolean selectsColumns;
         private final List<Metamodel<?, ?>> keys = new ArrayList<>();
         private int keyColumnCount;
@@ -320,11 +321,13 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
         /**
          * @param alias the alias of the derived table.
          * @param type the type whose rows it holds.
+         * @param table the type whose table the rows are read from: the type itself or its source.
          * @param selectsColumns whether it selects the columns of the type, or the keys alone.
          */
-        DerivedTable(String alias, Class<? extends Data> type, boolean selectsColumns) {
+        DerivedTable(String alias, Class<? extends Data> type, Class<? extends Data> table, boolean selectsColumns) {
             this.alias = alias;
             this.type = type;
+            this.table = table;
             this.selectsColumns = selectsColumns;
         }
 

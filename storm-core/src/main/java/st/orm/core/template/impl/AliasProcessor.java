@@ -50,7 +50,7 @@ final class AliasProcessor implements ElementProcessor<Alias> {
      */
     @Override
     public CompiledElement compile(Alias alias, TemplateCompiler compiler) {
-        return new CompiledElement(compiler.getAlias(Metamodel.root(alias.table()), alias.scope()));
+        return new CompiledElement(compiler.getAlias(Metamodel.root(ProjectionPaths.tableOf(alias.table())), alias.scope()));
     }
 
     /**

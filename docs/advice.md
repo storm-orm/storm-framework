@@ -449,12 +449,12 @@ If the total is needed but changes slowly, count it once, keep it, and pass it i
 
 ```text
 the statement joins OwnerView.pets, so each row it returns repeats the columns of the rows that hold the list, and to join the lists of many rows the database can read the joined table in full.
-fix: if the statement reads many rows, remove joined from the @Through of OwnerView.pets, so each list is read by a statement of its own.
+fix: if the statement reads many rows, remove joined from the @Projected of OwnerView.pets, so each list is read by a statement of its own.
 ```
 
-**What it means.** `joined = true` on `@Through` reads a list of a projection in the statement that reads its parents. That saves a round trip, which pays off for one owner or a page of them. For many owners it costs more than it saves: every pet repeats the columns of its owner, and the database can decide to read the whole table of pets rather than look up the pets of each owner by index.
+**What it means.** `@Projected(joined = true)` reads a list of a projection in the statement that reads its parents. That saves a round trip, which pays off for one owner or a page of them. For many owners it costs more than it saves: every pet repeats the columns of its owner, and the database can decide to read the whole table of pets rather than look up the pets of each owner by index.
 
-**How to fix it.** Without `joined`, or without the `@Through` when it says nothing else, the pets of all owners are read by a second statement that looks them up by their owner:
+**How to fix it.** Without `joined`, or without the `@Projected` when it says nothing else, the pets of all owners are read by a second statement that looks them up by their owner:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

@@ -18,7 +18,7 @@ This guide helps you transition from JPA/Hibernate to Storm. The two frameworks 
 | `@ManyToOne` | `@FK` annotation |
 | `@OneToMany` | Query on the `@FK`, or a projection with a list |
 | `@ManyToMany` | An entity for the join table, and a projection with a list of the other side |
-| DTO and interface projections | A [projection of the entity](projections.md#projection-of-an-entity) with `@ProjectionOf` |
+| DTO and interface projections | A [projection of the entity](projections.md#projection-of-an-entity) with `@ProjectionOf`, and `@Projected("owner.lastName")` for a column of a related row |
 | Cascade types on mappings | Write sets per call site |
 
 ## Entity Migration

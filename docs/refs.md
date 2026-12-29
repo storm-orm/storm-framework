@@ -363,7 +363,7 @@ Selecting the root entity still yields an unloaded `Ref`: the navigated columns 
 
 ### Selecting a Column Through a Ref
 
-A custom projection that references a beyond-reference column adds the join and selects that column:
+A select that references a beyond-reference column adds the join and selects that column:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -391,6 +391,8 @@ List<CountryName> names = orm.entity(User.class)
 
 </TabItem>
 </Tabs>
+
+A [projection of the entity](projections.md#columns-of-other-tables) declares such a column once, for every query that needs it: `@Projected("city.country.name") val countryName: String`.
 
 ### The Target's Primary Key Is Part of the Reference
 

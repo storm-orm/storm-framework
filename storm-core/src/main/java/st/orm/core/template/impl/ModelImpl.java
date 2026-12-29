@@ -584,7 +584,7 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     private static List<Column> initDeclaredColumns(List<Column> columns) {
         List<Column> declared = new ArrayList<>();
         for (var column : columns) {
-            if (column.metamodel().path().isEmpty()) {
+            if (ModelFactory.isOwnColumn(column)) {
                 declared.add(column);
             }
         }
@@ -695,11 +695,12 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     }
 
     @Override
-    public List<Column> getColumns(Metamodel<?, ?> metamodel) throws SqlTemplateException {
-        OuterPaths.refuse(metamodel);
-        if (metamodel.fieldPath().isEmpty()) {
-            return getColumns(rowKey(metamodel));
+    public List<Column> getColumns(Metamodel<?, ?> named) throws SqlTemplateException {
+        OuterPaths.refuse(named);
+        if (named.fieldPath().isEmpty()) {
+            return getColumns(rowKey(named));
         }
+        var metamodel = atOwnTable(named);
         var columns = columnMap.get(metamodel.canonical());
         if (columns == null) {
             if (metamodel.isInline()) {
@@ -726,6 +727,14 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             }
         }
         return columns;
+    }
+
+    /**
+     * Returns the path a column of this model is looked up by. A path from a projection that maps a component by path
+     * names a column of this model as the path from its source does, unless this is the model of the projection itself.
+     */
+    private Metamodel<?, ?> atOwnTable(Metamodel<?, ?> metamodel) {
+        return isRootedAt(type(), metamodel.root()) ? metamodel : ProjectionPaths.atSource(metamodel);
     }
 
     /**
@@ -871,14 +880,16 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     }
 
     @Override
-    public void forEachValue(Metamodel<E, ?> metamodel,
+    @SuppressWarnings("unchecked")
+    public void forEachValue(Metamodel<E, ?> named,
                              Object object,
                              BiConsumer<Column, Object> consumer) throws SqlTemplateException {
-        OuterPaths.refuse(metamodel);
-        if (metamodel.fieldPath().isEmpty()) {
-            forEachValue(rowKey(metamodel), object, consumer);
+        OuterPaths.refuse(named);
+        if (named.fieldPath().isEmpty()) {
+            forEachValue(rowKey(named), object, consumer);
             return;
         }
+        var metamodel = (Metamodel<E, ?>) atOwnTable(named);
         boolean resolvedViaInline = false;
         List<Column> columns;
         if (metamodel.isInline() && columnMap.get(metamodel.canonical()) == null) {

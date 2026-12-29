@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import static java.util.Arrays.asList;
+import static st.orm.core.template.impl.ProjectionPaths.tableOf;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.TemplatePreparation.toColumnMetamodel;
 
@@ -195,13 +196,13 @@ final class RowCondition {
             case Data record -> isKey(record);
             case Ref<?> ref -> isKey(ref);
             case Column column -> isColumn(column.field());
-            case Alias alias -> alias.table() == table;
+            case Alias alias -> tableOf(alias.table()) == table;
             case Unsafe(var sql) -> isOnRow(sql);
             case Param ignore -> true;
             case BindVar ignore -> true;
             case Element ignore -> false;
             case Subqueryable ignore -> false;
-            case Object type when REFLECTION.isSupportedType(type) -> REFLECTION.getDataType(type) == table;
+            case Object type when REFLECTION.isSupportedType(type) -> tableOf(REFLECTION.getDataType(type)) == table;
             default -> true;
         };
     }
@@ -212,9 +213,11 @@ final class RowCondition {
      */
     private boolean isColumn(Navigable<?, ?> path) {
         var column = toColumnMetamodel(path);
-        return !OuterPaths.isOuter(column)
-                && isRootedAt(table, column.root())
-                && MetamodelFactory.canonical(FunctionCalls.column(column)).path().isEmpty();
+        if (OuterPaths.isOuter(column)) {
+            return false;
+        }
+        var resolved = MetamodelFactory.canonical(FunctionCalls.column(column));
+        return isRootedAt(table, resolved.root()) && resolved.path().isEmpty();
     }
 
     /**
@@ -224,8 +227,8 @@ final class RowCondition {
      */
     private boolean isKey(Object object) {
         return switch (object) {
-            case Data record -> table.isInstance(record);
-            case Ref<?> ref -> table.isAssignableFrom(ref.type());
+            case Data record -> table.isInstance(record) || tableOf(record.getClass()) == table;
+            case Ref<?> ref -> table.isAssignableFrom(ref.type()) || tableOf(ref.type()) == table;
             case Object[] values -> isKey(asList(values));
             case Iterable<?> values -> {
                 for (var value : values) {

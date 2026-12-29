@@ -44,12 +44,11 @@ import st.orm.FK;
 import st.orm.Json;
 import st.orm.Metamodel;
 import st.orm.PersistenceException;
-import st.orm.Projection;
+import st.orm.Projected;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
-import st.orm.Through;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.TypeDiscovery;
 import st.orm.mapping.RecordField;
@@ -64,7 +63,8 @@ import st.orm.mapping.RecordField;
  * foreign key to the projection.</p>
  *
  * <p>The elements refer to the projection themselves, or the rows of another type refer to both: a coupling table, or
- * the type that {@link Through} names.</p>
+ * the type that {@link Projected#through()} names. The foreign key to the projection is the one there is, or the one at
+ * the end of the path from the elements or from that type.</p>
  *
  * @since 1.18
  */
@@ -80,8 +80,8 @@ public final class ProjectionLists {
      * @param name the name of the component.
      * @param key the primary key of the source of the projection.
      * @param elementType the entity or projection the list holds.
-     * @param foreignKey the foreign key that refers to the source of the projection: one of the elements or of their
-     *                   source, or one of the link for a list that goes through one.
+     * @param foreignKey the foreign key that refers to the source of the projection, by its path from the elements or
+     *                   their source, or from the link for a list that goes through one.
      * @param elementKey the primary key of the elements, or of their source, which orders the list.
      * @param link the type the list goes through, or {@code null} for a list whose elements refer to the projection
      *             themselves.
@@ -99,6 +99,14 @@ public final class ProjectionLists {
                           @Nullable Link link,
                           boolean joined) {
 
+        /**
+         * Returns the table the elements are read from: the one of the elements themselves, and the one of their source
+         * for a foreign key of another table, which the source leads to whatever the elements hold.
+         */
+        Class<? extends Data> elementTable() {
+            return link == null && !foreignKey.path().isEmpty() ? foreignKey.root() : elementType;
+        }
+
         @Override
         public String toString() {
             return "%s.%s".formatted(declaringType.getSimpleName(), name);
@@ -108,7 +116,7 @@ public final class ProjectionLists {
     /**
      * The type a list goes through: its rows refer to the projection and to the elements of the list.
      *
-     * @param type the coupling table, or the type that {@link Through} names.
+     * @param type the coupling table, or the type that {@link Projected#through()} names.
      * @param key the primary key of the type, which tells apart two rows that link the same element.
      * @param elementKey the primary key of the elements as the foreign key of the type holds it.
      * @param distinct whether the type connects a pair once, as a coupling table does, so that no element is in a
@@ -175,18 +183,6 @@ public final class ProjectionLists {
     }
 
     /**
-     * Returns whether a type is an entity or a projection. A type that names its source is a projection,
-     * whether it implements {@link Projection} or {@link Data} alone.
-     *
-     * @param type any type.
-     * @return {@code true} if the type is read from a table or a query.
-     */
-    static boolean isEntityOrProjection(Class<?> type) {
-        return Entity.class.isAssignableFrom(type) || Projection.class.isAssignableFrom(type)
-                || ProjectionSource.find(type).isPresent();
-    }
-
-    /**
      * Returns the entity or projection a list of a projection holds, or {@code null} for a field that is not such a
      * list.
      */
@@ -212,7 +208,7 @@ public final class ProjectionLists {
                         : new Type[0];
         for (var argument : held) {
             var bound = argument instanceof WildcardType wildcard ? wildcard.getUpperBounds()[0] : argument;
-            if (bound instanceof Class<?> row && isEntityOrProjection(row)) {
+            if (bound instanceof Class<?> row && ProjectionSource.isEntityOrProjection(row)) {
                 return isColumn(field) ? null : (Class<? extends Data>) row;
             }
         }
@@ -239,22 +235,22 @@ public final class ProjectionLists {
      * Returns whether a list is read in the statement that reads its projection.
      *
      * @param field a field of any record type.
-     * @return {@code true} if {@link Through} joins the list.
+     * @return {@code true} if {@link Projected#joined()} joins the list.
      */
     static boolean isJoined(RecordField field) {
-        var through = field.getAnnotation(Through.class);
-        return through != null && through.joined();
+        var projected = field.getAnnotation(Projected.class);
+        return projected != null && projected.joined();
     }
 
     /**
-     * Returns the type that {@link Through} names for a list.
+     * Returns the type that {@link Projected#through()} names for a list.
      *
      * @param field a field of any record type.
-     * @return the type, or {@code null} for a field without the annotation.
+     * @return the type, or {@code null} for a field that names none.
      */
     static @Nullable Class<? extends Data> throughType(RecordField field) {
-        var through = field.getAnnotation(Through.class);
-        return through == null ? null : through.value();
+        var projected = field.getAnnotation(Projected.class);
+        return projected == null || projected.through() == Data.class ? null : projected.through();
     }
 
     /**
@@ -269,8 +265,8 @@ public final class ProjectionLists {
     }
 
     /**
-     * Resolves how a list is connected to its projection: which type holds the foreign key to the projection, which
-     * key of that type the list follows, and which other key leads to the elements when they are not rows of that type.
+     * Resolves how a list is connected to its projection: which type leads to the projection, by which foreign key the
+     * list follows it, and which other key leads to the elements when they are not rows of that type.
      *
      * @param field a list of a projection.
      * @return the connection.
@@ -281,11 +277,14 @@ public final class ProjectionLists {
         String path = "%s.%s".formatted(field.declaringType().getSimpleName(), field.name());
         Class<?> parent = ProjectionSource.sourceOf(field.declaringType());
         var elementSource = (Class<? extends Data>) ProjectionSource.sourceOf(requireNonNull(elementType(field)));
-        var through = field.getAnnotation(Through.class);
-        var holder = through == null
-                ? holder(path, field, parent, elementSource)
-                : holder(path, through);
-        String parentKey = parentKey(path, through == null ? "" : through.by(), holder, parent);
+        var through = throughType(field);
+        String parentPath = ProjectionSource.findPath(field);
+        var holder = through != null
+                ? requireHolder(path, through)
+                : parentPath != null ? elementSource : holder(path, field, parent, elementSource);
+        String parentKey = parentPath != null
+                ? requireParentKey(path, parentPath, holder, parent)
+                : parentKey(path, holder, parent, holder != elementSource);
         return new Connection(holder, parentKey,
                 holder == elementSource ? null : elementKey(path, holder, parentKey, elementSource));
     }
@@ -301,38 +300,54 @@ public final class ProjectionLists {
                 : elementSource;
     }
 
-    /** Returns the type that {@link Through} names, whose rows refer to the projection. */
-    private static Class<? extends Data> holder(String path, Through through) throws SqlTemplateException {
-        var holder = through.value();
+    /** Returns the type that {@link Projected#through()} names, whose rows refer to the projection. */
+    private static Class<? extends Data> requireHolder(String path, Class<? extends Data> holder)
+            throws SqlTemplateException {
         if (!isReadByItself(holder) || ProjectionSource.find(holder).isPresent()) {
-            throw new SqlTemplateException("%s cannot go through %s. @Through names a record or data class that maps a table or a query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf."
+            throw new SqlTemplateException("%s cannot go through %s. The type to go through is a record or data class that maps a table or a query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf."
                     .formatted(path, holder.getSimpleName()));
         }
         return holder;
     }
 
     /**
-     * Returns the foreign key of the holder that a list follows: the one {@link Through#by()} names, or the only one
-     * that refers to the source of the projection.
+     * Returns the path of a list, which leads from the holder to a foreign key to the source of the projection.
      */
-    private static String parentKey(String path, String by, Class<?> holder, Class<?> parent)
+    private static String requireParentKey(String path, String parentPath, Class<?> holder, Class<?> parent)
+            throws SqlTemplateException {
+        String message = ProjectionPaths.validatePath(path, holder, parentPath);
+        if (!message.isEmpty()) {
+            throw new SqlTemplateException(message);
+        }
+        var parentKey = ProjectionSource.follow(holder, parentPath).getLast();
+        if (!parentKey.isAnnotationPresent(FK.class)) {
+            throw new SqlTemplateException("%1$s follows the path '%2$s' from %3$s, which is no foreign key. The path of a list ends at a foreign key to %4$s."
+                    .formatted(path, parentPath, holder.getSimpleName(), parent.getSimpleName()));
+        }
+        var referred = getReferredType(parentKey);
+        if (ProjectionSource.sourceOf(referred) != parent) {
+            throw new SqlTemplateException("%1$s follows the path '%2$s' from %3$s, which refers to %4$s. The path of a list ends at a foreign key to %5$s."
+                    .formatted(path, parentPath, holder.getSimpleName(), referred.getSimpleName(), parent.getSimpleName()));
+        }
+        return parentPath;
+    }
+
+    /**
+     * Returns the one foreign key of the holder that refers to the source of the projection.
+     *
+     * @param through whether the list goes through the holder, which the path of the list then starts at.
+     */
+    private static String parentKey(String path, Class<?> holder, Class<?> parent, boolean through)
             throws SqlTemplateException {
         var foreignKeys = foreignKeysTo(holder, parent);
-        if (!by.isEmpty()) {
-            if (!foreignKeys.contains(by)) {
-                throw new SqlTemplateException("%s names the foreign key '%s', but %s declares no such foreign key to %s."
-                        .formatted(path, by, holder.getSimpleName(), parent.getSimpleName()));
-            }
-            return by;
-        }
         if (foreignKeys.isEmpty()) {
-            throw new SqlTemplateException("%s cannot be read: %s declares no foreign key to %s."
+            throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s. Name the path from %2$s to the foreign key with @Projected(\"...\")."
                     .formatted(path, holder.getSimpleName(), parent.getSimpleName()));
         }
         if (foreignKeys.size() > 1) {
-            throw new SqlTemplateException("%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Through(%2$s, by = \"%5$s\")."
+            throw new SqlTemplateException("%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Projected(\"%5$s\"%6$s)."
                     .formatted(path, holder.getSimpleName(), parent.getSimpleName(), names(holder, foreignKeys),
-                            foreignKeys.getFirst()));
+                            foreignKeys.getFirst(), through ? ", through = " + holder.getSimpleName() : ""));
         }
         return foreignKeys.getFirst();
     }
@@ -356,7 +371,7 @@ public final class ProjectionLists {
         }
         var foreignKeys = foreignKeysTo(holder, elementSource).stream().filter(key -> !key.equals(parentKey)).toList();
         if (foreignKeys.isEmpty()) {
-            throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s. The list holds rows of the type @Through names, or the rows they refer to."
+            throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s. The list holds rows of the type it goes through, or the rows they refer to."
                     .formatted(path, holderName, elementSource.getSimpleName()));
         }
         if (foreignKeys.size() > 1) {
@@ -396,15 +411,15 @@ public final class ProjectionLists {
             }
         }
         if (found.isEmpty() && !TypeDiscovery.isIndexAvailable(classLoader)) {
-            throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s, and a coupling table between the two cannot be found without the type index, which the metamodel processor writes. Let the processor run for the entities, or name the type that connects them with @Through."
+            throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s, and a coupling table between the two cannot be found without the type index, which the metamodel processor writes. Let the processor run for the entities, name the type that connects them with @Projected(through = ...), or the path from %2$s to %3$s with @Projected(\"...\")."
                     .formatted(path, elementSource.getSimpleName(), parent.getSimpleName()));
         }
         if (found.isEmpty()) {
-            throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s, and no entity whose primary key is a foreign key to each of them connects the two. Name the type that connects them with @Through."
+            throw new SqlTemplateException("%1$s cannot be read: %2$s declares no foreign key to %3$s, and no entity whose primary key is a foreign key to each of them connects the two. Name the type that connects them with @Projected(through = ...), or the path from %2$s to %3$s with @Projected(\"...\")."
                     .formatted(path, elementSource.getSimpleName(), parent.getSimpleName()));
         }
         if (found.size() > 1) {
-            throw new SqlTemplateException("%s is ambiguous: %s each connect %s and %s. Name one of them with @Through."
+            throw new SqlTemplateException("%s is ambiguous: %s each connect %s and %s. Name one of them with @Projected(through = ...)."
                     .formatted(path,
                             found.values().stream().map(Class::getSimpleName).sorted().collect(joining(" and ")),
                             parent.getSimpleName(), elementSource.getSimpleName()));

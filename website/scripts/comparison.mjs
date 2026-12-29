@@ -1,5 +1,6 @@
 // Writes src/components/benchmarks/comparison.js: the entity models and the queries of the benchmark
-// suite, as the landing page prints them next to each other. The text comes from the files in the
+// suite, as the landing page prints them next to each other. Writes statements.js next to it: the SQL
+// each library sends for a query, from the files that scripts/statements.sh in the suite writes. The text comes from the files in the
 // storm-benchmarks repository and is not edited, so the lines on the page are the lines written there.
 //
 //   node scripts/comparison.mjs <path to a storm-benchmarks checkout> [commit, HEAD by default]
@@ -120,7 +121,10 @@ function members(source) {
       // An expression can go on in a chain of calls on the lines below it.
       if (depth === 0 && (opened || /;\s*$/.test(code)) && !/^ {5}/.test(lines[end + 1] ?? '')) break;
     }
-    const text = lines.slice(start, end + 1).join('\n');
+    // The annotations of a row type say what it maps.
+    let first = start;
+    while (opened && /^ *(?:public )?(?:data class|record) /.test(lines[start]) && /^ {4}@/.test(lines[first - 1] ?? '')) first--;
+    const text = lines.slice(first, end + 1).join('\n');
     const key = name[1] ?? name[2] ?? name[3] ?? name[4] ?? name[5];
     const receiver = lines[start].match(/fun (?:<[^>]*> )?([\w<>]+)\.\w+\(/)?.[1];
     // A benchmark method hands its parameters to the query of the same name, which stands under it.
@@ -131,7 +135,7 @@ function members(source) {
 }
 
 // The row a query returns, where the class of the queries declares it. It is printed above the query.
-const isRowType = (source) => /^(?:public )?(?:data class|record) /.test(source);
+const isRowType = (source) => /^(?:public )?(?:data class|record) /m.test(source);
 const mentions = (text, key) => new RegExp(`\\b${key}\\b`).test(text);
 const rowTypesOf = (name, all) => [...all.keys()].filter((key) => isRowType(all.get(key)) && mentions(all.get(name), key));
 
@@ -175,7 +179,7 @@ for (const [library, path] of Object.entries(QUERY_FILES)) {
 }
 const javaQueries = javaForm('StormQueries.java');
 QUERIES.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/StormQueries.java`),
-  ...queriesOf(new Map([...WORKLOADS, 'PetRow'].map((name) => [name, snippet(javaQueries, name)])))};
+  ...queriesOf(new Map(['PetRow', ...WORKLOADS].map((name) => [name, snippet(javaQueries, name)])))};
 
 const out = fileURLToPath(new URL('../src/components/benchmarks/comparison.js', import.meta.url));
 writeFileSync(out, `// Written by scripts/comparison.mjs from the storm-benchmarks repository. Do not edit.\n` +
@@ -185,6 +189,18 @@ writeFileSync(out, `// Written by scripts/comparison.mjs from the storm-benchmar
   `// The numbered lines: blank lines and comments do not count.\n` +
   `export const countLines = (source) =>\n` +
   `  source.split('\\n').filter((line) => line.trim() && !line.trim().startsWith('//')).length;\n`);
+
+// ---- the SQL ----
+const STATEMENTS = Object.fromEntries(['storm', 'hibernate', 'jooq', 'exposed', 'exposedDao', 'ktorm', 'jimmer', 'jdbc'].map((library) => {
+  const parts = committed(`statements/${library.replace('Dao', '-dao')}.sql`).split(/^-- workload: (\w+)\n/m).slice(1);
+  const byName = Object.fromEntries(parts.flatMap((name, index) => index % 2 ? [] : [[name, parts[index + 1].trim()]]));
+  const missing = WORKLOADS.filter((name) => !byName[name]);
+  if (missing.length) throw new Error(`${library} has no SQL for ${missing.join(', ')}.`);
+  return [library, Object.fromEntries(WORKLOADS.map((name) => [name, byName[name]]))];
+}));
+writeFileSync(fileURLToPath(new URL('../src/components/benchmarks/statements.js', import.meta.url)),
+  `// Written by scripts/comparison.mjs from the storm-benchmarks repository. Do not edit.\n` +
+  `export const STATEMENTS = ${JSON.stringify(STATEMENTS, null, 2)};\n`);
 
 const count = (queries, name) => queries.sources[name].map(countLines).join('+');
 console.log(['', 'model', ...WORKLOADS, 'total'].join('\t'));

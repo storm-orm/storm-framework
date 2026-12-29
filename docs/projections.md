@@ -125,6 +125,7 @@ Start with the entity where its own shape fits the read. Storm checks it against
 | Parents with lists of their children | The [view](#one-view-per-entity) of the parent: a projection [with a `List`](#projection-with-lists) |
 | The other side of a many-to-many relationship, such as the roles of a user | A `List` of that side in the view, which Storm reads [through the coupling table](#many-to-many-lists) |
 | A relationship inline that the entity holds as a `Ref` | A [projection of the entity](#projection-with-foreign-keys) for a result you return or serialize, [`fetch(...)`](refs.md#resolving-a-ref-as-part-of-the-query) on the query for code that works with the entity |
+| Columns of several tables in one flat row, such as a pet with the name of its owner | A projection of the entity, with [the path of each column](#columns-of-other-tables) |
 | Fewer columns, because the width of the entity shows in the [slow statement log](sql-logging.md#the-slow-statement-log) or the [performance log](sql-logging.md#the-performance-log) | A [projection of the entity](#projection-of-an-entity) |
 | The rows of a database view | A [projection of the view](#projection-of-a-database-view) |
 | SQL of your own that several places read | A projection with [`@ProjectionQuery`](#projection-with-custom-sql) |
@@ -163,7 +164,7 @@ A few classes that you use everywhere can represent the whole data model. Most t
 
 ## Projection of an Entity
 
-A projection is a data class (Kotlin) or record (Java) that implements `Projection<ID>`, where `ID` is the type of the primary key. With `@ProjectionOf` it reads the rows of an entity. The components choose what to read, by the names they have on the entity:
+A projection is a data class (Kotlin) or record (Java) that implements `Projection<ID>`, where `ID` is the type of the primary key. With `@ProjectionOf` it reads the rows of an entity. The components choose what to read, by the names they have on the entity, or by a [path](#columns-of-other-tables) to a related row:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -195,7 +196,7 @@ record OwnerSummary(Integer id,
 
 - **One mapping.** The table, the column names, the converters and the keys come from the entity. Rename a column or add a converter there, and every projection of the entity follows.
 - **No annotations to repeat.** A component is a primary key, a foreign key or a unique key where the entity says so, which makes `@PK`, `@FK` and `@UK` optional in the projection.
-- **Checked against the entity.** A misspelled name, another type or a foreign key the entity does not have is an error. The compiler reports most mistakes, and the validation at startup finds the rest. See [Rules](#rules).
+- **Checked against the entity.** A misspelled name or path, another type or a foreign key the entity does not have is an error. The compiler reports most mistakes, and the validation at startup finds the rest. See [Rules](#rules).
 - **The queries of the entity.** A projection joins through the foreign keys of its entity, and a query can filter and sort by [columns the projection leaves out](#columns-the-projection-leaves-out).
 
 ### Projection with Foreign Keys
@@ -266,6 +267,63 @@ List<PetWithOwner> pets = orm.entity(Pet.class).select(PetWithOwner.class)
 
 </TabItem>
 </Tabs>
+
+### Columns of Other Tables
+
+A component reads the column of its own name, which takes no annotation. Where the name differs, or the column is in a table the entity refers to, `@Projected` names the path to it. The path is the one a query takes on the [metamodel](metamodel.md) of the entity, `Pet_.owner.lastName`:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Pet::class)
+data class PetSummary(
+    val id: Int,
+    @Projected("name") val petName: String,
+    @Projected("owner.lastName") val ownerLastName: String,
+    @Projected("owner.address.city.name") val cityName: String
+) : Projection<Int>
+
+val pets: List<PetSummary> = orm.entity(Pet::class).select(PetSummary::class)
+    .where(Pet_.owner.address.city eq madison)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Pet.class)
+record PetSummary(Integer id,
+                  @Projected("name") String petName,
+                  @Projected("owner.lastName") String ownerLastName,
+                  @Projected("owner.address.city.name") String cityName
+) implements Projection<Integer> {}
+
+List<PetSummary> pets = orm.entity(Pet.class).select(PetSummary.class)
+    .where(Pet_.owner.address.city, EQUALS, madison)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+Storm joins the tables on the way, and reads the named columns alone:
+
+```sql
+SELECT p.id, p.name, o.last_name, c.name
+FROM pet p
+INNER JOIN owner o ON p.owner_id = o.id
+INNER JOIN city c ON o.city_id = c.id
+WHERE o.city_id = ?
+```
+
+- **Where a path leads.** It follows the foreign keys of the entity to one row, also where the entity holds them as a [`Ref`](refs.md), and passes inline records such as `address`. It ends at a column, an inline record or a foreign key: `@Projected("owner.address.city") val city: City` reads the city as a record.
+- **Nullable.** Where a foreign key on the path is nullable, the component is as well: a pet without an owner has no last name to read.
+- **Checked.** A path that leads nowhere, or to another type, is a compile error where the declarations show it, and an error at startup in every case. Rename `lastName` on `Owner`, and every path that names it is reported.
+- **Queries on the projection.** Its own fields stand for the columns they read, so a query that starts at the projection filters and sorts with `PetSummary_.ownerLastName`.
+
+This suits a flat row, such as a line of a table on a screen or of an export. Where the code that uses the row treats the owner as one thing, hold the owner as [a projection of its own](#projection-with-foreign-keys).
 
 ### Without a Key
 
@@ -576,9 +634,9 @@ WHERE ur.user_id IN (?, ?, ?)
 ORDER BY r.id
 ```
 
-A **coupling table** is an entity whose primary key is its two foreign keys, as `UserRole` has with `UserRolePk(userId, roleId)`. Such a table holds a pair once, so a role is in the list once. Storm knows the entities of the application from the type index that the metamodel processor writes; a project that runs without the processor names the entity with `@Through`. Everything else is as in any list: a user without roles has an empty list, the elements are entities or projections with lists of their own, and the list can be [joined](#joined-lists).
+A **coupling table** is an entity whose primary key is its two foreign keys, as `UserRole` has with `UserRolePk(userId, roleId)`. Such a table holds a pair once, so a role is in the list once. Storm knows the entities of the application from the type index that the metamodel processor writes; a project that runs without the processor names the entity with `@Projected(through = ...)`. Everything else is as in any list: a user without roles has an empty list, the elements are entities or projections with lists of their own, and the list can be [joined](#joined-lists).
 
-**Naming the entity.** Where no coupling table connects the two, or more than one does, `@Through` names the entity whose rows connect them. A review has a key of its own, so Storm does not take it for a coupling table:
+**Naming the entity.** Where no coupling table connects the two, or more than one does, `@Projected` names the entity whose rows connect them, with `through`. A review has a key of its own, so Storm does not take it for a coupling table:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -596,7 +654,7 @@ data class UserView(
     val id: Int,
     val name: String,
     val roles: List<Role>,
-    @Through(Review::class) val reviewed: List<Product>
+    @Projected(through = Review::class) val reviewed: List<Product>
 ) : Projection<Int>
 ```
 
@@ -614,7 +672,7 @@ record Review(@PK Integer id,
 record UserView(Integer id,
                 String name,
                 List<Role> roles,
-                @Through(Review.class) List<Product> reviewed
+                @Projected(through = Review.class) List<Product> reviewed
 ) implements Projection<Integer> {}
 ```
 
@@ -657,7 +715,7 @@ record UserWithGrants(Integer id,
 </TabItem>
 </Tabs>
 
-**Rows of the same table.** Users that follow users are connected by an entity with two foreign keys to `User`. `by` names the one the list follows, and the list holds the users the other key refers to:
+**Rows of the same table.** Users that follow users are connected by an entity with two foreign keys to `User`. The path names the one the list follows, and the list holds the users the other key refers to:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -673,8 +731,8 @@ data class Follow(
 data class UserView(
     val id: Int,
     val name: String,
-    @Through(Follow::class, by = "followed") val followers: List<User>,
-    @Through(Follow::class, by = "follower") val following: List<User>
+    @Projected("followed", through = Follow::class) val followers: List<User>,
+    @Projected("follower", through = Follow::class) val following: List<User>
 ) : Projection<Int>
 ```
 
@@ -690,8 +748,8 @@ record Follow(@PK Integer id,
 @ProjectionOf(User.class)
 record UserView(Integer id,
                 String name,
-                @Through(value = Follow.class, by = "followed") List<User> followers,
-                @Through(value = Follow.class, by = "follower") List<User> following
+                @Projected(value = "followed", through = Follow.class) List<User> followers,
+                @Projected(value = "follower", through = Follow.class) List<User> following
 ) implements Projection<Integer> {}
 ```
 
@@ -700,7 +758,7 @@ record UserView(Integer id,
 
 ### Two Foreign Keys to the Parent
 
-A list follows the foreign key from the child to the parent. Where the child has two, `@Through` names the child entity and `by` names the key to follow. Here a visit has a vet, and sometimes an assistant, who is a vet as well:
+A list follows the foreign key from the child to the parent. Where the child has two, `@Projected` names the one to follow. Here a visit has a vet, and sometimes an assistant, who is a vet as well:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -717,8 +775,8 @@ data class Visit(
 data class VetView(
     val id: Int,
     val lastName: String,
-    @Through(Visit::class, by = "vet") val visits: List<VisitView>,
-    @Through(Visit::class, by = "assistant") val assisted: List<VisitView>
+    @Projected("vet") val visits: List<VisitView>,
+    @Projected("assistant") val assisted: List<VisitView>
 ) : Projection<Int>
 
 @ProjectionOf(Visit::class)
@@ -741,8 +799,8 @@ record Visit(@PK Integer id,
 @ProjectionOf(Vet.class)
 record VetView(Integer id,
                String lastName,
-               @Through(value = Visit.class, by = "vet") List<VisitView> visits,
-               @Through(value = Visit.class, by = "assistant") List<VisitView> assisted
+               @Projected("vet") List<VisitView> visits,
+               @Projected("assistant") List<VisitView> assisted
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Visit.class)
@@ -752,7 +810,60 @@ record VisitView(Integer id, LocalDate visitDate) implements Projection<Integer>
 </TabItem>
 </Tabs>
 
-`by` is the name of the component that holds the foreign key, and the path to it where it is part of an inline record: `address.city`. A name the entity does not have is an error, which the compiler reports where it can read the entity and the validation at startup in every case. Without `by`, a list of visits in a view of a vet is refused, because nothing says which key it follows.
+The path of a list starts at the rows that connect it, here the visits, and ends at the foreign key to the projection. A key in an inline record is named with that record: `address.city`. Without the path, a list of visits in a view of a vet is refused, because nothing says which key it follows.
+
+### A List over Two Foreign Keys
+
+The path of a list can pass more than one foreign key, so a list also holds rows that are further away. A visit refers to a pet and the pet to an owner, which gives an owner the visits of all its pets:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerWithVisits(
+    val id: Int,
+    val lastName: String,
+    @Projected("pet.owner") val visits: List<VisitLine>
+) : Projection<Int>
+
+@ProjectionOf(Visit::class)
+data class VisitLine(
+    val id: Int,
+    val visitDate: LocalDate,
+    @Projected("pet.name") val petName: String
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerWithVisits(Integer id,
+                       String lastName,
+                       @Projected("pet.owner") List<VisitLine> visits
+) implements Projection<Integer> {}
+
+@ProjectionOf(Visit.class)
+record VisitLine(Integer id,
+                 LocalDate visitDate,
+                 @Projected("pet.name") String petName
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+Storm reads the owners, and then the visits of all of them:
+
+```sql
+SELECT v.id, v.visit_date, p.name, p.owner_id
+FROM visit v
+INNER JOIN pet p ON v.pet_id = p.id
+WHERE p.owner_id IN (?, ?, ?)
+ORDER BY v.id
+```
 
 ### How Lists Are Read
 
@@ -762,15 +873,15 @@ record VisitView(Integer id, LocalDate visitDate) implements Projection<Integer>
 
 **Which rows.** A list holds the rows that refer to the projection, and Storm looks for the connection in this order:
 
-1. The entity that `@Through` names.
+1. The entity that `through` names.
 2. The elements themselves, where their entity has an `@FK` to the entity of the projection, as the entity or as a `Ref`. The element may leave that key out.
 3. The one [coupling table](#many-to-many-lists) between the two.
 
-Where the entity has more than one foreign key to the entity of the projection, `by` [names the one to follow](#two-foreign-keys-to-the-parent).
+Where the entity has [more than one foreign key](#two-foreign-keys-to-the-parent) to the entity of the projection, or [reaches it over other tables](#a-list-over-two-foreign-keys), the path of `@Projected` names the one to follow.
 
 #### Joined Lists
 
-`joined = true` on [`@Through`](#many-to-many-lists) reads a list in the statement that reads its parents, which saves the round trip to the database. `@Through` names the entity whose rows the list holds or goes through, here `Pet`. The result is the same:
+`@Projected(joined = true)` reads a list in the statement that reads its parents, which saves the round trip to the database. The result is the same:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -781,7 +892,7 @@ data class OwnerView(
     val id: Int,
     val firstName: String,
     val lastName: String,
-    @Through(Pet::class, joined = true) val pets: List<PetView>
+    @Projected(joined = true) val pets: List<PetView>
 ) : Projection<Int>
 ```
 
@@ -793,7 +904,7 @@ data class OwnerView(
 record OwnerView(Integer id,
                  String firstName,
                  String lastName,
-                 @Through(value = Pet.class, joined = true) List<PetView> pets
+                 @Projected(joined = true) List<PetView> pets
 ) implements Projection<Integer> {}
 ```
 
@@ -815,9 +926,8 @@ record OwnerView(Integer id,
 | Streaming a projection with lists: `resultFlow` and `getResultStream()` throw | `windows(size)`, where each window is complete, a page, or a projection without the list |
 | A projection with lists as the type of an `@FK` | A projection without the list, or a `Ref` |
 | A `Set`, a `Map`, an array or a `MutableList` | A `List`, which the code that uses it turns into another shape |
-| A list over two levels, such as all visits of the pets of an owner | A list in a list, or a query for the children |
-| `@Through` an entity with two foreign keys to the elements | A list of that entity, or of a projection of it |
-| `@Through` the rows of a `@ProjectionQuery` to other rows | A list of the rows of the query, each with the other side |
+| Going `through` an entity with two foreign keys to the elements | A list of that entity, or of a projection of it |
+| Going `through` the rows of a `@ProjectionQuery` to other rows | A list of the rows of the query, each with the other side |
 | A list on an entity, on an inline record, or on a projection without `@ProjectionOf` | A projection of the entity. An entity is one row of its table, for reading and for writing |
 
 A list that `@Json` maps is a [JSON column](json.md), not a list of related rows.
@@ -1432,7 +1542,7 @@ record OwnerResponse(Integer id,
 </TabItem>
 </Tabs>
 
-The function can rename a field, join two of them or leave a level out, and the compiler checks it. A view cannot: apart from its lists, its fields have the names of the entity.
+The function can join two fields, compute one or leave a level out, and the compiler checks it. A view reads columns as they are, under [the names you give them](#columns-of-other-tables).
 
 **Let a response hold views instead of entities.** A field that you add to an entity shows up in every response that holds the entity, also where the entity is an element of a list or a field such as `val city: City`. A view shows the fields it declares and no others.
 
@@ -1446,12 +1556,17 @@ The function can rename a field, join two of them or leave a level out, and the 
 
 For a projection with `@ProjectionOf`:
 
-- Every component, a list apart, has the name of a component of the source, and reads its column. To read a column that no entity maps, name the table with [`@DbTable`](#mapping-to-custom-tables) instead.
-- `@PK`, `@FK` and `@UK` are optional. A component is the key that the source component of the same name is, and an annotation that says the same changes nothing. This holds for every source: an entity, a projection that maps a view or a query, or a `Data` type. A Kotlin projection of a Java record is the exception: KSP does not see the annotations of the record, so the projection repeats them for its [metamodel](metamodel.md) to have the keys.
+- Every component, a list apart, reads a component of the source: the one of its own name, or the one at the path that `@Projected` names. To read a column that no entity maps, name the table with [`@DbTable`](#mapping-to-custom-tables) instead.
+- A path follows foreign keys to one row. It does not pass a list, nor a foreign key to a sealed entity, whose components differ per row. A component is nullable where a foreign key on its path is.
+- `@PK`, `@FK` and `@UK` are optional. A component is the key that the source component is, and an annotation that says the same changes nothing. This holds for every source: an entity, a projection that maps a view or a query, or a `Data` type. A Kotlin projection of a Java record is the exception: KSP does not see the annotations of the record, so the projection repeats them for its [metamodel](metamodel.md) to have the keys.
+- A component that a path reads from another row is no key of the projection, except that a foreign key stays one.
 - The primary key keeps the type it has on the source. A projection may leave it out, unless it has a list or a foreign key refers to it.
 - A foreign key keeps its target. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the source is.
 - An inline record has the type it has on the source.
 - A component may select a conversion of its own with `@Convert` or `@Json`.
+- `@Projected` states a path, a type to go through or `joined`, and the last two apply to lists only. Without `@ProjectionOf` on the type it is an error.
+- A projection that maps a component by path can be the foreign key of another projection with `@ProjectionOf`. An entity, or a projection that maps a table by itself, refers to it as a `Ref`.
+- A projection that maps a component by path is read from the rows of its source, which a query holds once. A query whose own table is the source, or refers to it by a foreign key it joins, selects the projection from those rows, and a join of the projection is refused there. Join the entity to add other rows of it.
 
 A projection without `@ProjectionOf` maps a view, a table or a query by itself. It has no source to take its keys from, so it declares its own `@PK` and `@FK`.
 
@@ -1460,7 +1575,8 @@ A projection without `@ProjectionOf` maps a view, a table or a query by itself. 
 - A projection reads the rows of its source, so `@ProjectionOf` cannot be combined with `@DbTable` or `@ProjectionQuery`, and the source is not a type with `@ProjectionOf` itself.
 - The source is a record or data class, not a sealed entity or one of its subtypes, and so is the element of a list.
 - The elements of a list have a primary key, or their source has, which orders them. The source of the projection that holds the list has one as well. Any other source may do without.
-- `@Through` names a type that maps a table or a query by itself and has a foreign key to the source of the projection. `by` names that key where there is more than one. A list that holds other rows than those of the named type needs the primary key of that type, and one more foreign key from it to the source of the elements. The named type then maps a table and not a query.
+- The path of a list ends at a foreign key to the source of the projection. It starts at the source of the elements, or at the type that `through` names.
+- `through` names a type that maps a table or a query by itself and leads to the source of the projection. A list that holds other rows than those of the named type needs the primary key of that type, and one more foreign key from it to the source of the elements. The named type then maps a table and not a query.
 - A coupling table is an entity whose primary key is made of its two foreign keys, by the column names it declares or by the default names. Two entities that map the same table by the same columns are one coupling table.
 
 ### The ID Type Parameter

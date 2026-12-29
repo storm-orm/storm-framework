@@ -73,7 +73,7 @@ final class ProjectionSources {
     private static final String DB_ENUM = "st.orm.DbEnum";
     private static final String JSON = "st.orm.Json";
     private static final String CONVERT = "st.orm.Convert";
-    private static final String THROUGH = "st.orm.Through";
+    private static final String PROJECTED = "st.orm.Projected";
     private static final Set<String> KEYS = Set.of(PK, FK, "st.orm.UK");
     private static final String PROJECTION_QUERY = "st.orm.ProjectionQuery";
     private static final Set<String> TABLE_ANNOTATIONS = Set.of("st.orm.DbTable", PROJECTION_QUERY);
@@ -124,8 +124,22 @@ final class ProjectionSources {
 
         /** Returns whether the component is a list that is read in the statement of its projection. */
         boolean isJoined() {
-            return annotations.stream().anyMatch(mirror -> isAnnotation(mirror, THROUGH)
-                    && Boolean.TRUE.equals(attribute(mirror, "joined")));
+            return Boolean.TRUE.equals(projected("joined"));
+        }
+
+        /** Returns the type that a list goes through, or {@code null} for a list that names none. */
+        @Nullable Object through() {
+            var through = projected("through");
+            return through instanceof TypeMirror type && hasName(asTypeElement(type), DATA) ? null : through;
+        }
+
+        /** Returns the value {@code @Projected} is given for an attribute, or {@code null} when it leaves it out. */
+        private @Nullable Object projected(String attribute) {
+            return annotations.stream()
+                    .filter(annotation -> isAnnotation(annotation, PROJECTED))
+                    .map(annotation -> attribute(annotation, attribute))
+                    .filter(Objects::nonNull)
+                    .findFirst().orElse(null);
         }
 
         /** Returns whether the component is a list that no annotation maps to a column. */
@@ -134,15 +148,30 @@ final class ProjectionSources {
         }
 
         /**
+         * Returns the path that {@code @Projected} names for the component of a projection, or {@code null} for a
+         * component that names none, and for one whose type names no source.
+         */
+        @Nullable String path() {
+            return namesSource(type) && projected("value") instanceof String path && !path.isEmpty() ? path : null;
+        }
+
+        /** Returns whether the component reads one of the source itself, rather than one that a path can lead to. */
+        boolean isOwn() {
+            String path = path();
+            return path == null || !path.contains(".");
+        }
+
+        /**
          * Returns this component of a projection as the key that its source component is. A list of rows is no key of
-         * its own row.
+         * its own row, and a component of another row is no key but a foreign key.
          */
         Component withKeysOf(Component source) {
             if (isPlainList() && !source.isColumn()) {
                 return this;
             }
+            var applicable = isOwn() ? KEYS : Set.of(FK);
             var keys = source.annotations().stream()
-                    .filter(annotation -> KEYS.stream().anyMatch(key -> isAnnotation(annotation, key) && !has(key)));
+                    .filter(annotation -> applicable.stream().anyMatch(key -> isAnnotation(annotation, key) && !has(key)));
             return new Component(type, name, fieldType, element, Stream.concat(annotations.stream(), keys).toList());
         }
 
@@ -156,6 +185,9 @@ final class ProjectionSources {
             return "%s.%s".formatted(type.getSimpleName(), name);
         }
     }
+
+    /** A component, by the type that declares it and its name there. */
+    record Origin(Element type, String name) {}
 
     /** A column an annotation names. */
     private record ColumnName(String name, boolean escape) {}
@@ -202,16 +234,47 @@ final class ProjectionSources {
     }
 
     /**
-     * Returns the type whose component of the given name says how the value is read: the source for a component of
-     * a projection that does not say so itself, and the type that declares the component otherwise.
+     * Returns the component that says how the value of a component is read: the one of the source for a component of a
+     * projection that does not say so itself, and the component itself otherwise.
      *
      * @param type the record.
      * @param name the name of the component.
      */
-    TypeElement mappingType(TypeElement type, String name) {
-        var source = source(type);
-        return source == null || component(source, name).isEmpty()
-                || component(type, name).filter(Component::declaresValueMapping).isPresent() ? type : source;
+    static Origin mapping(TypeElement type, String name) {
+        return component(type, name)
+                .map(ProjectionSources::mapping)
+                .map(component -> new Origin(component.type(), component.name()))
+                .orElseGet(() -> new Origin(type, name));
+    }
+
+    /** Returns the name of the component of a projection that is the primary key, which its source can declare. */
+    static Optional<String> primaryKeyName(TypeElement type) {
+        return primaryKey(type).map(Component::name);
+    }
+
+    private static Component mapping(Component component) {
+        var source = component.declaresValueMapping() ? null : sourceComponent(component);
+        if (source == null) {
+            return component;
+        }
+        // A path can lead to a component of a projection that the source refers to, which has a source as well.
+        var origin = source.declaresValueMapping() || source.path() != null ? null : sourceComponent(source);
+        return origin == null ? source : origin;
+    }
+
+    /**
+     * Returns the component of the source that a component of a projection is a primary or unique key by, and the
+     * component itself for any other one.
+     *
+     * @param type the record.
+     * @param name the name of the component.
+     */
+    static Origin key(TypeElement type, String name) {
+        return component(type, name)
+                .filter(Component::isOwn)
+                .map(ProjectionSources::sourceComponent)
+                .map(component -> new Origin(component.type(), component.name()))
+                .orElseGet(() -> new Origin(type, name));
     }
 
     /**
@@ -240,15 +303,17 @@ final class ProjectionSources {
         if (isEntityOrProjection(type)) {
             checkMisplacedRows(type, new HashSet<>());
         }
+        checkAnnotations(type, new HashSet<>());
         for (var component : components(type)) {
-            if (component.has(THROUGH) && !isList(component)) {
-                error(component, "%s is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through."
-                        .formatted(component));
-            }
             var target = asTypeElement(component.fieldType());
             if (target != null && component.isPartOfRow() && hasLists(target)) {
                 error(component, "%1$s refers to %2$s, which has a list. A projection with lists is read by itself or as the element of a list. Refer to it as Ref<%2$s>, or to a type without lists."
                         .formatted(component, target.getSimpleName()));
+            }
+            if (target != null && component.isPartOfRow() && !namesSource(type) && isEntityOrProjection(type)
+                    && mapsPaths(target, new HashSet<>())) {
+                error(component, "%1$s refers to %2$s, which maps a component by path from %3$s. Such a projection is part of a projection with @ProjectionOf, and of no other type. Refer to it as Ref<%2$s>, or to %3$s."
+                        .formatted(component, target.getSimpleName(), sourceOf(target).getSimpleName()));
             }
             var referred = component.has(FK) ? target(component) : null;
             if (referred != null && lacksPrimaryKey(referred)) {
@@ -294,7 +359,122 @@ final class ProjectionSources {
                     .formatted(joined.stream().map(Component::toString).collect(joining(" and ")), type.getSimpleName()));
         }
         checkIdType(type, source);
+        checkQueryColumns(type, source);
         findCycle(type, new LinkedHashMap<>());
+    }
+
+    /**
+     * Reports a query column of a projection that maps a component by path which the source does not declare. Such a
+     * projection is read from the rows of its source, so a column that a query names is one of the source.
+     */
+    private void checkQueryColumns(TypeElement type, TypeElement source) {
+        if (!mapsPaths(type, new HashSet<>())) {
+            return;
+        }
+        var declared = queryColumnFields(source);
+        for (String field : queryColumnFields(type)) {
+            if (!declared.contains(field)) {
+                error(type, "%1$s maps a component by path, so its query column '%2$s' is one of %3$s. Declare it on %3$s."
+                        .formatted(type.getSimpleName(), field, source.getSimpleName()));
+            }
+        }
+    }
+
+    /** Returns the fields of the query columns a type declares. */
+    private static List<String> queryColumnFields(TypeElement type) {
+        return MetamodelProcessor.queryColumnMirrors(type).stream()
+                .flatMap(declaration -> declaration.getElementValues().entrySet().stream())
+                .filter(attribute -> attribute.getKey().getSimpleName().contentEquals("field"))
+                .map(attribute -> String.valueOf(attribute.getValue().getValue()))
+                .toList();
+    }
+
+    /**
+     * Reports {@code @Projected} on a component it does not apply to, among those of a type and of its {@code @Inline}
+     * records.
+     *
+     * @param type the type to check.
+     * @param checked the types checked so far, since a cycle of inline records is reported by a check of its own.
+     */
+    private void checkAnnotations(TypeElement type, Set<TypeElement> checked) {
+        if (!checked.add(type)) {
+            return;
+        }
+        for (var component : components(type)) {
+            boolean readsList = component.isJoined() || component.through() != null;
+            if (component.has(PROJECTED) && !namesSource(type)) {
+                error(component, "%s is not a component of a projection with @ProjectionOf, so @Projected does not apply to it. Remove @Projected."
+                        .formatted(component));
+            } else if (readsList && !isList(component)) {
+                error(component, "%s is not a list of rows, so through and joined do not apply to it. Remove them from @Projected."
+                        .formatted(component));
+            } else if (component.has(PROJECTED) && !readsList && component.path() == null) {
+                error(component, "%s has a @Projected that names no path and no type to go through, and joins nothing. Remove @Projected."
+                        .formatted(component));
+            }
+            var target = asTypeElement(component.fieldType());
+            if (target != null && component.has(INLINE)) {
+                checkAnnotations(target, checked);
+            }
+        }
+    }
+
+    /** Returns whether a type is known to map a component by path, itself or in a record that is part of its row. */
+    private boolean mapsPaths(TypeElement type, Set<TypeElement> visited) {
+        return visited.add(type) && hasKnownMappings(type) && components(type).stream()
+                .filter(component -> !isList(component))
+                .anyMatch(component -> {
+                    var target = asTypeElement(component.fieldType());
+                    return component.path() != null
+                            || target != null && component.isPartOfRow() && mapsPaths(target, visited);
+                });
+    }
+
+    /**
+     * Returns the components a path that {@code @Projected} names passes, the one it leads to included. Reports a path that
+     * leads nowhere, and returns an empty list for it, as for a path through a type whose components are not known.
+     *
+     * @param component the component that has the annotation.
+     * @param start the type the path starts at.
+     * @param path the path.
+     */
+    private List<Component> follow(Component component, TypeElement start, String path) {
+        String follows = "%s follows the path '%s' from %s, but ".formatted(component, path, start.getSimpleName());
+        var steps = new ArrayList<Component>();
+        TypeElement current = start;
+        for (String name : path.split("\\.", -1)) {
+            var previous = steps.isEmpty() ? null : steps.getLast();
+            if (current != null && current.getModifiers().contains(Modifier.SEALED)) {
+                error(component, follows + "%s is a sealed type, whose components differ per row. End the path at the foreign key to it."
+                        .formatted(current.getSimpleName()));
+                return List.of();
+            }
+            if (previous != null && (current == null || !isRecord(current) || !previous.has(FK) && previous.isColumn())) {
+                error(component, follows + "'%s' is one column, which has no components.".formatted(previous.name()));
+                return List.of();
+            }
+            if (!isReadable(current)) {
+                return List.of();
+            }
+            var next = component(current, name).orElse(null);
+            if (next == null) {
+                error(component, follows + "%s has no component '%s'.".formatted(current.getSimpleName(), name));
+                return List.of();
+            }
+            if (isList(next)) {
+                error(component, follows + "'%s' is a list of %s, which holds rows of another table."
+                        .formatted(name, current.getSimpleName()));
+                return List.of();
+            }
+            if (next.path() != null) {
+                error(component, follows + "%s maps '%s' by path itself. Refer to %s in place of %1$s."
+                        .formatted(current.getSimpleName(), name, sourceOf(current).getSimpleName()));
+                return List.of();
+            }
+            steps.add(next);
+            current = target(next);
+        }
+        return steps;
     }
 
     /**
@@ -325,41 +505,69 @@ final class ProjectionSources {
     }
 
     private void checkComponent(Component component, TypeElement source) {
-        var sourceComponent = component(source, component.name()).orElse(null);
-        if (component.has(PK) && (sourceComponent == null || !sourceComponent.has(PK))) {
+        String path = component.path();
+        var steps = path == null ? List.<Component>of() : follow(component, source, path);
+        if (path != null && steps.isEmpty()) {
+            return;     // The path is reported, or leads through a type that is not known.
+        }
+        var sourceComponent = path == null ? component(source, component.name()).orElse(null) : steps.getLast();
+        String sourcePath = "%s.%s".formatted(source.getSimpleName(), path == null ? component.name() : path);
+        if (path != null && component.has(PK) && (!component.isOwn() || !sourceComponent.has(PK))) {
+            error(component, "%s is marked as @PK, but %s is not the primary key of %s. Remove @PK.".formatted(component,
+                    sourcePath, source.getSimpleName()));
+        } else if (component.has(PK) && (sourceComponent == null || !sourceComponent.has(PK))) {
             error(component, primaryKey(source)
                     .map(key -> "%s is not the primary key of %s. Name the component '%s', as %2$s does.".formatted(
                             component, source.getSimpleName(), key.name()))
                     .orElseGet(() -> "%s is marked as @PK, but %s has no primary key. Remove @PK.".formatted(
                             component, source.getSimpleName())));
         } else if (component.has(FK) && (sourceComponent == null || !sourceComponent.has(FK))) {
-            error(component, "%s takes its column from the foreign key of the same name, and %s declares no foreign key '%s'."
-                    .formatted(component, source.getSimpleName(), component.name()));
+            error(component, path == null
+                    ? "%s takes its column from the foreign key of the same name, and %s declares no foreign key '%s'."
+                            .formatted(component, source.getSimpleName(), component.name())
+                    : "%s is marked as @FK, but %s is no foreign key. Remove @FK.".formatted(component, sourcePath));
         } else if (sourceComponent == null) {
-            error(component, "%s is not a component of %s. Use the name of a component of %2$s, or map the column on %2$s."
+            error(component, "%s is not a component of %s. Use the name of a component of %2$s, name the path it reads with @Projected, or map the column on %2$s."
                     .formatted(component, source.getSimpleName()));
+        } else if (!checkNullability(component, steps)) {
+            return;
         } else if (!component.columnNames().isEmpty() && !component.columnNames().equals(sourceComponent.columnNames())) {
-            error(component, "%s takes its column from %s. Remove the column name.".formatted(component, sourceComponent));
+            error(component, "%s takes its column from %s. Remove the column name.".formatted(component, sourcePath));
         } else if (sourceComponent.has(FK)) {
-            checkForeignKey(component, sourceComponent);
+            checkForeignKey(component, sourceComponent, sourcePath);
         } else if (!isSameType(component.fieldType(), sourceComponent.fieldType())) {
-            checkOtherType(component, sourceComponent);
+            checkOtherType(component, sourceComponent, sourcePath);
         }
     }
 
-    private void checkForeignKey(Component component, Component sourceComponent) {
+    /**
+     * Reports a component that is not nullable where a step of its path before the last one is: a row without the foreign
+     * key on the way has no value for it. Returns whether nothing was reported.
+     */
+    private boolean checkNullability(Component component, List<Component> steps) {
+        if (steps.isEmpty() || isNullable(component).orElse(true)) {
+            return true;
+        }
+        var nullable = steps.subList(0, steps.size() - 1).stream().filter(step -> isNullable(step).orElse(false))
+                .findFirst();
+        nullable.ifPresent(step -> error(component, "%s is not nullable, but %s on its path is. Declare it nullable."
+                .formatted(component, step)));
+        return nullable.isEmpty();
+    }
+
+    private void checkForeignKey(Component component, Component sourceComponent, String sourcePath) {
         var target = target(component);
         var sourceTarget = target(sourceComponent);
         if (sourceTarget != null && (component.fieldType().getKind().isPrimitive()
                 || target != null && !implementsInterface(target, DATA))) {
             error(component, "%s has type %s, but %s is a foreign key to %s. Use %4$s, Ref<%4$s>, or a projection with @ProjectionOf(%4$s)."
-                    .formatted(component, simpleName(component.fieldType()), sourceComponent, sourceOf(sourceTarget).getSimpleName()));
+                    .formatted(component, simpleName(component.fieldType()), sourcePath, sourceOf(sourceTarget).getSimpleName()));
         } else if (target != null && sourceTarget != null && !sourceOf(target).equals(sourceOf(sourceTarget))) {
             error(component, "%s refers to %s, but the foreign key %s refers to %s. Use %4$s, or a projection with @ProjectionOf(%4$s)."
-                    .formatted(component, target.getSimpleName(), sourceComponent, sourceOf(sourceTarget).getSimpleName()));
+                    .formatted(component, target.getSimpleName(), sourcePath, sourceOf(sourceTarget).getSimpleName()));
         } else if (isNullable(sourceComponent).orElse(false) && !isNullable(component).orElse(true)) {
             error(component, "%s is not nullable, but the foreign key %s is. Declare it nullable.".formatted(component,
-                    sourceComponent));
+                    sourcePath));
         }
     }
 
@@ -382,15 +590,15 @@ final class ProjectionSources {
     }
 
     /** Checks a component whose type is not the one of the source, which a primary key and an inline record keep. */
-    private void checkOtherType(Component component, Component sourceComponent) {
+    private void checkOtherType(Component component, Component sourceComponent, String sourcePath) {
         var sourceTarget = asTypeElement(sourceComponent.fieldType());
         if (component.has(PK)) {
             error(component, "%s has type %s, but the primary key %s has type %s.".formatted(component,
-                    simpleName(component.fieldType()), sourceComponent, simpleName(sourceComponent.fieldType())));
+                    simpleName(component.fieldType()), sourcePath, simpleName(sourceComponent.fieldType())));
         } else if (sourceTarget != null && isRecord(sourceTarget)
                 && !sourceComponent.isColumn() && !component.declaresValueMapping()) {
             error(component, "%s has type %s, but %s has type %s. An inline record takes its columns from its own components, so both must have the same type."
-                    .formatted(component, simpleName(component.fieldType()), sourceComponent, sourceTarget.getSimpleName()));
+                    .formatted(component, simpleName(component.fieldType()), sourcePath, sourceTarget.getSimpleName()));
         }
     }
 
@@ -454,59 +662,83 @@ final class ProjectionSources {
     }
 
     /**
-     * Reports a list that nothing connects to its projection, or that more than one foreign key does. The holder of the
-     * foreign key is the type {@code @Through} names, or else the source of the elements. A list that neither connects
-     * is left to the validation, since a coupling table of another module can connect the two.
+     * Reports a list that nothing connects to its projection, or that more than one foreign key does. The foreign key is
+     * one of the type the list goes through, or else of the source of the elements, or the one that its path leads to
+     * from there. A list that neither connects is left to the validation, since a coupling table of another module can
+     * connect the two.
      *
      * @param list the list.
      * @param elementSource the source of the elements.
      * @param source the source of the projection that declares the list.
      */
     private void checkConnection(Component list, TypeElement elementSource, TypeElement source) {
-        var through = list.annotations().stream().filter(annotation -> isAnnotation(annotation, THROUGH)).findFirst()
-                .orElse(null);
-        var holder = through == null ? elementSource : throughType(list, through);
+        var through = list.through();
+        var holder = through == null
+                ? elementSource
+                : checkThroughType(list, through instanceof TypeMirror type ? asTypeElement(type) : null);
         if (holder == null || !isReadable(holder)) {
             return;
         }
-        String by = through != null && attribute(through, "by") instanceof String name ? name : "";
-        var foreignKeys = foreignKeys(holder, target -> sourceOf(target).equals(source));
-        var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
-        if (!by.isEmpty()) {
-            // A record whose components are not known can hold the key that is named.
-            if (foreignKeys.stream().noneMatch(key -> key.path().equals(by)
-                    || !key.certain() && by.startsWith(key.path() + "."))) {
-                error(list, "%s names the foreign key '%s', but %s declares no such foreign key to %s."
-                        .formatted(list, by, holder.getSimpleName(), source.getSimpleName()));
-                return;
-            }
-        } else if (foreignKeys.isEmpty()) {
-            if (through != null) {
-                error(list, "%s cannot be read: %s declares no foreign key to %s.".formatted(list, holder.getSimpleName(),
-                        source.getSimpleName()));
+        String path = list.path();
+        if (path != null) {
+            if (checkPathToParent(list, holder, path, source) && !holder.equals(elementSource)) {
+                checkElementKey(list, holder, path, elementSource);
             }
             return;
-        } else if (certain.size() > 1) {
-            error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Through(%2$s, by = \"%5$s\")."
+        }
+        var foreignKeys = foreignKeys(holder, target -> sourceOf(target).equals(source));
+        var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
+        if (foreignKeys.isEmpty()) {
+            if (through != null) {
+                error(list, "%1$s cannot be read: %2$s declares no foreign key to %3$s. Name the path from %2$s to the foreign key with @Projected(\"...\")."
+                        .formatted(list, holder.getSimpleName(), source.getSimpleName()));
+            }
+            return;
+        }
+        if (certain.size() > 1) {
+            error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Name the one to follow: @Projected(\"%5$s\"%6$s)."
                     .formatted(list, holder.getSimpleName(), source.getSimpleName(), names(holder, certain),
-                            certain.getFirst().path()));
+                            certain.getFirst().path(),
+                            holder.equals(elementSource) ? "" : ", through = " + holder.getSimpleName()));
             return;
         }
         if (!holder.equals(elementSource)) {
             // With more than one key of which some are not certain, the one the list follows is not known.
-            String parentKey = !by.isEmpty() ? by : foreignKeys.size() == 1 ? foreignKeys.getFirst().path() : null;
+            String parentKey = foreignKeys.size() == 1 ? foreignKeys.getFirst().path() : null;
             checkElementKey(list, holder, parentKey, elementSource);
         }
     }
 
     /**
-     * Returns the type {@code @Through} names, or {@code null} for one that is not known, and for one that a list
+     * Reports a path of a list that does not end at a foreign key to the source of the projection. Returns whether the
+     * path is known to lead there.
+     */
+    private boolean checkPathToParent(Component list, TypeElement holder, String path, TypeElement source) {
+        var steps = follow(list, holder, path);
+        if (steps.isEmpty()) {
+            return false;
+        }
+        var foreignKey = steps.getLast();
+        if (!foreignKey.has(FK)) {
+            error(list, "%1$s follows the path '%2$s' from %3$s, which is no foreign key. The path of a list ends at a foreign key to %4$s."
+                    .formatted(list, path, holder.getSimpleName(), source.getSimpleName()));
+            return false;
+        }
+        var referred = target(foreignKey);
+        if (referred != null && !sourceOf(referred).equals(source)) {
+            error(list, "%1$s follows the path '%2$s' from %3$s, which refers to %4$s. The path of a list ends at a foreign key to %5$s."
+                    .formatted(list, path, holder.getSimpleName(), referred.getSimpleName(), source.getSimpleName()));
+        }
+        return referred != null && sourceOf(referred).equals(source);
+    }
+
+    /**
+     * Returns the type a list goes through, or {@code null} for one that is not known, and for one that a list
      * cannot go through, which is reported.
      */
-    private @Nullable TypeElement throughType(Component list, AnnotationMirror through) {
-        var type = attribute(through, "value") instanceof TypeMirror value ? asTypeElement(value) : null;
+    private @Nullable TypeElement checkThroughType(Component list, @Nullable TypeElement type) {
         if (type != null && (isPartOfHierarchy(type) || namesSource(type))) {
-            error(list, "%s cannot go through %s. @Through names a record or data class that maps a table or a query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf."
+            error(list, "%s cannot go through %s. The type to go through is a record or data class that maps a table or a query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf."
                     .formatted(list, type.getSimpleName()));
             return null;
         }
@@ -518,7 +750,7 @@ final class ProjectionSources {
      * without a primary key, and a type with no foreign key to the source of the elements or with more than one.
      *
      * @param list the list.
-     * @param holder the type {@code @Through} names.
+     * @param holder the type a list goes through.
      * @param parentKey the foreign key of the holder that the list follows, or {@code null} when it is not known.
      * @param elementSource the source of the elements.
      */
@@ -541,7 +773,7 @@ final class ProjectionSources {
                 .toList();
         var certain = foreignKeys.stream().filter(ForeignKey::certain).toList();
         if (foreignKeys.isEmpty()) {
-            error(list, "%1$s cannot be read: %2$s declares no foreign key to %3$s. The list holds rows of the type @Through names, or the rows they refer to."
+            error(list, "%1$s cannot be read: %2$s declares no foreign key to %3$s. The list holds rows of the type it goes through, or the rows they refer to."
                     .formatted(list, holder.getSimpleName(), elementSource.getSimpleName()));
         } else if (certain.size() > 1) {
             error(list, "%1$s is ambiguous: %2$s refers to %3$s by more than one foreign key: %4$s. Declare a list of %2$s instead, or of a projection of it, which holds the keys it shows."
@@ -663,16 +895,20 @@ final class ProjectionSources {
      * Returns the entity or projection that a component holds rows of, in a collection, a map or an array and whatever
      * the type that declares it, or {@code null} for any other component and for one that is mapped to a column.
      */
-    private @Nullable TypeElement rowType(Component component) {
+    private static @Nullable TypeElement rowType(Component component) {
+        return heldRowType(component)
+                .filter(held -> !mapping(component).isColumn())
+                .orElse(null);
+    }
+
+    /** Returns the first entity or projection that the type of a component holds, whatever maps the component. */
+    private static Optional<TypeElement> heldRowType(Component component) {
         return heldTypes(component.fieldType())
                 .map(held -> asTypeElement(held instanceof WildcardType wildcard && wildcard.getExtendsBound() != null
                         ? wildcard.getExtendsBound()
                         : held))
                 .filter(held -> held != null && isEntityOrProjection(held))
-                .findFirst()
-                .filter(held -> component(mappingType(component.type(), component.name()), component.name())
-                        .filter(Component::isColumn).isEmpty())
-                .orElse(null);
+                .findFirst();
     }
 
     /** Returns the types a collection, a map or an array holds, and none for any other type. */
@@ -789,7 +1025,7 @@ final class ProjectionSources {
     }
 
     /** Returns the type a component refers to, which is the type argument of a reference. */
-    private @Nullable TypeElement target(Component component) {
+    private static @Nullable TypeElement target(Component component) {
         return component.fieldType() instanceof DeclaredType declared && hasName(asTypeElement(declared), REF)
                 && !declared.getTypeArguments().isEmpty()
                 ? asTypeElement(declared.getTypeArguments().getFirst())
@@ -801,17 +1037,48 @@ final class ProjectionSources {
      * not the projection repeats the annotation.
      */
     private static List<Component> components(TypeElement type) {
-        var source = source(type);
         var components = declaredComponents(type);
-        if (source == null) {
-            return components;
-        }
-        var sourceComponents = declaredComponents(source);
-        return components.stream()
-                .map(component -> sourceComponents.stream()
-                        .filter(candidate -> candidate.name().equals(component.name()))
-                        .findFirst().map(component::withKeysOf).orElse(component))
+        return source(type) == null ? components : components.stream()
+                .map(component -> {
+                    var source = sourceComponent(component);
+                    return source == null ? component : component.withKeysOf(source);
+                })
                 .toList();
+    }
+
+    /**
+     * Returns the component of the source that a component of a projection reads: the one at its path, and the one of the
+     * same name otherwise. Returns {@code null} for a component without one, and for a list, whose path starts at its
+     * elements.
+     */
+    private static @Nullable Component sourceComponent(Component component) {
+        var source = source(component.type());
+        String path = component.path();
+        if (source == null || path != null && component.isPlainList() && heldRowType(component).isPresent()) {
+            return null;
+        }
+        return path == null ? declaredComponent(source, component.name()) : findComponent(source, path);
+    }
+
+    /** Returns the component a path leads to, or {@code null} for a path that leads to none that is known. */
+    private static @Nullable Component findComponent(TypeElement type, String path) {
+        TypeElement current = type;
+        Component found = null;
+        for (String name : path.split("\\.", -1)) {
+            found = current == null ? null : declaredComponent(current, name);
+            if (found == null) {
+                return null;
+            }
+            current = target(found);
+        }
+        // A component of another projection is the key that the one of its source is.
+        var origin = found.path() == null ? sourceComponent(found) : null;
+        return origin == null ? found : found.withKeysOf(origin);
+    }
+
+    private static @Nullable Component declaredComponent(TypeElement type, String name) {
+        return declaredComponents(type).stream().filter(component -> component.name().equals(name)).findFirst()
+                .orElse(null);
     }
 
     private static List<Component> declaredComponents(TypeElement type) {

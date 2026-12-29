@@ -36,14 +36,14 @@ import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Persist;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
-import st.orm.Through;
 
 /**
- * How a list finds the rows it holds: by the type {@link Through} names, else by a foreign key of its elements, else by
+ * How a list finds the rows it holds: by the type a list goes through, else by a foreign key of its elements, else by
  * the one coupling table between the two.
  */
 public class ProjectionListsTest {
@@ -88,10 +88,10 @@ public class ProjectionListsTest {
     @ProjectionOf(Shelf.class)
     public record ShelfView(@PK Integer id,
                             List<Magazine> magazines,
-                            @Through(ShelfMagazine.class) List<Magazine> coupled,
+                            @Projected(through = ShelfMagazine.class) List<Magazine> coupled,
                             List<Tag> tags,
-                            @Through(value = Book.class, by = "previous", joined = true) List<Book> moved,
-                            @Through(value = Book.class, by = "shelf") List<Book> books) implements Projection<Integer> {}
+                            @Projected(value = "previous", through = Book.class, joined = true) List<Book> moved,
+                            @Projected(value = "shelf", through = Book.class) List<Book> books) implements Projection<Integer> {}
 
     private static ProjectionLists.ProjectionList list(String name) {
         return ProjectionLists.of(ShelfView.class).stream().filter(list -> list.name().equals(name)).findFirst().orElseThrow();
@@ -172,7 +172,8 @@ public class ProjectionListsTest {
         var exception = assertThrows(SqlTemplateException.class, () -> ProjectionLists.connect(tags));
         assertEquals("ShelfView.tags cannot be read: Tag declares no foreign key to Shelf, and a coupling table between the two "
                 + "cannot be found without the type index, which the metamodel processor writes. Let the processor run for the "
-                + "entities, or name the type that connects them with @Through.", exception.getMessage());
+                + "entities, name the type that connects them with @Projected(through = ...), or the path from Tag to Shelf "
+                + "with @Projected(\"...\").", exception.getMessage());
     }
 
     @Test

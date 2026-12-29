@@ -199,15 +199,20 @@ final class JoinProcessor implements ElementProcessor<Join> {
         if (!join.type().hasOnClause()) {
             return "";
         }
+        var queryModel = compiler.getQueryModel();
         return switch (join.target()) {
             case TableTarget(var toTable, var sourceKey, var targetKey, var condition) when join.source() instanceof TableSource(var fromTable) -> {
                 var derived = compileDerivedCondition(fromTable, join.sourceAlias(), toTable, join.targetAlias(), sourceKey, targetKey, compiler);
                 yield condition == null
                         ? derived
-                        : "%s AND (%s)".formatted(derived, compiler.getQueryModel().compileExpression(new TemplateExpression(condition.toTemplate()), compiler));
+                        : "%s AND (%s)".formatted(derived, queryModel.compileJoinCondition(fromTable, join.sourceAlias(),
+                                () -> queryModel.compileExpression(new TemplateExpression(condition.toTemplate()), compiler)));
             }
-            case PredicateTarget(var predicate) when join.source() instanceof TableSource ->
-                    compiler.getQueryModel().compileExpression(new TemplateExpression(predicate.toTemplate()), compiler);
+            case PredicateTarget(var predicate) when join.source() instanceof TableSource(var fromTable) ->
+                    queryModel.compileJoinCondition(fromTable, join.sourceAlias(),
+                            () -> queryModel.compileExpression(new TemplateExpression(predicate.toTemplate()), compiler));
+            case TemplateTarget ts when join.source() instanceof TableSource(var fromTable) ->
+                    queryModel.compileJoinCondition(fromTable, join.sourceAlias(), () -> compiler.compile(ts.template(), true));
             case TemplateTarget ts -> compiler.compile(ts.template(), true);
             default -> throw new SqlTemplateException("Unsupported join target type: %s. Join targets must be either a table type (Class<? extends Data>) or a template expression.".formatted(join.target().getClass().getSimpleName()));
         };

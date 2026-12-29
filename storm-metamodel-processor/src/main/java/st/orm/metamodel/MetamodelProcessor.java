@@ -71,6 +71,7 @@ import javax.tools.FileObject;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 import org.jspecify.annotations.Nullable;
+import st.orm.metamodel.ProjectionSources.Origin;
 
 /**
  * @since 1.2
@@ -440,7 +441,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * constructor parameter, with conversion not disabled, or a type a default converter maps.
      */
     private boolean isConvertedField(Element recordElement, String fieldName) {
-        AnnotationMirror convert = findComponentAnnotation(mappingElement(recordElement, fieldName), fieldName, CONVERT);
+        Origin mapping = mapping(recordElement, fieldName);
+        AnnotationMirror convert = findComponentAnnotation(mapping.type(), mapping.name(), CONVERT);
         return convert != null
                 ? isConversionEnabled(convert)
                 : isDefaultConverted(getDeclaredTypeElement(recordElement, fieldName));
@@ -459,11 +461,11 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     /**
-     * Returns the type whose component of the given name says how the value is read, which is the source for a
-     * projection that leaves it to the entity.
+     * Returns the component that says how the value of a component is read, which is one of the source for a projection
+     * that leaves it to the entity.
      */
-    private Element mappingElement(Element recordElement, String fieldName) {
-        return recordElement instanceof TypeElement type ? projectionSources.mappingType(type, fieldName) : recordElement;
+    private static Origin mapping(Element recordElement, String fieldName) {
+        return ProjectionSources.mapping((TypeElement) recordElement, fieldName);
     }
 
     /**
@@ -703,7 +705,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * Returns the {@code @QueryColumn} mirrors on the element in declaration order: a direct annotation, or the
      * {@code @QueryColumns} container javac synthesizes for a repeated one (or that the source names explicitly).
      */
-    private static List<AnnotationMirror> queryColumnMirrors(Element element) {
+    static List<AnnotationMirror> queryColumnMirrors(Element element) {
         List<AnnotationMirror> mirrors = new ArrayList<>();
         for (AnnotationMirror annotationMirror : element.getAnnotationMirrors()) {
             String annotationName = annotationMirror.getAnnotationType().toString();
@@ -1216,7 +1218,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
 
     /** Returns the type {@link st.orm.MetamodelType} names for the field, or empty when the field does not carry it. */
     private Optional<TypeMirror> findMetamodelType(Element recordElement, String fieldName) {
-        return findParameters(mappingElement(recordElement, fieldName), fieldName).stream()
+        Origin mapping = mapping(recordElement, fieldName);
+        return findParameters(mapping.type(), mapping.name()).stream()
                 .flatMap(parameter -> getMetamodelType(parameter).stream())
                 .findFirst();
     }
@@ -1353,18 +1356,23 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return false;
     }
 
+    private static boolean declaresKey(Origin component, String annotationFqn) {
+        return declaresKey(component.type(), component.name(), annotationFqn);
+    }
+
     /**
-     * Returns the type whose component of the given name declares the key: the source of a projection that does not
-     * repeat the annotation, and the record itself otherwise.
+     * Returns the component that declares the key: the one of the source for a projection that does not repeat the
+     * annotation, and the component itself otherwise.
      */
-    private static Element keyElement(Element recordElement, String fieldName, String annotationFqn) {
-        TypeElement source = ProjectionSources.source(recordElement);
-        return source == null || declaresKey(recordElement, fieldName, annotationFqn) ? recordElement : source;
+    private static Origin key(Element recordElement, String fieldName, String annotationFqn) {
+        return declaresKey(recordElement, fieldName, annotationFqn)
+                ? new Origin(recordElement, fieldName)
+                : ProjectionSources.key((TypeElement) recordElement, fieldName);
     }
 
     /** Returns {@code true} if the field is a unique key, which a primary key is as well. */
     private static boolean isUniqueField(Element recordElement, String fieldName) {
-        return declaresKey(keyElement(recordElement, fieldName, UNIQUE_KEY), fieldName, UNIQUE_KEY);
+        return declaresKey(key(recordElement, fieldName, UNIQUE_KEY), UNIQUE_KEY);
     }
 
     /** Nullable markers, matching the runtime contract (JetBrains covers Kotlin kapt stubs). */
@@ -1423,7 +1431,7 @@ public final class MetamodelProcessor extends AbstractProcessor {
     }
 
     private static boolean isPrimaryKeyField(Element recordElement, String fieldName) {
-        return declaresKey(keyElement(recordElement, fieldName, PRIMARY_KEY), fieldName, PRIMARY_KEY);
+        return declaresKey(key(recordElement, fieldName, PRIMARY_KEY), PRIMARY_KEY);
     }
 
     /**
@@ -1537,8 +1545,10 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return true; // default
     }
 
-    private static boolean getNullsDistinct(Element declaringElement, String fieldName) {
-        Element recordElement = keyElement(declaringElement, fieldName, UNIQUE_KEY);
+    private static boolean getNullsDistinct(Element declaringElement, String declaredName) {
+        Origin key = key(declaringElement, declaredName, UNIQUE_KEY);
+        Element recordElement = key.type();
+        String fieldName = key.name();
         // Check record components.
         if (recordElement.getKind() == RECORD && recordElement instanceof TypeElement te) {
             for (RecordComponentElement rc : te.getRecordComponents()) {
@@ -1564,12 +1574,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
      * source.
      */
     private Optional<String> findPrimaryKeyFieldName(Element recordElement) {
-        TypeElement source = ProjectionSources.source(recordElement);
-        Optional<String> declared = findDeclaredPrimaryKeyFieldName(recordElement);
-        return source == null || declared.isPresent()
-                ? declared
-                : findDeclaredPrimaryKeyFieldName(source)
-                        .filter(name -> getTypeElement(recordElement, name) != null);
+        return findDeclaredPrimaryKeyFieldName(recordElement)
+                .or(() -> ProjectionSources.primaryKeyName((TypeElement) recordElement));
     }
 
     private Optional<String> findDeclaredPrimaryKeyFieldName(Element recordElement) {
@@ -2020,7 +2026,8 @@ public final class MetamodelProcessor extends AbstractProcessor {
     private boolean isGeneratedPrimaryKey(TypeElement recordElement, RecordComponentElement component) {
         if (isRecord(component.asType())) return false; // A compound key is never generated.
         String name = component.getSimpleName().toString();
-        AnnotationMirror primaryKey = findComponentAnnotation(keyElement(recordElement, name, PRIMARY_KEY), name, PRIMARY_KEY);
+        Origin key = key(recordElement, name, PRIMARY_KEY);
+        AnnotationMirror primaryKey = findComponentAnnotation(key.type(), key.name(), PRIMARY_KEY);
         return primaryKey != null && !"NONE".equals(String.valueOf(annotationAttribute(primaryKey, "generation")));
     }
 

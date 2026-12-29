@@ -50,12 +50,12 @@ import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.Scrollable;
-import st.orm.Through;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
@@ -111,7 +111,7 @@ public class ProjectionSelectIntegrationTest {
     public record OwnerView(@PK Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerJoined(@PK Integer id, String firstName, @Through(value = Pet.class, joined = true) List<PetView> pets)
+    public record OwnerJoined(@PK Integer id, String firstName, @Projected(through = Pet.class, joined = true) List<PetView> pets)
             implements Projection<Integer> {}
 
     /** Holds a projection where the entity holds the entity. */
@@ -167,7 +167,7 @@ public class ProjectionSelectIntegrationTest {
     public record NodeVisitView(@PK Integer id) implements Projection<Integer> {}
 
     @ProjectionOf(PetNode.class)
-    public record PetNodeView(@PK Integer id, String name, @Through(value = NodeVisit.class, joined = true) List<NodeVisitView> visits)
+    public record PetNodeView(@PK Integer id, String name, @Projected(through = NodeVisit.class, joined = true) List<NodeVisitView> visits)
             implements Projection<Integer> {}
 
     /** Holds a compound key, whose record is not a table of its own. */

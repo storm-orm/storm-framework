@@ -42,11 +42,11 @@ import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
 import st.orm.Pageable;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
-import st.orm.Through;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
@@ -91,7 +91,7 @@ public class ProjectionSourceIntegrationTest {
             implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerJoined(@PK Integer id, List<PetLabel> labels, @Through(value = PetCount.class, joined = true) List<PetsOfType> counts)
+    public record OwnerJoined(@PK Integer id, List<PetLabel> labels, @Projected(through = PetCount.class, joined = true) List<PetsOfType> counts)
             implements Projection<Integer> {}
 
     /** The parents are the rows of a query, and the foreign key of their children refers to that query. */
@@ -112,7 +112,7 @@ public class ProjectionSourceIntegrationTest {
     public record FirstOwnerView(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
 
     @ProjectionOf(FirstOwner.class)
-    public record FirstOwnerJoined(@PK Integer id, String firstName, @Through(value = PetOfFirstOwner.class, joined = true) List<PetName> pets)
+    public record FirstOwnerJoined(@PK Integer id, String firstName, @Projected(through = PetOfFirstOwner.class, joined = true) List<PetName> pets)
             implements Projection<Integer> {}
 
     @ProjectionOf(PetOfFirstOwner.class)

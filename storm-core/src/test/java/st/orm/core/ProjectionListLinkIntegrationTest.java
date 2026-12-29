@@ -32,10 +32,10 @@ import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
-import st.orm.Through;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -73,24 +73,24 @@ public class ProjectionListLinkIntegrationTest {
     public record TeamWithLead(Integer id, String name, @Nullable Ref<Member> lead) implements Projection<Integer> {}
 
     @ProjectionOf(Team.class)
-    public record TeamEntities(Integer id, @Through(Member.class) List<Emp> emps) implements Projection<Integer> {}
+    public record TeamEntities(Integer id, @Projected(through = Member.class) List<Emp> emps) implements Projection<Integer> {}
 
     @ProjectionOf(Team.class)
-    public record TeamManagers(Integer id, @Through(Member.class) List<EmpWithManager> emps)
+    public record TeamManagers(Integer id, @Projected(through = Member.class) List<EmpWithManager> emps)
             implements Projection<Integer> {}
 
     @ProjectionOf(Team.class)
-    public record TeamManagersJoined(Integer id, @Through(value = Member.class, joined = true) List<EmpWithManager> emps)
+    public record TeamManagersJoined(Integer id, @Projected(through = Member.class, joined = true) List<EmpWithManager> emps)
             implements Projection<Integer> {}
 
     @ProjectionOf(Team.class)
-    public record TeamMains(Integer id, @Through(Member.class) List<EmpWithMain> emps) implements Projection<Integer> {}
+    public record TeamMains(Integer id, @Projected(through = Member.class) List<EmpWithMain> emps) implements Projection<Integer> {}
 
     @ProjectionOf(Emp.class)
-    public record EmpTeams(Integer id, @Through(Member.class) List<TeamWithLead> teams) implements Projection<Integer> {}
+    public record EmpTeams(Integer id, @Projected(through = Member.class) List<TeamWithLead> teams) implements Projection<Integer> {}
 
     @ProjectionOf(Emp.class)
-    public record EmpLedTeams(Integer id, @Through(LedMember.class) List<LedTeam> teams) implements Projection<Integer> {}
+    public record EmpLedTeams(Integer id, @Projected(through = LedMember.class) List<LedTeam> teams) implements Projection<Integer> {}
 
     // A link whose foreign keys are in an inline record, and one whose key is its foreign keys.
 
@@ -106,10 +106,10 @@ public class ProjectionListLinkIntegrationTest {
     public record EmpName(String name) implements Data {}
 
     @ProjectionOf(Team.class)
-    public record TeamLinks(Integer id, @Through(LinkedMember.class) List<EmpName> emps) implements Projection<Integer> {}
+    public record TeamLinks(Integer id, @Projected(through = LinkedMember.class) List<EmpName> emps) implements Projection<Integer> {}
 
     @ProjectionOf(Team.class)
-    public record TeamGrants(Integer id, @Through(Grant.class) List<EmpName> emps) implements Projection<Integer> {}
+    public record TeamGrants(Integer id, @Projected(through = Grant.class) List<EmpName> emps) implements Projection<Integer> {}
 
     @DbTable("link_team")
     public record Group(@PK Integer id, String name) implements Entity<Integer> {}

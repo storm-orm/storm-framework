@@ -18,8 +18,10 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 
 - `@ProjectionOf(Owner::class)` names the type a projection takes its rows, columns, conversions and keys from (#1064): an entity, or another type that maps a table or a `@ProjectionQuery`. `@PK`, `@FK` and `@UK` are optional in it, and a component that the source does not have is an error.
 - A projection with `@ProjectionOf` can hold lists (#1064): `val pets: List<PetView>`, or a list of the entity `Pet`. An owner without pets has an empty list, a page counts owners, and each list is read by one statement for all owners.
-- A list finds its rows by a foreign key of its elements or through a coupling table, so `val roles: List<Role>` in a view of `User` needs no annotation (#1064). `@Through(Review::class)` names another type that connects the two, and `by` the foreign key to follow where that type has more than one.
-- `joined = true` on `@Through` reads a list in the statement of its parents, which saves a round trip for one row or a page of them (#1064). The slow statement log reports the advice `joined-list` where such a statement can read many rows.
+- A list finds its rows by a foreign key of its elements or through a coupling table, so `val roles: List<Role>` in a view of `User` needs no annotation (#1064). `@Projected(through = Review::class)` names another type that connects the two.
+- `@Projected("owner.lastName")` maps a component of a projection by path (#1116): to a column of another name, or of a table that the foreign keys of the entity lead to, also through a `Ref`. The path is the one of the metamodel, `Pet_.owner.lastName`, and is checked at compile time and at startup.
+- The path on a list names the foreign key it follows (#1116): `@Projected("assistant") val assisted: List<VisitView>` where an entity has two, and `@Projected("pet.owner") val visits: List<VisitView>` for the visits of all pets of an owner.
+- `@Projected(joined = true)` reads a list in the statement of its parents, which saves a round trip for one row or a page of them (#1064). The slow statement log reports the advice `joined-list` where such a statement can read many rows.
 - A query selects a projection wherever it holds its source (#1064): `owners.select(OwnerView::class)` with the paths of `Owner`, and `pets.select(OwnerView::class)` for the owners of the pets.
 - A query that joins a sealed hierarchy selects it, or one subtype of it, with the fields of the subtype in conditions and ordering (#1073).
 - `Model.source` names the type whose rows a type reads, and `Model.id(record)` reads the id of a record. An `Owner` and an `OwnerView` of the same row have the same source and id.
@@ -51,6 +53,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 
 - Two statements could share one compiled statement and return the wrong rows. This happened when they differed only in the table a path starts from, in the type of a record or `Ref` in a template condition, or in the number of values of a list in a template.
 - A table whose alias is a keyword, such as `on` for `OrderNote`, had that alias twice in one query, so a correlated subquery on the same table compared a row with itself.
+- The condition of a join names the rows the join adds, also where the query's own table refers to the joined entity (#1116). On a query of visits, `innerJoin<Pet>().on(Pet_.birthDate eq Visit_.visitDate)` compared the pet of the visit and joined every pet, and the same condition as a template was refused as ambiguous.
 - A path of a type the query does not hold, or holds twice, is refused. It could name a column of the query's own table, also in an `update()` or a `delete()`.
 - A count, a page total, `exists()` and an `EXISTS` subquery agree with the rows of a query that selects a type it joins by a nullable foreign key. They included the rows without that type.
 - A subtype selected from its Single-Table hierarchy, by a foreign key or by a cross join returns the rows of that subtype only.

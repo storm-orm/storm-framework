@@ -157,6 +157,29 @@ class ProjectionSourcesTest {
         )
     }
 
+    /** KSP does not show the annotations of a Java record, so the validation at startup checks a path through one. */
+    @Test
+    fun `a path through a Java record`() {
+        compile(
+            kotlinEntities,
+            SourceFile.java("Origin.java", "package clinic; import st.orm.*; public record Origin(String country, @FK Ref<Owner> breeder) {}"),
+            SourceFile.kotlin(
+                "Puppies.kt",
+                """
+                package clinic
+
+                import st.orm.*
+
+                data class Puppy(@PK val id: Int, val name: String, val origin: Origin) : Entity<Int>
+                @ProjectionOf(Puppy::class)
+                data class PuppyView(@PK val id: Int, @Projected("origin.country") val country: String) : Projection<Int>
+                @ProjectionOf(Owner::class)
+                data class BreederView(@PK val id: Int, @Projected("origin.breeder") val puppies: List<PuppyView>) : Projection<Int>
+                """.trimIndent(),
+            ),
+        )
+    }
+
     @Test
     fun `a source that is a table or a query without an entity`() {
         compile(
@@ -462,7 +485,7 @@ class ProjectionSourcesTest {
                 import st.orm.*
                 import views.*
 
-                @GenerateMetamodel data class OwnerWithScore(@FK val owner: OwnerView, @Through(OwnerView::class, joined = true) val score: Int)
+                @GenerateMetamodel data class OwnerWithScore(@FK val owner: OwnerView, @Projected(through = OwnerView::class, joined = true) val score: Int)
                 """.trimIndent(),
             ),
         )

@@ -126,7 +126,7 @@ record User(@PK Integer id,
 - `@DbColumn("name")` - Override the default column name.
 - `@Inline` - Embeds fields of a nested type directly into the parent table.
 - `@ProjectionOf(Owner::class)` - Declares a read-only projection of an entity. Its fields are fields of the entity by name, and a `List` in it holds related rows.
-- `@Through(Review::class)` - On a list of a projection: the entity whose rows connect the list, `by` for the foreign key to follow, `joined` to read the list with its parents. Needed only where Storm cannot find the connection itself.
+- `@Projected("owner.lastName")` - On a field of a projection: the path it reads, where that is not the field of the same name. On a list: the path to the foreign key to follow, `through` for the entity whose rows connect the list, `joined` to read the list with its parents. Needed only where Storm cannot find the connection itself.
 
 ### Composite Primary Keys
 
@@ -266,6 +266,20 @@ val users = orm.entity(User::class)
 
 Nodes beyond a Ref are navigation-only: usable in where/orderBy/groupBy/having/selected columns, but not in value operations. Group by the reference itself with resultGroupedByRef, not resultGroupedBy on a beyond-reference path. Besides a path, the referenced table can be named by type: selecting it (select(City::class)) joins it and hydrates it with its own FKs, and joining onto it (innerJoin<X>().on<City>()) brings it in; both share the occurrence a navigating path resolves against, so a query that does both joins it once, and a table joined explicitly keeps that occurrence. Prefer a Ref for FKs not hydrated on most reads to avoid eager join fan-out while staying queryable. Navigation may cross more than one reference across distinct tables. A Ref carries the target's primary key (ref.id() reads it without fetching), so User_.city.id resolves to the FK column and needs no join, matching entity-FK behavior; any other target column joins. A self-referential FK must be a Ref, and it is navigable: the table joins itself, one alias per occurrence. The typed metamodel navigates a cycle two hops deep (generated metamodels build children eagerly and cannot recurse); deeper cyclic paths are named as strings, which the engine resolves to any depth.
 
+### Columns of Several Tables in One Row
+
+Declare a projection of the entity and name the path of each column that is not a field of the entity itself. The path is the one of the metamodel, `Pet_.owner.lastName`, and is checked at compile time and at startup. It follows foreign keys, also those held as a `Ref`, and the field is nullable where a foreign key on the path is:
+```kotlin
+@ProjectionOf(Pet::class)
+data class PetSummary(
+    val id: Int,
+    @Projected("name") val petName: String,
+    @Projected("owner.lastName") val ownerLastName: String?
+) : Projection<Int>
+
+val pets = orm.entity(Pet::class).select(PetSummary::class).where(Pet_.owner.city eq city).resultList
+```
+
 ### Parents with Their Children
 
 An entity holds no lists. To read parents with their children, declare a projection of the entity with a `List`, and select it wherever the entity is selected:
@@ -281,18 +295,19 @@ val owners = orm.entity(Owner::class).select(OwnerView::class).resultList
 
 The list follows the foreign key from `Pet` to `Owner`. Each list is read by one statement for all parents, an owner without pets has an empty list, and a page counts owners. A child can have a list of its own.
 
-Many-to-many needs no annotation when the join entity has its two foreign keys as its primary key: `val roles: List<Role>` in a projection of `User` reads through `UserRole`. Name the connecting entity with `@Through` where Storm cannot pick it, and the key with `by` where that entity has two to the parent:
+Many-to-many needs no annotation when the join entity has its two foreign keys as its primary key: `val roles: List<Role>` in a projection of `User` reads through `UserRole`. Name the connecting entity with `through` where Storm cannot pick it, and the path to the foreign key where there is more than one to the parent, or where it is in another table:
 ```kotlin
 @ProjectionOf(User::class)
 data class UserView(
     val id: Int,
-    val roles: List<Role>,                                              // through the coupling table UserRole
-    @Through(Review::class) val reviewed: List<Product>,                // Review has a key of its own
-    @Through(Follow::class, by = "followed") val followers: List<User>  // Follow has two keys to User
+    val roles: List<Role>,                                                          // through the coupling table UserRole
+    @Projected(through = Review::class) val reviewed: List<Product>,                // Review has a key of its own
+    @Projected("followed", through = Follow::class) val followers: List<User>,      // Follow has two keys to User
+    @Projected("order.user") val lines: List<OrderLine>                             // OrderLine refers to Order, Order to User
 ) : Projection<Int>
 ```
 
-`@Through(Pet::class, joined = true)` reads a list in the statement of its parents. Use it for one row or a page with short lists.
+`@Projected(joined = true)` reads a list in the statement of its parents. Use it for one row or a page with short lists.
 
 ### Dependencies (BOM)
 

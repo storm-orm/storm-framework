@@ -33,8 +33,8 @@ import st.orm.Json;
 import st.orm.PK;
 import st.orm.Persist;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.ProjectionOf;
-import st.orm.Through;
 import st.orm.UK;
 import st.orm.Version;
 import st.orm.mapping.RecordField;
@@ -44,10 +44,12 @@ import st.orm.mapping.RecordType;
  * Describes a projection that names its source with {@link ProjectionOf} by the keys and the value mapping of that
  * source, and every other type as the language's own reflection describes it.
  *
- * <p>A component has the annotations it declares, and those of the source component of the same name that make it a key or
- * say how its value is read. Every part of Storm that reads a key or a value mapping reads it from the record field, so a
- * primary key, a foreign key, a converter, a JSON module or an enum mapping applies to the projection as it applies to
- * the source, whether or not the projection repeats the annotation.</p>
+ * <p>A component has the annotations it declares, and those of the source component it reads that make it a key or say
+ * how its value is read. A component that names one by a path of more than one name is a foreign key where that
+ * one is, and no primary or unique key, as the path can lead to another row. Every part of Storm that reads a key or a
+ * value mapping reads it from the record field, so a primary key, a foreign key, a converter, a JSON module or an enum
+ * mapping applies to the projection as it applies to the source, whether or not the projection repeats the
+ * annotation.</p>
  *
  * @since 1.18
  */
@@ -65,7 +67,7 @@ final class ProjectionReflection implements ORMReflection {
      * {@link ProjectionSource#columnField(RecordField)}, and what writes do with it.
      */
     private static final Set<Class<? extends Annotation>> STRUCTURE = Set.of(
-            DbColumn.class, DbColumns.class, Inline.class, Persist.class, Through.class, Version.class);
+            DbColumn.class, DbColumns.class, Inline.class, Persist.class, Projected.class, Version.class);
 
     private final ORMReflection delegate;
 
@@ -97,34 +99,49 @@ final class ProjectionReflection implements ORMReflection {
     }
 
     private RecordType withSourceMapping(RecordType type) {
-        var source = ProjectionSource.find(type.type()).flatMap(delegate::findRecordType).orElse(null);
-        if (source == null) {
+        if (ProjectionSource.find(type.type()).flatMap(delegate::findRecordType).isEmpty()) {
             return type;
         }
         var fields = type.fields().stream()
-                .map(field -> source.fields().stream()
-                        .filter(candidate -> candidate.name().equals(field.name()))
-                        .findFirst()
-                        .map(candidate -> withMapping(field, candidate))
-                        .orElse(field))
+                .map(field -> {
+                    var source = findSource(field);
+                    return source == null ? field : withMapping(field, source);
+                })
                 .toList();
         return new RecordType(type.type(), type.constructor(), type.annotations(), fields);
+    }
+
+    /**
+     * Returns the component of the source that a component of a projection reads. A path can lead to a component of
+     * another projection, which has the mapping of its own source.
+     */
+    private @Nullable RecordField findSource(RecordField field) {
+        var found = ProjectionSource.findField(delegate, field);
+        if (found == null || ProjectionSource.findPath(found) != null) {
+            return found;
+        }
+        var origin = ProjectionSource.findField(delegate, found);
+        return origin == null ? found : withMapping(found, origin);
     }
 
     private static RecordField withMapping(RecordField field, RecordField source) {
         boolean ownValueMapping = selectsValueMapping(field);
         // A list that no annotation maps to a column holds rows of another table, and is no key of its own row.
         boolean rows = field.type() == List.class && !ownValueMapping && !selectsValueMapping(source);
+        String path = ProjectionSource.findPath(field);
+        boolean ownComponent = path == null || !path.contains(".");
         var annotations = new ArrayList<>(field.annotations());
         for (var annotation : source.annotations()) {
             var type = annotation.annotationType();
-            boolean applies = KEYS.contains(type) ? !rows : !ownValueMapping && !STRUCTURE.contains(type);
+            boolean applies = KEYS.contains(type)
+                    ? !rows && (ownComponent || type == FK.class)
+                    : !ownValueMapping && !STRUCTURE.contains(type);
             if (applies && !field.isAnnotationPresent(type)) {
                 annotations.add(annotation);
             }
         }
         // Every row has a value for its primary key.
-        boolean nullable = field.nullable() && !source.isAnnotationPresent(PK.class);
+        boolean nullable = field.nullable() && !(ownComponent && source.isAnnotationPresent(PK.class));
         return new RecordField(field.declaringType(), field.name(), field.type(), field.genericType(),
                 nullable, field.mutable(), field.method(), annotations);
     }
