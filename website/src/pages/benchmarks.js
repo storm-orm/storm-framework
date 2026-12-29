@@ -506,7 +506,7 @@ const CODE_JOIN_EXPOSED_DAO = [
   `}`,
 ].join('\n');
 const CODE_JOIN_JIMMER = [
-  `${K('static')} ${K('final')} ${T('Fetcher')}&lt;${T('Pet')}&gt; PET_WITH_OWNER = ${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}()`,
+  `${K('static')} ${K('final')} ${T('Fetcher')}&lt;${T('Pet')}&gt; PET_WITH_OWNER = ${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}().${F('type')}()`,
   `    .${F('owner')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.OWNER_FETCHER.${F('allScalarFields')}()`,
   `        .${F('city')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.CITY_FETCHER.${F('allScalarFields')}()));`,
   ``,
@@ -529,7 +529,7 @@ const SQL_JOIN_EXPOSED_DAO = [
   `${QK('SELECT')} c.id, c.name ${QK('FROM')} city c ${QK('WHERE')} c.id ${QK('IN')} (${QQ('?')}, ${QQ('?')}, ...)`,
 ].join('\n');
 const SQL_JOIN_JIMMER = [
-  `${QK('SELECT')} p.id, p.name, p.birth_date,`,
+  `${QK('SELECT')} p.id, p.name, p.birth_date, p.type_id,`,
   `       o.id, o.first_name, o.last_name, o.address, o.telephone, c.id, c.name`,
   `${QK('FROM')} pet p`,
   `${QK('INNER JOIN')} owner o ${QK('ON')} p.owner_id = o.id  ${QC('-- JOIN_ALWAYS joins the references')}`,
@@ -905,7 +905,7 @@ const CODE_GRAPH_JIMMER = [
   `    .${F('orderBy')}(table.${F('id')}().${F('asc')}())`,
   `    .${F('select')}(table.${F('fetch')}(${T('Fetchers')}.OWNER_FETCHER.${F('allScalarFields')}()`,
   `        .${F('city')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.CITY_FETCHER.${F('allScalarFields')}())`,
-  `        .${F('pets')}(${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}())))  ${C('// pets = batched WHERE owner_id IN (...)')}`,
+  `        .${F('pets')}(${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}().${F('type')}())))  ${C('// pets = batched WHERE owner_id IN (...)')}`,
   `    .${F('execute')}();`,
 ].join('\n');
 const SQL_GRAPH_HIBERNATE = [
@@ -946,7 +946,7 @@ const SQL_GRAPH_JIMMER = [
   `${QK('WHERE')} o.city_id = ${QQ('?')} ${QK('ORDER BY')} o.id`,
   ``,
   `${QC('-- 2) batched pets collection (the OneToMany), chunked into several ANY batches')}`,
-  `${QK('SELECT')} p.owner_id, p.id, p.name, p.birth_date`,
+  `${QK('SELECT')} p.owner_id, p.id, p.name, p.birth_date, p.type_id`,
   `${QK('FROM')} pet p ${QK('WHERE')} p.owner_id = ${QK('ANY')}(${QQ('?')})`,
 ].join('\n');
 
@@ -1292,7 +1292,7 @@ const CODE_KEYSET_KTORM = [
   `    .${F('toList')}()  ${C('// reference bindings join owner and city')}`,
 ].join('\n');
 const CODE_KEYSET_JIMMER = [
-  `${K('static')} ${K('final')} ${T('Fetcher')}&lt;${T('Pet')}&gt; PET_WITH_OWNER = ${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}()`,
+  `${K('static')} ${K('final')} ${T('Fetcher')}&lt;${T('Pet')}&gt; PET_WITH_OWNER = ${T('Fetchers')}.PET_FETCHER.${F('allScalarFields')}().${F('type')}()`,
   `    .${F('owner')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.OWNER_FETCHER.${F('allScalarFields')}()`,
   `        .${F('city')}(${T('ReferenceFetchType')}.JOIN_ALWAYS, ${T('Fetchers')}.CITY_FETCHER.${F('allScalarFields')}()));`,
   ``,
@@ -1304,7 +1304,7 @@ const CODE_KEYSET_JIMMER = [
   `    .${F('execute')}();`,
 ].join('\n');
 const SQL_KEYSET_JIMMER = [
-  `${QK('SELECT')} p.id, p.name, p.birth_date,`,
+  `${QK('SELECT')} p.id, p.name, p.birth_date, p.type_id,`,
   `       o.id, o.first_name, o.last_name, o.address, o.telephone, c.id, c.name`,
   `${QK('FROM')} pet p`,
   `${QK('INNER JOIN')} owner o ${QK('ON')} p.owner_id = o.id  ${QC('-- JOIN_ALWAYS joins the references')}`,
