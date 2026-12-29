@@ -767,19 +767,19 @@ const VS = {
     speed: ['11 of 13', 'workloads faster than jOOQ', 'Level on the selected columns and the dynamic query; Storm is behind on none of the thirteen, and leads by up to 3x.'],
   },
   exposed: {
-    speed: ['10 of 13', 'workloads faster than Exposed', 'Level on the other three; Storm is behind on none of the thirteen, and leads by up to 2x.'],
+    speed: ['11 of 13', 'workloads faster than Exposed', 'Level on the other two; Storm is behind on none of the thirteen, and leads by up to 2x.'],
   },
   exposedDao: {
-    speed: ['13 of 13', 'workloads faster than Exposed DAO', 'Faster on all thirteen workloads, from 6% to more than 2x ahead.'],
+    speed: ['12 of 13', 'workloads faster than Exposed DAO', 'Level on the graph insert; Storm is behind on none of the thirteen, and leads by up to 2.1x.'],
   },
   ktorm: {
-    speed: ['10 of 13', 'workloads faster than Ktorm', 'Level on the other three, the graph insert among them; Storm is behind on none of the thirteen, and leads by up to 2.8x.'],
+    speed: ['9 of 13', 'workloads faster than Ktorm', 'Level on the other four, both inserts among them; Storm is behind on none of the thirteen, and leads by up to 2.9x.'],
   },
   jimmer: {
     speed: ['9 of 13', 'workloads faster than Jimmer', 'Level on the other four, the ten-row and hundred-row joins among them; Storm is behind on none of the thirteen, and leads by up to 3.3x.'],
   },
   jdbc: {
-    speed: ['Within 8%', 'of hand-written JDBC speed', 'averaged across the thirteen workloads, and 16% on its most expensive one; the next-closest framework averages 37%, and its most expensive workload costs 116%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
+    speed: ['Within 8%', 'of hand-written JDBC speed', 'averaged across the thirteen workloads, and 19% on its most expensive one; the next-closest framework averages 41%, and its most expensive workload costs 126%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
   },
 };
 const BENCH = 'https://github.com/storm-orm/storm-benchmarks';
