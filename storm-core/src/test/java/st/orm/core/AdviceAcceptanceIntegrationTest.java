@@ -92,6 +92,18 @@ public class AdviceAcceptanceIntegrationTest {
         }
     }
 
+    /** Holds a class whose name ends as that of a class Storm writes for a repository. */
+    static final class Weather {
+
+        @AcceptAdvice("unordered-limit")
+        static final class Storm {
+
+            static void read(ORMTemplate orm) {
+                orm.entity(Owner.class).select().limit(13).getResultList();
+            }
+        }
+    }
+
     /** Collects the advice lines reported at {@code INFO} while the action runs. */
     private static List<String> advice(Runnable action) {
         var context = (LoggerContext) LoggerFactory.getILoggerFactory();
@@ -152,6 +164,11 @@ public class AdviceAcceptanceIntegrationTest {
     @Test
     public void adviceAcceptedOnTheCallingClassIsNotReported() {
         assertEquals(List.of(), advice(() -> AcceptingService.read(orm())));
+    }
+
+    @Test
+    public void adviceAcceptedOnAClassNamedStormIsNotReported() {
+        assertEquals(List.of(), advice(() -> Weather.Storm.read(orm())));
     }
 
     @Test

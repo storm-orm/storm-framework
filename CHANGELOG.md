@@ -93,6 +93,9 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - A path to a `@Json` component has the type of the stored text beyond a `Ref` in Kotlin, and on a sealed interface in both languages (#1100).
 - The metamodel compares a `@Json` array by its elements in Java (#1100).
 - Without `storm-core` on the class path, the first use of a metamodel, a cursor or a position names the missing module (#1100).
+- `@AcceptAdvice` on a repository interface had no effect on its built-in methods on Java 24 and up (#1089).
+- On Java 24 and up, a Spring application did not start with `@Transactional` on a repository interface where Spring proxies classes, which is the default of Spring Boot (#1089). The class Storm writes for the interface is now named with `$Storm` instead of `$$Storm`, which Spring reserves for its own classes.
+- The class Storm writes for a repository on Java 24 and up declares the exceptions of the interface (#1089). The docs say when a Kotlin method needs `@Throws` for its caller to catch a checked exception.
 
 ## [1.17.0] - 2026-12-27
 

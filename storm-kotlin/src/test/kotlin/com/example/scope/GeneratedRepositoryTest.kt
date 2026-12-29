@@ -31,7 +31,7 @@ internal open class GeneratedRepositoryTest(
     fun `a repository is the class written for its interface from Java 24 and a proxy before`() {
         val owners = orm.repository(PetOwnerRefs::class)
         if (Runtime.version().feature() >= 24) {
-            owners.javaClass.name shouldBe PetOwnerRefs::class.java.name + "\$\$Storm"
+            owners.javaClass.name shouldBe PetOwnerRefs::class.java.name + "\$Storm"
             owners.toString() shouldBe "RepositoryProxy(PetOwnerRefs)"
         } else {
             Proxy.isProxyClass(owners.javaClass) shouldBe true

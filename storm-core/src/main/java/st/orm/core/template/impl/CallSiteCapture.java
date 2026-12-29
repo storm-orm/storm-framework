@@ -406,9 +406,12 @@ public final class CallSiteCapture {
         });
     }
 
-    /** Returns whether the class dispatches a repository's calls: a proxy, or the class Storm wrote for it. */
-    private static boolean dispatches(Class<?> type) {
-        return Proxy.isProxyClass(type) || type.getName().endsWith(RepositoryClasses.SUFFIX);
+    /**
+     * Returns whether the class dispatches a repository's calls: a proxy, or the class Storm wrote for it. A class of
+     * the application can have such a name too, as a nested class {@code Storm} has, and is not synthetic.
+     */
+    static boolean dispatches(Class<?> type) {
+        return Proxy.isProxyClass(type) || type.getName().endsWith(RepositoryClasses.SUFFIX) && type.isSynthetic();
     }
 
     /** Names a built-in call by the repository the application called it on where a proxy stood for one. */
