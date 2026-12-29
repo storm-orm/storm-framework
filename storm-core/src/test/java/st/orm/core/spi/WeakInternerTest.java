@@ -3,6 +3,7 @@ package st.orm.core.spi;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -302,5 +303,76 @@ public class WeakInternerTest {
         Ref<TestEntity> next = interner.internRef(TestEntity.class, 1000, factory);
         assertSame(next, interner.getRef(TestEntity.class, 1000));
         assertEquals(List.of(1000, 1000), factory.created);
+    }
+
+    @Test
+    public void testManyKeysOfTwoTypesKeepTheirInstances() {
+        WeakInterner interner = new WeakInterner();
+        List<Entity<Integer>> entities = new ArrayList<>();
+        for (int i = 0; i < 1_000; i++) {
+            entities.add(interner.intern(new TestEntity(i, "Entity" + i)));
+            entities.add(interner.intern(new SimpleReferenced(i)));
+        }
+        for (int i = 0; i < 1_000; i++) {
+            assertSame(entities.get(2 * i), interner.get(TestEntity.class, i));
+            assertSame(entities.get(2 * i + 1), interner.get(SimpleReferenced.class, i));
+        }
+        assertNull(interner.get(TestEntity.class, 1_000));
+    }
+
+    @Test
+    public void testEntitiesWithoutAKeyShareTheFirst() {
+        WeakInterner interner = new WeakInterner();
+        TestEntity first = interner.intern(new TestEntity(null, "Alice"));
+        assertSame(first, interner.intern(new TestEntity(null, "Bob")));
+        TestEntity withKey = interner.intern(new TestEntity(0, "Carol"));
+        assertNotSame(first, withKey);
+        assertSame(withKey, interner.get(TestEntity.class, 0));
+    }
+
+    /** An entity with a text key, of which many have the same hash code. */
+    record TextKeyEntity(@PK String id) implements Entity<String> {}
+
+    @Test
+    public void testKeysWithTheSameHashCodeAreToldApart() {
+        // "Aa" and "BB" have the same hash code, and so has every text that is composed of them.
+        List<String> keys = List.of("AaAa", "AaBB", "BBAa", "BBBB");
+        assertEquals(1, keys.stream().map(String::hashCode).distinct().count());
+        WeakInterner interner = new WeakInterner();
+        List<Ref<TextKeyEntity>> refs = new ArrayList<>();
+        for (String key : keys) {
+            refs.add(interner.intern(Ref.of(TextKeyEntity.class, key)));
+        }
+        // A loaded reference takes the place of the unloaded one, wherever that is among the others.
+        for (int i : List.of(1, 0, 3, 2)) {
+            Ref<TextKeyEntity> loaded = Ref.of(new TextKeyEntity(keys.get(i)));
+            assertSame(loaded, interner.intern(loaded));
+            refs.set(i, loaded);
+        }
+        for (int i = 0; i < keys.size(); i++) {
+            assertSame(refs.get(i), interner.getRef(TextKeyEntity.class, keys.get(i)));
+        }
+        assertNull(interner.getRef(TextKeyEntity.class, "CCCC"));
+    }
+
+    @Test
+    public void testACollectedInstanceLeavesTheOthersInPlace() throws InterruptedException {
+        List<String> keys = List.of("AaAa", "AaBB", "BBAa", "BBBB");
+        WeakInterner interner = new WeakInterner();
+        TextKeyEntity first = interner.intern(new TextKeyEntity(keys.get(0)));
+        interner.intern(new TextKeyEntity(keys.get(1)));
+        interner.intern(new TextKeyEntity(keys.get(2)));
+        TextKeyEntity last = interner.intern(new TextKeyEntity(keys.get(3)));
+        for (int i = 0; i < 100 && (interner.get(TextKeyEntity.class, keys.get(1)) != null
+                || interner.get(TextKeyEntity.class, keys.get(2)) != null); i++) {
+            System.gc();
+            Thread.sleep(10);
+        }
+        assertNull(interner.get(TextKeyEntity.class, keys.get(1)));
+        assertNull(interner.get(TextKeyEntity.class, keys.get(2)));
+        TextKeyEntity again = interner.intern(new TextKeyEntity(keys.get(1)));
+        assertSame(first, interner.get(TextKeyEntity.class, keys.get(0)));
+        assertSame(again, interner.get(TextKeyEntity.class, keys.get(1)));
+        assertSame(last, interner.get(TextKeyEntity.class, keys.get(3)));
     }
 }

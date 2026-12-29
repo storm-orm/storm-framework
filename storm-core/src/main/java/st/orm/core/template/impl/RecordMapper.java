@@ -43,6 +43,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -830,9 +831,9 @@ final class RecordMapper {
      * A single step in the argument adaptation process, responsible for processing one constructor parameter.
      *
      * <p>Steps are composed into an {@link ArgumentPlan}. Each step type handles a specific kind of
-     * constructor parameter:</p>
+     * constructor parameter. A parameter that takes a single column value as it is, such as a number or a text, has no
+     * step:</p>
      * <ul>
-     *   <li>{@link PlainStep}: Simple pass-through for primitive/simple types</li>
      *   <li>{@link ConverterStep}: Custom type conversion via {@code @Convert}</li>
      *   <li>{@link EnumStep}: Enum mapping by name or ordinal</li>
      *   <li>{@link RefStep}: Creates {@link Ref} instances for entity references</li>
@@ -881,27 +882,21 @@ final class RecordMapper {
      */
     private static final class ArgumentPlan {
         private final RecordType type;
-        private final Step[] steps;
-        /** True when every step is a one-column pass-through, so the flat args line up with the constructor params. */
+        /** The step of each constructor parameter, or {@code null} for one that takes its column value as it is. */
+        private final @Nullable Step[] steps;
+        /** True when no parameter has a step, so the flat args line up with the constructor params. */
         private final boolean trivial;
         /** Whether each component is nullable on its own, read once rather than for every row. */
         private final boolean[] nullable;
 
-        private ArgumentPlan(RecordType type, Step[] steps) {
+        private ArgumentPlan(RecordType type, @Nullable Step[] steps) {
             this.type = type;
             this.steps = steps;
             this.nullable = new boolean[steps.length];
             for (int p = 0; p < steps.length; p++) {
                 nullable[p] = type.fields().get(p).nullable();
             }
-            boolean allPlain = true;
-            for (Step step : steps) {
-                if (!(step instanceof PlainStep)) {
-                    allPlain = false;
-                    break;
-                }
-            }
-            this.trivial = allPlain;
+            this.trivial = Arrays.stream(steps).allMatch(Objects::isNull);
         }
 
         /**
@@ -923,7 +918,7 @@ final class RecordMapper {
                        WeakInterner interner,
                        @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             if (trivial && offset.i == 0 && flatArgs.length == steps.length) {
-                // Every step is a one-column pass-through and the flat args already line up one-to-one with the
+                // Every parameter takes its column value as it is and the flat args already line up one-to-one with the
                 // constructor parameters, so validate non-null components in place and reuse the array directly
                 // instead of allocating and copying into a second one.
                 for (int p = 0; p < steps.length; p++) {
@@ -934,7 +929,10 @@ final class RecordMapper {
             }
             Object[] constructorArgs = new Object[steps.length];
             for (int p = 0; p < steps.length; p++) {
-                Object v = steps[p].apply(flatArgs, offset, parentNullable, refFactory, interner, caches);
+                Step step = steps[p];
+                Object v = step == null
+                        ? flatArgs[offset.i++]
+                        : step.apply(flatArgs, offset, parentNullable, refFactory, interner, caches);
                 checkNull(v, p, parentNullable);
                 constructorArgs[p] = v;
             }
@@ -970,24 +968,7 @@ final class RecordMapper {
          * Returns whether the given component is a single column value, passed through unchanged.
          */
         boolean isPlain(RecordField component) {
-            return steps[type.fields().indexOf(component)] instanceof PlainStep;
-        }
-    }
-
-    /**
-     * Step that passes a single column value through unchanged.
-     *
-     * <p>Used for simple types (primitives, strings, etc.) that don't require conversion.</p>
-     */
-    private static final class PlainStep implements Step {
-        @Override
-        public Object apply(Object[] flatArgs,
-                            Offset offset,
-                            boolean parentNullable,
-                            RefFactory refFactory,
-                            WeakInterner interner,
-                            @Nullable QueryEntityCaches caches) {
-            return flatArgs[offset.i++];
+            return steps[type.fields().indexOf(component)] == null;
         }
     }
 
@@ -1353,7 +1334,7 @@ final class RecordMapper {
      *   <li>Nested records: {@link RecordStep} (recursive)</li>
      *   <li>Enums: {@link EnumStep}</li>
      *   <li>{@link Ref} types: {@link RefStep}</li>
-     *   <li>All other types: {@link PlainStep}</li>
+     *   <li>All other types: no step, as the parameter takes the column value as it is</li>
      * </ul>
      *
      * @param type the record type to compile a plan for.
@@ -1362,7 +1343,7 @@ final class RecordMapper {
      */
     private static ArgumentPlan compilePlan(RecordType type, FetchPlan fetchPlan) throws SqlTemplateException {
         Class<?>[] paramTypes = type.constructor().getParameterTypes();
-        Step[] steps = new Step[paramTypes.length];
+        @Nullable Step[] steps = new Step[paramTypes.length];
         for (int i = 0; i < paramTypes.length; i++) {
             RecordField field = type.fields().get(i);
             if (ProjectionLists.isList(field)) {
@@ -1401,7 +1382,7 @@ final class RecordMapper {
                     steps[i] = new RefStep(refDataType, KeyReader.of(refDataType, referencedKeyField(refDataType), 0));
                 }
             } else {
-                steps[i] = new PlainStep();
+                steps[i] = null;
             }
         }
         return new ArgumentPlan(type, steps);
