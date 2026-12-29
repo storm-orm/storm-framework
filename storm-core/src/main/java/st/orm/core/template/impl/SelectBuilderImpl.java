@@ -83,7 +83,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     private final boolean subquery;
     private final @Nullable Class<? extends Data> refType;
     private final @Nullable Class<?> pkType;
-    private final List<String> fetchPaths;
+    private final FetchPlan fetchPlan;
 
     public SelectBuilderImpl(QueryTemplate queryTemplate,
                              Class<T> fromType,
@@ -91,7 +91,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
                              TemplateString selectTemplate,
                              boolean subquery,
                              Supplier<Model<T, ID>> modelSupplier) {
-        this(queryTemplate, fromType, selectType, false, List.of(), List.of(), null, null, TemplateString.EMPTY, selectTemplate, List.of(), List.of(), List.of(), List.of(), 0, subquery, null, null, List.of(), modelSupplier);
+        this(queryTemplate, fromType, selectType, false, List.of(), List.of(), null, null, TemplateString.EMPTY, selectTemplate, List.of(), List.of(), List.of(), List.of(), 0, subquery, null, null, FetchPlan.NONE, modelSupplier);
     }
 
     public SelectBuilderImpl(QueryTemplate queryTemplate,
@@ -100,7 +100,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
                              Class<?> pkType,
                              Supplier<Model<T, ID>> modelSupplier) {
         //noinspection unchecked
-        this(queryTemplate, fromType, (Class<R>) Ref.class, false, List.of(), List.of(), null, null, TemplateString.EMPTY, wrap(select(refType, PK)), List.of(), List.of(), List.of(), List.of(), 0, false, requireNonNull(refType), requireNonNull(pkType), List.of(), modelSupplier);
+        this(queryTemplate, fromType, (Class<R>) Ref.class, false, List.of(), List.of(), null, null, TemplateString.EMPTY, wrap(select(refType, PK)), List.of(), List.of(), List.of(), List.of(), 0, false, requireNonNull(refType), requireNonNull(pkType), FetchPlan.NONE, modelSupplier);
     }
 
     private SelectBuilderImpl(QueryTemplate ormTemplate,
@@ -121,7 +121,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
                               boolean subquery,
                               @Nullable Class<? extends Data> refType,
                               @Nullable Class<?> pkType,
-                              List<String> fetchPaths,
+                              FetchPlan fetchPlan,
                               Supplier<Model<T, ID>> modelSupplier) {
         super(ormTemplate, fromType, join, where, groupBy, having, orderBy, hints, orderFirstKeys, modelSupplier);
         this.forLock = forLock;
@@ -133,7 +133,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         this.subquery = subquery;
         this.refType = refType;
         this.pkType = pkType;
-        this.fetchPaths = List.copyOf(fetchPaths);
+        this.fetchPlan = fetchPlan;
     }
 
     /**
@@ -184,7 +184,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
                                     List<String> hints,
                                     int orderFirstKeys) {
         return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPlan, modelSupplier);
     }
 
     /**
@@ -205,15 +205,14 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     @Override
     public QueryBuilder<T, R, ID> distinct() {
         return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, true, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPlan, modelSupplier);
     }
 
     /**
      * Resolves the references at the specified field paths as part of this query.
      *
      * <p>The paths are validated here rather than at execution, so a path that names something the query cannot
-     * resolve is reported where it was written. Paths accumulate across calls and the plan is closed over its prefixes
-     * when the statement is built.</p>
+     * resolve is reported where it was written. Paths accumulate across calls.</p>
      *
      * @param paths the field paths of the references to resolve, relative to the selected type.
      * @return the query builder.
@@ -240,20 +239,16 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         }
         //noinspection unchecked
         var selectDataType = (Class<? extends Data>) selectType;
-        var combined = new ArrayList<>(fetchPaths);
+        var fieldPaths = new ArrayList<String>(paths.size());
         for (var path : paths) {
             if (OuterPaths.isOuter(path.asMetamodel())) {
                 // A fetch names its path as a field path, which resolves no columns that would refuse it.
                 throw new PersistenceException(OuterPaths.message(path.asMetamodel()));
             }
-            String fieldPath = path.fieldPath();
-            RecordValidation.validateFetchPath(selectDataType, fieldPath);
-            if (!combined.contains(fieldPath)) {
-                combined.add(fieldPath);
-            }
+            fieldPaths.add(path.fieldPath());
         }
         return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, combined, modelSupplier);
+                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPlan.with(selectDataType, fieldPaths), modelSupplier);
     }
 
     /**
@@ -359,7 +354,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     private @Nullable JoinedLists joinedLists(List<Metamodel<T, ?>> columns, StatementFacts.Collector facts) {
         if (!selectsLists() || !isNestedSelectOf(selectType) || distinct
-                || !groupBy.isEmpty() || !having.isEmpty() || !hints.isEmpty() || !fetchPaths.isEmpty()
+                || !groupBy.isEmpty() || !having.isEmpty() || !hints.isEmpty() || !fetchPlan.isEmpty()
                 || !join.isEmpty() || hasLockHint()) {
             return null;
         }
@@ -485,9 +480,9 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         // A resolved reference is carried by the fetch element; the compiler collects it from the template before
         // any element renders, so the element's position does not matter and the referenced table's columns take
         // the place its foreign key column would have occupied.
-        return fetchPaths.isEmpty()
+        return fetchPlan.isEmpty()
                 ? selectTemplate
-                : TemplateString.combine(wrap(select((Class<? extends Data>) selectType, NESTED)), wrap(new Fetch(fetchPaths)));
+                : TemplateString.combine(wrap(select((Class<? extends Data>) selectType, NESTED)), wrap(new Fetch(fetchPlan)));
     }
 
     private TemplateString toTemplateString(StatementFacts.Collector facts) {
@@ -634,7 +629,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     /** Returns this query with the given limit and offset, selecting distinct rows or not. */
     private SelectBuilderImpl<T, R, ID> with(boolean distinct, @Nullable Integer limit, @Nullable Integer offset) {
         return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset, forLock,
-                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+                selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPlan, modelSupplier);
     }
 
     /**
@@ -700,7 +695,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     @Override
     public QueryBuilder<T, R, ID> forLock(TemplateString template) {
         return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset,
-                template, selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPaths, modelSupplier);
+                template, selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPlan, modelSupplier);
     }
 
     /**

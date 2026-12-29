@@ -2036,8 +2036,8 @@ class TemplatePreparation {
                 }
             }
             // A resolved reference is materialized in its own right: the referenced table is joined, and the foreign
-            // keys of the record it holds are joined with it. The element's paths are prefix-closed.
-            case Fetch fetch -> hydratedPaths.addAll(fetch.paths());
+            // keys of the record it holds are joined with it. The paths of the plan are prefix-closed.
+            case Fetch fetch -> hydratedPaths.addAll(fetch.plan().paths());
             case Alias alias -> tables.add(alias.table());
             case Where where -> {
                 if (where.expression() != null) {

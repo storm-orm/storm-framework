@@ -21,6 +21,8 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import st.orm.Data;
+import st.orm.PersistenceException;
 
 /**
  * The references a query resolves as part of the statement, named by field path relative to the record the query
@@ -40,6 +42,23 @@ record FetchPlan(Set<String> paths) {
 
     /** The plan of a query that resolves no reference: every reference is selected as its foreign key column. */
     static final FetchPlan NONE = new FetchPlan(Set.of());
+
+    /** The number of extended plans kept per type. A type is fetched with few combinations of paths. */
+    private static final int PLANS_PER_TYPE = 64;
+
+    /**
+     * The plans that extend another plan of a type, so a query validates and closes its paths the first time only.
+     * {@link ClassValue} ties the plans to the lifetime of the type, so they never pin the type or its class loader.
+     */
+    private static final ClassValue<BoundedCache<Extension, FetchPlan>> EXTENDED_PLANS = new ClassValue<>() {
+        @Override
+        protected BoundedCache<Extension, FetchPlan> computeValue(Class<?> type) {
+            return new BoundedCache<>(PLANS_PER_TYPE);
+        }
+    };
+
+    /** The paths added to a plan. */
+    private record Extension(FetchPlan plan, List<String> paths) {}
 
     FetchPlan {
         paths = Set.copyOf(paths);
@@ -64,6 +83,36 @@ record FetchPlan(Set<String> paths) {
             closed.add(path);
         }
         return new FetchPlan(closed);
+    }
+
+    /**
+     * Returns this plan with the given paths added.
+     *
+     * @param type the type of the record the plan applies to.
+     * @param added the field paths to resolve as well, each relative to that record.
+     * @return the plan that resolves the references of both.
+     * @throws PersistenceException if a path cannot be resolved as a reference.
+     */
+    FetchPlan with(Class<? extends Data> type, List<String> added) {
+        return EXTENDED_PLANS.get(type).getOrCompute(new Extension(this, List.copyOf(added)), () -> {
+            added.forEach(path -> RecordValidation.validateFetchPath(type, path));
+            return and(of(added));
+        });
+    }
+
+    /**
+     * Returns the plan that resolves the references of both plans.
+     */
+    FetchPlan and(FetchPlan other) {
+        if (paths.containsAll(other.paths)) {
+            return this;
+        }
+        if (isEmpty()) {
+            return other;
+        }
+        Set<String> union = new LinkedHashSet<>(paths);
+        union.addAll(other.paths);
+        return new FetchPlan(union);
     }
 
     /**

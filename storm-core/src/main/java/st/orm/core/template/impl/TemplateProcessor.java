@@ -184,7 +184,7 @@ class TemplateProcessor {
      * back to match the shape of that list.
      */
     @Nullable
-    private List<String> fetchPaths;
+    private FetchPlan fetchPlan;
 
     /**
      * Compile-time only: advice about the statement, which the slow statement log reports.
@@ -609,21 +609,19 @@ class TemplateProcessor {
      * elements wrapped for fragment alignment. An element list without fetch elements yields the empty plan.
      */
     private static FetchPlan scanFetchPlan(List<Element> elements) {
-        List<String> paths = null;
+        FetchPlan plan = FetchPlan.NONE;
         for (Element element : elements) {
             if (element instanceof Wrapped(var wrapped)) {
                 for (var node : wrapped) {
-                    if (node.element() instanceof Fetch(var paths1)) {
-                        paths = paths == null ? new ArrayList<>() : paths;
-                        paths.addAll(paths1);
+                    if (node.element() instanceof Fetch(var fetched)) {
+                        plan = plan.and(fetched);
                     }
                 }
-            } else if (element instanceof Fetch(var paths1)) {
-                paths = paths == null ? new ArrayList<>() : paths;
-                paths.addAll(paths1);
+            } else if (element instanceof Fetch(var fetched)) {
+                plan = plan.and(fetched);
             }
         }
-        return paths == null ? FetchPlan.NONE : FetchPlan.of(paths);
+        return plan;
     }
 
     private String compileElements(CompilationContext context, boolean subquery) throws SqlTemplateException {
@@ -855,7 +853,7 @@ class TemplateProcessor {
                 generatedKeys != null ? generatedKeys : List.of(),
                 ofNullable(affectedType()),
                 ofNullable(dataType != null ? dataType : affectedType),
-                fetchPaths != null ? fetchPaths : List.of(),
+                fetchPlan != null ? fetchPlan : FetchPlan.NONE,
                 cursorColumns != null ? cursorColumns : List.of(),
                 versionAware != null && versionAware,
                 warning,
@@ -1201,12 +1199,12 @@ class TemplateProcessor {
          *
          * <p>The first recorded value wins, so the outermost select takes precedence over the sources it queries.</p>
          *
-         * @param paths the field paths of the resolved references, relative to the selected type.
+         * @param plan the references the statement resolves, relative to the selected type.
          */
         @Override
-        public void setFetchPaths(List<String> paths) {
-            if (fetchPaths == null) {
-                fetchPaths = List.copyOf(paths);
+        public void setFetchPlan(FetchPlan plan) {
+            if (fetchPlan == null) {
+                fetchPlan = plan;
             }
         }
 

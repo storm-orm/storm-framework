@@ -816,7 +816,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
                 sql.operation(),
                 sql.upsert(),
                 sql.dataType().orElse(null),
-                FetchPlan.of(sql.fetchPaths()),
+                impl != null ? impl.fetchPlan() : FetchPlan.of(sql.fetchPaths()),
                 sql.cursorColumns(),
                 sql.statement(),
                 sql.origin(),

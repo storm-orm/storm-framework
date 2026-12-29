@@ -1124,7 +1124,7 @@ final class RecordMapper {
             if (pk == null) {
                 return null;
             }
-            return interner.intern(refFactory.create(dataType, pk));
+            return interner.internRef(dataType, pk, refFactory);
         }
     }
 
@@ -1159,7 +1159,7 @@ final class RecordMapper {
             Object discriminatorValue = normalizeDiscriminatorValue(discriminatorRaw, discriminatorType);
             @SuppressWarnings("unchecked")
             Class<? extends Data> concreteType = (Class<? extends Data>) resolveConcreteType(sealedType, discriminatorValue);
-            return interner.intern(refFactory.create(concreteType, pk));
+            return interner.internRef(concreteType, pk, refFactory);
         }
     }
 
@@ -1662,11 +1662,17 @@ final class RecordMapper {
                             WeakInterner interner,
                             @Nullable QueryEntityCaches caches) throws SqlTemplateException {
             int start = offset.i;
+            Object pk = keyReader.read(flatArgs, start, refFactory, interner, caches);
+            Ref<?> present = pk == null ? null : interner.getRef(dataType, pk);
+            if (present != null && present.isLoaded()) {
+                // An earlier row holds the reference, and the reference holds the record.
+                offset.i = start + recordStep.totalColumnCount;
+                return present;
+            }
             Object record = recordStep.apply(flatArgs, offset, parentNullable, refFactory, interner, caches);
             if (record == null) {
                 return null;
             }
-            Object pk = keyReader.read(flatArgs, start, refFactory, interner, caches);
             if (pk == null) {
                 throw new SqlTemplateException("Database returned NULL for the primary key of %s, which the query resolves as a reference. A reference is identified by that key, so it cannot be null while the referenced row is present."
                         .formatted(dataType.getSimpleName()));

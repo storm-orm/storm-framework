@@ -31,7 +31,7 @@ public class SqlImplTest {
                 List.of(),
                 Optional.empty(),
                 Optional.empty(),
-                List.of(),
+                FetchPlan.NONE,
                 List.of(),
                 false,
                 Optional.empty(), StatementOrigin.DIRECT, 0L
@@ -124,7 +124,7 @@ public class SqlImplTest {
                 List.of(),
                 Optional.empty(),
                 Optional.empty(),
-                List.of(),
+                FetchPlan.NONE,
                 List.of(),
                 false,
                 Optional.of("existing warning"), StatementOrigin.DIRECT, 0L
@@ -144,7 +144,7 @@ public class SqlImplTest {
                 List.of(),
                 Optional.empty(),
                 Optional.empty(),
-                List.of(),
+                FetchPlan.NONE,
                 List.of(),
                 false,
                 Optional.empty(),
@@ -163,7 +163,7 @@ public class SqlImplTest {
                 List.of(),
                 Optional.empty(),
                 Optional.empty(),
-                List.of(),
+                FetchPlan.NONE,
                 List.of(),
                 false,
                 Optional.empty(),
@@ -183,7 +183,7 @@ public class SqlImplTest {
                     List.of(),
                     Optional.empty(),
                     Optional.empty(),
-                    List.of(),
+                    FetchPlan.NONE,
                     List.of(),
                     false,
                     Optional.empty(), StatementOrigin.DIRECT, 0L
@@ -207,7 +207,7 @@ public class SqlImplTest {
                 List.of(),
                 Optional.empty(),
                 Optional.empty(),
-                List.of(),
+                FetchPlan.NONE,
                 List.of(),
                 false,
                 Optional.empty(), StatementOrigin.DIRECT, 0L
@@ -227,7 +227,7 @@ public class SqlImplTest {
                 List.of("id"),
                 Optional.empty(),
                 Optional.empty(),
-                List.of(),
+                FetchPlan.NONE,
                 List.of(),
                 false,
                 Optional.empty(), StatementOrigin.DIRECT, 0L
@@ -250,7 +250,7 @@ public class SqlImplTest {
                 List.of(),
                 Optional.empty(),
                 Optional.empty(),
-                List.of(),
+                FetchPlan.NONE,
                 List.of(),
                 false,
                 Optional.empty(), StatementOrigin.DIRECT, 0L

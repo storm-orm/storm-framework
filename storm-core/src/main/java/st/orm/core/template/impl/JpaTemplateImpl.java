@@ -470,7 +470,7 @@ public final class JpaTemplateImpl implements JpaTemplate, FactsQueryFactory {
         public <T extends Data> Stream<Ref<T>> getRefStream(Class<T> type, Class<?> pkType) {
             var interner = new WeakInterner();
             return getResultStream(pkType)
-                    .map(pk -> pk == null ? null : interner.intern(refFactory.create(type, pk)));
+                    .map(pk -> pk == null ? null : interner.internRef(type, pk, refFactory));
         }
 
         @Override

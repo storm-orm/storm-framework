@@ -794,7 +794,7 @@ class QueryImpl implements Query, KeyedQuery {
                                 .formatted(type.getName())
                         );
                     }
-                    return interner.intern(refFactory.create(type, pk));
+                    return interner.internRef(type, pk, refFactory);
                 });
     }
 
@@ -952,7 +952,7 @@ class QueryImpl implements Query, KeyedQuery {
                                 "Primary key for %s is NULL. This usually indicates an invalid query result or incorrect mapping."
                                         .formatted(type.getName()));
                     }
-                    return new KeyedQuery.Row<>(interner.intern(refFactory.create(type, row.value())), row.cursor());
+                    return new KeyedQuery.Row<>(interner.internRef(type, row.value(), refFactory), row.cursor());
                 })
                 .toList(), keys.more());
     }

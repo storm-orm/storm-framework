@@ -42,7 +42,7 @@ import st.orm.spi.StatementOrigin;
  * @param generatedKeys the primary key that have been auto generated as part of in insert statement.
  * @param affectedType  the type affected by INSERT, UPDATE, or DELETE operations.
  * @param dataType      the primary entity or projection type of the statement, recorded for observability.
- * @param fetchPaths    the references the statement resolves as part of its select list, as field paths.
+ * @param fetchPlan     the references the statement resolves as part of its select list.
  * @param cursorColumns where the values read alongside the mapped result are found, one entry per field.
  * @param versionAware  true if the statement is version aware, false otherwise.
  * @param unsafeWarning a warning message if the statement is deemed potentially unsafe, an empty optional otherwise.
@@ -61,7 +61,7 @@ record SqlImpl(
         List<String> generatedKeys,
         Optional<Class<? extends Data>> affectedType,
         Optional<Class<? extends Data>> dataType,
-        List<String> fetchPaths,
+        FetchPlan fetchPlan,
         List<List<Integer>> cursorColumns,
         boolean versionAware,
         Optional<String> unsafeWarning,
@@ -77,11 +77,16 @@ record SqlImpl(
         generatedKeys = copyOf(generatedKeys);
         requireNonNull(affectedType, "affectedType");
         requireNonNull(dataType, "dataType");
-        fetchPaths = copyOf(fetchPaths);
+        requireNonNull(fetchPlan, "fetchPlan");
         cursorColumns = copyOf(cursorColumns);
         requireNonNull(unsafeWarning, "unsafeWarning");
         requireNonNull(origin, "origin");
         advisories = copyOf(advisories);
+    }
+
+    @Override
+    public List<String> fetchPaths() {
+        return fetchPlan.toList();
     }
 
     /**
@@ -93,7 +98,7 @@ record SqlImpl(
      */
     @Override
     public Sql shapeId(long shapeId) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -105,7 +110,7 @@ record SqlImpl(
      */
     @Override
     public Sql origin(StatementOrigin origin) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -116,7 +121,7 @@ record SqlImpl(
      */
     @Override
     public Sql operation(SqlOperation operation) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -127,7 +132,7 @@ record SqlImpl(
      */
     @Override
     public Sql statement(String statement) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -138,7 +143,7 @@ record SqlImpl(
      */
     @Override
     public Sql parameters(List<Parameter> parameters) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -149,7 +154,7 @@ record SqlImpl(
      */
     @Override
     public Sql bindVariables(SqlTemplate.@Nullable BindVariables bindVariables) {
-        return new SqlImpl(operation, upsert, statement, parameters, ofNullable(bindVariables), generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, ofNullable(bindVariables), generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -161,7 +166,7 @@ record SqlImpl(
      */
     @Override
     public Sql generatedKeys(List<String> generatedKeys) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -173,7 +178,7 @@ record SqlImpl(
      */
     @Override
     public Sql affectedType(@Nullable Class<? extends Data> affectedType) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, ofNullable(affectedType), dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, ofNullable(affectedType), dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -185,7 +190,7 @@ record SqlImpl(
      */
     @Override
     public Sql versionAware(boolean versionAware) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 
     /**
@@ -197,6 +202,6 @@ record SqlImpl(
      */
     @Override
     public Sql unsafeWarning(@Nullable String unsafeWarning) {
-        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPaths, cursorColumns, versionAware, ofNullable(unsafeWarning), origin, shapeId, advisories, indexUsage);
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, ofNullable(unsafeWarning), origin, shapeId, advisories, indexUsage);
     }
 }
