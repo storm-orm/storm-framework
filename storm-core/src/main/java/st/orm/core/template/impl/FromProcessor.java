@@ -92,7 +92,7 @@ final class FromProcessor implements ElementProcessor<From> {
     @Override
     public void bind(From from, TemplateBinder binder, BindHint bindHint) {
         if (from instanceof From(TemplateSource ts, String s, boolean b)) {
-            binder.bind(ts.template(), false);
+            binder.bind(ts.template());
         }
     }
 }

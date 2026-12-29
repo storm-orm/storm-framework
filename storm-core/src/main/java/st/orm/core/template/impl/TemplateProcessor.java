@@ -50,7 +50,6 @@ import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 import st.orm.core.template.impl.TemplatePreparation.BindingContext;
 import st.orm.core.template.impl.TemplatePreparation.CompilationContext;
-import st.orm.core.template.impl.TemplatePreparation.PreparedTemplate;
 import st.orm.spi.SqlOperation;
 import st.orm.spi.StatementOrigin;
 
@@ -75,6 +74,15 @@ import st.orm.spi.StatementOrigin;
  * @since 1.8
  */
 class TemplateProcessor {
+
+    /**
+     * What binding needs to know about a nested template, recorded once as the template is compiled.
+     *
+     * @param queryModel the model of the query the template holds, or {@code null} for a template without a table.
+     * @param requiresBinding whether the template compiled to SQL with parameters.
+     * @param end the position after the hints of the elements of the template, which follow this one.
+     */
+    record TemplateBindHint(@Nullable QueryModel queryModel, boolean requiresBinding, int end) implements BindHint {}
 
     /**
      * Placeholder used to reserve a parent hint slot before nested compilation appends its hints.
@@ -400,16 +408,19 @@ class TemplateProcessor {
         ) {
             @Override
             protected void mapPositionalParameter() {
+                super.requiresBinding = true;
                 TemplateProcessor.this.mapPositionalParameter();
             }
 
             @Override
             protected void mapNamedParameter() {
+                super.requiresBinding = true;
                 TemplateProcessor.this.mapNamedParameter();
             }
 
             @Override
             protected void mapBindVars(int count) {
+                super.requiresBinding = true;
                 TemplateProcessor.this.mapBindVars(count);
             }
 
@@ -1041,7 +1052,9 @@ class TemplateProcessor {
          * Compiles a nested template string and returns its SQL fragment.
          *
          * <p>This method performs preprocessing and preparation to ensure bind hints are recorded on the shared hint tape
-         * and that nested compilation correlates correctly with the outer query when requested.</p>
+         * and that nested compilation correlates correctly with the outer query when requested. The hints of the nested
+         * elements follow the {@link TemplateBindHint} of the template itself. A template without values has nothing to
+         * bind, and records none.</p>
          *
          * @param templateString the nested template to compile.
          * @param correlate      whether the nested template should correlate with the outer query.
@@ -1051,9 +1064,18 @@ class TemplateProcessor {
         @Override
         public String compile(TemplateString templateString, boolean correlate) {
             try {
-                var preparedTemplate = templatePreparation.preprocess(templateString);
-                var preparedProcessor = templatePreparation.prepare(preparedTemplate, TemplateProcessor.this, correlate);
-                return preparedProcessor.processor().compile(preparedProcessor.context(), true);
+                var preparedTemplate = templatePreparation.prepare(
+                        templatePreparation.preprocess(templateString), TemplateProcessor.this, correlate);
+                var processor = preparedTemplate.processor();
+                if (templateString.values().isEmpty()) {
+                    return processor.compile(preparedTemplate.context(), true);
+                }
+                int hintIndex = bindHints.size();
+                bindHints.add(PLACEHOLDER_HINT);
+                String sql = processor.compile(preparedTemplate.context(), true);
+                bindHints.set(hintIndex,
+                        new TemplateBindHint(processor.queryModel, processor.requiresBinding, bindHints.size()));
+                return sql;
             } catch (SqlTemplateException e) {
                 throw new UncheckedSqlTemplateException(e);
             }
@@ -1390,19 +1412,6 @@ class TemplateProcessor {
         }
 
         /**
-         * Binds a prepared nested template using attached binding semantics.
-         *
-         * <p>Attached binding consumes bind hints from the shared tape, because nested compilation appended its hints to
-         * the same tape.</p>
-         *
-         * @param preparedTemplate the prepared nested template.
-         * @throws SqlTemplateException if binding fails.
-         */
-        private void bindPreparedAttached(PreparedTemplate preparedTemplate) throws SqlTemplateException {
-            bindAll(preparedTemplate.context().elements());
-        }
-
-        /**
          * Binds the given elements, consuming a bind hint from the shared tape for each non-synthetic element.
          */
         private void bindAll(List<Element> elements) throws SqlTemplateException {
@@ -1517,21 +1526,28 @@ class TemplateProcessor {
         /**
          * Binds a nested template using attached binding semantics.
          *
-         * <p>Attached binding consumes bind hints because the nested template contributed hints during compilation.</p>
+         * <p>Attached binding consumes bind hints because the nested template contributed hints during compilation. The
+         * hint of the template itself holds what binding needs to know about it. The hints of a template that compiled
+         * without parameters are passed over.</p>
          *
          * @param templateString the nested template to bind.
-         * @param correlate      whether correlation rules apply to the nested template.
          */
         @Override
-        public void bind(TemplateString templateString, boolean correlate) {
+        public void bind(TemplateString templateString) {
+            if (templateString.values().isEmpty()) {
+                return;
+            }
+            var hint = (TemplateBindHint) nextHint();
+            if (!hint.requiresBinding()) {
+                hintCursor = hint.end();
+                return;
+            }
             try {
-                var context = templatePreparation.preprocess(templateString);
-                var preparedTemplate = templatePreparation.prepare(context, TemplateProcessor.this, correlate);
                 // The nested template is bound by the model of its own query, as it is compiled by it.
                 var enclosing = queryModel;
-                queryModel = preparedTemplate.processor().queryModel;
+                queryModel = hint.queryModel();
                 try {
-                    bindPreparedAttached(preparedTemplate);
+                    bindAll(templatePreparation.preprocess(templateString).elements());
                 } finally {
                     queryModel = enclosing;
                 }

@@ -70,6 +70,6 @@ final class SubqueryProcessor implements ElementProcessor<Subquery> {
      */
     @Override
     public void bind(Subquery subquery, TemplateBinder binder, BindHint bindHint) {
-        binder.bind(subquery.template(), subquery.correlate());
+        binder.bind(subquery.template());
     }
 }

@@ -20,6 +20,7 @@ import static java.util.Objects.requireNonNull;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import st.orm.SqlTemplateException;
@@ -65,7 +66,12 @@ final class JoinedRowReader<T> {
         private final ValueReader[] columns;
         private final ValueReader[] keys;
         private final boolean innermost;
+
+        /** The key of the record this level holds. */
         private final Object[] key;
+
+        /** The key of the current row. */
+        private final Object[] rowKey;
         private @Nullable PendingRecord<?> record;
 
         Level(JoinedLists.Level level, boolean innermost, ValueReaders readers, Mappers mappers) throws SQLException {
@@ -74,39 +80,42 @@ final class JoinedRowReader<T> {
             for (int i = 0; i < columns.length; i++) {
                 columns[i] = readers.of(mapper.getParameterTypes()[i], level.offset() + i + 1);
             }
-            this.keys = new ValueReader[level.keyTypes().size()];
-            for (int i = 0; i < keys.length; i++) {
-                keys[i] = readers.of(level.keyTypes().get(i), level.keyPositions().get(i));
-            }
+            // A record of the innermost level has a row of its own, so its key only tells whether there is one.
             this.innermost = innermost;
+            this.keys = new ValueReader[innermost ? 1 : level.keyTypes().size()];
             this.key = new Object[keys.length];
-        }
-
-        /**
-         * Returns whether the current row has a record at this level: the outer join leaves its key without a value
-         * when it found none.
-         */
-        boolean isPresent(ResultSet resultSet) throws SQLException {
-            return keys[0].read(resultSet) != null;
-        }
-
-        /**
-         * Returns whether the current row belongs to the record this level holds. A record of the innermost level has
-         * a row of its own.
-         */
-        boolean holds(ResultSet resultSet) throws SQLException {
-            if (innermost || record == null) {
-                return false;
-            }
+            this.rowKey = new Object[keys.length];
             for (int i = 0; i < keys.length; i++) {
-                if (!keys[i].read(resultSet).equals(key[i])) {
-                    return false;
+                int part = i;
+                var type = level.keyTypes().get(i);
+                int column = level.keyPositions().get(i) - level.offset() - 1;
+                keys[i] = readers.of(type, level.keyPositions().get(i));
+                // A record that maps its key as it is takes the value that is read already.
+                if (column >= 0 && column < columns.length && mapper.getParameterTypes()[column] == type) {
+                    columns[column] = resultSet -> rowKey[part];
                 }
             }
-            return true;
         }
 
-        /** Reads the record of the current row, which the level holds from here. */
+        /**
+         * Reads the key of the current row, and returns whether the row has a record at this level: the outer join
+         * leaves the key without a value when it found none.
+         */
+        boolean readKey(ResultSet resultSet) throws SQLException {
+            for (int i = 0; i < keys.length; i++) {
+                rowKey[i] = keys[i].read(resultSet);
+            }
+            return rowKey[0] != null;
+        }
+
+        /**
+         * Returns whether the row whose key was read belongs to the record this level holds.
+         */
+        boolean holdsRow() {
+            return !innermost && record != null && Arrays.equals(rowKey, key);
+        }
+
+        /** Reads the record of the row whose key was read, which the level holds from here. */
         PendingRecord<?> open(ResultSet resultSet) throws SQLException {
             var args = new Object[columns.length];
             var skipper = mapper.columnSkipper();
@@ -120,9 +129,7 @@ final class JoinedRowReader<T> {
             PendingRecord<?> opened = mapper.newInstance(args);
             if (!innermost) {
                 opened = opened.withElements();
-                for (int i = 0; i < keys.length; i++) {
-                    key[i] = keys[i].read(resultSet);
-                }
+                System.arraycopy(rowKey, 0, key, 0, key.length);
             }
             record = opened;
             return opened;
@@ -168,10 +175,9 @@ final class JoinedRowReader<T> {
     KeyedQuery.Rows<PendingRecord<T>> read(ResultSet resultSet, int size) throws SQLException {
         while (resultSet.next()) {
             rowCount++;
-            if (rows.size() == size && !levels.getFirst().holds(resultSet)) {
+            if (!readRow(resultSet, size)) {
                 return new KeyedQuery.Rows<>(rows, true);
             }
-            readRow(resultSet);
         }
         return new KeyedQuery.Rows<>(rows, false);
     }
@@ -183,16 +189,23 @@ final class JoinedRowReader<T> {
         return rowCount;
     }
 
-    /** Reads the records the current row is the first of, from the row of the query inwards. */
+    /**
+     * Reads the records the current row is the first of, from the row of the query inwards.
+     *
+     * @return whether the row was read, which it is not when it starts a record after the maximum number of them.
+     */
     @SuppressWarnings("unchecked")
-    private void readRow(ResultSet resultSet) throws SQLException {
+    private boolean readRow(ResultSet resultSet, int size) throws SQLException {
         for (int i = 0; i < levels.size(); i++) {
             var level = levels.get(i);
-            if (!level.isPresent(resultSet)) {
-                return;     // Without an element there is none further inwards.
+            if (!level.readKey(resultSet)) {
+                return true;    // Without an element there is none further inwards.
             }
-            if (level.holds(resultSet)) {
+            if (level.holdsRow()) {
                 continue;
+            }
+            if (i == 0 && rows.size() == size) {
+                return false;
             }
             var record = level.open(resultSet);
             levels.subList(i + 1, levels.size()).forEach(Level::close);
@@ -202,5 +215,6 @@ final class JoinedRowReader<T> {
                 levels.get(i - 1).add(record);
             }
         }
+        return true;
     }
 }

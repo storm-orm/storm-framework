@@ -1107,11 +1107,14 @@ const SQL_M2M = [
   `    ${QK('WHERE')} v.city_id = ${QQ('?')}`,
   `) r`,
   `${QK('LEFT JOIN')} (`,
-  `    ${QK('SELECT')} s.id ${QK('AS')} c1, s.name ${QK('AS')} c2, vs.vet_id ${QK('AS')} k1, s.id ${QK('AS')} k2`,
+  `    ${QK('SELECT')} vs.vet_id ${QK('AS')} k1, vs.specialty_id ${QK('AS')} k2`,
+  `    ${QK('FROM')} vet_specialty vs`,
+  `) t1 ${QK('ON')} t1.k1 = r.k1  ${QC('-- one row per specialty, and one for a vet without any')}`,
+  `${QK('LEFT JOIN')} (`,
+  `    ${QK('SELECT')} s.id ${QK('AS')} c1, s.name ${QK('AS')} c2, s.id ${QK('AS')} k1`,
   `    ${QK('FROM')} specialty s`,
-  `    ${QK('INNER JOIN')} vet_specialty vs ${QK('ON')} vs.specialty_id = s.id`,
-  `) l1 ${QK('ON')} l1.k1 = r.k1  ${QC('-- one row per specialty, and one for a vet without any')}`,
-  `${QK('ORDER BY')} r.k1, l1.k2`,
+  `) l1 ${QK('ON')} l1.k1 = t1.k2`,
+  `${QK('ORDER BY')} r.k1, l1.k1`,
 ].join('\n');
 const SQL_M2M_JDBC = [
   `${QK('SELECT')} v.id, v.first_name, v.last_name, s.id, s.name`,

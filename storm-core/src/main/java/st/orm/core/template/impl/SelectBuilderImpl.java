@@ -365,19 +365,21 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         try {
             @SuppressWarnings("unchecked")
             var projection = (Class<? extends Data>) selectType;
-            var lists = JoinedLists.joined(projection);
             // A row of the result has to be a row of the query's own table, read as its type or as a projection of it.
-            if (lists.isEmpty() || QueryTables.of(fromType).heldType(projection) != fromType) {
+            var lists = JoinedLists.joined(fromType, projection);
+            if (lists.isEmpty()) {
                 return null;
             }
             if (!readsFewRows()) {
                 facts.advise(Advice.JOINED_LIST.format(lists.stream().map(Object::toString).collect(joining(" and "))));
             }
+            for (var list : lists) {
+                adviseWideRead(list.elementType(), facts);
+            }
             // A derived table has no order, so the query orders its rows only to choose which ones it returns.
             boolean paged = limit != null || offset != null;
-            return JoinedLists.of(queryTemplate, projection, lists, (list, select) -> list == null
-                    ? toTemplateString(select, paged, facts)
-                    : selectElements(queryTemplate, list).toTemplateString(select, false, facts), order, columns);
+            return JoinedLists.of(queryTemplate, projection, select -> toTemplateString(select, paged, facts), order,
+                    columns);
         } catch (SqlTemplateException e) {
             throw new PersistenceException(e);
         }
@@ -515,11 +517,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             }
         }
         if (!subquery && selectedRecordType() == fromType) {
-            // Whether the width of a read costs too much shows in real use, so a slow read says what a Ref would save.
-            String wideRead = EntityGraph.wideReadAdvice(fromType);
-            if (wideRead != null) {
-                facts.advise(wideRead);
-            }
+            adviseWideRead(fromType, facts);
         }
         if (queryTemplate.dialect().applyLimitAfterSelect()) {
             if (limit != null && offset == null) {
@@ -599,6 +597,17 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             template = TemplateString.combine(template, TemplateString.of("\n"), forLock);
         }
         return template;
+    }
+
+    /**
+     * Advises a {@link Ref} for an entity whose read spans many tables. Whether the width of a read costs too much shows
+     * in real use, so a slow read says what a reference would save.
+     */
+    private static void adviseWideRead(Class<? extends Data> type, StatementFacts.Collector facts) {
+        String wideRead = EntityGraph.wideReadAdvice(type);
+        if (wideRead != null) {
+            facts.advise(wideRead);
+        }
     }
 
     @Override
