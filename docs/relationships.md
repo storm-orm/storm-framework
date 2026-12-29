@@ -178,7 +178,7 @@ This is a query like any other, so it takes conditions, an order and a limit.
 
 ### Parents with Their Children
 
-Declare the shape of the read as projections of the entities, with a `List` for the children:
+A [projection of an entity](projections.md) describes what a read returns, and can hold a `List` of the children:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -197,7 +197,7 @@ data class UserView(
     val name: String
 ) : Projection<Int>
 
-val cities: List<CityWithUsers> = orm.entity(City::class).select(CityWithUsers::class).resultList
+val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 ```
 
 </TabItem>
@@ -213,13 +213,15 @@ record CityWithUsers(Integer id,
 @ProjectionOf(User.class)
 record UserView(Integer id, String name) implements Projection<Integer> {}
 
-List<CityWithUsers> cities = orm.entity(City.class).select(CityWithUsers.class).getResultList();
+List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 ```
 
 </TabItem>
 </Tabs>
 
-A city without users is part of the result, with an empty list. The users of all cities are read by one statement, so there is no N+1. `UserView` can serve every other read of a user as well: [one view per entity](projections.md#one-view-per-entity) says when a class is worth adding, and how to name it. See [Projection with Lists](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
+A city without users is part of the result, with an empty list. The users of all cities are read by one statement, so there is no N+1.
+
+The list holds `UserView` and not `User`, because a `User` holds its `City`, which would be read again for every user. `UserView` can serve other reads of a user as well: [One Projection per Entity](projections.md#one-projection-per-entity) says when a class is worth adding, and how to name it. See [Projection with Lists](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
 
 ### Children Grouped by Their Parent
 
@@ -352,7 +354,7 @@ List<Role> roles = orm.entity(Role.class)
 </TabItem>
 </Tabs>
 
-To read users together with their roles, use a [projection with a list](projections.md#many-to-many-lists). Storm finds the join entity itself, because its primary key is its two foreign keys, and the list holds the roles. A user without roles is part of the result:
+To read users together with their roles, use a [projection with a list](projections.md#many-to-many-lists). Storm finds the join entity itself, because its primary key is its two foreign keys, and the list holds the roles. A `Role` does not refer to a user, so the list can hold the entity itself. A user without roles is part of the result:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -365,7 +367,7 @@ data class UserView(
     val roles: List<Role>
 ) : Projection<Int>
 
-val users: List<UserView> = orm.entity(User::class).select(UserView::class).resultList
+val users: List<UserView> = orm.projection(UserView::class).findAll()
 ```
 
 </TabItem>
@@ -378,7 +380,7 @@ record UserView(Integer id,
                 List<Role> roles
 ) implements Projection<Integer> {}
 
-List<UserView> users = orm.entity(User.class).select(UserView.class).getResultList();
+List<UserView> users = orm.projection(UserView.class).findAll();
 ```
 
 </TabItem>

@@ -268,7 +268,7 @@ ${navHtml('tutorials')}
   <p>An interface that extends <code>EntityRepository</code> inherits the CRUD methods. Add your own queries as default methods; <code>Bookmark_</code> is the generated metamodel, so a misspelled field fails to compile. <code>FolderRepository</code> declares nothing of its own.</p>
   ${editor({file: 'Repositories.kt', tag: 'Kotlin', code: repo, copy: true})}
 
-  <p>The API also lists the folders, each with its bookmarks. A <code>Folder</code> holds no collection; <code>FolderView</code>, the view of a folder, declares it. <code>@ProjectionOf</code> takes the table and the columns from the entity, and the list is connected by the <code>@FK</code> that <code>Bookmark</code> already has:</p>
+  <p>The API also lists the folders, each with its bookmarks. A <code>Folder</code> describes a table, so it holds no collection. A projection of it describes what a read returns: <code>FolderView</code> is a folder with its bookmarks. <code>@ProjectionOf</code> takes the table and the columns from the entity, and the list is connected by the <code>@FK</code> that <code>Bookmark</code> already has. <code>BookmarkView</code> leaves out the folder, which would repeat for every bookmark:</p>
   ${editor({file: 'FolderView.kt', tag: 'Kotlin', code: folders, sql: foldersSql, copy: true})}
   <p>A <a class="tlink" href="/docs/projections">projection</a> is read-only and complete when the call returns. A folder without bookmarks has an empty list, and the number of statements does not grow with the number of folders.</p>
 

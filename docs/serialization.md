@@ -191,7 +191,7 @@ data class OwnerView(
 @ProjectionOf(Pet::class)
 data class PetView(val id: Int, val name: String) : Projection<Int>
 
-val owner = orm.entity(Owner::class).select(OwnerView::class).where(3).singleResult
+val owner = orm.projection(OwnerView::class).getById(3)
 val json = Json.encodeToString(owner)
 // {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
 ```
@@ -209,7 +209,7 @@ record OwnerView(Integer id,
 @ProjectionOf(Pet.class)
 record PetView(Integer id, String name) implements Projection<Integer> {}
 
-OwnerView owner = orm.entity(Owner.class).select(OwnerView.class).where(3).getSingleResult();
+OwnerView owner = orm.projection(OwnerView.class).getById(3);
 String json = mapper.writeValueAsString(owner);
 // {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
 ```

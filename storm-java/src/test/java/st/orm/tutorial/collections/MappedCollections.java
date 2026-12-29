@@ -40,7 +40,7 @@ record UserRole(
 // end
 
 // snippet: owners-with-pets
-// The view of an owner, for every read that shows the pets
+// An owner with the pets, for every read that shows them
 @ProjectionOf(Owner.class)
 record OwnerView(
     Integer id,
@@ -48,6 +48,7 @@ record OwnerView(
     List<PetView> pets
 ) implements Projection<Integer> {}
 
+// A pet in that list, without its owner
 @ProjectionOf(Pet.class)
 record PetView(Integer id, String name) implements Projection<Integer> {}
 // end
@@ -91,13 +92,13 @@ class MappedCollections {
     void ownersWithPets(ORMTemplate orm) {
         // snippet: owners-with-pets-use
         // Every owner, with the pets or with an empty list
-        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
+        var owners = orm.projection(OwnerView.class).findAll();
         // end
     }
 
     void usersWithRoles(ORMTemplate orm) {
         // snippet: users-with-roles-use
-        var users = orm.entity(User.class).select(UserView.class).getResultList();
+        var users = orm.projection(UserView.class).findAll();
         // end
     }
 
