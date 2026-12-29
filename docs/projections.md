@@ -5,7 +5,9 @@ import TabItem from '@theme/TabItem';
 
 An entity describes a table. A projection of that entity describes what a read returns: some of its columns, columns of the rows it refers to, and lists of the rows that refer to it. The projection names the entity and the fields to read, and takes the rest from the entity: the table, the column names, the keys and the relations. It is **read-only**, and nothing is created in the database.
 
-Most reads take the entity as it is. Add a projection where a read needs what the entity does not give, above all a list of children. [Which Type to Use](#which-type-to-use) compares them.
+The mapping of a projection is checked against the entity. A field that the entity does not have, another type or a path that leads nowhere is a compile error. This is the work of the [metamodel processor](metamodel.md#installation), KSP for Kotlin and an annotation processor for Java, which also generates `Owner_`. In a build without it, Storm reports the mistake at runtime, when the projection is first used.
+
+Most reads take the entity as it is. Add a projection where a read needs another shape: fewer columns, the columns of several tables in one flat row, a relationship inline that the entity holds as a `Ref`, or a one-to-many or many-to-many relationship. [Which Type to Use](#which-type-to-use) compares them.
 
 A projection is a plain Kotlin data class or Java record, as an entity is. It can also read a [database view](#projection-of-a-database-view) or a [query of your own](#projection-with-custom-sql), without an entity.
 
@@ -157,7 +159,7 @@ record OwnerSummary(Integer id,
 
 - **One mapping.** The table, the column names, the converters and the keys come from the entity. Rename a column or add a converter there, and every projection of the entity follows.
 - **No annotations to repeat.** A component is a primary key, a foreign key or a unique key where the entity says so, which makes `@PK`, `@FK` and `@UK` optional in the projection.
-- **Checked against the entity.** A misspelled name or path, another type or a foreign key the entity does not have is an error. The compiler reports most mistakes, and the validation at startup finds the rest. See [Rules](#rules).
+- **Checked against the entity.** A misspelled name or path, another type or a foreign key the entity does not have is an error. The metamodel processor reports most mistakes as a compile error, and the validation at startup finds the rest. See [Rules](#rules).
 - **The queries of the entity.** A projection joins through the foreign keys of its entity, and a query can filter and sort by [columns the projection leaves out](#columns-the-projection-leaves-out).
 
 ### Projection with Foreign Keys
@@ -1601,7 +1603,7 @@ The function can join two fields, compute one or leave a level out, and the comp
 
 ## Rules
 
-[Record validation](validation.md#record-validation) checks these rules at startup. The metamodel processor reports a violation earlier, as a compile error, where the declarations alone are enough to tell.
+[Record validation](validation.md#record-validation) checks these rules at startup. The metamodel processor reports a violation earlier, as a compile error, where the declarations alone are enough to tell. A build without the processor has neither: the validation at startup reads the types from an index that the processor writes, so Storm checks a projection when it is first used.
 
 ### Components
 

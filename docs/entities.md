@@ -947,6 +947,48 @@ Foreign keys are joined transitively, so an entity's reads carry the columns of 
 
 ---
 
+## Reading Another Shape
+
+An entity describes its table once, for reading and for writing. A read that needs another shape declares a [projection](projections.md) of the entity. It names the fields to read, also those of related rows by their path, and takes the table, the column names, the converters and the keys from the entity:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(User::class)
+data class UserLine(
+    val id: Int,
+    val email: String,
+    @Projected("city.name") val cityName: String
+) : Projection<Int>
+
+val users = orm.projection(UserLine::class).findAll()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(User.class)
+record UserLine(Integer id,
+                String email,
+                @Projected("city.name") String cityName
+) implements Projection<Integer> {}
+
+var users = orm.projection(UserLine.class).findAll();
+```
+
+</TabItem>
+</Tabs>
+
+- **Checked against the entity.** The [metamodel processor](metamodel.md#installation) reports a wrong name, type or path as a compile error. In a build without it, Storm reports the mistake when the projection is first used.
+- **One-to-many and many-to-many relationships.** A projection holds the many side as a `List`, such as the [users of a city](projections.md#projection-with-lists) or the [roles of a user](projections.md#many-to-many-lists). An entity holds only the relationships its own foreign keys declare.
+- **Read-only.** Writes go through the entity.
+
+Start with the entity, and add a projection where a read needs one.
+
+---
+
 ## Suppressing Schema Validation
 
 To suppress constraint-specific warnings (missing primary key, foreign key, or unique constraint), use the `constraint` attribute on `@PK`, `@FK`, or `@UK`. This is more targeted than `@DbIgnore` because it only suppresses the constraint check while preserving all other validation (column existence, type compatibility, nullability). See [Constraint Validation](validation.md#constraint-validation) for details and examples.

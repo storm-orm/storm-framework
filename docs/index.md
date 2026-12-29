@@ -103,7 +103,7 @@ Storm draws inspiration from established ORMs such as Hibernate, but is built fr
 | Traditional ORM Pain | Storm Solution |
 |----------------------|----------------|
 | N+1 queries from lazy loading | An entity graph is one statement, and the types you read decide [how many a call takes](relationships.md#statements-per-call) |
-| Lazy collections, fetch joins and DTO mapping | Projections read a parent with lists of its children, for all parents at once |
+| Lazy collections, fetch joins and DTO mapping | A [projection](projections.md) maps a read to the entity, with columns by path and with one-to-many and many-to-many relationships, and is checked against the entity at compile time |
 | Hidden magic (proxies, implicit flush, cascades) | Stateless records; explicit, predictable behavior |
 | Entity state confusion (managed/detached/transient) | Immutable records; no state to manage |
 | Entities tied to session/context | Stateless records easily cached and shared across layers |

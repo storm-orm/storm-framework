@@ -1016,7 +1016,7 @@ ${stormFieldHtml('home')}
     </div>
     <div class="point">
       <h3>Queries come from the model</h3>
-      <p>Entities give you one-line, type-safe queries across relations, with the whole graph loaded in one statement. A screen that needs another shape, such as owners with a list of their pets, declares it as a <a class="tl" href="/docs/projections">projection</a> of the entity. When that is not enough you write SQL, and the tables and columns in it stay typed.</p>
+      <p>Entities give you one-line, type-safe queries across relations, with the whole graph loaded in one statement. A read that needs another shape maps it to the entity with a <a class="tl" href="/docs/projections">projection</a>: a few columns, a field of a related row by its path, a one-to-many or many-to-many relationship. <span class="only-kotlin">Storm's KSP processor</span><span class="only-java">Storm's annotation processor</span> checks that mapping against the entity at compile time. When that is not enough you write SQL, and the tables and columns in it stay typed.</p>
     </div>
     <div class="point">
       <h3>Left out on purpose</h3>
