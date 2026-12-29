@@ -393,7 +393,7 @@ The rule is about lists. A single related row, such as the `type` of a pet, is t
 
 ### Sorting and Filtering a List
 
-A list is always complete, and holds every child once, in the order of their primary key. This holds for a [joined list](#joined-lists) as well, whatever the query orders its own rows by. The database compares the keys, so text keys are in the order of its collation. A condition on the query selects parents and never shortens a list: an owner found by the name of one pet has all pets in the list. To [find parents by their children](#columns-the-projection-leaves-out), use a semi-join.
+A list is always complete, and holds every child once, in the order of their primary key. A condition on the query selects parents and never shortens a list: an owner found by the name of one pet has all pets in the list. To [find parents by their children](#columns-the-projection-leaves-out), use a semi-join.
 
 Because the list is complete, the code that uses it can put it in another order or take a part of it: `pet.visits.sortedByDescending { it.visitDate }` in Kotlin, a stream in Java.
 
