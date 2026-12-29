@@ -69,10 +69,17 @@ export const comparisonCss = (scope) => `
   ${scope} .mfoot:empty{display:none}
   ${scope} .queries .mside{justify-content:flex-start}
   ${scope} .queries .mbody{flex:none}
-  ${scope} .vs-chips.qtabs{margin:26px 0 0}
+  /* The eleven queries stand on one line where the page has its full width. */
+  ${scope} .vs-chips.qtabs{column-gap:19px;margin:26px 0 0}
+  ${scope} .qtabs button{white-space:nowrap}
   ${scope} .models-head .qwhat{margin-top:12px}
   ${scope} .mhelp{margin:18px 0 0 38px;color:var(--muted);font-size:13px}
   ${scope} .mhelp + .listing{padding-top:6px}
+  ${scope} .qsqlrow{grid-column:1 / -1;margin:26px 0 0}
+  ${scope} .qsqlrow button{padding:0;font:inherit;font-size:14.5px;font-weight:500;background:none;border:0;cursor:pointer}
+  ${scope} .queries .qsql{margin-top:22px}
+  ${scope} .queries [hidden]{display:none}
+  ${scope} .qsql .sqlk{color:var(--kw,var(--accent))}${scope} .qsql .sqlq{color:var(--str)}${scope} .qsql .sqlc{color:var(--com)}
   ${scope} .mfoot{grid-column:1 / -1;margin:30px 0 0;max-width:78ch;color:var(--body);font-size:14.5px;line-height:1.62;text-wrap:pretty}
   @media(max-width:480px){${scope} .mhead{column-gap:8px}${scope} .mform{gap:9px}}
   @media(max-width:820px){
@@ -94,6 +101,21 @@ function listingHtml({language, source}) {
     return `<span class="ln" style="--in:${indent}"${counts ? ` data-n="${++number}"` : ''}>${highlight(line).replace(/\((?!\))/g, '(<wbr>')}</span>`;
   }).join('')}</pre>`;
 }
+// The statements a library sends, laid out like the code. They are not numbered: they are not written by anyone.
+const SQL_TOKENS = new RegExp(`--.*|'[^']*'|"[^"]*"|\\b(?:select|from|where|and|or|as|on|in|any|asc|row|cast|inner|left|join|order|by|limit|fetch|` +
+  'first|next|rows|only|insert|into|values|returning|update|set|begin|commit|show|transaction|isolation|level)\\b', 'gi');
+const highlightSql = (line) => {
+  let html = '', end = 0;
+  for (const {0: token, index} of line.matchAll(SQL_TOKENS)) {
+    const style = token.startsWith('--') ? 'sqlc' : token.startsWith("'") ? 'sqlq' : token.startsWith('"') ? '' : 'sqlk';
+    html += esc(line.slice(end, index)) + (style ? `<span class="${style}">${esc(token)}</span>` : esc(token));
+    end = index + token.length;
+  }
+  return html + esc(line.slice(end));
+};
+const sqlHtml = (sql) => `<pre class="listing">${sql.split('\n').map((line) =>
+  `<span class="ln" style="--in:${line.length - line.trimStart().length}">${highlightSql(line).replace(/,(?=\S)/g, ',<wbr>')}</span>`).join('')}</pre>`;
+const sqlSide = (label, sql) => `<div class="mhead"><b>SQL of ${esc(label)}</b></div><div class="mbody">${sqlHtml(sql)}</div>`;
 const fileLink = ({file, href}) => `<a class="tl" href="${href}" target="_blank" rel="noopener">${file}</a>`;
 // Storm is shown in the language of the page: its Kotlin and its Java form are both in the markup.
 const inBoth = (html) => `<div class="lv only-kotlin">${html('storm')}</div><div class="lv only-java">${html('stormJava')}</div>`;
@@ -141,14 +163,14 @@ const QUERY_ORDER = [
   ['singleRowById', 'One row', 'One visit by its id.'],
   ['joinWithMapping', 'Join', 'The pets in a range of ids, each with its owner and the city of that owner.'],
   ['selectedColumns', 'Selected columns', 'Three columns from three tables, for the pets of one city.'],
-  ['dynamic', 'Optional filters', 'The pets of one city, filtered by birth date and by type only when those are given.'],
+  ['dynamic', 'Filters', 'The pets of one city, filtered by birth date and by type only when those are given.'],
   ['keyset', 'Next page', 'The twenty pets after a given one, with owner and city.'],
   ['objectGraph', 'One-to-many', 'The owners of one city, ordered by id, each with a list of pets. In Storm the result is a projection of the owner, listed with the entities above.'],
   ['manyToMany', 'Many-to-many', 'The vets of one city, ordered by id, each with a list of specialties. A table of its own connects the two. In Storm the result is a projection of the vet, listed with the entities above.'],
   ['updateById', 'Update', 'Read an owner without its city and write a new telephone number, and only that column.'],
   ['batchInsert', 'Batch insert', 'A hundred visits, returning the generated ids.'],
   ['multiStatement', 'Insert and update', 'Insert a visit, then update it, in one transaction.'],
-  ['graphInsert', 'Insert a graph', 'Twenty new owners, each with a new pet and a visit for that pet.'],
+  ['graphInsert', 'Graph insert', 'Twenty new owners, each with a new pet and a visit for that pet.'],
 ];
 const QUERY_DEFAULT = 'joinWithMapping';
 // The code calls classes of the suite for its test data. They look like part of a library, so the page says what
@@ -186,6 +208,10 @@ export function queriesHtml(selected) {
       <p class="qwhat" id="qwhat" aria-live="polite">${queryWhat(QUERY_DEFAULT)}</p>
     </div>
     ${queryPanes(selected)}
+    <p class="qsqlrow"><button type="button" class="tl" id="qsql" aria-expanded="false" aria-controls="qsql-us qsql-them">Show SQL</button></p>
+    <div class="mside us qsql" id="qsql-us" hidden></div>
+    <div class="mside them qsql" id="qsql-them" hidden></div>
+    <p class="mfoot" id="qsql-note" hidden>One call of the query in the suite, from the statement log of PostgreSQL. Long lists of rows and parameters are cut short. Inserts that are repeated travel in JDBC batches.</p>
     <p class="mfoot" id="qfoot">${queryFoot(selected)}</p>
   </div>`;
 }
@@ -209,9 +235,10 @@ export const libraryTabs = (selected) => VS_ORDER.map((key) =>
  * of a block, and every block on the page shows it.
  *
  * @param onLibrary called with the key of the library when it changes.
+ * @param statements the SQL per library and query, for a page that can show it.
  * @return a function that takes the listeners away.
  */
-export function wireComparison(onLibrary = () => {}) {
+export function wireComparison(onLibrary = () => {}, statements = {}) {
   const byId = (id) => document.getElementById(id);
   const listeners = new AbortController();
   const on = (element, type, handler) => element?.addEventListener(type, handler, {signal: listeners.signal});
@@ -220,10 +247,25 @@ export function wireComparison(onLibrary = () => {}) {
   const queryButtons = [...document.querySelectorAll('.qtabs [data-query]')];
   let library = VS_DEFAULT, queryName = QUERY_DEFAULT, hibernateForm = 'hibernate';
 
+  // The SQL of both sides opens and closes together, and stays open when another query is picked.
+  const sqlButton = byId('qsql');
+  function showSql(open) {
+    if (!sqlButton) return;
+    sqlButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+    sqlButton.textContent = open ? 'Hide SQL' : 'Show SQL';
+    ['qsql-us', 'qsql-them', 'qsql-note'].forEach((id) => { byId(id).hidden = !open; });
+    if (!open) return;
+    byId('qsql-us').innerHTML = sqlSide('Storm', statements.storm[queryName]);
+    byId('qsql-them').innerHTML = sqlSide(LIBRARIES[library].label, statements[library][queryName]);
+  }
+  const sqlIsOpen = () => sqlButton?.getAttribute('aria-expanded') === 'true';
+  on(sqlButton, 'click', () => showSql(!sqlIsOpen()));
+
   function showQuery() {
     byId('qfile').innerHTML = inBothOf(library, (name) => queryHead(name, queryName));
     byId('qbody').innerHTML = inBothOf(library, (name) => queryBody(name, queryName));
     if (byId('qfoot')) byId('qfoot').innerHTML = queryFoot(library);
+    showSql(sqlIsOpen());
     if (byId('qall')) {
       // The library that is picked goes along in the link.
       const url = new URL(byId('qall').href);
@@ -268,17 +310,20 @@ export function wireComparison(onLibrary = () => {}) {
   libraryButtons.forEach((button) => on(button, 'click', () => showLibrary(button.dataset.vs)));
   librarySelects.forEach((select) => on(select, 'change', () => showLibrary(select.value)));
 
-  queryButtons.forEach((button) => on(button, 'click', () => {
-    queryName = button.dataset.query;
-    queryButtons.forEach((other) => other.setAttribute('aria-pressed', other === button ? 'true' : 'false'));
+  function pickQuery(name) {
+    queryName = name;
+    queryButtons.forEach((button) => button.setAttribute('aria-pressed', button.dataset.query === name ? 'true' : 'false'));
     byId('qwhat').innerHTML = queryWhat(queryName);
     byId('qfile-us').innerHTML = inBoth((key) => queryHead(key, queryName));
     byId('qbody-us').innerHTML = inBoth((key) => queryBody(key, queryName));
     showQuery();
-  }));
+  }
+  queryButtons.forEach((button) => on(button, 'click', () => pickQuery(button.dataset.query)));
 
-  // A link can name the library to start with.
-  const asked = new URLSearchParams(window.location.search).get('with');
-  if (VS_ORDER.includes(asked) && asked !== library) showLibrary(asked);
+  // A link can name the library and the query to start with.
+  const asked = new URLSearchParams(window.location.search);
+  const askedLibrary = asked.get('with'), askedQuery = asked.get('query');
+  if (VS_ORDER.includes(askedLibrary) && askedLibrary !== library) showLibrary(askedLibrary);
+  if (queryButtons.some((button) => button.dataset.query === askedQuery) && askedQuery !== queryName) pickQuery(askedQuery);
   return () => listeners.abort();
 }

@@ -9,6 +9,9 @@ import static st.orm.template.Transactions.transaction;
 
 import java.util.List;
 import java.util.stream.IntStream;
+import st.orm.Data;
+import st.orm.Projected;
+import st.orm.ProjectionOf;
 import st.orm.Scrollable;
 import st.orm.repository.EntityRepository;
 import st.orm.template.ORMTemplate;
@@ -62,9 +65,18 @@ class StormQueries {
     }
     // end
 
+    // snippet: PetRow
+    @ProjectionOf(Pet.class)
+    record PetRow(
+        @Projected("name") String petName,
+        @Projected("owner.lastName") String ownerLastName,
+        @Projected("owner.city.name") String cityName
+    ) implements Data {}
+    // end
+
     // snippet: selectedColumns
-    List<PetSummary> selectedColumns(long cityId) {
-        return pets.select(PetSummary.class)
+    List<PetRow> selectedColumns(long cityId) {
+        return pets.select(PetRow.class)
                 .where(Pet_.owner.city.id, EQUALS, cityId)
                 .getResultList();
     }
@@ -111,8 +123,8 @@ class StormQueries {
     // end
 
     // snippet: dynamic
-    List<PetSummary> dynamic(Params.DynamicFilter filter) {
-        var query = pets.select(PetSummary.class)
+    List<PetRow> dynamic(Params.DynamicFilter filter) {
+        var query = pets.select(PetRow.class)
                 .where(Pet_.owner.city.id, EQUALS, filter.cityId());
         if (filter.byDate()) {
             query = query.where(Pet_.birthDate, GREATER_THAN_OR_EQUAL, filter.minBirthDate());

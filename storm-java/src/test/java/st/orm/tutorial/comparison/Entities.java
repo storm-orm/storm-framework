@@ -4,7 +4,6 @@ import static st.orm.GenerationStrategy.NONE;
 
 import java.time.LocalDate;
 import java.util.List;
-import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
@@ -86,13 +85,6 @@ record PetView(
     LocalDate birthDate,
     Ref<PetType> type
 ) implements Projection<Long> {}
-
-@ProjectionOf(Pet.class)
-record PetSummary(
-    @Projected("name") String petName,
-    @Projected("owner.lastName") String ownerLastName,
-    @Projected("owner.city.name") String cityName
-) implements Data {}
 
 @ProjectionOf(Vet.class)
 record VetView(

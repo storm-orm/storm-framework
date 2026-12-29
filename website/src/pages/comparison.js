@@ -2,6 +2,7 @@ import React, {useEffect} from 'react';
 import Head from '@docusaurus/Head';
 import {stormFieldHtml, useStormField} from '../components/storm/stormField';
 import {comparisonCss, libraryTabs, modelsHtml, queriesHtml, VS_DEFAULT, wireComparison} from '../components/benchmarks/comparisonView';
+import {STATEMENTS} from '../components/benchmarks/statements';
 import {TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles} from '../components/tutorial/tutorialTheme';
 
 // The comparison page at /comparison, in the landing/tutorial style. A
@@ -20,6 +21,7 @@ const CSS = `
   ${comparisonCss('.storm-tut')}
   .storm-tut .sidebyside{max-width:1080px;margin:0 auto;padding:14px 24px 0;scroll-margin-top:58px}
   .storm-tut .sidebyside .vs-chips + .models{margin-top:40px}
+  .storm-tut .sidebyside .queries{scroll-margin-top:78px}
   .storm-tut .sidebyside h2{font-family:inherit;font-size:25px;line-height:inherit;letter-spacing:-.015em;font-weight:700;text-transform:none}
   .storm-tut .sidebyside button:focus-visible,.storm-tut .sidebyside select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 `;
@@ -118,7 +120,7 @@ ${navHtml('comparison')}
 
 <div class="art art-wide">
   <h2>At a glance</h2>
-  <p>Decision-relevant differences across the most common choices. This page compares the designs; the measured numbers, on identical workloads, live on the <a class="tlink" href="/benchmarks">benchmarks page</a>.</p>
+  <p>Decision-relevant differences across the most common choices. This page compares the designs and the code; the measured numbers of that code are on the <a class="tlink" href="/benchmarks">benchmarks page</a>.</p>
   ${matrix}
 </div>
 
@@ -157,7 +159,7 @@ ${FOOT_HTML}
 export default function Comparison() {
   useStormField();
   useEffect(() => wireSqlToggles(), []);
-  useEffect(() => wireComparison(), []);
+  useEffect(() => wireComparison(undefined, STATEMENTS), []);
   const url = 'https://orm.st/comparison';
   return (
     <>

@@ -20,7 +20,7 @@ export const WORKLOADS = [
     desc: 'Load one visit by primary key. The purest round-trip test: one query, one row.',
     results: {jdbc: [170.5, 168.8, 172.3], storm: [176.3, 175.6, 177.0], jimmer: [185.7, 183.9, 187.0], hibernate: [189.4, 187.9, 191.3], jooq: [198.8, 198.4, 200.4], ktorm: [205.0, 204.4, 205.9], exposed: [340.2, 337.0, 344.9], exposedDao: [354.4, 352.9, 355.8]},
     mark: ['exposed', 'exposedDao'],
-    note: '† Transaction overhead.',
+    note: '† Every read runs in a transaction, with a BEGIN and a COMMIT.',
   },
   {
     id: 'selectedColumns',
