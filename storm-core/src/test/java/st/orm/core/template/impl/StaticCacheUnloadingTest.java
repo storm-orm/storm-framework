@@ -20,8 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static st.orm.core.template.TemplateString.raw;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,8 +32,10 @@ import java.lang.ref.WeakReference;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import st.orm.Data;
+import st.orm.core.spi.DefaultSqlDialect;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Providers;
+import st.orm.core.template.SqlTemplate;
 
 /**
  * Verifies that the static type-keyed caches do not pin an entity class or its class loader: after a class loaded
@@ -42,15 +46,55 @@ class StaticCacheUnloadingTest {
 
     @Test
     void entityClassUnloadsAfterPopulatingCaches() throws Exception {
-        WeakReference<Class<?>> reference = populateCaches();
+        awaitCollected(populateCaches());
+    }
+
+    @Test
+    void compiledStatementsReleaseTheEntityLoaderWithTheTemplate() throws Exception {
+        awaitCollected(compileStatement());
+    }
+
+    @Test
+    void theCacheKeyReleasesTheResolverWithTheTemplate() throws Exception {
+        awaitCollected(compileWithResolver());
+    }
+
+    private static void awaitCollected(WeakReference<?> reference) throws InterruptedException {
         for (int attempt = 0; attempt < 200; attempt++) {
-            if (reference.get() == null) {
+            if (reference.refersTo(null)) {
                 return;
             }
             System.gc();
             Thread.sleep(10);
         }
-        fail("Entity class was not collected; a static cache still pins it.");
+        fail("A static cache still pins the entity class or its loader.");
+    }
+
+    private WeakReference<ClassLoader> compileStatement() throws Exception {
+        var type = loadUser();
+        // The global template has already used the same configuration as this application.
+        SqlTemplate.PS.process(raw("SELECT 1"));
+        var template = SqlTemplate.PS.withDialect(new DefaultSqlDialect());
+        var query = raw("SELECT \0 FROM \0", type, type);
+        var sql = template.process(query);
+        assertSame(type, sql.dataType().orElseThrow());
+        assertSame(sql.statement(), template.process(query).statement());
+        return new WeakReference<>(type.getClassLoader());
+    }
+
+    private WeakReference<ClassLoader> compileWithResolver() throws Exception {
+        var type = loadUser();
+        // Only the resolver captures the application class, not the statement.
+        var template = SqlTemplate.PS.withTableAliasResolver((table, counter) -> type.getSimpleName() + counter);
+        template.process(raw("SELECT 1"));
+        return new WeakReference<>(type.getClassLoader());
+    }
+
+    private Class<?> loadUser() throws ClassNotFoundException {
+        var loader = new ChildFirstClassLoader(UnloadableUser.class.getName(), getClass().getClassLoader());
+        Class<?> duplicate = Class.forName(UnloadableUser.class.getName(), true, loader);
+        assertNotSame(UnloadableUser.class, duplicate);
+        return duplicate;
     }
 
     /**
@@ -58,9 +102,7 @@ class StaticCacheUnloadingTest {
      * cache-backed entry points, and returns a weak reference to it without retaining anything else.
      */
     private WeakReference<Class<?>> populateCaches() throws Exception {
-        var loader = new ChildFirstClassLoader(UnloadableUser.class.getName(), getClass().getClassLoader());
-        Class<?> duplicate = Class.forName(UnloadableUser.class.getName(), true, loader);
-        assertNotSame(UnloadableUser.class, duplicate);
+        Class<?> duplicate = loadUser();
 
         // Reflection caches: record type, canonical constructor, primary key field and accessors.
         ORMReflection reflection = Providers.getORMReflection();
@@ -85,8 +127,8 @@ class StaticCacheUnloadingTest {
     }
 
     /**
-     * Defines the named class from its class file bytes instead of delegating to the parent, giving it a dedicated
-     * loader that can be discarded. All other classes resolve through the parent as usual.
+     * Loads the entity and its generated metamodel together so both refer to the same class. All other classes
+     * resolve through the parent as usual.
      */
     private static final class ChildFirstClassLoader extends ClassLoader {
         private final String className;
@@ -98,7 +140,7 @@ class StaticCacheUnloadingTest {
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.equals(className)) {
+            if (!name.equals(className) && !name.startsWith(className + "Metamodel")) {
                 return super.loadClass(name, resolve);
             }
             synchronized (getClassLoadingLock(name)) {

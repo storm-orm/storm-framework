@@ -10,6 +10,11 @@ import static st.orm.StormConfig.ANSI_ESCAPING;
 import static st.orm.core.template.TemplateString.raw;
 
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
@@ -247,6 +252,28 @@ public class SqlTemplateImplTest {
         Sql sql2 = template.process(raw("SELECT id FROM city WHERE id = 1"));
         assertNotNull(sql2);
         assertEquals(sql1.statement(), sql2.statement());
+    }
+
+    @Test
+    public void testConcurrentTemplatesShareCompiledStatementsWhileInUse() throws Exception {
+        var base = SqlTemplate.PS.withTableNameResolver(type -> "users");
+        var query = raw("SELECT \0 FROM \0", UnloadableUser.class, UnloadableUser.class);
+        var templates = IntStream.range(0, 8).mapToObj(i -> base.withDialect(new DefaultSqlDialect())).toList();
+        var start = new CyclicBarrier(templates.size());
+        var tasks = templates.stream().<Callable<String>>map(template -> () -> {
+            start.await(10, TimeUnit.SECONDS);
+            return template.process(query).statement();
+        }).toList();
+        try (var executor = Executors.newFixedThreadPool(templates.size())) {
+            var results = executor.invokeAll(tasks, 30, TimeUnit.SECONDS);
+            var statement = results.getFirst().get();
+            for (var result : results) {
+                assertSame(statement, result.get());
+            }
+            System.gc();
+            assertSame(statement, base.withDialect(new DefaultSqlDialect()).process(query).statement());
+            assertSame(statement, templates.getFirst().process(query).statement());
+        }
     }
 
     @Test

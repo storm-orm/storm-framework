@@ -22,6 +22,7 @@ import static st.orm.core.spi.StormConfigHelper.*;
 import static st.orm.core.template.impl.ElementRouter.getElementProcessor;
 import static st.orm.core.template.impl.SqlInterceptorManager.intercept;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -54,15 +55,33 @@ public final class SqlTemplateImpl implements SqlTemplate {
     private static final Logger LOGGER = LoggerFactory.getLogger("st.orm.sql");
 
     /**
-     * Holder class for the global template cache map. Uses the initialization-on-demand holder idiom to avoid a
-     * circular class initialization issue: {@link SqlTemplate} static fields {@code PS} and {@code JPA} create
-     * {@link SqlTemplateImpl} instances, which would require the cache to be initialized. Since the JVM may
-     * initialize {@link SqlTemplate} before {@link SqlTemplateImpl}'s own static fields are set (as part of
-     * superinterface initialization), a direct static field would be {@code null} at that point.
+     * Templates with the same settings share compiled statements. Only the templates own the cache: the static
+     * registry must not retain the entity classes referenced by its keys and processors after the last owner goes.
      */
     private static final class CacheHolder {
-        static final BoundedCache<Object, BoundedCache<Object, TemplateProcessor>> INSTANCE =
-                new BoundedCache<>(64);
+        static final BoundedCache<Object, CacheHolder> INSTANCE = new BoundedCache<>(64);
+
+        private final int size;
+        private volatile WeakReference<BoundedCache<Object, TemplateProcessor>> reference = new WeakReference<>(null);
+
+        CacheHolder(int size) {
+            this.size = size;
+        }
+
+        BoundedCache<Object, TemplateProcessor> acquire() {
+            var cache = reference.get();
+            if (cache != null) {
+                return cache;
+            }
+            synchronized (this) {
+                cache = reference.get();
+                if (cache == null) {
+                    cache = new BoundedCache<>(size);
+                    reference = new WeakReference<>(cache);
+                }
+                return cache;
+            }
+        }
     }
 
     record ElementNode(Element element, boolean synthetic) {}
@@ -99,8 +118,9 @@ public final class SqlTemplateImpl implements SqlTemplate {
     private final Function<TemplateString, @Nullable Object> keyGenerator;
     private final StormConfig config;
 
-    /** The template cache, keyed by the resolved dialect and therefore lazy; {@code null} when caching is disabled. */
-    private final @Nullable Supplier<BoundedCache<Object, TemplateProcessor>> cache;
+    /** The registry lookup depends on the resolved dialect and is lazy; null when caching is disabled. */
+    private final @Nullable Supplier<CacheHolder> cacheHolder;
+    private volatile @Nullable BoundedCache<Object, TemplateProcessor> cache;
 
     private final TemplateMetrics templateMetrics;
 
@@ -140,16 +160,28 @@ public final class SqlTemplateImpl implements SqlTemplate {
         int templateCacheSize = Math.max(0, getInt(config, TEMPLATE_CACHE_SIZE, 2048));
         if (templateCacheSize == 0 || inlineParameters) {
             // We don't want to cache templates with inline parameters. No caching takes place if inline parameters are enabled.
-            this.cache = null;
+            this.cacheHolder = null;
         } else {
-            this.cache = new LazySupplier<>(() -> {
+            this.cacheHolder = new LazySupplier<>(() -> {
                 var key = List.of(positionalOnly, expandCollection, supportRecords, new IdentityKey(modelBuilder), new IdentityKey(tableAliasResolver), dialect().name(), configCacheKey(config));
-                return CacheHolder.INSTANCE.getOrCompute(key, () -> new BoundedCache<>(templateCacheSize));
+                return CacheHolder.INSTANCE.getOrCompute(key, () -> new CacheHolder(templateCacheSize));
             });
         }
         this.templateMetrics = TemplateMetrics.getInstance();
         this.templateMetrics.registerCacheSize(templateCacheSize);
         LOGGER.debug("Storm config: templateCacheSize={}", templateCacheSize);
+    }
+
+    private @Nullable BoundedCache<Object, TemplateProcessor> statementCache() {
+        var cache = this.cache;
+        if (cache == null && cacheHolder != null) {
+            cache = cacheHolder.get().acquire();
+            // The built-in templates live as long as Storm and must not keep a shared application cache alive.
+            if (this != SqlTemplate.PS && this != SqlTemplate.JPA) {
+                this.cache = cache;
+            }
+        }
+        return cache;
     }
 
     private static Map<String, String> configCacheKey(StormConfig config) {
@@ -470,7 +502,7 @@ public final class SqlTemplateImpl implements SqlTemplate {
         try {
             try (var request = templateMetrics.startRequest()) {
                 var templatePreparation = this.templatePreparation.get();
-                var cache = this.cache == null ? null : this.cache.get();
+                var cache = statementCache();
                 bindingContext = templatePreparation.preprocess(template);
                 var compilationKey = cache == null ? null : addFacts(getCompilationKey(bindingContext), facts);
                 processor = compilationKey == null ? null : cache.get(compilationKey);
