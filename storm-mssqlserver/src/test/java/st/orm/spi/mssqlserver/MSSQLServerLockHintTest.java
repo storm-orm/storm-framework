@@ -81,4 +81,14 @@ class MSSQLServerLockHintTest {
         assertEquals("SELECT o.id, o.name FROM owner o WITH (HOLDLOCK) INNER JOIN pet p ON p.owner_id = o.id",
                 statement(orm.entity(Owner.class).select().innerJoin(Pet.class).on(Owner.class).forShare()));
     }
+
+    /** The joins follow the hint, and the values of the statement are bound as they are without it. */
+    @Test
+    void theHintLeavesTheValuesOfAJoinedStatementInPlace() {
+        assertEquals("SELECT p.id, p.name, p.owner_id, o.name FROM pet p WITH (UPDLOCK) LEFT JOIN owner o ON p.owner_id = o.id WHERE p.name = ?",
+                statement(orm.entity(Pet.class).select().where(Metamodel.<Pet, String>of(Pet.class, "name"), EQUALS, "a").forUpdate()));
+        assertEquals("SELECT o.id, o.name FROM owner o WITH (HOLDLOCK) INNER JOIN pet p ON p.owner_id = o.id WHERE o.name = ?",
+                statement(orm.entity(Owner.class).select().innerJoin(Pet.class).on(Owner.class)
+                        .where(Metamodel.<Owner, String>of(Owner.class, "name"), EQUALS, "a").forShare()));
+    }
 }
