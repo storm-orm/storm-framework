@@ -806,7 +806,7 @@ ORDER BY v.id
 
 **With a path, a row is in the list once.** Each foreign key refers to one row, so a visit has one pet and that pet has one owner. The visit is in the list of that owner and in no other. This holds however many foreign keys the path passes. A visit of a pet without an owner is in no list.
 
-**With `through`, a row can be in the list more than once.** The types of an owner's pets are reached from the owner through `Pet`, and two pets can have the same type:
+**With `through`, a row is in the list once as well.** The types of an owner's pets are reached from the owner through `Pet`, and two pets can have the same type. An owner with two dogs has the type `dog` once:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -818,8 +818,6 @@ data class OwnerWithTypes(
     val lastName: String,
     @Projected(through = Pet::class) val types: List<PetType>
 ) : Projection<Int>
-
-val types = owner.types.distinct()
 ```
 
 </TabItem>
@@ -831,20 +829,16 @@ record OwnerWithTypes(Integer id,
                       String lastName,
                       @Projected(through = Pet.class) List<PetType> types
 ) implements Projection<Integer> {}
-
-List<PetType> types = owner.types().stream().distinct().toList();
 ```
 
 </TabItem>
 </Tabs>
 
-The list has an element for every pet, so an owner with two dogs has the type `dog` twice. Only a [coupling table](#many-to-many-lists) between the two gives every element once by itself, because it holds a pair once.
+Storm tells the rows apart by their primary key, so two types with the same name are two elements, also when the element leaves out the key. To get one element for every pet, list the pets, each with its type.
 
-Call `distinct()` on the list. On the query it acts on the owners, and leaves their lists as they are. It compares the elements by their values, so let the element declare its key: without it, two different rows with the same values become one. A [joined list](#joined-lists) holds the same elements, so all of this applies to it as well.
+A path and `through` can be combined, and the path then starts at the type that `through` names: `@Projected("owner.address.city", through = Pet::class)` gives a city the types of all pets that live there.
 
-A path and `through` can be combined, and the path then starts at the type that `through` names: `@Projected("owner.address.city", through = Pet::class)` gives a city the types of all pets that live there, again one for every pet.
-
-**Beyond a many-to-many relationship, nest the lists.** A role does not refer to its users, so no path leads from a permission to a user. Read the roles with their permissions, and combine them in code. Two roles can give the same permission, so this needs `distinct()` as well:
+**Beyond a many-to-many relationship, nest the lists.** A role does not refer to its users, so no path leads from a permission to a user. Read the roles with their permissions, and combine them in code. Two roles can give the same permission. Each list holds it once, and `distinct()` does the same for the combination:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

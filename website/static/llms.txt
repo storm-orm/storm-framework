@@ -309,7 +309,7 @@ data class UserView(
 ) : Projection<Int>
 ```
 
-A row is in a list with a path once, because each foreign key refers to one row: an order line has one order, and that order one user. Through an entity that is no coupling table, an element is in the list once for every connecting row, so a product with two reviews of the user is in `reviewed` twice. Use `distinct()` on the list, not on the query, where that matters, and let the element declare its key.
+An element is in a list once, however many rows lead to it: a product with two reviews of the user is in `reviewed` once. To get one element for every connecting row, list the connecting rows themselves.
 
 `@Projected(joined = true)` reads a list in the statement of its parents. Use it for one row or a page with short lists.
 

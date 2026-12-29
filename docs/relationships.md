@@ -221,7 +221,7 @@ List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 
 A city without users is part of the result, with an empty list. The users of all cities are read by one statement, so there is no N+1.
 
-A list can also hold rows that are two or more relationships away, such as the orders of the users of a city. See [Second-Level Relationships](projections.md#second-level-relationships) for the path, and for when a row is in the list once.
+A list can also hold rows that are two or more relationships away, such as the orders of the users of a city. See [Second-Level Relationships](projections.md#second-level-relationships) for the path.
 
 The list holds `UserView` and not `User`, because a `User` holds its `City`, which would be read again for every user. `UserView` can serve other reads of a user as well: [One Projection per Entity](projections.md#one-projection-per-entity) says when a class is worth adding, and how to name it. See [Projection with Lists](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
 
