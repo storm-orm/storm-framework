@@ -35,7 +35,7 @@ import st.orm.mapping.RecordField
 import st.orm.serialization.RefSerializer
 import st.orm.serialization.StormSerializersModule
 import st.orm.serialization.sharingInstances
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.full.createInstance
@@ -48,15 +48,14 @@ internal class JsonORMConverterImpl private constructor(
 ) : JsonConverterSupport(field) {
 
     companion object {
-        // The mapper depends only on the Json flags, so the cache holds at most one entry per flag combination.
-        private val JSON_CACHE = ConcurrentHashMap<Json, JsonMapper>()
-
         /**
          * Creates the converter for a field, or returns null when kotlinx.serialization has no serializer for the
          * field's type: such a field is left to another JSON module.
+         *
+         * @param mappers the mappers of the application, by the options they are built with.
          */
-        fun of(field: RecordField, kType: KType, json: Json): JsonORMConverterImpl? {
-            val mapper = JSON_CACHE.computeIfAbsent(json) { buildJson(it) }
+        fun of(field: RecordField, kType: KType, json: Json, mappers: ConcurrentMap<Json, JsonMapper>): JsonORMConverterImpl? {
+            val mapper = mappers.computeIfAbsent(json) { buildJson(it) }
             val serializer = try {
                 createSerializer(mapper, field, kType)
             } catch (_: IllegalArgumentException) {

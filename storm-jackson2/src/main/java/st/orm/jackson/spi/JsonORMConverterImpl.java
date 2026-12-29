@@ -43,8 +43,6 @@ import st.orm.mapping.RecordField;
  * serialization and deserialization.
  */
 public final class JsonORMConverterImpl extends JsonConverterSupport {
-    private static final BoundedCache<MapperKey, JsonMapper> MAPPER_CACHE = new BoundedCache<>(1024);
-
     private final TypeReference<?> typeReference;
     private final JsonMapper mapper;
     private final ObjectWriter writer;
@@ -52,7 +50,8 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public JsonORMConverterImpl(RecordField field,
                                 TypeReference<?> typeReference,
-                                Json json) {
+                                Json json,
+                                BoundedCache<MapperKey, JsonMapper> mappers) {
         super(field);
         this.typeReference = requireNonNull(typeReference, "typeReference");
         // Check for custom serializer/deserializer annotations.
@@ -67,7 +66,7 @@ public final class JsonORMConverterImpl extends JsonConverterSupport {
                         ? (Class<? extends JsonDeserializer<?>>) deserializeAnnotation.using()
                         : null;
         var key = MapperKey.of(json, typeReference.getType(), serializerClass, deserializerClass);
-        this.mapper = MAPPER_CACHE.getOrCompute(key, () -> {
+        this.mapper = mappers.getOrCompute(key, () -> {
             var builder = JsonMapper.builder();
             // Added first, so the deserializers of the application and of the field come before it.
             builder.addModule(new JsonOrderModule());

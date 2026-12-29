@@ -82,6 +82,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - Jackson 2 could not read back a sealed type inside a `@Json` record (#1086). It now finds the subtypes at any depth, as Jackson 3 does.
 - Jackson 3 refused a missing primitive also without `failOnMissing`, and read a map with enum keys in the order of the enum.
 - With kotlinx.serialization and Jackson on the class path, a `@Json` component of a type such as `List<*>` or `SortedSet<Int>` failed (#1087). Jackson converts it now. Without Jackson it is refused when the entity is first used, and no longer on the first write.
+- A stopped application left its classes in memory when Storm stayed loaded (#1090), as in a server with Storm in a shared folder or with a tool that reloads classes. The JVM now takes them back when it needs the memory. The compiled statements, the mappers of `@Json` components and the reflection of `storm-kotlin` held them.
+- Applications that share one Storm each have their own default converters, Jackson modules and serializable types (#1090). They all got those of the application that came first.
 - The Kotlin metamodel gives a `Ref` field its declared nullability (#1077), and compiles for a component declared through a type alias. Both processors take a foreign key to a type that another processor generates in the same build.
 - `model.values(record)[column]` returned null in Kotlin.
 - The generated metamodel compiles for more models (#1079): a component or an entity can have a name that the generated code uses itself, such as `getter` or `Key`, a Kotlin class can be `internal`, a component can have a generic type such as `Range<Int>`, and a Java `Data` record can have a list that the caller fills.

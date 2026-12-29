@@ -6,6 +6,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.Job
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -620,6 +621,19 @@ internal open class ORMReflectionImplTest(
         assertThrows<IllegalArgumentException> {
             reflection.execute(proxy, method)
         }
+    }
+
+    @Test
+    fun `execute should refuse a proxy of several interfaces`() {
+        val interfaces = arrayOf(ScanTestNoArgs::class.java, ScanTestPrimitiveArgs::class.java)
+        val proxy = Proxy.newProxyInstance(javaClass.classLoader, interfaces) { _, _, _ -> null }
+        val method = ScanTestNoArgs::class.java.getMethod("greeting")
+        assertThrows<IllegalArgumentException> { reflection.execute(proxy, method) }
+    }
+
+    @Test
+    fun `getId should refuse a class that is no record`() {
+        assertThrows<PersistenceException> { reflection.getId(object : Data {}) }.message shouldStartWith "Record type expected"
     }
 
     // Direct scanMethods tests

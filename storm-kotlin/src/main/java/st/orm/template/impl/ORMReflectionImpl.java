@@ -63,10 +63,6 @@ import st.orm.mapping.RecordType;
 
 @SuppressWarnings("unchecked")
 public class ORMReflectionImpl implements ORMReflection {
-    private static final Map<Class<?>, Optional<RecordType>> TYPE_CACHE = new ConcurrentHashMap<>();
-    private static final Map<Class<?>, Optional<RecordField>> PK_FIELD_CACHE = new ConcurrentHashMap<>();
-    private static final Map<Class<?>, Optional<Constructor<?>>> CONSTRUCTOR_CACHE = new ConcurrentHashMap<>();
-
     private static final DefaultORMReflectionImpl defaultReflection = new DefaultORMReflectionImpl();
 
     private static Class<? extends Data> toData(Class<?> table) {
@@ -76,7 +72,7 @@ public class ORMReflectionImpl implements ORMReflection {
         return (Class<? extends Data>) table;
     }
 
-    private boolean isKotlinDataClass(Class<?> type) {
+    private static boolean isKotlinDataClass(Class<?> type) {
         Metadata metadata = type.getAnnotation(Metadata.class);
         if (metadata == null) {
             return false;
@@ -84,13 +80,21 @@ public class ORMReflectionImpl implements ORMReflection {
         return JvmClassMappingKt.getKotlinClass(type).isData();
     }
 
+    /** Primary key field per record class; empty when the class declares no {@link PK} field. */
+    private static final ClassValue<Optional<RecordField>> PK_FIELD_CACHE = new ClassValue<>() {
+        @Override
+        protected Optional<RecordField> computeValue(Class<?> type) {
+            return TYPE_CACHE.get(type)
+                    .orElseThrow(() -> new PersistenceException("Record type expected: %s.".formatted(type.getName())))
+                    .fields().stream()
+                    .filter(field -> field.isAnnotationPresent(PK.class))
+                    .findFirst();
+        }
+    };
+
     @Override
     public @Nullable Object getId(Data data) {
-        var primaryKey = PK_FIELD_CACHE.computeIfAbsent(data.getClass(), ignore ->
-                        getRecordType(data.getClass()).fields().stream()
-                                .filter(field -> field.isAnnotationPresent(PK.class))
-                                .findFirst()
-                )
+        var primaryKey = PK_FIELD_CACHE.get(data.getClass())
                 .orElseThrow(() -> new PersistenceException("No PK found for %s.".formatted(data.getClass().getName())));
         return invoke(primaryKey, data);
     }
@@ -102,10 +106,16 @@ public class ORMReflectionImpl implements ORMReflection {
 
     @Override
     public Optional<RecordType> findRecordType(Class<?> type) {
-        return TYPE_CACHE.computeIfAbsent(type, ignore -> {
+        return TYPE_CACHE.get(type);
+    }
+
+    /** Record type descriptor per class; empty when the class is neither a data class nor a record. */
+    private static final ClassValue<Optional<RecordType>> TYPE_CACHE = new ClassValue<>() {
+        @Override
+        protected Optional<RecordType> computeValue(Class<?> type) {
             if (isKotlinDataClass(type)) {
                 KClass<?> kClass = JvmClassMappingKt.getKotlinClass(type);
-                var constructor = findCanonicalConstructor(type).orElse(null);
+                var constructor = CONSTRUCTOR_CACHE.get(type).orElse(null);
                 if (constructor == null) {
                     return empty();
                 }
@@ -158,8 +168,8 @@ public class ORMReflectionImpl implements ORMReflection {
                 );
             }
             return defaultReflection.findRecordType(type);
-        });
-    }
+        }
+    };
 
     @Override
     public Optional<Class<?>> findValueClass(RecordField field) {
@@ -176,7 +186,7 @@ public class ORMReflectionImpl implements ORMReflection {
                 .findFirst();
     }
 
-    private boolean isMutableProperty(Class<?> declaringClass, String name) {
+    private static boolean isMutableProperty(Class<?> declaringClass, String name) {
         KClass<?> kClass = JvmClassMappingKt.getKotlinClass(declaringClass);
         for (KProperty1<?, ?> p : KClasses.getMemberProperties(kClass)) {
             if (name.equals(p.getName())) {
@@ -186,7 +196,7 @@ public class ORMReflectionImpl implements ORMReflection {
         return false;
     }
 
-    private RecordField toRecordField(KParameter parameter, Constructor<?> constructor) {
+    private static RecordField toRecordField(KParameter parameter, Constructor<?> constructor) {
         String name = parameter.getName();
         if (name == null) {
             // Fallback.
@@ -218,7 +228,7 @@ public class ORMReflectionImpl implements ORMReflection {
         );
     }
 
-    private List<Annotation> findKotlinPropertyAnnotations(Class<?> type, String propertyName) {
+    private static List<Annotation> findKotlinPropertyAnnotations(Class<?> type, String propertyName) {
         KClass<?> kClass = JvmClassMappingKt.getKotlinClass(type);
         for (KCallable<?> callable : kClass.getMembers()) {
             if (callable instanceof KProperty1<?, ?> property &&
@@ -232,7 +242,7 @@ public class ORMReflectionImpl implements ORMReflection {
     }
 
     @SafeVarargs
-    private List<Annotation> mergeAnnotations(List<Annotation>... sources) {
+    private static List<Annotation> mergeAnnotations(List<Annotation>... sources) {
         int size = 0;
         for (List<Annotation> source : sources) {
             size += source.size();
@@ -247,7 +257,7 @@ public class ORMReflectionImpl implements ORMReflection {
         return result;
     }
 
-    private Method findKotlinGetter(Class<?> type, String propertyName) {
+    private static Method findKotlinGetter(Class<?> type, String propertyName) {
         KClass<?> kClass = JvmClassMappingKt.getKotlinClass(type);
         for (KCallable<?> callable : kClass.getMembers()) {
             if (callable instanceof KProperty1<?, ?> property) {
@@ -259,7 +269,7 @@ public class ORMReflectionImpl implements ORMReflection {
         throw new IllegalArgumentException("No getter found for property %s in class %s.".formatted(propertyName, type.getSimpleName()));
     }
 
-    private List<Annotation> findConstructorParameterAnnotations(Constructor<?> constructor, KParameter kotlinParam) {
+    private static List<Annotation> findConstructorParameterAnnotations(Constructor<?> constructor, KParameter kotlinParam) {
         int index = kotlinParam.getIndex();
         // For constructors, Kotlin only has VALUE parameters, so index should align with Java parameter index. If that
         // assumption ever breaks, map by name instead.
@@ -269,8 +279,10 @@ public class ORMReflectionImpl implements ORMReflection {
         return asList(constructor.getParameters()[index].getAnnotations());
     }
 
-    private Optional<Constructor<?>> findCanonicalConstructor(Class<?> type) {
-        return CONSTRUCTOR_CACHE.computeIfAbsent(type, ignore -> {
+    /** Primary constructor per data class; empty for any other class. */
+    private static final ClassValue<Optional<Constructor<?>>> CONSTRUCTOR_CACHE = new ClassValue<>() {
+        @Override
+        protected Optional<Constructor<?>> computeValue(Class<?> type) {
             if (!isKotlinDataClass(type)) {
                 return empty();
             }
@@ -294,8 +306,8 @@ public class ORMReflectionImpl implements ORMReflection {
                 }
             }
             return Optional.empty();
-        });
-    }
+        }
+    };
 
     private static final Method GET_JAVA_CLASS_METHOD;
     static {
@@ -360,18 +372,22 @@ public class ORMReflectionImpl implements ORMReflection {
         return defaultReflection.invoke(field, record);
     }
 
-    record MethodCacheKey(List<Class<?>> interfaces, Method method) {}
-    private static final ConcurrentMap<MethodCacheKey, MethodHandle> METHOD_HANDLE_CACHE = new ConcurrentHashMap<>();
+    /** The body of each Kotlin default method that a proxy called, per proxy class. */
+    private static final ClassValue<ConcurrentMap<Method, MethodHandle>> METHOD_HANDLE_CACHE = new ClassValue<>() {
+        @Override
+        protected ConcurrentMap<Method, MethodHandle> computeValue(Class<?> type) {
+            return new ConcurrentHashMap<>();
+        }
+    };
 
     @Override
     public Object execute(Object proxy, Method method, Object... args) throws Throwable {
         if (defaultReflection.isDefaultMethod(method)) {
             return defaultReflection.execute(proxy, method, args);
         }
-        var interfaces = List.of(proxy.getClass().getInterfaces());
-        MethodHandle methodHandle = METHOD_HANDLE_CACHE.computeIfAbsent(new MethodCacheKey(interfaces, method), key -> {
+        MethodHandle methodHandle = METHOD_HANDLE_CACHE.get(proxy.getClass()).computeIfAbsent(method, ignore -> {
             try {
-                return findKotlinDefault(interfaces, method);
+                return findKotlinDefault(List.of(proxy.getClass().getInterfaces()), method);
             } catch (RuntimeException | Error e) {
                 throw e;
             } catch (Throwable t) {
