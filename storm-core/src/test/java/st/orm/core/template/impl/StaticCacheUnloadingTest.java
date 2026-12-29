@@ -15,6 +15,7 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,11 +37,15 @@ import st.orm.core.spi.DefaultSqlDialect;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.SqlTemplate;
+import st.orm.spi.QueryContext.ExecutionKind;
+import st.orm.spi.SqlOperation;
+import st.orm.spi.StatementOrigin;
 
 /**
  * Verifies that the static type-keyed caches do not pin an entity class or its class loader: after a class loaded
  * through a discardable class loader has populated the reflection, metamodel and validation caches, dropping the
- * loader must make the class collectable.
+ * loader must make the class collectable. A compiled statement can refer to the classes of an application and is held
+ * softly, so it lets them go when the JVM needs the memory.
  */
 class StaticCacheUnloadingTest {
 
@@ -50,13 +55,61 @@ class StaticCacheUnloadingTest {
     }
 
     @Test
-    void compiledStatementsReleaseTheEntityLoaderWithTheTemplate() throws Exception {
-        awaitCollected(compileStatement());
+    void compiledStatementsReleaseTheEntityLoader() throws Exception {
+        var application = compileStatement();
+        SoftReferences.clear();
+        awaitCollected(application);
     }
 
     @Test
-    void theCacheKeyReleasesTheResolverWithTheTemplate() throws Exception {
-        awaitCollected(compileWithResolver());
+    void theCacheKeyReleasesTheResolver() throws Exception {
+        var application = compileWithResolver();
+        SoftReferences.clear();
+        awaitCollected(application);
+    }
+
+    /** An application can start before the one it replaces is collected, and then uses the same cache. */
+    @Test
+    void compiledStatementsReleaseTheEntityLoaderWhileAnotherApplicationRuns() throws Exception {
+        var stopped = compileStatement();
+        var type = loadUser();
+        var template = SqlTemplate.PS.withDialect(new DefaultSqlDialect());
+        var query = raw("SELECT \0 FROM \0", type, type);
+        assertSame(type, template.process(query).dataType().orElseThrow());
+        SoftReferences.clear();
+        awaitCollected(stopped);
+        assertSame(type, template.process(query).dataType().orElseThrow());
+    }
+
+    /** A template is cheap to create, so an application can create one per call. */
+    @Test
+    void aCompiledStatementOutlivesItsTemplate() throws Exception {
+        var query = raw("SELECT \0 FROM \0", UnloadableUser.class, UnloadableUser.class);
+        var statement = SqlTemplate.PS.withDialect(new DefaultSqlDialect()).process(query).statement();
+        System.gc();
+        assertSame(statement, SqlTemplate.PS.withDialect(new DefaultSqlDialect()).process(query).statement());
+    }
+
+    /** The keys of the repeats that carried advice are kept in static state. */
+    @Test
+    void theKeyOfARepeatedFetchReleasesTheEntity() throws Exception {
+        var type = new WeakReference<>(loadUser());
+        var key = repeatedFetchOf(type.get());
+        awaitCollected(type);
+        assertEquals(repeatedFetchOf(UnloadableUser.class), key);
+    }
+
+    private static Repeats.ShapeAtSite repeatedFetchOf(Class<?> type) {
+        @SuppressWarnings("unchecked")
+        var context = new QueryImpl.QueryContextImpl(SqlOperation.SELECT, false, (Class<? extends Data>) type,
+                ExecutionKind.QUERY, "SQL", StatementOrigin.FETCH, 7, true, null, true, null, false, null, null, null);
+        var repeats = new Repeats(false);
+        long second = 1_000_000_000;
+        for (int i = 0; i < Advice.REPEAT_THRESHOLD; i++) {
+            repeats.observed(1, context.operation(), i * second, (i + 1) * second);
+            repeats.record(context, i * second, (i + 1) * second, 1, true, true, 1, "site");
+        }
+        return requireNonNull(repeats.advisories(true).getFirst().key());
     }
 
     private static void awaitCollected(WeakReference<?> reference) throws InterruptedException {
@@ -111,6 +164,7 @@ class StaticCacheUnloadingTest {
         assertEquals(1, reflection.getId((Data) user));
         assertEquals("Alice", reflection.getRecordValue(user, 1));
         assertFalse(reflection.isDefaultValue(user));
+        assertEquals(Integer.class, RefJsonSupport.pkType(duplicate));
 
         @SuppressWarnings("unchecked")
         var dataType = (Class<? extends Data>) duplicate;

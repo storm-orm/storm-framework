@@ -18,11 +18,14 @@ package st.orm.serialization.spi
 import st.orm.Json
 import st.orm.core.spi.ORMConverter
 import st.orm.core.spi.ORMConverterProvider
+import st.orm.core.spi.Providers
 import st.orm.mapping.RecordField
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.full.declaredMemberProperties
+import kotlinx.serialization.json.Json as JsonMapper
 
 /**
  * Provides a kotlinx.serialization converter for a [Json] field whose type kotlinx.serialization has a serializer for:
@@ -32,10 +35,16 @@ import kotlin.reflect.full.declaredMemberProperties
  */
 internal class JsonORMConverterProviderImpl : ORMConverterProvider {
 
+    /**
+     * The mappers, one per combination of [Json] options. [Providers] creates this provider once per application, so a
+     * mapper has the serializers of the application whose fields it reads.
+     */
+    private val mappers = ConcurrentHashMap<Json, JsonMapper>()
+
     override fun getConverter(field: RecordField): Optional<ORMConverter> {
         val jsonAnn = field.getAnnotation(Json::class.java) ?: return Optional.empty()
         val kType = resolveKType(field.declaringType().kotlin, field.name()) ?: return Optional.empty()
-        return Optional.ofNullable(JsonORMConverterImpl.of(field, kType, jsonAnn))
+        return Optional.ofNullable(JsonORMConverterImpl.of(field, kType, jsonAnn, mappers))
     }
 
     private fun resolveKType(kClass: KClass<*>, fieldName: String): KType? = kClass.declaredMemberProperties.firstOrNull { it.name == fieldName }?.returnType

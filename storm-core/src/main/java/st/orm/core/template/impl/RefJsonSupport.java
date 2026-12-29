@@ -15,8 +15,7 @@
  */
 package st.orm.core.template.impl;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
@@ -55,9 +54,16 @@ public final class RefJsonSupport {
 
     private static final ORMReflection REFLECTION = Providers.getORMReflection();
 
-    // ConcurrentHashMap does NOT allow computeIfAbsent mapping functions to return null.
-    private static final Class<?> NO_PK = Void.class;
-    private static final Map<Class<?>, Class<?>> PK_CACHE = new ConcurrentHashMap<>();
+    /** The type of the primary key per data type; empty for a type without one. */
+    private static final ClassValue<Optional<Class<?>>> PK_TYPES = new ClassValue<>() {
+        @Override
+        protected Optional<Class<?>> computeValue(Class<?> target) {
+            return REFLECTION.getRecordType(target).fields().stream()
+                    .filter(field -> field.isAnnotationPresent(PK.class))
+                    .findFirst()
+                    .map(RecordField::type);
+        }
+    };
 
     private RefJsonSupport() {
     }
@@ -69,15 +75,7 @@ public final class RefJsonSupport {
      * @return the type of its {@link PK} field, or {@code null} for a type without one.
      */
     public static @Nullable Class<?> pkType(Class<?> target) {
-        Class<?> cached = PK_CACHE.computeIfAbsent(target, ignore -> {
-            var type = REFLECTION.getRecordType(target).fields().stream()
-                    .filter(field -> field.isAnnotationPresent(PK.class))
-                    .findFirst()
-                    .map(RecordField::type)
-                    .orElse(null);
-            return type == null ? NO_PK : type;
-        });
-        return cached == NO_PK ? null : cached;
+        return PK_TYPES.get(target).orElse(null);
     }
 
     /**

@@ -18,12 +18,16 @@ package st.orm.jackson.spi;
 import static java.util.Optional.empty;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.lang.reflect.Type;
 import java.util.Optional;
 import st.orm.Json;
 import st.orm.core.spi.ORMConverter;
 import st.orm.core.spi.ORMConverterProvider;
 import st.orm.core.spi.Orderable.AfterAny;
+import st.orm.core.spi.Providers;
+import st.orm.core.template.impl.BoundedCache;
+import st.orm.core.template.impl.JsonConverterSupport.MapperKey;
 import st.orm.mapping.RecordField;
 
 /**
@@ -36,6 +40,13 @@ import st.orm.mapping.RecordField;
  */
 @AfterAny
 public class JsonORMConverterProviderImpl implements ORMConverterProvider {
+
+    /**
+     * The mappers, each shared by the fields with an equal key. {@link Providers} creates this provider once per
+     * application, so a mapper has the Jackson modules of the application whose fields it reads.
+     */
+    private final BoundedCache<MapperKey, JsonMapper> mappers = new BoundedCache<>(1024);
+
     /**
      * Retrieves the converter for the specified record field.
      *
@@ -53,6 +64,6 @@ public class JsonORMConverterProviderImpl implements ORMConverterProvider {
                 return field.genericType();
             }
         };
-        return Optional.of(new JsonORMConverterImpl(field, typeRef, json));
+        return Optional.of(new JsonORMConverterImpl(field, typeRef, json, mappers));
     }
 }

@@ -1,11 +1,13 @@
 package st.orm.core.template.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -146,6 +148,39 @@ public class BoundedCacheTest {
         cache.putIfAbsent("b", "beta");
         assertNull(cache.get("a"));
         assertEquals("beta", cache.get("b"));
+    }
+
+    @Test
+    public void testAnEntryGoesWhenTheJvmNeedsTheMemory() {
+        var cache = new BoundedCache<List<String>, Object>(3);
+        cache.putIfAbsent(List.of("a"), new Object());
+        assertNotNull(cache.get(List.of("a")));
+        SoftReferences.clear();
+        assertNull(cache.get(List.of("a")));
+        assertNull(cache.putIfAbsent(List.of("a"), "again"));
+        assertEquals("again", cache.get(List.of("a")));
+    }
+
+    @Test
+    public void testAnEntryStaysAtAnOrdinaryCollection() {
+        var cache = new BoundedCache<List<String>, Object>(3);
+        cache.putIfAbsent(List.of("a"), new Object());
+        assertNotNull(cache.get(List.of("a")));
+        System.gc();
+        assertNotNull(cache.get(List.of("a")));
+    }
+
+    /** An entry that the JVM took back leaves room for another: it does not have one in use evicted. */
+    @Test
+    public void testAnEntryThatIsGoneTakesNoRoom() {
+        var cache = new BoundedCache<Integer, String>(3);
+        IntStream.rangeClosed(1, 2).forEach(i -> cache.putIfAbsent(i, "value-" + i));
+        IntStream.rangeClosed(1, 2).forEach(cache::get);
+        SoftReferences.clear();
+        cache.putIfAbsent(3, "in use");
+        assertEquals("in use", cache.get(3));
+        IntStream.rangeClosed(4, 6).forEach(i -> cache.putIfAbsent(i, "value-" + i));
+        assertEquals("in use", cache.get(3));
     }
 
     /**

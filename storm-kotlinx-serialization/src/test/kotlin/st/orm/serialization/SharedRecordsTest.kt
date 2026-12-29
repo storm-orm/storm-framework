@@ -21,10 +21,14 @@ import st.orm.Data
 import st.orm.Entity
 import st.orm.PK
 import st.orm.Ref
+import st.orm.core.spi.Providers
 import st.orm.core.spi.RefFactory
+import st.orm.serialization.spi.JsonORMConverterProviderImpl
+import java.net.URL
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Enumeration
 import java.util.IdentityHashMap
 
 /**
@@ -330,6 +334,41 @@ internal class SharedRecordsTest {
         // Without an index the same field is read with the serializer of its type.
         val unindexed = Json { serializersModule = StormSerializersModule() }.decodeFromString(owners, text)
         unindexed[0].city shouldNotBeSameInstanceAs unindexed[1].city
+    }
+
+    data class Street(
+        @PK val id: Int = 0,
+        @st.orm.Json val owners: List<Owner>,
+    ) : Entity<Int>
+
+    /** Applications can share one Storm, as in a server or with a development tool that reloads classes. */
+    @Test
+    fun `every application reads a json component with its own entity types`(@TempDir with: Path, @TempDir without: Path) {
+        val index = with.resolve("META-INF/storm/st.orm.Data.idx")
+        Files.createDirectories(index.parent)
+        Files.writeString(index, listOf(Country::class.java, City::class.java, Owner::class.java).joinToString("\n") { it.name })
+        for ((application, shared) in listOf(without to false, with to true, without to false)) {
+            val (first, second) = readOwners(application)
+            first shouldBe second.copy(id = first.id)
+            (first.city === second.city) shouldBe shared
+        }
+    }
+
+    /** Reads two owners of one city as an application with the given resources does. */
+    private fun readOwners(resources: Path): List<Owner> {
+        val thread = Thread.currentThread()
+        val outer = thread.contextClassLoader
+        return try {
+            thread.contextClassLoader = object : URLClassLoader(arrayOf(resources.toUri().toURL()), outer) {
+                override fun getResources(name: String): Enumeration<URL> = findResources(name)
+            }
+            val field = Providers.getORMReflection().getRecordType(Street::class.java).fields().first { it.name() == "owners" }
+            val converter = JsonORMConverterProviderImpl().getConverter(field).orElseThrow()
+            @Suppress("UNCHECKED_CAST")
+            converter.fromDatabase(arrayOf("""[{"id":1,"city":$amsterdam},{"id":2,"city":$amsterdam}]"""), factory) as List<Owner>
+        } finally {
+            thread.contextClassLoader = outer
+        }
     }
 
     @OptIn(ExperimentalSerializationApi::class)

@@ -62,8 +62,8 @@ final class Repeats {
      */
     record Advisory(Advice advice, @Nullable ShapeAtSite key, long shapeId, long elapsedNanos, String text) {}
 
-    /** The key of the fetches of one type. */
-    private record Fetched(Class<?> type) {}
+    /** The key of the fetches of one type, by its name, as the keys that carried advice outlive the application. */
+    private record Fetched(String type) {}
 
     /**
      * The key of a repeat: what the statement is, a shape, a text or the type fetched, and the call site it ran from,
@@ -304,7 +304,7 @@ final class Repeats {
             return null;
         }
         long shapeId = context.shapeId();
-        Object shape = advice == Advice.REPEATED_FETCH ? new Fetched(type)
+        Object shape = advice == Advice.REPEATED_FETCH ? new Fetched(type.getName())
                 : shapeId != 0 ? shapeId : context.statement().orElse("");
         var key = new ShapeAtSite(shape, callSite);
         var repeat = repeats.get(key);

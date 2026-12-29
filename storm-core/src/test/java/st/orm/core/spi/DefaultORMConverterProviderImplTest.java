@@ -4,14 +4,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import st.orm.Convert;
 import st.orm.Converter;
 import st.orm.Data;
 import st.orm.DbTable;
+import st.orm.DefaultConverter;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.SqlTemplateException;
@@ -287,5 +295,52 @@ public class DefaultORMConverterProviderImplTest {
         // String has no default converter registered, so this should be empty.
         assertTrue(result.isEmpty(),
                 "Expected empty when @Convert has default converter class and no matching default converter");
+    }
+
+    record Price(int cents) {}
+
+    @DefaultConverter
+    public static class PriceConverter implements Converter<Integer, Price> {
+        @Override
+        public Integer toDatabase(@Nullable Price value) {
+            return value == null ? null : value.cents();
+        }
+
+        @Override
+        public Price fromDatabase(@Nullable Integer dbValue) {
+            return dbValue == null ? null : new Price(dbValue);
+        }
+    }
+
+    @DbTable("default_converter_test")
+    record EntityWithPrice(@PK int id, Price price) implements Data {}
+
+    /** Applications can share one Storm, as in a server or with a development tool that reloads classes. */
+    @Test
+    public void testEveryApplicationHasItsOwnDefaultConverters(@TempDir Path with, @TempDir Path without) throws Exception {
+        Path index = with.resolve("META-INF/storm/st.orm.Converter.idx");
+        Files.createDirectories(index.getParent());
+        Files.writeString(index, PriceConverter.class.getName());
+        RecordField field = getField(EntityWithPrice.class, "price");
+        assertTrue(providerOf(without).getConverter(field).isEmpty());
+        assertTrue(providerOf(with).getConverter(field).isPresent());
+        assertTrue(providerOf(without).getConverter(field).isEmpty());
+    }
+
+    /** Creates the provider as {@link Providers} does for an application with the given resources. */
+    private static ORMConverterProvider providerOf(Path resources) throws IOException {
+        var thread = Thread.currentThread();
+        var outer = thread.getContextClassLoader();
+        try (var application = new URLClassLoader(new URL[] {resources.toUri().toURL()}, outer) {
+            @Override
+            public Enumeration<URL> getResources(String name) throws IOException {
+                return findResources(name);
+            }
+        }) {
+            thread.setContextClassLoader(application);
+            return new DefaultORMConverterProviderImpl();
+        } finally {
+            thread.setContextClassLoader(outer);
+        }
     }
 }

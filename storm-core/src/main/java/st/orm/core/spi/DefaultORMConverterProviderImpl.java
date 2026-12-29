@@ -54,9 +54,10 @@ public class DefaultORMConverterProviderImpl implements ORMConverterProvider {
     }
 
     /**
-     * All default converters discovered once at startup.
+     * The default converters of the application. {@link Providers} creates this provider once per application, so
+     * applications that share one Storm each have their own.
      */
-    private static final List<ConverterEntry> DEFAULT_CONVERTERS = scanDefaultConverters();
+    private final List<ConverterEntry> defaultConverters = scanDefaultConverters();
 
     private static List<ConverterEntry> scanDefaultConverters() {
         List<ConverterEntry> result = new ArrayList<>();
@@ -162,7 +163,7 @@ public class DefaultORMConverterProviderImpl implements ORMConverterProvider {
 
     private Optional<ORMConverter> resolveDefaultConverter(RecordField field) {
         ConverterEntry match = null;
-        for (ConverterEntry entry : DEFAULT_CONVERTERS) {
+        for (ConverterEntry entry : defaultConverters) {
             // A converter's entity type must be assignable from the record component type.
             if (entry.entityType.isAssignableFrom(field.type())) {
                 if (match != null && match != entry) {

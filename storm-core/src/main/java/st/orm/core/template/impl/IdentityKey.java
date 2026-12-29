@@ -17,31 +17,23 @@ package st.orm.core.template.impl;
 
 import static java.util.Objects.requireNonNull;
 
-import java.lang.ref.WeakReference;
 
-/** The cache registry must not keep application-provided resolvers alive through its keys. */
-final class IdentityKey extends WeakReference<Object> {
-    private final int hash;
+final class IdentityKey {
+    private final Object ref;
 
     IdentityKey(Object ref) {
-        super(requireNonNull(ref, "ref"));
-        hash = System.identityHashCode(ref);
+        this.ref = requireNonNull(ref, "ref");
     }
 
     @Override public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        var ref = get();
-        return ref != null && o instanceof IdentityKey other && other.refersTo(ref);
+        return (o instanceof IdentityKey other) && this.ref == other.ref;
     }
 
     @Override public int hashCode() {
-        return hash;    // Eviction still needs the original hash after collection.
+        return System.identityHashCode(ref);
     }
 
     @Override public String toString() {
-        var ref = get();
-        return "IdentityKey(" + (ref == null ? "cleared" : ref.getClass().getName()) + "@" + Integer.toHexString(hash) + ")";
+        return "IdentityKey(" + ref.getClass().getName() + "@" + Integer.toHexString(hashCode()) + ")";
     }
 }
