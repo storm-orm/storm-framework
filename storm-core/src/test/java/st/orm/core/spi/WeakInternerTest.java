@@ -1,5 +1,6 @@
 package st.orm.core.spi;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -7,7 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import st.orm.Data;
 import st.orm.Entity;
 import st.orm.PK;
 import st.orm.Ref;
@@ -211,5 +215,92 @@ public class WeakInternerTest {
         Ref<TestEntity> second = Ref.of(new TestEntity(1, "Alice"));
         assertSame(first, interner.intern(first));
         assertSame(first, interner.intern(second));
+    }
+
+    /** A key that holds a reference, whose row identity is the id the reference holds. */
+    record RefKey(Ref<TestEntity> entity, int number) {}
+
+    /** Creates detached references and records the id of each. */
+    private static final class CountingRefFactory implements RefFactory {
+        final List<Object> created = new ArrayList<>();
+
+        @Override
+        public <T extends Data, ID> Ref<T> create(Class<T> type, ID pk) {
+            created.add(pk);
+            return Ref.of(type, pk);
+        }
+
+        @Override
+        public <T extends Data, ID> Ref<T> create(T record, ID pk) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    @Test
+    public void testGetRefFindsTheReferenceByTypeAndKey() {
+        WeakInterner interner = new WeakInterner();
+        assertNull(interner.getRef(TestEntity.class, 1));
+        Ref<TestEntity> ref = interner.intern(Ref.of(TestEntity.class, 1));
+        assertSame(ref, interner.getRef(TestEntity.class, 1));
+        assertNull(interner.getRef(TestEntity.class, 2));
+        assertNull(interner.getRef(SimpleReferenced.class, 1));
+    }
+
+    /** Another type with the same key values. */
+    record SimpleReferenced(@PK Integer id) implements Entity<Integer> {}
+
+    @Test
+    public void testAReferenceIsCreatedOncePerRow() {
+        WeakInterner interner = new WeakInterner();
+        var factory = new CountingRefFactory();
+        Ref<TestEntity> first = interner.internRef(TestEntity.class, 1, factory);
+        assertSame(first, interner.internRef(TestEntity.class, 1, factory));
+        Ref<TestEntity> second = interner.internRef(TestEntity.class, 2, factory);
+        assertEquals(2, second.id());
+        assertEquals(List.of(1, 2), factory.created);
+    }
+
+    @Test
+    public void testInternRefReturnsTheLoadedReference() {
+        WeakInterner interner = new WeakInterner();
+        var factory = new CountingRefFactory();
+        interner.internRef(TestEntity.class, 1, factory);
+        Ref<TestEntity> loaded = Ref.of(new TestEntity(1, "Alice"));
+        assertSame(loaded, interner.intern(loaded));
+        assertSame(loaded, interner.internRef(TestEntity.class, 1, factory));
+        assertSame(loaded, interner.getRef(TestEntity.class, 1));
+        assertEquals(List.of(1), factory.created);
+    }
+
+    @Test
+    public void testAReferenceIsFoundByTheRowIdentityOfItsKey() {
+        WeakInterner interner = new WeakInterner();
+        var factory = new CountingRefFactory();
+        var unloadedKey = new RefKey(Ref.of(TestEntity.class, 1), 7);
+        var loadedKey = new RefKey(Ref.of(new TestEntity(1, "Alice")), 7);
+        Ref<TestEntity> first = interner.internRef(TestEntity.class, unloadedKey, factory);
+        assertSame(first, interner.internRef(TestEntity.class, loadedKey, factory));
+        assertSame(first, interner.getRef(TestEntity.class, loadedKey));
+        assertSame(first, interner.intern(Ref.of(TestEntity.class, loadedKey)));
+        assertEquals(List.of(unloadedKey), factory.created);
+    }
+
+    @Test
+    public void testAnEntryDoesNotKeepItsInstance() throws InterruptedException {
+        WeakInterner interner = new WeakInterner();
+        var factory = new CountingRefFactory();
+        interner.intern(new TestEntity(1000, "Alice"));
+        interner.internRef(TestEntity.class, 1000, factory);
+        for (int i = 0; i < 100 && (interner.get(TestEntity.class, 1000) != null
+                || interner.getRef(TestEntity.class, 1000) != null); i++) {
+            System.gc();
+            Thread.sleep(10);
+        }
+        assertNull(interner.get(TestEntity.class, 1000));
+        assertNull(interner.getRef(TestEntity.class, 1000));
+        // The place of a collected reference is free for the next one.
+        Ref<TestEntity> next = interner.internRef(TestEntity.class, 1000, factory);
+        assertSame(next, interner.getRef(TestEntity.class, 1000));
+        assertEquals(List.of(1000, 1000), factory.created);
     }
 }

@@ -683,7 +683,7 @@ class IntegrityViolationsTest {
     @Test
     void anUpsertInTheDatabasesOwnFormResolvesAgainstTheTypeItOperatesOn() {
         var sql = new SqlImpl(SqlOperation.INSERT, true, "MERGE INTO iv_parent", List.of(), Optional.empty(), List.of(),
-                Optional.empty(), Optional.of(Parent.class), List.of(), List.of(), false, Optional.empty(),
+                Optional.empty(), Optional.of(Parent.class), FetchPlan.NONE, List.of(), false, Optional.empty(),
                 StatementOrigin.DIRECT, 0L, List.of(), null);
         var mapped = ExceptionHelper.getExceptionTransformer(sql, new DefaultSqlDialect(), ExceptionMapper.defaultMapper(),
                 new JdbcTransactionTemplateProviderImpl(), reporting(IntegrityFailure.of(UNIQUE).withColumn("code")))

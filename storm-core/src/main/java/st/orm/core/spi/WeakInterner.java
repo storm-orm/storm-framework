@@ -22,23 +22,25 @@ import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
+import org.jspecify.annotations.Nullable;
+import st.orm.Data;
 import st.orm.Entity;
 import st.orm.Ref;
 
 /**
  * A weak interner that ensures canonical instances of objects while holding them weakly to permit garbage collection.
  *
- * <p>This class uses a dual-path interning strategy optimized for different object types:</p>
+ * <p>This class interns an object by what identifies it:</p>
  * <ul>
- *   <li><b>Entities</b>: Keyed by concrete type and primary key for efficient lookup. Entities are stored with
- *       {@link ReferenceQueue}-based cleanup to ensure stale entries are removed when entities are garbage
- *       collected.</li>
- *   <li><b>Non-entities</b>: Uses object equality-based lookup via {@link WeakHashMap}, which provides automatic
- *       cleanup when objects are no longer strongly referenced.</li>
+ *   <li><b>Entities</b>: Keyed by concrete type and primary key.</li>
+ *   <li><b>References</b>: Keyed by the type they refer to and the row identity of their id, which is what makes two
+ *       references equal.</li>
+ *   <li><b>Other objects</b>: Uses object equality-based lookup via {@link WeakHashMap}.</li>
  * </ul>
  *
- * <p>The primary key-based lookup for entities avoids potentially expensive deep equality checks on complex entity
- * objects, while maintaining correct identity semantics (same type and primary key = same canonical instance).</p>
+ * <p>The key-based lookup avoids potentially expensive deep equality checks on complex entity objects, while
+ * maintaining correct identity semantics (same type and primary key = same canonical instance). It also finds an
+ * entity or a reference from the key alone, so a row that repeats one creates no object to look it up with.</p>
  *
  * <p>Weak references are cleared only when their referent is no longer strongly reachable, which makes interning a
  * guarantee rather than a best-effort optimization: as long as a caller retains a strong reference to an interned
@@ -58,17 +60,14 @@ import st.orm.Ref;
  */
 public final class WeakInterner {
 
-    /** Map for non-entity objects, using object equality for lookup. Keys are held weakly. */
-    private Map<Object, WeakReference<Object>> map;
+    /** Map for objects without a key, using object equality for lookup. Keys are held weakly. */
+    private @Nullable Map<Object, WeakReference<Object>> map;
 
-    /** Queue for tracking garbage-collected entities to enable lazy cleanup of {@link #entityMap}. */
-    private ReferenceQueue<Entity<?>> queue;
+    /** The entities, by concrete type and primary key. */
+    private @Nullable KeyedInstances<Entity<?>> entities;
 
-    /**
-     * Map for entities, keyed by concrete type then primary key. The two-level structure lets the hot path look up
-     * and store entities using the primary key value already in hand.
-     */
-    private Map<Class<?>, Map<Object, PkWeakReference>> entityMap;
+    /** The references, by the type they refer to and the row identity of their id. */
+    private @Nullable KeyedInstances<Ref<?>> refs;
 
     /**
      * Creates a new weak interner.
@@ -83,19 +82,23 @@ public final class WeakInterner {
      * Interns the given object, ensuring that only one canonical instance exists. If an equivalent object is already
      * present, returns the existing instance. Otherwise, adds the new object to the interner and returns it.
      *
-     * <p>For {@link Entity} instances, lookup is performed using the entity's type and primary key for efficiency.
-     * For all other objects, lookup is based on object equality.</p>
+     * <p>For {@link Entity} instances, lookup is performed using the entity's type and primary key, and for
+     * {@link Ref} instances using the type and the row identity of the id. For all other objects, lookup is based on
+     * object equality.</p>
      *
      * @param object the object to intern.
      * @param <T> the type of the object.
      * @return the canonical instance of the object.
      * @throws NullPointerException if {@code object} is {@code null}.
      */
+    @SuppressWarnings("unchecked")
     public <T> T intern(T object) {
         requireNonNull(object, "Cannot intern null object.");
         if (object instanceof Entity<?> entity) {
-            //noinspection unchecked
             return (T) intern(entity, entity.id());
+        }
+        if (object instanceof Ref<?> ref) {
+            return (T) internRef(ref);
         }
         return internObject(object);
     }
@@ -111,61 +114,94 @@ public final class WeakInterner {
      * @param <E> the entity type.
      * @return the cached entity, or {@code null} if not found or already garbage collected.
      */
-    public <E extends Entity<?>> E get(Class<E> entityType, Object pk) {
-        if (entityMap == null) {
-            return null;
-        }
-        drainQueue();
-        Map<Object, PkWeakReference> byPk = entityMap.get(entityType);
-        if (byPk == null) {
-            return null;
-        }
-        PkWeakReference existing = byPk.get(pk);
-        if (existing != null) {
-            Entity<?> result = existing.get();
-            if (result != null) {
-                //noinspection unchecked
-                return (E) result;
-            }
-        }
-        return null;
+    @SuppressWarnings("unchecked")
+    public <E extends Entity<?>> @Nullable E get(Class<E> entityType, Object pk) {
+        return entities == null ? null : (E) entities.get(entityType, pk);
     }
 
     /**
      * Interns an entity using its type and primary key for efficient lookup, for a caller that has the primary key at
      * hand.
      *
-     * <p>This avoids expensive deep equality checks on complex entity objects. The entity is stored with a weak
-     * reference, and cleanup is handled via {@link #drainQueue()} when entities are garbage collected.</p>
+     * <p>This avoids expensive deep equality checks on complex entity objects.</p>
      *
      * @param entity the entity to intern.
      * @param pk the primary key of the entity, equal to its {@link Entity#id() id}.
      * @param <E> the entity type.
      * @return the canonical instance for the entity's primary key.
      */
+    @SuppressWarnings("unchecked")
     public <E extends Entity<?>> E intern(E entity, Object pk) {
-        if (entityMap == null) {
-            entityMap = new HashMap<>();
-            queue = new ReferenceQueue<>();
-        } else {
-            drainQueue();
+        if (entities == null) {
+            entities = new KeyedInstances<>();
         }
         Class<?> type = entity.getClass();
-        Map<Object, PkWeakReference> byPk = entityMap.computeIfAbsent(type, k -> new HashMap<>());
-        PkWeakReference existing = byPk.get(pk);
+        Entity<?> existing = entities.get(type, pk);
         if (existing != null) {
-            var result = existing.get();
-            if (result != null) {
-                //noinspection unchecked
-                return (E) result;
-            }
+            return (E) existing;
         }
-        byPk.put(pk, new PkWeakReference(type, pk, entity, queue));
+        entities.put(type, pk, entity);
         return entity;
     }
 
     /**
-     * Interns a non-entity object using object equality for lookup.
+     * Retrieves the reference to a row by the type it refers to and the primary key of the row, if available.
+     *
+     * @param type the type the reference refers to.
+     * @param pk the primary key of the row.
+     * @param <T> the type the reference refers to.
+     * @return the interned reference, or {@code null} if not found or already garbage collected.
+     * @since 1.18
+     */
+    @SuppressWarnings("unchecked")
+    public <T extends Data> @Nullable Ref<T> getRef(Class<T> type, Object pk) {
+        return refs == null ? null : (Ref<T>) refs.get(type, RowIdentity.normalize(pk));
+    }
+
+    /**
+     * Returns the reference to a row: the interned one, loaded or not, or else a new reference, which is interned.
+     *
+     * @param type the type the reference refers to.
+     * @param pk the primary key of the row.
+     * @param refFactory creates the reference if none is interned.
+     * @param <T> the type the reference refers to.
+     * @return the canonical reference to the row.
+     * @since 1.18
+     */
+    @SuppressWarnings("unchecked")
+    public <T extends Data> Ref<T> internRef(Class<T> type, Object pk, RefFactory refFactory) {
+        if (refs == null) {
+            refs = new KeyedInstances<>();
+        }
+        Object rowId = RowIdentity.normalize(pk);
+        Ref<?> existing = refs.get(type, rowId);
+        if (existing != null) {
+            return (Ref<T>) existing;
+        }
+        Ref<T> ref = refFactory.create(type, pk);
+        refs.put(type, rowId, ref);
+        return ref;
+    }
+
+    /**
+     * Interns a reference. A loaded reference takes over from an unloaded one as the canonical instance, whichever
+     * implementation carries it.
+     */
+    private Ref<?> internRef(Ref<?> ref) {
+        if (refs == null) {
+            refs = new KeyedInstances<>();
+        }
+        Object rowId = RowIdentity.normalize(ref.id());
+        Ref<?> existing = refs.get(ref.type(), rowId);
+        if (existing != null && (existing.isLoaded() || !ref.isLoaded())) {
+            return existing;
+        }
+        refs.put(ref.type(), rowId, ref);
+        return ref;
+    }
+
+    /**
+     * Interns an object without a key using object equality for lookup.
      *
      * <p>Uses {@link WeakHashMap} which automatically removes entries when keys are garbage collected.</p>
      *
@@ -174,75 +210,78 @@ public final class WeakInterner {
      * @return the canonical instance.
      * @throws IllegalArgumentException if an equivalent object of a different class is already interned.
      */
+    @SuppressWarnings("unchecked")
     private <T> T internObject(T object) {
         if (map == null) {
             map = new WeakHashMap<>();
         }
-        WeakReference<Object> existing = map.get(object);
+        WeakReference<Object> reference = map.get(object);
+        Object existing = reference == null ? null : reference.get();
         if (existing != null) {
-            // Equivalent object found; return existing instance
-            var result = existing.get();
-            if (result != null) {
-                if (object instanceof Ref<?> incoming && result instanceof Ref<?> present) {
-                    // A reference is identified by its type and row identity, whichever implementation carries
-                    // it. A loaded reference takes over from an unloaded one as the canonical instance. The
-                    // entry is re-keyed on the loaded instance: putting under the equal key would keep the
-                    // unloaded instance as the key, and the entry would be cleared with it rather than with
-                    // the reference it hands out.
-                    if (incoming.isLoaded() && !present.isLoaded()) {
-                        map.remove(present);
-                        map.put(object, new WeakReference<>(object));
-                        return object;
-                    }
-                    //noinspection unchecked
-                    return (T) result;
-                }
-                if (result.getClass() != object.getClass()) {
-                    throw new IllegalArgumentException("Cannot intern objects of different classes.");
-                }
-                //noinspection unchecked
-                return (T) result;
+            if (existing.getClass() != object.getClass()) {
+                throw new IllegalArgumentException("Cannot intern objects of different classes.");
             }
-            return object;
+            return (T) existing;
         }
         map.put(object, new WeakReference<>(object));
         return object;
     }
 
     /**
-     * Removes stale entries from {@link #entityMap} by polling the reference queue.
+     * Instances held weakly by type and key. The two-level structure lets the hot path look up and store an instance
+     * using the key value already in hand.
      *
-     * <p>When an entity is garbage collected, its {@link PkWeakReference} is enqueued. This method polls the queue
-     * and removes the corresponding entries from the map. Uses a two-argument remove to ensure only the exact
-     * weak reference is removed, preventing removal of a newer entry with the same key.</p>
+     * @param <T> the type of the instances.
      */
-    private void drainQueue() {
-        PkWeakReference weakReference;
-        while ((weakReference = (PkWeakReference) queue.poll()) != null) {
-            Map<Object, PkWeakReference> byPk = entityMap.get(weakReference.type);
-            if (byPk != null) {
-                // Two-argument remove ensures only the exact stale reference is removed, never a newer entry that
-                // reused the same primary key.
-                byPk.remove(weakReference.pk, weakReference);
+    private static final class KeyedInstances<T> {
+        private final Map<Class<?>, Map<Object, KeyedReference<T>>> byType = new HashMap<>();
+
+        /** Queue for tracking garbage-collected instances to enable lazy cleanup of {@link #byType}. */
+        private final ReferenceQueue<T> queue = new ReferenceQueue<>();
+
+        /** Returns the instance, or {@code null} if there is none or it is garbage collected. */
+        @Nullable
+        T get(Class<?> type, @Nullable Object key) {
+            removeCollected();
+            var byKey = byType.get(type);
+            var reference = byKey == null ? null : byKey.get(key);
+            return reference == null ? null : reference.get();
+        }
+
+        /** Stores the instance, in place of any other with its type and key. */
+        void put(Class<?> type, @Nullable Object key, T instance) {
+            var byKey = byType.computeIfAbsent(type, ignore -> new HashMap<>());
+            byKey.put(key, new KeyedReference<>(byKey, key, instance, queue));
+        }
+
+        /**
+         * Removes the entries of instances that are garbage collected.
+         *
+         * <p>The two-argument remove takes out the exact stale reference only, never a newer entry that has the same
+         * key.</p>
+         */
+        private void removeCollected() {
+            for (var stale = queue.poll(); stale != null; stale = queue.poll()) {
+                var reference = (KeyedReference<?>) stale;
+                reference.owner.remove(reference.key, reference);
             }
         }
     }
 
     /**
-     * A weak reference to an entity that retains its type and primary key for map cleanup.
-     *
-     * <p>When the entity is garbage collected, this reference is enqueued in the {@link ReferenceQueue}, allowing
-     * {@link #drainQueue()} to remove the corresponding entry from {@link #entityMap} using the stored type and
-     * primary key.</p>
+     * A weak reference to an instance that retains its key and the map that holds it, for the cleanup of that map.
      */
-    private static final class PkWeakReference extends WeakReference<Entity<?>> {
-        final Class<?> type;
-        final Object pk;
+    private static final class KeyedReference<T> extends WeakReference<T> {
+        final Map<Object, KeyedReference<T>> owner;
+        final @Nullable Object key;
 
-        PkWeakReference(Class<?> type, Object pk, Entity<?> referent, ReferenceQueue<? super Entity<?>> q) {
-            super(referent, q);
-            this.type = type;
-            this.pk = pk;
+        KeyedReference(Map<Object, KeyedReference<T>> owner,
+                       @Nullable Object key,
+                       T instance,
+                       ReferenceQueue<? super T> queue) {
+            super(instance, queue);
+            this.owner = owner;
+            this.key = key;
         }
     }
 }

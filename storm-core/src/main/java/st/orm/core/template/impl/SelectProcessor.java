@@ -51,8 +51,8 @@ final class SelectProcessor implements ElementProcessor<Select> {
     public CompiledElement compile(Select select, TemplateCompiler compiler) {
         compiler.setDataType(select.table());
         FetchPlan fetchPlan = compiler.getFetchPlan();
-        // The closed plan is what shaped the select list, so that is the form the row mapper has to read back.
-        compiler.setFetchPaths(fetchPlan.toList());
+        // The plan shapes the select list, so the row mapper has to read it back.
+        compiler.setFetchPlan(fetchPlan);
         var columns = compiler.getQueryModel()
                 .getColumns(select.table(), select.mode(), fetchPlan).stream()
                 .map(ColumnExpression::toSql)

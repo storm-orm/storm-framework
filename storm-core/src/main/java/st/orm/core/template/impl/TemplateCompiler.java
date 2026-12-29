@@ -237,14 +237,14 @@ interface TemplateCompiler {
     /**
      * Records the references the statement resolves as part of its select list.
      *
-     * <p>The paths determine the shape of the select list, so the row mapper has to read them back to consume the
+     * <p>The plan determines the shape of the select list, so the row mapper has to read it back to consume the
      * referenced table's columns where a reference would otherwise consume its foreign key column alone. As with
      * {@link #setDataType(Class)}, the first recorded value wins, so the outermost select takes precedence.</p>
      *
-     * @param fetchPaths the field paths of the resolved references, relative to the selected type.
+     * @param fetchPlan the references the statement resolves, relative to the selected type.
      * @since 1.13
      */
-    void setFetchPaths(List<String> fetchPaths);
+    void setFetchPlan(FetchPlan fetchPlan);
 
     /**
      * Records that the statement uses the given column of the given table in a way an index can serve, which the
@@ -281,7 +281,7 @@ interface TemplateCompiler {
     /**
      * Records the select list the query model generated, one rendered column per position, so an element that
      * follows the select clause can find a column in it. The first recorded list wins, as with
-     * {@link #setFetchPaths(List)}.
+     * {@link #setFetchPlan(FetchPlan)}.
      *
      * @param columns the rendered select-list columns, in select order.
      * @since 1.15

@@ -91,16 +91,14 @@ public final class Elements {
      * selected record.
      *
      * <p>Renders nothing. The compiler collects this element before compiling, so its position in the template does
-     * not matter: the select list rendering and the row mapper read the plan from the compiler. Paths are
-     * prefix-closed on construction, so plans that resolve the same references compare equal and share a compiled
-     * statement, however they were spelled.</p>
+     * not matter: the select list rendering and the row mapper read the plan from the compiler. Plans that resolve
+     * the same references compare equal and share a compiled statement, however their paths were spelled.</p>
      *
      * @since 1.13
      */
-    public record Fetch(Collection<String> paths) implements Element {
-        public Fetch {
-            requireNonNull(paths, "paths");
-            paths = FetchPlan.of(paths).paths();
+    record Fetch(FetchPlan plan) implements Element {
+        Fetch {
+            requireNonNull(plan, "plan");
         }
     }
 
