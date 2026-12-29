@@ -328,7 +328,7 @@ export const QUERIES = {
       ],
       "joinWithMapping": [
         "List<Pet> joinWithMapping(long base, int rows) {\n    PetTable table = PetTable.$;\n    return sqlClient.createQuery(table)\n            .where(table.id().gt(base))\n            .where(table.id().le(base + rows))\n            .select(table.fetch(PET_WITH_OWNER))\n            .execute();\n}",
-        "private static final Fetcher<Pet> PET_WITH_OWNER = Fetchers.PET_FETCHER\n        .allScalarFields()\n        .owner(ReferenceFetchType.JOIN_ALWAYS, Fetchers.OWNER_FETCHER\n                .allScalarFields()\n                .city(ReferenceFetchType.JOIN_ALWAYS, Fetchers.CITY_FETCHER.allScalarFields()));"
+        "private static final Fetcher<Pet> PET_WITH_OWNER = Fetchers.PET_FETCHER\n        .allScalarFields()\n        .type()\n        .owner(ReferenceFetchType.JOIN_ALWAYS, Fetchers.OWNER_FETCHER\n                .allScalarFields()\n                .city(ReferenceFetchType.JOIN_ALWAYS, Fetchers.CITY_FETCHER.allScalarFields()));"
       ],
       "selectedColumns": [
         "List<Tuple3<String, String, String>> selectedColumns(long cityId) {\n    PetTable table = PetTable.$;\n    return sqlClient.createQuery(table)\n            .where(table.owner().city().id().eq(cityId))\n            .select(table.name(), table.owner().lastName(), table.owner().city().name())\n            .execute();\n}"
@@ -338,10 +338,10 @@ export const QUERIES = {
       ],
       "keyset": [
         "List<Pet> keyset(long cursor) {\n    PetTable table = PetTable.$;\n    return sqlClient.createQuery(table)\n            .where(table.id().gt(cursor))\n            .orderBy(table.id().asc())\n            .select(table.fetch(PET_WITH_OWNER))\n            .limit(Dataset.PAGE_SIZE)\n            .execute();\n}",
-        "private static final Fetcher<Pet> PET_WITH_OWNER = Fetchers.PET_FETCHER\n        .allScalarFields()\n        .owner(ReferenceFetchType.JOIN_ALWAYS, Fetchers.OWNER_FETCHER\n                .allScalarFields()\n                .city(ReferenceFetchType.JOIN_ALWAYS, Fetchers.CITY_FETCHER.allScalarFields()));"
+        "private static final Fetcher<Pet> PET_WITH_OWNER = Fetchers.PET_FETCHER\n        .allScalarFields()\n        .type()\n        .owner(ReferenceFetchType.JOIN_ALWAYS, Fetchers.OWNER_FETCHER\n                .allScalarFields()\n                .city(ReferenceFetchType.JOIN_ALWAYS, Fetchers.CITY_FETCHER.allScalarFields()));"
       ],
       "objectGraph": [
-        "List<Owner> objectGraph(long cityId) {\n    OwnerTable table = OwnerTable.$;\n    return sqlClient.createQuery(table)\n            .where(table.city().id().eq(cityId))\n            .orderBy(table.id().asc())\n            .select(table.fetch(\n                    Fetchers.OWNER_FETCHER\n                            .allScalarFields()\n                            .city(ReferenceFetchType.JOIN_ALWAYS, Fetchers.CITY_FETCHER.allScalarFields())\n                            .pets(Fetchers.PET_FETCHER.allScalarFields())))\n            .execute();\n}"
+        "List<Owner> objectGraph(long cityId) {\n    OwnerTable table = OwnerTable.$;\n    return sqlClient.createQuery(table)\n            .where(table.city().id().eq(cityId))\n            .orderBy(table.id().asc())\n            .select(table.fetch(\n                    Fetchers.OWNER_FETCHER\n                            .allScalarFields()\n                            .city(ReferenceFetchType.JOIN_ALWAYS, Fetchers.CITY_FETCHER.allScalarFields())\n                            .pets(Fetchers.PET_FETCHER.allScalarFields().type())))\n            .execute();\n}"
       ],
       "manyToMany": [
         "List<Vet> manyToMany(long cityId) {\n    VetTable table = VetTable.$;\n    return sqlClient.createQuery(table)\n            .where(table.city().id().eq(cityId))\n            .orderBy(table.id().asc())\n            .select(table.fetch(\n                    Fetchers.VET_FETCHER\n                            .allScalarFields()\n                            .specialties(Fetchers.SPECIALTY_FETCHER.allScalarFields())))\n            .execute();\n}"
@@ -361,7 +361,7 @@ export const QUERIES = {
         "private List<Long> insertReturningIds(List<Visit> visits) {\n    return sqlClient.saveEntitiesCommand(visits)\n            .setMode(SaveMode.INSERT_ONLY)\n            .setAssociatedModeAll(AssociatedSaveMode.APPEND)\n            .execute()\n            .getItems().stream().map(item -> item.getModifiedEntity().id()).toList();\n}"
       ]
     },
-    "total": 132
+    "total": 133
   },
   "jdbc": {
     "file": "JdbcBenchmark.java",
@@ -500,7 +500,7 @@ export const QUERIES = {
       ],
       "joinWithMapping": [
         "fun joinWithMapping(base: Long, rows: Int) = sqlClient.createQuery(Pet::class) {\n    where(table.id gt base)\n    where(table.id le base + rows)\n    select(table.fetch(petFetcher))\n}.execute()",
-        "private val petFetcher = newFetcher(Pet::class).by {\n    allScalarFields()\n    owner(ReferenceFetchType.JOIN_ALWAYS) {\n        allScalarFields()\n        city(ReferenceFetchType.JOIN_ALWAYS) { allScalarFields() }\n    }\n}"
+        "private val petFetcher = newFetcher(Pet::class).by {\n    allScalarFields()\n    type()\n    owner(ReferenceFetchType.JOIN_ALWAYS) {\n        allScalarFields()\n        city(ReferenceFetchType.JOIN_ALWAYS) { allScalarFields() }\n    }\n}"
       ],
       "selectedColumns": [
         "fun selectedColumns(cityId: Long) = sqlClient.createQuery(Pet::class) {\n    where(table.owner.city.id eq cityId)\n    select(table.name, table.owner.lastName, table.owner.city.name)\n}.execute()"
@@ -510,10 +510,10 @@ export const QUERIES = {
       ],
       "keyset": [
         "fun keyset(cursor: Long) = sqlClient.createQuery(Pet::class) {\n    where(table.id gt cursor)\n    orderBy(table.id.asc())\n    select(table.fetch(petFetcher))\n}.limit(Dataset.PAGE_SIZE).execute()",
-        "private val petFetcher = newFetcher(Pet::class).by {\n    allScalarFields()\n    owner(ReferenceFetchType.JOIN_ALWAYS) {\n        allScalarFields()\n        city(ReferenceFetchType.JOIN_ALWAYS) { allScalarFields() }\n    }\n}"
+        "private val petFetcher = newFetcher(Pet::class).by {\n    allScalarFields()\n    type()\n    owner(ReferenceFetchType.JOIN_ALWAYS) {\n        allScalarFields()\n        city(ReferenceFetchType.JOIN_ALWAYS) { allScalarFields() }\n    }\n}"
       ],
       "objectGraph": [
-        "fun objectGraph(cityId: Long) = sqlClient.createQuery(Owner::class) {\n    where(table.city.id eq cityId)\n    orderBy(table.id.asc())\n    select(table.fetchBy {\n        allScalarFields()\n        city(ReferenceFetchType.JOIN_ALWAYS) { allScalarFields() }\n        pets { allScalarFields() }\n    })\n}.execute()"
+        "fun objectGraph(cityId: Long) = sqlClient.createQuery(Owner::class) {\n    where(table.city.id eq cityId)\n    orderBy(table.id.asc())\n    select(table.fetchBy {\n        allScalarFields()\n        city(ReferenceFetchType.JOIN_ALWAYS) { allScalarFields() }\n        pets {\n            allScalarFields()\n            type()\n        }\n    })\n}.execute()"
       ],
       "manyToMany": [
         "fun manyToMany(cityId: Long) = sqlClient.createQuery(Vet::class) {\n    where(table.city.id eq cityId)\n    orderBy(table.id.asc())\n    select(table.fetchBy {\n        allScalarFields()\n        specialties { allScalarFields() }\n    })\n}.execute()"
@@ -533,7 +533,7 @@ export const QUERIES = {
         "private fun insertReturningIds(visits: List<Visit>) =\n    sqlClient.saveEntities(visits, SaveMode.INSERT_ONLY, AssociatedSaveMode.APPEND)\n        .items.map { it.modifiedEntity.id }"
       ]
     },
-    "total": 100
+    "total": 104
   },
   "jdbcKotlin": {
     "file": "JdbcQueries.kt",
