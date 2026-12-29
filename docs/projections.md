@@ -1559,7 +1559,7 @@ For a projection with `@ProjectionOf`:
 - Every component, a list apart, reads a component of the source: the one of its own name, or the one at the path that `@Projected` names. To read a column that no entity maps, name the table with [`@DbTable`](#mapping-to-custom-tables) instead.
 - A path follows foreign keys to one row. It does not pass a list, nor a foreign key to a sealed entity, whose components differ per row. A component is nullable where a foreign key on its path is.
 - `@PK`, `@FK` and `@UK` are optional. A component is the key that the source component is, and an annotation that says the same changes nothing. This holds for every source: an entity, a projection that maps a view or a query, or a `Data` type. A Kotlin projection of a Java record is the exception: KSP does not see the annotations of the record, so the projection repeats them for its [metamodel](metamodel.md) to have the keys.
-- A component that a path reads from another row is no key of the projection, except that a foreign key stays one.
+- A component that a path reads from another row is no key of the projection, except that a foreign key stays one. `@PK` or `@UK` on such a component is an error.
 - The primary key keeps the type it has on the source. A projection may leave it out, unless it has a list or a foreign key refers to it.
 - A foreign key keeps its target. Its type is the entity that key refers to, a projection of it, or a `Ref`. It is nullable where the foreign key of the source is.
 - An inline record has the type it has on the source.

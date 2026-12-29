@@ -283,6 +283,10 @@ final class ProjectionMapping {
             return "%s is not a component of %s. Use the name of a component of %2$s, name the path it reads with @Projected, or map the column on %2$s."
                     .formatted(path, source.getSimpleName());
         }
+        if (field.isAnnotationPresent(UK.class) && ProjectionPaths.readsOtherTable(field)) {
+            return "%s is marked as @UK, but %s is a column of another row and no key of %s. Remove @UK."
+                    .formatted(path, sourcePath, source.getSimpleName());
+        }
         if (declaredPath != null && !field.nullable()) {
             // A row without the foreign key on the way has no value for the component.
             var steps = ProjectionSource.follow(source, declaredPath);

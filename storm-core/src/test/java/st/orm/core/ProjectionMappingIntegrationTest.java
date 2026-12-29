@@ -49,13 +49,16 @@ import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.QueryColumn;
 import st.orm.Ref;
+import st.orm.UK;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetExtension;
 import st.orm.core.model.PetPair;
 import st.orm.core.model.PetType;
 import st.orm.core.model.Visit;
+import st.orm.core.model.VisitWithCompoundFK;
 import st.orm.core.model.polymorphic.Animal;
 import st.orm.core.model.polymorphic.Cat;
 import st.orm.core.model.polymorphic.Dog;
@@ -573,6 +576,15 @@ public class ProjectionMappingIntegrationTest {
     @ProjectionOf(VisitOfList.class)
     private record PathToPath(@Projected("pet.title") String title) implements Data {}
 
+    @ProjectionOf(Visit.class)
+    private record UniqueInOtherRow(@UK @Projected("pet.name") String petName) implements Data {}
+
+    @ProjectionOf(PetExtension.class)
+    private record UniqueBeyondKey(@UK @Projected("pet.name") String petName) implements Data {}
+
+    @ProjectionOf(VisitWithCompoundFK.class)
+    private record UniquePartOfKey(@UK @Projected("vetSpecialty.id.vetId") Integer vetId) implements Data {}
+
     @Test
     void pathThatDoesNotFitTheComponentIsRefused() {
         assertMessage(WrongPath.class, "WrongPath.lastName follows the path 'owner.lastNme' from Pet, but Owner has no component 'lastNme'.");
@@ -585,6 +597,12 @@ public class ProjectionMappingIntegrationTest {
                 + "a converter with @Convert.");
         assertMessage(KeyOfOtherRow.class, "KeyOfOtherRow.ownerId is marked as @PK, but Pet.owner.id is not the primary key of Pet. Remove @PK.");
         assertMessage(KeyOfOtherColumn.class, "KeyOfOtherColumn.name is marked as @PK, but Pet.name is not the primary key of Pet. Remove @PK.");
+        assertMessage(UniqueInOtherRow.class, "UniqueInOtherRow.petName is marked as @UK, but Visit.pet.name is a column of another row "
+                + "and no key of Visit. Remove @UK.");
+        assertMessage(UniqueBeyondKey.class, "UniqueBeyondKey.petName is marked as @UK, but PetExtension.pet.name is a column of another row "
+                + "and no key of PetExtension. Remove @UK.");
+        assertMessage(UniquePartOfKey.class, "UniquePartOfKey.vetId is marked as @UK, but VisitWithCompoundFK.vetSpecialty.id.vetId is a "
+                + "column of another row and no key of VisitWithCompoundFK. Remove @UK.");
         assertMessage(BeyondConverter.class, "BeyondConverter.tag follows the path 'name.value' from TaggedPet, but 'name' is one column, "
                 + "which has no components.");
         assertMessage(NoForeignKey.class, "NoForeignKey.owner is marked as @FK, but Pet.name is no foreign key. Remove @FK.");

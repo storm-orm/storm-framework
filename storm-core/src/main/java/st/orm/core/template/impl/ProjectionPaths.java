@@ -346,6 +346,18 @@ final class ProjectionPaths {
     }
 
     /**
+     * Returns whether a component reads its column from another table than the one of the source: its path passes a
+     * foreign key, and does not end at the key which that foreign key holds.
+     *
+     * @param field a component of any record type.
+     */
+    static boolean readsOtherTable(RecordField field) {
+        String path = ProjectionSource.findPath(field);
+        return path != null && !MetamodelFactory.canonical(
+                Metamodel.of(ProjectionSource.find(field.declaringType()).orElseThrow(), path)).path().isEmpty();
+    }
+
+    /**
      * Adds the paths of the tables a select of a record type reads besides the one of the type itself: those of the
      * foreign keys it holds as records, and those of the components it maps by path. The paths start at the table the
      * record is selected from, which is the source of a projection.

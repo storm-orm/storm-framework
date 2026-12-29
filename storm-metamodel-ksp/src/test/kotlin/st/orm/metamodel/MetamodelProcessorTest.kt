@@ -1359,6 +1359,19 @@ class MetamodelProcessorTest {
                 @Projected("tag.value") val tag: String, @Projected("") val empty: String, @PK @Projected("amount") val key: Int,
             ) : Data
             @ProjectionOf(Pet::class)
+            data class UniqueName(
+                @UK @Projected("owner.name") val ownerName: String?, @UK @Projected("owner.id") val ownerId: Int?,
+                @UK @Projected("name") val title: String,
+            ) : Data
+            data class SeatKey(val row: Int, val place: Int)
+            data class Seat(@PK val id: SeatKey, val label: String) : Entity<SeatKey>
+            data class SeatNote(@PK @FK val seat: Seat, val text: String) : Entity<Seat>
+            @ProjectionOf(SeatNote::class)
+            data class UniqueSeat(
+                @UK @Projected("seat.id") val seatId: SeatKey, @UK @Projected("seat.id.row") val row: Int,
+                @UK @Projected("seat.label") val label: String,
+            ) : Data
+            @ProjectionOf(Pet::class)
             data class Wrong(
                 @Projected("owner.nme") val misspelled: String,
                 @Projected("name.first") val beyond: String,
@@ -1426,7 +1439,14 @@ class MetamodelProcessorTest {
             "HolderOfHolder.stay refers to StayTitle, which maps a component by path from Stay.",
             "HolderOfList.city refers to CityPets, which has a list.",
             "FoldedLine maps a component by path, so its query column 'nameUpper' is one of Folded. Declare it on Folded.",
+            "UniqueName.ownerName is marked as @UK, but Pet.owner.name is a column of another row and no key of Pet. Remove @UK.",
+            "UniqueSeat.row is marked as @UK, but SeatNote.seat.id.row is a column of another row and no key of SeatNote. Remove @UK.",
+            "UniqueSeat.label is marked as @UK, but SeatNote.seat.label is a column of another row and no key of SeatNote. Remove @UK.",
         )
+        // The key of the owner is the foreign key column of the pet, and the name is a column of the pet as well.
+        assertFalse("UniqueName.ownerId is marked" in messages, messages)
+        assertFalse("UniqueName.title is marked" in messages, messages)
+        assertFalse("UniqueSeat.seatId is marked" in messages, messages)
         assertFalse("which maps a component by path from City" in messages, messages)
         // The source declares the one, and a projection that maps no property by path has query columns of its own.
         assertFalse("query column 'nameFolded'" in messages, messages)

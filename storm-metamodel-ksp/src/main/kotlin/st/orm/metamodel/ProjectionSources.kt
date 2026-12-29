@@ -320,6 +320,11 @@ internal class ProjectionSources(
                     "name the path it reads with @Projected, or map the column on ${source.name()}.",
                 property,
             )
+        } else if (property.has(UK) && leadsToOtherRow(steps)) {
+            logger.error(
+                "$path is marked as @UK, but $sourcePath is a column of another row and no key of ${source.name()}. Remove @UK.",
+                property,
+            )
         } else if (!checkNullability(property, steps)) {
             return
         } else if (columnNames(property).let { it.isNotEmpty() && it != columnNames(sourceProperty) }) {
@@ -329,6 +334,16 @@ internal class ProjectionSources(
         } else if (isOtherType(property.type.resolve(), sourceProperty.type.resolve())) {
             checkOtherType(property, sourceProperty, sourcePath)
         }
+    }
+
+    /**
+     * Returns whether a path leads to a column of another row: it passes a foreign key, and does not end at the key which
+     * that foreign key holds.
+     */
+    private fun leadsToOtherRow(steps: List<KSPropertyDeclaration>): Boolean {
+        val foreignKeys = steps.dropLast(1).count { it.has(FK) }
+        val heldKey = steps.size > 1 && steps.last().has(PK) && steps[steps.size - 2].has(FK)
+        return foreignKeys > if (heldKey) 1 else 0
     }
 
     /**
@@ -839,6 +854,7 @@ internal class ProjectionSources(
         const val REF = "st.orm.Ref"
         const val PK = "st.orm.PK"
         const val FK = "st.orm.FK"
+        const val UK = "st.orm.UK"
         const val INLINE = "st.orm.Inline"
         const val DB_COLUMN = "st.orm.DbColumn"
         const val DB_COLUMNS = "st.orm.DbColumns"
@@ -860,9 +876,9 @@ internal class ProjectionSources(
         /** The id types of a projection without an id. */
         val NO_ID = setOf("java.lang.Void", "kotlin.Nothing")
         val VALUE_MAPPINGS = listOf(CONVERT, JSON, DB_ENUM)
-        val KEYS = setOf(PK, FK, "st.orm.UK")
+        val KEYS = setOf(PK, FK, UK)
         const val PROJECTION_QUERY = "st.orm.ProjectionQuery"
         val TABLE_ANNOTATIONS = listOf("st.orm.DbTable", PROJECTION_QUERY)
-        val COLUMN_ANNOTATIONS = listOf(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM, "st.orm.UK", "st.orm.Version", "st.orm.Persist")
+        val COLUMN_ANNOTATIONS = listOf(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM, UK, "st.orm.Version", "st.orm.Persist")
     }
 }
