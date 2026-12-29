@@ -488,11 +488,11 @@ public class ProjectionPathIntegrationTest {
     @Test
     void listFollowsAPathFromTheTypeItGoesThrough() {
         orm.projection(OwnerWithTypes.class).findAll().forEach(owner -> assertEquals(
-                rows(Integer.class, "SELECT type_id FROM pet WHERE owner_id = %d ORDER BY id".formatted(owner.id())).stream().sorted().toList(),
+                rows(Integer.class, "SELECT DISTINCT type_id FROM pet WHERE owner_id = %d".formatted(owner.id())).stream().sorted().toList(),
                 owner.types().stream().map(PetType::id).sorted().toList()));
         var cities = orm.projection(CityWithTypes.class).findAll();
         cities.forEach(city -> assertEquals(
-                rows(Integer.class, "SELECT p.type_id FROM pet p JOIN owner o ON p.owner_id = o.id WHERE o.city_id = %d".formatted(city.id()))
+                rows(Integer.class, "SELECT DISTINCT p.type_id FROM pet p JOIN owner o ON p.owner_id = o.id WHERE o.city_id = %d".formatted(city.id()))
                         .stream().sorted().toList(),
                 city.types().stream().map(PetType::id).sorted().toList()));
         assertTrue(cities.stream().anyMatch(city -> !city.types().isEmpty()));

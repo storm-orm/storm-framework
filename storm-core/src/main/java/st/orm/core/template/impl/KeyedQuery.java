@@ -61,6 +61,17 @@ interface KeyedQuery {
     <T> Rows<T> getKeyedRows(Class<T> type, @Nullable JoinedLists lists, Class<?>[] cursorTypes, int size);
 
     /**
+     * Executes the query and maps its rows to the given type, except for a row whose cursor values are those of the row
+     * before it.
+     *
+     * @param type the result type mapped from the leading columns.
+     * @param cursorTypes the types the cursor values decode to, one per cursor field.
+     * @return the rows with their cursor values.
+     * @since 1.18
+     */
+    <T> List<Row<T>> getDistinctRows(Class<T> type, Class<?>[] cursorTypes);
+
+    /**
      * Executes the query and maps its first rows to refs of the given type, reading the cursor values alongside them.
      *
      * @param type the referenced type.

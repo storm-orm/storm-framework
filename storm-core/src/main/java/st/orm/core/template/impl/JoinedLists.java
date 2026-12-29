@@ -25,7 +25,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Element;
@@ -100,16 +99,17 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
     /**
      * A level of the result.
      *
-     * @param type the projection of the level.
+     * @param type the type of the records of the level.
      * @param offset the number of columns before the ones of the projection.
      * @param columnCount the number of columns of the projection.
-     * @param keyTypes the types of the columns that tell the records of the level apart: the primary key, and then the
-     *                 key of the link for a list that can hold an element more than once.
+     * @param keyTypes the types of the columns that tell the records of the level apart: those of the primary key.
      * @param keyPositions the positions of those columns in the result, among the columns of the projection or after
      *                     them.
+     * @param repeats whether a record can have more than one row without elements of its own, because the list of the
+     *                level, or of one before it, goes through a link that can connect a pair twice.
      */
-    record Level(Class<? extends Data> type, int offset, int columnCount, List<Class<?>> keyTypes,
-                 List<Integer> keyPositions) {}
+    record Level(Class<?> type, int offset, int columnCount, List<Class<?>> keyTypes,
+                 List<Integer> keyPositions, boolean repeats) {}
 
     /**
      * A path the query orders its rows by.
@@ -239,11 +239,14 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
         /** The primary key columns of the last level, which the next one refers to. */
         private List<String> key = List.of();
 
+        /** Whether one of the lists so far can find an element by more than one row. */
+        private boolean repeats;
+
         /** Adds the rows of the query, whose derived table is the one the statement starts with. */
         void addRows(Class<? extends Data> type, Metamodel<?, ?> primaryKey) throws SqlTemplateException {
             var keyTypes = keyTypes(type);
             key = new DerivedTable(ROWS, type, type, true).addKey(primaryKey, keyTypes.size());
-            addLevel(ROWS, type, keyTypes, List.of(), List.of());
+            addLevel(ROWS, type, keyTypes);
         }
 
         /** Joins the elements of a list to the level that holds it, by way of the link the list goes through. */
@@ -251,8 +254,6 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
             var elements = new DerivedTable("l" + levels.size(), list.elementType(), list.elementTable(), true);
             var elementKeyTypes = keyTypes(list.elementType());
             var parentKey = key;
-            List<Class<?>> linkKeyTypes = List.of();
-            List<String> linkKey = List.of();
             // A foreign key has the columns of the primary key it refers to.
             var link = list.link();
             if (link == null) {
@@ -263,18 +264,13 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
                 var links = new DerivedTable("t" + levels.size(), link.type(), link.type(), false);
                 var foreignKey = links.addKey(list.foreignKey(), parentKey.size());
                 var linkedKey = links.addKey(link.elementKey(), elementKeyTypes.size());
-                // Two rows of a link can refer to the same element, which is then in the list once for each.
-                if (!link.distinct()) {
-                    linkKeyTypes = keyTypes(link.type());
-                    linkKey = links.addKey(link.key(), linkKeyTypes.size());
-                }
                 key = elements.addKey(list.elementKey(), elementKeyTypes.size());
                 join(links, foreignKey, parentKey);
                 join(elements, key, linkedKey);
             }
             orderBy.addAll(key);
-            orderBy.addAll(linkKey);
-            addLevel(elements.alias, list.elementType(), elementKeyTypes, linkKeyTypes, linkKey);
+            repeats |= list.repeats();
+            addLevel(elements.alias, list.elementType(), elementKeyTypes);
         }
 
         private void join(DerivedTable table, List<String> columns, List<String> references) {
@@ -291,8 +287,8 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
          * Adds a level, which selects the columns of its projection. The primary key is read among those columns, or
          * after them where the projection leaves it out.
          */
-        private void addLevel(String alias, Class<? extends Data> type, List<Class<?>> keyTypes,
-                              List<Class<?>> linkKeyTypes, List<String> linkKey) throws SqlTemplateException {
+        private void addLevel(String alias, Class<? extends Data> type, List<Class<?>> keyTypes)
+                throws SqlTemplateException {
             int offset = select.size();
             int columnCount = RecordMapper.getColumnCount(type);
             append(select, rangeClosed(1, columnCount).mapToObj(column -> "%s.c%d".formatted(alias, column)).toList());
@@ -300,12 +296,7 @@ record JoinedLists(TemplateString statement, List<Level> levels, List<List<Integ
             var keyPositions = keyOffset < 0
                     ? append(select, key)
                     : rangeClosed(offset + keyOffset + 1, offset + keyOffset + key.size()).boxed().toList();
-            levels.add(new Level(type, offset, columnCount, concat(keyTypes, linkKeyTypes),
-                    concat(keyPositions, append(select, linkKey))));
-        }
-
-        private static <E> List<E> concat(List<E> first, List<E> second) {
-            return Stream.concat(first.stream(), second.stream()).toList();
+            levels.add(new Level(type, offset, columnCount, keyTypes, keyPositions, repeats));
         }
     }
 

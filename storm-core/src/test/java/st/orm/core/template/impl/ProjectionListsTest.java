@@ -123,7 +123,6 @@ public class ProjectionListsTest {
         assertNotNull(link);
         assertEquals(ShelfTag.class, link.type());
         assertEquals(Metamodel.of(ShelfTag.class, "shelf"), tags.foreignKey());
-        assertEquals(Metamodel.of(ShelfTag.class, "id"), link.key());
         assertEquals(Metamodel.of(ShelfTag.class, "tag.id"), link.elementKey());
         assertTrue(link.distinct());
     }

@@ -202,7 +202,7 @@ public class ProjectionListOccurrenceIntegrationTest {
         assertEquals("[[10, 10], [11], [], [], [14]]", reports(staff.stream().map(it -> it.reports().stream().map(r -> r.boss().id()).toList()).toList()), statements::toString);
     }
 
-    private static final String HEADS = "[[11], [10, 10], []]";
+    private static final String HEADS = "[[11], [10], []]";
 
     @Test
     void linkIsAlsoJoinedByTheElementsBatched() {

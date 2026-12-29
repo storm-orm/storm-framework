@@ -85,9 +85,10 @@ import java.lang.annotation.Target;
  * need go in a projection of their own, such as {@code CityWithOwners}.</p>
  *
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
- * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each
- * list is read by one statement for all rows at once, or in the statement of the query when {@link Projected#joined()}
- * says so. A list that {@link Json} maps is a column. The elements, or their source, have a primary key.</p>
+ * unmodifiable and hold every child once, ordered by its primary key, and pagination applies to the rows of the query.
+ * Each list is read by one statement for all rows at once, or in the statement of the query when
+ * {@link Projected#joined()} says so. A list that {@link Json} maps is a column. The elements, or their source, have a
+ * primary key.</p>
  *
  * <p>An entity in a list is read with everything it refers to, which includes the parent when it holds the parent
  * inline. A projection leaves out what the read does not need.</p>

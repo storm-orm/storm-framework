@@ -454,7 +454,7 @@ The pets are the entities any other query returns, so you can change one and pas
 
 ### Sorting and Filtering a List
 
-A list is always complete, and holds the children in the order of their primary key. A condition on the query selects parents and never shortens a list: an owner found by the name of one pet has all pets in the list. To [find parents by their children](#columns-the-projection-leaves-out), use a semi-join.
+A list is always complete, and holds every child once, in the order of their primary key. This holds for a [joined list](#joined-lists) as well, whatever the query orders its own rows by. The database compares the keys, so text keys are in the order of its collation. A condition on the query selects parents and never shortens a list: an owner found by the name of one pet has all pets in the list. To [find parents by their children](#columns-the-projection-leaves-out), use a semi-join.
 
 Because the list is complete, the code that uses it can put it in another order or take a part of it: `pet.visits.sortedByDescending { it.visitDate }` in Kotlin, a stream in Java.
 
@@ -679,7 +679,7 @@ record UserView(Integer id,
 </TabItem>
 </Tabs>
 
-A product is in the list once for every review the user wrote of it.
+A product is in the list once, however many reviews the user wrote of it.
 
 **The columns of the connecting entity.** To read what the connecting rows hold themselves, such as the stars of a review or the time a role was granted, list those rows. They refer to the user, so they are a list as any other, and each holds the other side:
 

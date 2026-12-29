@@ -144,6 +144,39 @@ public abstract class AbstractProjectionListConformanceTest {
     public record KindOwnersJoined(@PK Integer id, @Projected(through = Pet.class, joined = true) List<OwnerName> owners)
             implements Projection<Integer> {}
 
+    public record StudentKey(String school, int nr) {}
+
+    @DbTable("list_student")
+    public record Student(@PK(generation = NONE) StudentKey id, String name) implements Entity<StudentKey> {}
+
+    public record CourseKey(String dept, int code) {}
+
+    @DbTable("list_course")
+    public record Course(@PK(generation = NONE) CourseKey id, String title) implements Entity<CourseKey> {}
+
+    /** The lessons of a student, who has more than one for a course. */
+    @DbTable("list_lesson")
+    public record Lesson(@PK(generation = NONE) Integer id, @FK Ref<Student> student, @FK Ref<Course> course)
+            implements Entity<Integer> {}
+
+    /** Leaves out the key, by which two courses with the same title differ. */
+    @ProjectionOf(Course.class)
+    public record CourseTitle(String title) implements Data {}
+
+    @ProjectionOf(Student.class)
+    public record StudentCourses(@PK StudentKey id,
+                                 @Projected(through = Lesson.class) List<Course> courses,
+                                 @Projected(through = Lesson.class) List<CourseTitle> titles)
+            implements Projection<StudentKey> {}
+
+    @ProjectionOf(Student.class)
+    public record StudentCoursesJoined(@PK StudentKey id, @Projected(through = Lesson.class, joined = true) List<Course> courses)
+            implements Projection<StudentKey> {}
+
+    @ProjectionOf(Student.class)
+    public record StudentTitlesJoined(@PK StudentKey id, @Projected(through = Lesson.class, joined = true) List<CourseTitle> titles)
+            implements Projection<StudentKey> {}
+
     public record OwnerKindKey(int ownerId, int kindId) {}
 
     /** The kinds an owner is allowed to keep. The key of the table is its two foreign keys, so a list finds it by itself. */
@@ -202,6 +235,9 @@ public abstract class AbstractProjectionListConformanceTest {
             statement.execute("CREATE TABLE list_pet (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, owner_id INT NOT NULL, kind_id INT NOT NULL, weight DECIMAL(8, 3))");
             statement.execute("CREATE TABLE list_visit (id INT PRIMARY KEY, visit_date DATE NOT NULL, pet_id INT NOT NULL)");
             statement.execute("CREATE TABLE list_owner_kind (owner_id INT NOT NULL, kind_id INT NOT NULL, PRIMARY KEY (owner_id, kind_id))");
+            statement.execute("CREATE TABLE list_student (school VARCHAR(10) NOT NULL, nr INT NOT NULL, name VARCHAR(20) NOT NULL, PRIMARY KEY (school, nr))");
+            statement.execute("CREATE TABLE list_course (dept VARCHAR(10) NOT NULL, code INT NOT NULL, title VARCHAR(20) NOT NULL, PRIMARY KEY (dept, code))");
+            statement.execute("CREATE TABLE list_lesson (id INT PRIMARY KEY, school VARCHAR(10) NOT NULL, nr INT NOT NULL, dept VARCHAR(10) NOT NULL, code INT NOT NULL)");
         }
         orm.entity(Kind.class).insert(CAT);
         // The names run against the ids, so an order by name is not the order of the keys. Every third owner has no pets.
@@ -222,7 +258,7 @@ public abstract class AbstractProjectionListConformanceTest {
     @AfterEach
     final void dropTables() {
         // Not every dialect spells the drop conditionally: Oracle has no DROP TABLE IF EXISTS.
-        for (var table : List.of("list_owner_kind", "list_visit", "list_pet", "list_owner", "list_kind")) {
+        for (var table : List.of("list_lesson", "list_course", "list_student", "list_owner_kind", "list_visit", "list_pet", "list_owner", "list_kind")) {
             try (Connection connection = dataSource.getConnection();
                  Statement statement = connection.createStatement()) {
                 statement.execute("DROP TABLE " + table);
@@ -349,13 +385,46 @@ public abstract class AbstractProjectionListConformanceTest {
         var id = Metamodel.<Kind, Integer>of(Kind.class, "id");
         var batched = capture(() -> kinds.select(KindOwners.class).orderBy(id).getResultList());
         assertEquals(2, statements.size(), statements::toString);
-        // An owner is in the list once for each of its pets, and a kind without pets has no owners.
-        assertEquals(List.of(1, 2, 2, 4, 5, 5, 7, 8, 8), batched.get(0).owners().stream().map(OwnerName::id).toList());
-        assertEquals(new OwnerName(4, "owner5"), batched.get(0).owners().get(3));
+        // Three owners have two pets, and are in the list once. A kind without pets has no owners.
+        assertEquals(List.of(1, 2, 4, 5, 7, 8), batched.get(0).owners().stream().map(OwnerName::id).toList());
+        assertEquals(new OwnerName(4, "owner5"), batched.get(0).owners().get(2));
         assertEquals(List.of(), batched.get(1).owners());
         var joined = capture(() -> kinds.select(KindOwnersJoined.class).orderBy(id).getResultList());
         assertEquals(1, statements.size(), statements::toString);
         assertEquals(batched, joined.stream().map(kind -> new KindOwners(kind.id(), kind.owners())).toList());
+    }
+
+    /** Two keys that share a column are two elements, and an element with more than one row is in the list once. */
+    @Test
+    public void elementWithACompoundKeyIsInTheListOnce() {
+        var students = orm.entity(Student.class);
+        for (var key : List.of(new StudentKey("east", 1), new StudentKey("east", 2), new StudentKey("west", 1))) {
+            students.insert(new Student(key, "ann"));
+        }
+        var art = new Course(new CourseKey("art", 1), "intro");
+        var artTwo = new Course(new CourseKey("art", 2), "intro");
+        var law = new Course(new CourseKey("law", 1), "intro");
+        orm.entity(Course.class).insert(List.of(law, artTwo, art));
+        int id = 0;
+        for (var course : List.of(law, art, artTwo, art, law, art)) {
+            orm.entity(Lesson.class).insert(new Lesson(++id, Ref.of(Student.class, new StudentKey("east", 1)), Ref.of(Course.class, course.id())));
+        }
+        for (var course : List.of(law, law)) {
+            orm.entity(Lesson.class).insert(new Lesson(++id, Ref.of(Student.class, new StudentKey("east", 2)), Ref.of(Course.class, course.id())));
+        }
+        List<List<Course>> expected = List.of(List.of(art, artTwo, law), List.of(law), List.of());
+        var titles = expected.stream().map(courses -> courses.stream().map(course -> new CourseTitle(course.title())).toList()).toList();
+        Metamodel<Student, StudentKey> key = Metamodel.of(Student.class, "id");
+        Metamodel<Student, String> name = Metamodel.of(Student.class, "name");
+        // The students have the same name, so the order of the query leaves their rows to the key.
+        var apart = capture(() -> students.select(StudentCourses.class).where(name, EQUALS, "ann").orderBy(name, key).getResultList());
+        assertEquals(3, statements.size(), statements::toString);
+        assertEquals(expected, apart.stream().map(StudentCourses::courses).toList());
+        assertEquals(titles, apart.stream().map(StudentCourses::titles).toList());
+        var joined = capture(() -> students.select(StudentCoursesJoined.class).where(name, EQUALS, "ann").orderBy(name, key).limit(3).getResultList());
+        assertEquals(1, statements.size(), statements::toString);
+        assertEquals(expected, joined.stream().map(StudentCoursesJoined::courses).toList());
+        assertEquals(titles, students.select(StudentTitlesJoined.class).orderBy(key).getResultList().stream().map(StudentTitlesJoined::titles).toList());
     }
 
     @Test
