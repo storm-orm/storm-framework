@@ -199,7 +199,7 @@ See [Queries](queries.md) for the full query reference, including scrolling, dis
 
 ## Records with Their Children
 
-A `User` holds its `City`, and a query for users brings the cities along. In the other direction, an entity holds no list of the rows that refer to it. Declare the shape you want to read as projections of the entities:
+A `User` holds its `City`, and a query for users brings the cities along. In the other direction, an entity holds no list of the rows that refer to it, because an entity describes a table. A projection of the entity describes what a read returns, and it can hold that list:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -218,7 +218,7 @@ data class UserView(
     val name: String
 ) : Projection<Int>
 
-val cities: List<CityWithUsers> = orm.entity(City::class).select(CityWithUsers::class).resultList
+val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 ```
 
 </TabItem>
@@ -234,13 +234,15 @@ record CityWithUsers(Integer id,
 @ProjectionOf(User.class)
 record UserView(Integer id, String name) implements Projection<Integer> {}
 
-List<CityWithUsers> cities = orm.entity(City.class).select(CityWithUsers.class).getResultList();
+List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 ```
 
 </TabItem>
 </Tabs>
 
-A projection takes its mapping from the entity it names, and is read-only. Every city is part of the result, also the ones without users, and the users of all cities are read by one statement. `UserView` is a class to use wherever users are shown, see [One View per Entity](projections.md#one-view-per-entity). See [Projections](projections.md) for lists over more levels, and for the other shapes a projection can read.
+A projection is read-only, and takes the table, the columns and the relations from the entity it names. Every city is part of the result, also the ones without users, and the users of all cities are read by one statement.
+
+The list holds `UserView` and not `User`, because a `User` holds its `City`, which would be read again for every user. See [Projections](projections.md) for lists over more levels, and for the other shapes a projection can read.
 
 ## Streaming
 

@@ -92,27 +92,30 @@ class Projections {
 
     void query(ORMTemplate orm) {
         // snippet: query
-        var owners = orm.entity(Owner.class);
+        // From the projection, with its own fields
+        var summaries = orm.projection(OwnerSummary.class);
 
-        var all = owners.select(OwnerSummary.class).getResultList();
-        var smiths = owners.select(OwnerSummary.class)
-            .where(Owner_.lastName, EQUALS, "Smith")
+        var all = summaries.findAll();
+        var smiths = summaries.findAll(where(OwnerSummary_.lastName, EQUALS, "Smith"));
+
+        // From the entity, with every field of Owner
+        var inMadison = orm.entity(Owner.class).select(OwnerSummary.class)
+            .where(Owner_.city, EQUALS, "Madison")
             .getResultList();
         // end
     }
 
     void nested(ORMTemplate orm) {
         // snippet: nested-query
-        // The predicate follows the path of the entity
-        var smithsPets = orm.entity(Pet.class).select(PetWithOwner.class)
-            .where(Pet_.owner.lastName, EQUALS, "Smith")
-            .getResultList();
+        // The predicate follows the path to the owner
+        var smithsPets = orm.projection(PetWithOwner.class)
+            .findAll(where(PetWithOwner_.owner.lastName, EQUALS, "Smith"));
         // end
     }
 
     void list(ORMTemplate orm) {
         // snippet: list-use
-        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
+        var owners = orm.projection(OwnerView.class).findAll();
         // end
     }
 

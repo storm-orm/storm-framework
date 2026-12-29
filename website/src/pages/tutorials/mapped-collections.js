@@ -69,23 +69,24 @@ const CODE_STORM_OWNERS_WITH_PETS = [
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), A('@FK'), P(' '), K('val '), P('owner: '), T('Owner'), P(',\n'),
   P(') : '), T('Entity'), P('<'), T('Int'), P('>\n\n'),
-  C('// The view of an owner, for every read that shows the pets\n'),
+  C('// An owner with the pets, for every read that shows them\n'),
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
   K('data class '), T('OwnerView'), P('(\n'),
   P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  C('// A pet without its owner, which holds the list\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
   K('data class '), T('PetView'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   C('// Every owner, with the pets or with an empty list\n'),
-  K('val '), P('owners = orm.'), F('entity'), P('('), T('Owner'), P('::'), K('class'), P(').'), F('select'), P('('), T('OwnerView'), P('::'), K('class'), P(').resultList'),
+  K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
 
 const SQL_STORM_OWNERS_WITH_PETS = [
   QC('-- one statement for the owners, one for the pets of all of them'), '\n',
-  QK('SELECT'), ' o.id, o.name\n',
-  QK('FROM'), ' owner o\n\n',
+  QK('SELECT'), ' ov.id, ov.name\n',
+  QK('FROM'), ' owner ov\n\n',
   QK('SELECT'), ' pv.id, pv.name, pv.owner_id\n',
   QK('FROM'), ' pet pv\n',
   QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
@@ -143,13 +144,13 @@ const CODE_STORM_USERS_WITH_ROLES = [
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), K('val '), P('roles: '), T('List'), P('<'), T('Role'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
-  K('val '), P('users = orm.'), F('entity'), P('('), T('User'), P('::'), K('class'), P(').'), F('select'), P('('), T('UserView'), P('::'), K('class'), P(').resultList'),
+  K('val '), P('users = orm.'), F('projection'), P('('), T('UserView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
 
 const SQL_STORM_USERS_WITH_ROLES = [
   QC('-- the roles of all users, through the join table'), '\n',
-  QK('SELECT'), ' u.id, u.name\n',
-  QK('FROM'), ' "user" u\n\n',
+  QK('SELECT'), ' uv.id, uv.name\n',
+  QK('FROM'), ' "user" uv\n\n',
   QK('SELECT'), ' r.id, r.name, ur.user_id\n',
   QK('FROM'), ' role r\n',
   QK('INNER JOIN'), ' user_role ur ', QK('ON'), ' ur.role_id = r.id\n',
@@ -183,14 +184,16 @@ ${navHtml('tutorials')}
   <p>There is no query in the calling code, and that is convenient. The costs come from one fact: <code>owner.pets</code> is an unbounded query behind a property. It runs on first access, once per owner, so a loop over owners is an N+1 unless batch fetching or a fetch join covers it. It loads the whole collection: showing ten of two thousand pets loads two thousand. The list is a lazy collection bound to the session, and touched for the first time outside it, it throws <code>LazyInitializationException</code>. Once the association has to be filtered, sorted or paged, you write <code>petRepository.findByOwner(owner, pageable)</code>, and the mapped collection no longer serves that read. On the write side, cascade types and orphan removal decide what a change to the collection means.</p>
 
   <h2><span class="hno">03</span>The Storm way: one-to-many</h2>
-  <p>A Storm entity is one row, so it holds no collections. The foreign key lives where the schema has it, on <code>Pet</code>. A read that shows owners with their pets declares that shape once, as a <a class="tlink" href="/docs/projections#projection-of-an-entity">projection of the entity</a> with a list:</p>
+  <p>A Storm entity describes a table, so it holds no collections. The foreign key lives where the schema has it, on <code>Pet</code>.</p>
+  <p>What a read returns is described by a <a class="tlink" href="/docs/projections">projection</a> of the entity. It names the entity and the fields to read, and takes the table, the columns and the relations from the entity. It is read-only, and it can hold a list of the rows that refer to it. Nothing is created in the database.</p>
+  <p>Here <code>OwnerView</code> is an owner with the pets. A <code>Pet</code> holds its <code>Owner</code>, and in a list of pets under their owner that would read the owner again for every pet. <code>PetView</code> leaves it out:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_OWNERS_WITH_PETS, sql: SQL_STORM_OWNERS_WITH_PETS,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'one-to-many') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets-use')}})}
-  <p>There is no <code>mappedBy</code> and no mapping to repeat: the tables, the columns and the foreign key come from <code>Owner</code> and <code>Pet</code>, and a component that the entity does not have is a compile error. The result is complete when the call returns. An owner without pets has an empty list, and a page holds whole owners however many pets they have.</p>
-  <p>The types you read decide how many statements a call takes, not the number of rows: one for the owners and one for each list. A list takes one more for each further 1,000 parents. One <code>OwnerView</code> next to <code>Owner</code> serves every screen that shows the pets; <a class="tlink" href="/docs/projections#one-view-per-entity">One View per Entity</a> says when another class is worth it.</p>
+  <p>There is no <code>mappedBy</code>: the list is connected by the foreign key that <code>Pet</code> declares. A field that the entity does not have is a compile error. The result is complete when the call returns. An owner without pets has an empty list, and a page holds whole owners however many pets they have.</p>
+  <p>The types you read decide how many statements a call takes, not the number of rows: one for the owners and one for each list. A list takes one more for each further 1,000 parents. One <code>OwnerView</code> next to <code>Owner</code> serves every screen that shows the pets; <a class="tlink" href="/docs/projections#one-projection-per-entity">One Projection per Entity</a> says when another class is worth it.</p>
 
   <h2><span class="hno">04</span>The Storm way: many-to-many</h2>
-  <p>Storm models the join table as the database has it, an entity with a composite key. The list has the same form as before. It holds the roles, and Storm finds the join entity itself, because its primary key is its two foreign keys:</p>
+  <p>Storm models the join table as the database has it, an entity with a composite key. The list has the same form as before, and Storm finds the join entity itself, because its primary key is its two foreign keys. A <code>Role</code> does not refer to a user, so this list holds the entity, and no second projection is needed:</p>
   ${editor({file: 'UserView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_JOIN_ENTITY + CODE_STORM_USERS_WITH_ROLES, sql: SQL_STORM_USERS_WITH_ROLES,
     java: {file: 'UserView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many') + '\n\n' + javaSnippet(JAVA, 'users-with-roles') + '\n\n' + javaSnippet(JAVA, 'users-with-roles-use')}})}
   <p>The join entity is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, writes are plain inserts and deletes of <code>UserRole</code> rows, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
