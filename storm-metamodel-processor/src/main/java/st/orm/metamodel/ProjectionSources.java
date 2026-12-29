@@ -67,6 +67,7 @@ final class ProjectionSources {
     private static final String REF = "st.orm.Ref";
     private static final String PK = "st.orm.PK";
     private static final String FK = "st.orm.FK";
+    private static final String UK = "st.orm.UK";
     private static final String INLINE = "st.orm.Inline";
     private static final String DB_COLUMN = "st.orm.DbColumn";
     private static final String DB_COLUMNS = "st.orm.DbColumns";
@@ -74,7 +75,7 @@ final class ProjectionSources {
     private static final String JSON = "st.orm.Json";
     private static final String CONVERT = "st.orm.Convert";
     private static final String PROJECTED = "st.orm.Projected";
-    private static final Set<String> KEYS = Set.of(PK, FK, "st.orm.UK");
+    private static final Set<String> KEYS = Set.of(PK, FK, UK);
     private static final String PROJECTION_QUERY = "st.orm.ProjectionQuery";
     private static final Set<String> TABLE_ANNOTATIONS = Set.of("st.orm.DbTable", PROJECTION_QUERY);
     private static final Set<String> COLUMN_ANNOTATIONS = Set.of(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM,
@@ -529,6 +530,9 @@ final class ProjectionSources {
         } else if (sourceComponent == null) {
             error(component, "%s is not a component of %s. Use the name of a component of %2$s, name the path it reads with @Projected, or map the column on %2$s."
                     .formatted(component, source.getSimpleName()));
+        } else if (component.has(UK) && leadsToOtherRow(steps)) {
+            error(component, "%s is marked as @UK, but %s is a column of another row and no key of %s. Remove @UK."
+                    .formatted(component, sourcePath, source.getSimpleName()));
         } else if (!checkNullability(component, steps)) {
             return;
         } else if (!component.columnNames().isEmpty() && !component.columnNames().equals(sourceComponent.columnNames())) {
@@ -538,6 +542,17 @@ final class ProjectionSources {
         } else if (!isSameType(component.fieldType(), sourceComponent.fieldType())) {
             checkOtherType(component, sourceComponent, sourcePath);
         }
+    }
+
+    /**
+     * Returns whether a path leads to a column of another row: it passes a foreign key, and does not end at the key which
+     * that foreign key holds.
+     */
+    private static boolean leadsToOtherRow(List<Component> steps) {
+        int last = steps.size() - 1;
+        long foreignKeys = steps.stream().limit(Math.max(last, 0)).filter(step -> step.has(FK)).count();
+        boolean heldKey = last > 0 && steps.get(last).has(PK) && steps.get(last - 1).has(FK);
+        return foreignKeys > (heldKey ? 1 : 0);
     }
 
     /**

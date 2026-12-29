@@ -1858,6 +1858,15 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Folded.class)
                 record FoldedName(@PK Integer id, String name) implements Projection<Integer> {}
                 @ProjectionOf(Pet.class)
+                record UniqueName(@UK @Nullable @Projected("owner.name") String ownerName, @UK @Nullable @Projected("owner.id") Integer ownerId,
+                              @UK @Projected("name") String title) implements Data {}
+                record SeatKey(int row, int place) {}
+                record Seat(@PK SeatKey id, String label) implements Entity<SeatKey> {}
+                record SeatNote(@PK @FK Seat seat, String text) implements Entity<Seat> {}
+                @ProjectionOf(SeatNote.class)
+                record UniqueSeat(@UK @Projected("seat.id") SeatKey seatId, @UK @Projected("seat.id.row") int row,
+                              @UK @Projected("seat.label") String label) implements Data {}
+                @ProjectionOf(Pet.class)
                 record Wrong(@Projected("owner.nme") String misspelled,
                              @Projected("name.first") String beyond,
                              @Projected("tags.size") Integer size,
@@ -1912,7 +1921,14 @@ class MetamodelProcessorTest {
                 "MeterView.key is marked as @PK, but Meter.amount is not the primary key of Meter. Remove @PK.",
                 "HolderOfHolder.stay refers to StayTitle, which maps a component by path from Stay.",
                 "HolderOfList.city refers to CityPets, which has a list.",
-                "FoldedLine maps a component by path, so its query column 'nameUpper' is one of Folded. Declare it on Folded.");
+                "FoldedLine maps a component by path, so its query column 'nameUpper' is one of Folded. Declare it on Folded.",
+                "UniqueName.ownerName is marked as @UK, but Pet.owner.name is a column of another row and no key of Pet. Remove @UK.",
+                "UniqueSeat.row is marked as @UK, but SeatNote.seat.id.row is a column of another row and no key of SeatNote. Remove @UK.",
+                "UniqueSeat.label is marked as @UK, but SeatNote.seat.label is a column of another row and no key of SeatNote. Remove @UK.");
+        // The key of the owner is the foreign key column of the pet, and the name is a column of the pet as well.
+        assertFalse(errors.contains("UniqueName.ownerId is marked"), errors);
+        assertFalse(errors.contains("UniqueName.title is marked"), errors);
+        assertFalse(errors.contains("UniqueSeat.seatId is marked"), errors);
         assertFalse(errors.contains("which maps a component by path from City"), errors);
         // The source declares the one, and a projection that maps no component by path has query columns of its own.
         assertFalse(errors.contains("query column 'nameFolded'"), errors);

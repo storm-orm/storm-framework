@@ -33,6 +33,7 @@ import static st.orm.core.template.Templates.update;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -58,6 +59,7 @@ import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.QueryColumn;
 import st.orm.Ref;
+import st.orm.UK;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
@@ -68,7 +70,9 @@ import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Specialty;
 import st.orm.core.model.Vet;
+import st.orm.core.model.VetSpecialtyPK;
 import st.orm.core.model.Visit;
+import st.orm.core.model.VisitWithCompoundFK;
 import st.orm.core.model.polymorphic.Cat;
 import st.orm.core.template.ORMTemplate;
 
@@ -679,6 +683,29 @@ public class ProjectionPathIntegrationTest {
         assertEquals(1, orm.deleteFrom(VisitDay.class).where(it -> it.whereRef(Ref.of(VisitDay.class, 2))).executeUpdate());
         assertTrue(orm.entity(Visit.class).findById(1).isEmpty());
         assertTrue(orm.entity(Visit.class).findById(2).isEmpty());
+    }
+
+    /** The key of the pet is the foreign key column of the visit, and the date is a column of the visit as well. */
+    @ProjectionOf(Visit.class)
+    public record VisitKeys(Integer id, @UK @Projected("pet.id") Integer petId, @UK @Projected("visitDate") LocalDate day)
+            implements Projection<Integer> {}
+
+    @Test
+    void uniqueKeyOnAColumnOfTheRowItselfIsKept() {
+        var visits = orm.projection(VisitKeys.class).findAll();
+        assertEquals(rows(Integer.class, "SELECT pet_id FROM visit ORDER BY id"),
+                visits.stream().sorted(Comparator.comparing(VisitKeys::id)).map(VisitKeys::petId).toList());
+    }
+
+    /** The visit holds both columns of the compound key. */
+    @ProjectionOf(VisitWithCompoundFK.class)
+    public record VisitCompoundKey(Integer id, @UK @Nullable @Projected("vetSpecialty.id") VetSpecialtyPK vetSpecialtyId)
+            implements Projection<Integer> {}
+
+    @Test
+    void uniqueKeyOnACompoundKeyThatTheRowHoldsIsKept() {
+        assertEquals(rows(Integer.class, "SELECT id FROM visit ORDER BY id"),
+                orm.projection(VisitCompoundKey.class).findAll().stream().map(VisitCompoundKey::id).sorted().toList());
     }
 
     @Test
