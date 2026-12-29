@@ -17,7 +17,6 @@ package st.orm.core.template.impl;
 
 import static java.util.Objects.requireNonNull;
 
-import java.lang.ref.ReferenceQueue;
 import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
 import java.util.Queue;
@@ -55,9 +54,6 @@ public final class BoundedCache<K, V> {
 
     /** The entries in the order in which they are considered for eviction; guards the adding of entries. */
     private final Queue<Entry<K, V>> candidates = new ArrayDeque<>();
-
-    /** The entries that the JVM took back and that are still to be removed. */
-    private final ReferenceQueue<Mapping<K, V>> cleared = new ReferenceQueue<>();
 
     /**
      * Creates a cache.
@@ -97,11 +93,10 @@ public final class BoundedCache<K, V> {
             if (existing != null) {
                 return existing;
             }
-            removeCleared();
             if (candidates.size() == maxSize) {
                 evict();
             }
-            var entry = new Entry<>(new Mapping<>(key, value), cleared);
+            var entry = new Entry<>(new Mapping<>(key, value));
             entries.put(entry, entry);
             candidates.add(entry);
             return null;
@@ -128,22 +123,14 @@ public final class BoundedCache<K, V> {
         return existing != null ? existing : computed;
     }
 
-    /** Removes the entries that the JVM took back. */
-    private void removeCleared() {
-        for (var entry = cleared.poll(); entry != null; entry = cleared.poll()) {
-            entries.remove(entry);
-            candidates.remove(entry);
-        }
-    }
-
     /**
-     * Removes one entry. Each entry is passed over at most once, so entries that are read in the meantime cannot keep
-     * this from ending.
+     * Removes one entry: the first one that the JVM took back or that was not read since it was last considered. Each
+     * entry is passed over at most once, so entries that are read in the meantime cannot keep this from ending.
      */
     private void evict() {
         for (int passes = candidates.size(); ; passes--) {
             var candidate = candidates.remove();
-            if (passes == 0 || !candidate.read) {
+            if (passes == 0 || !candidate.inUse()) {
                 entries.remove(candidate);
                 return;
             }
@@ -176,14 +163,19 @@ public final class BoundedCache<K, V> {
         /** Whether the entry was read since it was last considered for eviction. */
         private volatile boolean read;
 
-        private Entry(Mapping<K, V> mapping, ReferenceQueue<Mapping<K, V>> cleared) {
-            super(mapping, cleared);
+        private Entry(Mapping<K, V> mapping) {
+            super(mapping);
             this.hash = mapping.key.hashCode();
         }
 
         private boolean holds(Object key) {
             var mapping = get();
             return mapping != null && key.equals(mapping.key);
+        }
+
+        /** Returns whether the entry was read and still holds its value; asking does not count as using it. */
+        private boolean inUse() {
+            return read && !refersTo(null);
         }
 
         private @Nullable V read() {
