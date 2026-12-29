@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
@@ -57,6 +58,17 @@ record PetWithOwner(
     Integer id,
     String name,
     OwnerSummary owner   // a projection inside a projection
+) implements Projection<Integer> {}
+// end
+
+// snippet: row
+// One flat row, with columns of the owner
+@ProjectionOf(Pet.class)
+record PetRow(
+    Integer id,
+    String name,
+    @Projected("owner.lastName") String ownerLastName,
+    @Projected("owner.city") String ownerCity
 ) implements Projection<Integer> {}
 // end
 
@@ -110,6 +122,12 @@ class Projections {
         // The predicate follows the path to the owner
         var smithsPets = orm.projection(PetWithOwner.class)
             .findAll(where(PetWithOwner_.owner.lastName, EQUALS, "Smith"));
+        // end
+    }
+
+    void row(ORMTemplate orm) {
+        // snippet: row-query
+        var rows = orm.projection(PetRow.class).findAll(where(PetRow_.ownerLastName, EQUALS, "Smith"));
         // end
     }
 

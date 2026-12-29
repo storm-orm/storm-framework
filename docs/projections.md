@@ -241,9 +241,7 @@ data class PetSummary(
     @Projected("owner.address.city.name") val cityName: String
 ) : Projection<Int>
 
-val pets: List<PetSummary> = orm.entity(Pet::class).select(PetSummary::class)
-    .where(Pet_.owner.address.city eq madison)
-    .resultList
+val pets: List<PetSummary> = orm.projection(PetSummary::class).findAll(PetSummary_.cityName eq "Madison")
 ```
 
 </TabItem>
@@ -257,30 +255,26 @@ record PetSummary(Integer id,
                   @Projected("owner.address.city.name") String cityName
 ) implements Projection<Integer> {}
 
-List<PetSummary> pets = orm.entity(Pet.class).select(PetSummary.class)
-    .where(Pet_.owner.address.city, EQUALS, madison)
-    .getResultList();
+List<PetSummary> pets = orm.projection(PetSummary.class).findAll(where(PetSummary_.cityName, EQUALS, "Madison"));
 ```
 
 </TabItem>
 </Tabs>
 
-The query starts from the entity, because its condition uses the city of the owner, which `PetSummary` does not hold. See [From the Projection or from the Entity](#from-the-projection-or-from-the-entity).
-
-Storm joins the tables on the way, and reads the named columns alone:
+Storm joins the tables on the way, and reads the named columns alone. The condition takes the field of the projection, which stands for the column it reads:
 
 ```sql
 SELECT p.id, p.name, o.last_name, c.name
 FROM pet p
 INNER JOIN owner o ON p.owner_id = o.id
 INNER JOIN city c ON o.city_id = c.id
-WHERE o.city_id = ?
+WHERE c.name = ?
 ```
 
 - **Where a path leads.** It follows the foreign keys of the entity to one row, also where the entity holds them as a [`Ref`](refs.md), and passes inline records such as `address`. It ends at a column, an inline record or a foreign key: `@Projected("owner.address.city") val city: City` reads the city as a record.
 - **Nullable.** Where a foreign key on the path is nullable, the component is as well: a pet without an owner has no last name to read.
 - **Checked.** A path that leads nowhere, or to another type, is a compile error where the declarations show it, and an error at startup in every case. Rename `lastName` on `Owner`, and every path that names it is reported.
-- **Queries on the projection.** Its own fields stand for the columns they read, so a query that starts at the projection filters and sorts with `PetSummary_.ownerLastName`.
+- **Queries on the projection.** Every field can filter and sort, also one that reads another table: `PetSummary_.ownerLastName`.
 
 This suits a flat row, such as a line of a table on a screen or of an export. Where the code that uses the row treats the owner as one thing, hold the owner as [a projection of its own](#projection-with-foreign-keys).
 
@@ -1351,30 +1345,61 @@ long count = ownerViews.selectCount()
 
 ### Columns the Projection Leaves Out
 
-A projection decides what a row holds, not what a query can ask. A query in the [repository of the entity](#in-the-repository-of-the-entity) takes every path of the entity. A query on the projection itself can filter and sort by every column of the entity's own table:
+A projection decides what a row holds, not what a query can ask. A query that starts from the entity takes every path of the entity, also one that leads to another table:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-// OwnerView does not read the city of an owner
-val owners = ownerViews.select {
-    where(Owner_.address.city eq madison)
-    orderBy(Owner_.lastName)
-}.resultList
+// OwnerView does not hold the city of an owner
+val owners = orm.entity(Owner::class).select(OwnerView::class)
+    .where(Owner_.address.city.name eq "Madison")
+    .orderBy(Owner_.lastName)
+    .resultList
 ```
-
-The block takes the paths of the entity as they are. A chained query takes them after `widen()`: `ownerViews.select().widen().where(Owner_.address.city eq madison)`.
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-// OwnerView does not read the city of an owner
+// OwnerView does not hold the city of an owner
+List<OwnerView> owners = orm.entity(Owner.class).select(OwnerView.class)
+    .where(Owner_.address.city.name, EQUALS, "Madison")
+    .orderBy(Owner_.lastName)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+```sql
+SELECT o.id, o.first_name, o.last_name
+FROM owner o
+INNER JOIN city c ON o.city_id = c.id
+WHERE c.name = ?
+ORDER BY o.last_name
+```
+
+A query that starts from the projection can use the paths of the entity as well, for the columns of the entity's own table:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val owners = ownerViews.select {
+    where(Owner_.telephone eq "6085551023")
+}.resultList
+```
+
+The block takes the paths of the entity as they are. A chained query takes them after `widen()`: `ownerViews.select().widen().where(Owner_.telephone eq "6085551023")`.
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
 List<OwnerView> owners = ownerViews.select()
     .widen()
-    .where(Owner_.address.city, EQUALS, madison)
-    .orderBy(Owner_.lastName)
+    .where(Owner_.telephone, EQUALS, "6085551023")
     .getResultList();
 ```
 
@@ -1383,12 +1408,7 @@ List<OwnerView> owners = ownerViews.select()
 </TabItem>
 </Tabs>
 
-```sql
-SELECT ov.id, ov.first_name, ov.last_name
-FROM owner ov
-WHERE ov.city_id = ?
-ORDER BY ov.last_name
-```
+A path to another table works there only if the projection reads that table too. `OwnerView` does not read the city, so `Owner_.address.city.name` is an error before a statement is sent. Start from the entity for such a condition.
 
 Joins use the foreign keys of the entity as well, so related rows filter a projection as they filter the entity. `Pet` refers to `Owner`, and that relates it to `OwnerView`:
 

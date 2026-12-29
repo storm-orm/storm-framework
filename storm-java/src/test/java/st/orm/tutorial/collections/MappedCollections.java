@@ -48,7 +48,7 @@ record OwnerView(
     List<PetView> pets
 ) implements Projection<Integer> {}
 
-// A pet without its owner, which holds the list
+// A pet in that list, without its owner
 @ProjectionOf(Pet.class)
 record PetView(Integer id, String name) implements Projection<Integer> {}
 // end

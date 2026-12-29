@@ -107,6 +107,26 @@ const SQL_STORM_NESTED = [
   QK('WHERE'), ' os.last_name = ', QQ('?'),
 ].join('');
 
+const CODE_STORM_ROW = [
+  C('// One flat row, with columns of the owner\n'),
+  A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
+  K('data class '), T('PetRow'), P('(\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('name: '), T('String'), P(',\n'),
+  P('    '), A('@Projected'), P('('), S('"owner.lastName"'), P(') '), K('val '), P('ownerLastName: '), T('String'), P(',\n'),
+  P('    '), A('@Projected'), P('('), S('"owner.city"'), P(') '), K('val '), P('ownerCity: '), T('String'), P(',\n'),
+  P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  K('val '), P('rows = orm.'), F('projection'), P('('), T('PetRow'), P('::'), K('class'), P(').'), F('findAll'), P('('), T('PetRow_'), P('.ownerLastName '), K('eq'), P(' '), S('"Smith"'), P(')'),
+].join('');
+
+const SQL_STORM_ROW = [
+  QC('-- the owner is joined for its two columns alone'), '\n',
+  QK('SELECT'), ' p.id, p.name, o.last_name, o.city\n',
+  QK('FROM'), ' pet p\n',
+  QK('INNER JOIN'), ' owner o ', QK('ON'), ' p.owner_id = o.id\n',
+  QK('WHERE'), ' o.last_name = ', QQ('?'),
+].join('');
+
 const CODE_STORM_LIST = [
   A('@ProjectionOf'), P('('), T('Owner'), P('::'), K('class'), P(')\n'),
   K('data class '), T('OwnerView'), P('(\n'),
@@ -188,6 +208,10 @@ ${navHtml('tutorials')}
   ${editor({file: 'PetWithOwner.kt', tag: 'Kotlin · Storm', code: CODE_STORM_NESTED, sql: SQL_STORM_NESTED,
     java: {file: 'PetWithOwner.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'nested') + '\n\n' + javaSnippet(JAVA, 'nested-query')}})}
   <p>Within one query, equal owner rows hydrate into one <code>OwnerSummary</code> instance, so a thousand pets of fifty owners hold fifty owner objects. The <a class="tlink" href="/tutorials/n-plus-one">N+1 tutorial</a> shows the same sharing for entities.</p>
+  <p><code>PetWithOwner</code> suits code that treats the owner as one thing. A line of a table on a screen, or of an export, needs a flat row. <code>@Projected</code> names the path to a column of a related row, the same path a query takes on the metamodel:</p>
+  ${editor({file: 'PetRow.kt', tag: 'Kotlin · Storm', code: CODE_STORM_ROW, sql: SQL_STORM_ROW,
+    java: {file: 'PetRow.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'row') + '\n\n' + javaSnippet(JAVA, 'row-query')}})}
+  <p>A path that leads nowhere, or to another type, is an error at compile time or at startup, so a renamed field is found before a query runs. See <a class="tlink" href="/docs/projections#columns-of-other-tables">Columns of Other Tables</a>.</p>
   <p>A <code>List</code> holds the rows that refer to the projection, connected by the foreign key that <code>Pet</code> declares. A <code>Pet</code> holds its <code>Owner</code>, which a list of pets under their owner would read again for every pet. <code>PetView</code> leaves it out:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LIST, sql: SQL_STORM_LIST,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'list') + '\n\n' + javaSnippet(JAVA, 'list-use')}})}
@@ -209,6 +233,7 @@ ${navHtml('tutorials')}
     <tr><td>Read-only type</td><td>An entity with Hibernate's <code>@Immutable</code></td><td><code>Projection</code>: its repository has no write methods</td></tr>
     <tr><td>Database view</td><td>An entity mapped over the view</td><td>A projection named after the view</td></tr>
     <tr><td>Subset of a table</td><td>An interface or class projection per repository method</td><td>A projection with <code>@ProjectionOf</code></td></tr>
+    <tr><td>Columns of several tables in one row</td><td>A constructor expression in JPQL, or an interface projection</td><td><code>@Projected</code> with the path to the column</td></tr>
     <tr><td>A row with its children</td><td>The entity with its collection, or a DTO filled in code</td><td>A projection with a <code>List</code></td></tr>
     <tr><td>A type backed by SQL</td><td>Hibernate's <code>@Subselect</code></td><td><code>@ProjectionQuery</code>, filtered as a derived table</td></tr>
     <tr><td>Instances</td><td>Managed entities, or projection proxies</td><td>Immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span></td></tr>

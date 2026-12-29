@@ -76,7 +76,7 @@ const CODE_STORM_OWNERS_WITH_PETS = [
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
-  C('// A pet without its owner, which holds the list\n'),
+  C('// A pet in that list, without its owner\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
   K('data class '), T('PetView'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   C('// Every owner, with the pets or with an empty list\n'),
@@ -185,7 +185,7 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">03</span>The Storm way: one-to-many</h2>
   <p>A Storm entity describes a table, so it holds no collections. The foreign key lives where the schema has it, on <code>Pet</code>.</p>
-  <p>What a read returns is described by a <a class="tlink" href="/docs/projections">projection</a> of the entity. It names the entity and the fields to read, and takes the table, the columns and the relations from the entity. It is read-only, and it can hold a list of the rows that refer to it. Nothing is created in the database.</p>
+  <p>A <a class="tlink" href="/docs/projections">projection</a> of the entity describes what a read returns. It names the entity and the fields to read, and takes the table, the columns and the relations from the entity. It is read-only, and it can hold a list of the rows that refer to it. Nothing is created in the database.</p>
   <p>Here <code>OwnerView</code> is an owner with the pets. A <code>Pet</code> holds its <code>Owner</code>, and in a list of pets under their owner that would read the owner again for every pet. <code>PetView</code> leaves it out:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_OWNERS_WITH_PETS, sql: SQL_STORM_OWNERS_WITH_PETS,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'one-to-many') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets-use')}})}
@@ -197,6 +197,7 @@ ${navHtml('tutorials')}
   ${editor({file: 'UserView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_JOIN_ENTITY + CODE_STORM_USERS_WITH_ROLES, sql: SQL_STORM_USERS_WITH_ROLES,
     java: {file: 'UserView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many') + '\n\n' + javaSnippet(JAVA, 'users-with-roles') + '\n\n' + javaSnippet(JAVA, 'users-with-roles-use')}})}
   <p>The join entity is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, writes are plain inserts and deletes of <code>UserRole</code> rows, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
+  <p>An entity between two tables can also have a key of its own, such as a <code>Review</code> of a product by a user. The list then names it: <code class="only-kotlin">@Projected(through = Review::class)</code><code class="only-java">@Projected(through = Review.class)</code>. See <a class="tlink" href="/docs/projections#many-to-many-lists">Many-to-Many Lists</a>.</p>
   <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/projections#projection-with-lists">Projection with Lists</a> for paging, for sorting or limiting a list, and for reading a list in the statement of its parents.</p>
 
   <h2><span class="hno">05</span>The children of one parent</h2>
