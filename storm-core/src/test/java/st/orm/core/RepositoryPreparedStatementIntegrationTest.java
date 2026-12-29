@@ -1392,6 +1392,17 @@ public class RepositoryPreparedStatementIntegrationTest {
     }
 
     @Test
+    public void joinedSubqueryBindsItsValuesBeforeThoseOfItsCondition() {
+        // The subquery is written before the ON clause, so its parameters come first.
+        var list = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, Integer.class, raw("x.id"))
+                .join(DefaultJoinType.INNER, raw("SELECT * FROM \0 WHERE \0.id > \0", Visit.class, Visit.class, 3), "x")
+                .on(raw("\0.id = x.pet_id AND x.id < \0", Pet.class, 6))
+                .getResultList();
+        assertEquals(List.of(4, 5), list.stream().sorted().toList());
+    }
+
+    @Test
     public void testBuilderWithSubqueryJoin() {
         record Result(int petId, int visitCount) {}
         var orm = ORMTemplate.of(dataSource);

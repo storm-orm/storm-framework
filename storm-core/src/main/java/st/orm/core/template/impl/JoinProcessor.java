@@ -141,6 +141,10 @@ final class JoinProcessor implements ElementProcessor<Join> {
      */
     @Override
     public void bind(Join join, TemplateBinder binder, BindHint bindHint) throws SqlTemplateException {
+        // The source is written before the ON clause, so its values come first.
+        if (join.source() instanceof TemplateSource source) {
+            binder.bind(source.template());
+        }
         if (join.target() instanceof TemplateTarget(var template)) {
             binder.bind(template);
         }
@@ -149,9 +153,6 @@ final class JoinProcessor implements ElementProcessor<Join> {
         }
         if (join.target() instanceof PredicateTarget(var predicate)) {
             binder.getQueryModel().bindExpression(new TemplateExpression(predicate.toTemplate()), binder);
-        }
-        if (join.source() instanceof TemplateSource source) {
-            binder.bind(source.template());
         }
     }
 
@@ -168,20 +169,9 @@ final class JoinProcessor implements ElementProcessor<Join> {
         if (!join.type().hasOnClause() && hasJoinCondition(join)) {
             throw new SqlTemplateException("%s has no ON clause, so it cannot take a join condition. Use a join type with an ON clause, such as an inner or left join, to join on a condition.".formatted(joinType));
         }
-        String onClause = join.type().hasOnClause() ? switch (join.target()) {
-            case TableTarget(var toTable, var sourceKey, var targetKey, var condition) when join.source() instanceof TableSource(var fromTable) -> {
-                var derived = compileDerivedCondition(fromTable, join.sourceAlias(), toTable, join.targetAlias(), sourceKey, targetKey, compiler);
-                yield condition == null
-                        ? derived
-                        : "%s AND (%s)".formatted(derived, compiler.getQueryModel().compileExpression(new TemplateExpression(condition.toTemplate()), compiler));
-            }
-            case PredicateTarget(var predicate) when join.source() instanceof TableSource ->
-                    compiler.getQueryModel().compileExpression(new TemplateExpression(predicate.toTemplate()), compiler);
-            case TemplateTarget ts -> compiler.compile(ts.template(), true);
-            default -> throw new SqlTemplateException("Unsupported join target type: %s. Join targets must be either a table type (Class<? extends Data>) or a template expression.".formatted(join.target().getClass().getSimpleName()));
-        } : "";
         return switch (join.source()) {
             case TableSource ts -> {
+                String onClause = compileOnClause(join, compiler);
                 var table = getTableName(ts.table(), compiler.template().tableNameResolver(), compiler.template().schemaResolver());
                 var alias = compiler.useAlias(ts.table(), join.sourceAlias());
                 String discriminator = join.subtype() == null
@@ -192,11 +182,34 @@ final class JoinProcessor implements ElementProcessor<Join> {
                 yield compiler.dialectTemplate().process("\n\0 \0 \0\0", joinType, table, alias, clause);
             }
             case TemplateSource ts -> {
+                // The source is written before the ON clause, so its values come first.
                 var source = compiler.compile(ts.template(), false);
+                String onClause = compileOnClause(join, compiler);
                 var alias = join.sourceAlias();
                 String clause = onClause.isEmpty() ? "" : " ON " + onClause;
                 yield compiler.dialectTemplate().process("\n\0 (\0) \0\0", joinType, source, alias, clause);
             }
+        };
+    }
+
+    /**
+     * Compiles the condition of a join, which is empty for a join type without an ON clause.
+     */
+    private String compileOnClause(Join join, TemplateCompiler compiler) throws SqlTemplateException {
+        if (!join.type().hasOnClause()) {
+            return "";
+        }
+        return switch (join.target()) {
+            case TableTarget(var toTable, var sourceKey, var targetKey, var condition) when join.source() instanceof TableSource(var fromTable) -> {
+                var derived = compileDerivedCondition(fromTable, join.sourceAlias(), toTable, join.targetAlias(), sourceKey, targetKey, compiler);
+                yield condition == null
+                        ? derived
+                        : "%s AND (%s)".formatted(derived, compiler.getQueryModel().compileExpression(new TemplateExpression(condition.toTemplate()), compiler));
+            }
+            case PredicateTarget(var predicate) when join.source() instanceof TableSource ->
+                    compiler.getQueryModel().compileExpression(new TemplateExpression(predicate.toTemplate()), compiler);
+            case TemplateTarget ts -> compiler.compile(ts.template(), true);
+            default -> throw new SqlTemplateException("Unsupported join target type: %s. Join targets must be either a table type (Class<? extends Data>) or a template expression.".formatted(join.target().getClass().getSimpleName()));
         };
     }
 
