@@ -38,11 +38,11 @@ import st.orm.DbTable;
 import st.orm.FK;
 import st.orm.PK;
 import st.orm.Pageable;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
-import st.orm.Through;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetPair;
@@ -63,7 +63,7 @@ import st.orm.core.template.ORMTemplate;
  *
  * <p>The vets have specialties through {@link VetSpecialty}. Its key is its two foreign keys, which makes it a coupling
  * table that a list finds by itself. The pet types have owners through {@link Pet}, which has a key of its own, so the
- * list names it with {@link Through}, and an owner with two pets of a type is in the list twice.</p>
+ * list names it with {@link Projected#through()}, and an owner with two pets of a type is in the list twice.</p>
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = IntegrationConfig.class)
@@ -83,7 +83,7 @@ public class ProjectionThroughIntegrationTest {
 
     @ProjectionOf(Vet.class)
     public record VetJoined(@PK Integer id, String lastName,
-                            @Through(value = VetSpecialty.class, joined = true) List<SpecialtyView> specialties)
+                            @Projected(through = VetSpecialty.class, joined = true) List<SpecialtyView> specialties)
             implements Projection<Integer> {}
 
     @ProjectionOf(Vet.class)
@@ -98,16 +98,16 @@ public class ProjectionThroughIntegrationTest {
     public record OwnerPets(@PK Integer id, String firstName, List<PetName> pets) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerPetsJoined(@PK Integer id, String firstName, @Through(value = Pet.class, joined = true) List<PetName> pets)
+    public record OwnerPetsJoined(@PK Integer id, String firstName, @Projected(through = Pet.class, joined = true) List<PetName> pets)
             implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
-    public record TypeOwners(@PK Integer id, String name, @Through(Pet.class) List<OwnerPets> owners)
+    public record TypeOwners(@PK Integer id, String name, @Projected(through = Pet.class) List<OwnerPets> owners)
             implements Projection<Integer> {}
 
     /** The owners are joined to the types, and the pets to the owners. */
     @ProjectionOf(PetType.class)
-    public record TypeOwnersJoined(@PK Integer id, String name, @Through(value = Pet.class, joined = true) List<OwnerPetsJoined> owners)
+    public record TypeOwnersJoined(@PK Integer id, String name, @Projected(through = Pet.class, joined = true) List<OwnerPetsJoined> owners)
             implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
@@ -115,7 +115,7 @@ public class ProjectionThroughIntegrationTest {
 
     /** The elements leave out their key, and a pet can connect an owner to a type more than once. */
     @ProjectionOf(PetType.class)
-    public record TypeNamesJoined(@PK Integer id, @Through(value = Pet.class, joined = true) List<OwnerFirstName> owners)
+    public record TypeNamesJoined(@PK Integer id, @Projected(through = Pet.class, joined = true) List<OwnerFirstName> owners)
             implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
@@ -123,57 +123,57 @@ public class ProjectionThroughIntegrationTest {
 
     /** A list through pets whose elements have a list through pets of their own. */
     @ProjectionOf(Owner.class)
-    public record OwnerTypes(@PK Integer id, @Through(Pet.class) List<TypeName> types) implements Projection<Integer> {}
+    public record OwnerTypes(@PK Integer id, @Projected(through = Pet.class) List<TypeName> types) implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
-    public record TypeOwnerTypes(@PK Integer id, @Through(Pet.class) List<OwnerTypes> owners) implements Projection<Integer> {}
+    public record TypeOwnerTypes(@PK Integer id, @Projected(through = Pet.class) List<OwnerTypes> owners) implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerTypesJoined(@PK Integer id, @Through(value = Pet.class, joined = true) List<TypeName> types)
+    public record OwnerTypesJoined(@PK Integer id, @Projected(through = Pet.class, joined = true) List<TypeName> types)
             implements Projection<Integer> {}
 
     @ProjectionOf(PetType.class)
     public record TypeOwnerTypesJoined(@PK Integer id,
-                                       @Through(value = Pet.class, joined = true) List<OwnerTypesJoined> owners)
+                                       @Projected(through = Pet.class, joined = true) List<OwnerTypesJoined> owners)
             implements Projection<Integer> {}
 
     /** The elements are entities. */
     @ProjectionOf(PetType.class)
-    public record TypeOwnerEntities(@PK Integer id, @Through(Pet.class) List<Owner> owners) implements Projection<Integer> {}
+    public record TypeOwnerEntities(@PK Integer id, @Projected(through = Pet.class) List<Owner> owners) implements Projection<Integer> {}
 
     @ProjectionOf(VetSpecialty.class)
     public record SpecialtyLink(@PK VetSpecialtyPK id) implements Projection<VetSpecialtyPK> {}
 
     /** The elements have a key of two columns. */
     @ProjectionOf(Pet.class)
-    public record PetSpecialties(@PK Integer id, @Through(VisitWithCompoundFK.class) List<SpecialtyLink> specialties)
+    public record PetSpecialties(@PK Integer id, @Projected(through = VisitWithCompoundFK.class) List<SpecialtyLink> specialties)
             implements Projection<Integer> {}
 
     @ProjectionOf(Pet.class)
     public record PetSpecialtiesJoined(@PK Integer id,
-                                       @Through(value = VisitWithCompoundFK.class, joined = true) List<SpecialtyLink> specialties)
+                                       @Projected(through = VisitWithCompoundFK.class, joined = true) List<SpecialtyLink> specialties)
             implements Projection<Integer> {}
 
     /** The projection has a key of two columns. */
     @ProjectionOf(VetSpecialty.class)
-    public record SpecialtyPets(@PK VetSpecialtyPK id, @Through(VisitWithCompoundFK.class) List<PetName> pets)
+    public record SpecialtyPets(@PK VetSpecialtyPK id, @Projected(through = VisitWithCompoundFK.class) List<PetName> pets)
             implements Projection<VetSpecialtyPK> {}
 
     @ProjectionOf(VetSpecialty.class)
     public record SpecialtyPetsJoined(@PK VetSpecialtyPK id,
-                                      @Through(value = VisitWithCompoundFK.class, joined = true) List<PetName> pets)
+                                      @Projected(through = VisitWithCompoundFK.class, joined = true) List<PetName> pets)
             implements Projection<VetSpecialtyPK> {}
 
     /** A pair refers to two pets. A list follows the key it names, and holds the pets the other key refers to. */
     @ProjectionOf(Pet.class)
     public record PetPartners(@PK Integer id,
-                              @Through(value = PetPair.class, by = "first") List<PetName> partners,
-                              @Through(value = PetPair.class, by = "second", joined = true) List<PetName> partnerOf)
+                              @Projected(value = "first", through = PetPair.class) List<PetName> partners,
+                              @Projected(value = "second", through = PetPair.class, joined = true) List<PetName> partnerOf)
             implements Projection<Integer> {}
 
     /** Names the coupling table that the list would find by itself. */
     @ProjectionOf(Vet.class)
-    public record VetNamed(@PK Integer id, String lastName, @Through(VetSpecialty.class) List<SpecialtyView> specialties)
+    public record VetNamed(@PK Integer id, String lastName, @Projected(through = VetSpecialty.class) List<SpecialtyView> specialties)
             implements Projection<Integer> {}
 
     /** The coupling table from its other side, with entities as the elements. */
@@ -191,8 +191,8 @@ public class ProjectionThroughIntegrationTest {
     /** The lists hold the rows of a query, which the type or the owner refers to. */
     @ProjectionOf(PetType.class)
     public record TypeYoungPets(@PK Integer id,
-                                @Through(YoungPet.class) List<YoungPet> pets,
-                                @Through(value = YoungPet.class, by = "type", joined = true) List<YoungPet> joined)
+                                @Projected(through = YoungPet.class) List<YoungPet> pets,
+                                @Projected(value = "type", through = YoungPet.class, joined = true) List<YoungPet> joined)
             implements Projection<Integer> {}
 
     /** A type that is neither an entity nor a projection, and maps the table of the pets by itself. */
@@ -200,7 +200,7 @@ public class ProjectionThroughIntegrationTest {
     public record PetRow(@PK Integer id, @FK Ref<PetType> type, @Nullable @FK Ref<Owner> owner) implements Data {}
 
     @ProjectionOf(PetType.class)
-    public record TypeOwnerNames(@PK Integer id, @Through(PetRow.class) List<OwnerName> owners) implements Projection<Integer> {}
+    public record TypeOwnerNames(@PK Integer id, @Projected(through = PetRow.class) List<OwnerName> owners) implements Projection<Integer> {}
 
     @Autowired
     private DataSource dataSource;

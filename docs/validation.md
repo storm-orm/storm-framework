@@ -37,9 +37,9 @@ Storm finds the types to check at startup in the type index the metamodel proces
 
 **[Projections of an entity](projections.md#projection-of-an-entity):**
 
-- Every component of a type with `@ProjectionOf` has the name of a component of its source, with the type it has there. A `List` of projections or entities is the exception: it holds the rows that refer to the projection.
-- A foreign key refers to the type the source refers to, or to a projection of it, and is nullable where the one of the source is.
-- A list is connected to the projection that holds it: by a foreign key of its elements, by one coupling table between the two, or by the type `@Through` names. Where that type has more than one foreign key to the projection, `by` names the one to follow.
+- Every component of a type with `@ProjectionOf` reads a component of its source, by its own name or by the path that `@Projected` names, with the type it has there. A `List` of projections or entities is the exception: it holds the rows that refer to the projection.
+- A foreign key refers to the type the source refers to, or to a projection of it, and is nullable where the one of the source is. A component is also nullable where a foreign key on its path is.
+- A list is connected to the projection that holds it: by a foreign key of its elements, by one coupling table between the two, or by the type `@Projected(through = ...)` names. Where there is more than one foreign key to the projection, the path of `@Projected` names the one to follow.
 
 The metamodel processor reports a violation of these rules as a compile error wherever the declarations alone show it.
 

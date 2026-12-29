@@ -45,17 +45,19 @@ import java.lang.annotation.Target;
  * {@link Data} alone. A type that is only selected, or only read as the element of a list, needs no more than
  * {@code Data}, and leaves the primary key out where nothing uses it. Both are projections of the source.</p>
  *
- * <p>Every component, a list apart, has the name of a component of the source. It is a {@link PK}, {@link FK} or
- * {@link UK} where that component is, so the projection does not need to repeat these annotations. A foreign key refers
- * to the type that the key of the source refers to or to a projection of it, and is nullable where that key is.</p>
+ * <p>Every component, a list apart, has the name of a component of the source, or names one by its path with
+ * {@link Projected}, which can lead to another table: {@code @Projected("owner.city.name")}. It is a {@link PK}, {@link FK} or
+ * {@link UK} where the component of the source is, so the projection does not need to repeat these annotations. A foreign
+ * key refers to the type that the key of the source refers to or to a projection of it, and is nullable where that key
+ * is.</p>
  *
  * <h2>Lists</h2>
  *
  * <p>A {@code List} of projections or entities holds the rows that refer to the projection's row. The foreign key that
  * connects them is the one the entity of the elements declares, or their source. Where the elements do not refer to the
  * projection, the list holds the rows that the one coupling table connects to it, which is an entity whose primary key
- * is a foreign key to each side. {@link Through} names the connecting type and the foreign key to follow where there is
- * more than one answer:</p>
+ * is a foreign key to each side. Where there is more than one answer, {@link Projected} names the foreign key to follow
+ * or the connecting type:</p>
  *
  * <p>Java:
  * <pre>{@code
@@ -84,7 +86,7 @@ import java.lang.annotation.Target;
  *
  * <p>The component is a {@code List}, and no other collection. A row without children has an empty list. The lists are
  * unmodifiable and ordered by the primary key of the children, and pagination applies to the rows of the query. Each
- * list is read by one statement for all rows at once, or in the statement of the query when {@link Through#joined()}
+ * list is read by one statement for all rows at once, or in the statement of the query when {@link Projected#joined()}
  * says so. A list that {@link Json} maps is a column. The elements, or their source, have a primary key.</p>
  *
  * <p>An entity in a list is read with everything it refers to, which includes the parent when it holds the parent
@@ -95,7 +97,7 @@ import java.lang.annotation.Target;
  *
  * @see Projection
  * @see Data
- * @see Through
+ * @see Projected
  * @since 1.18
  */
 @Target({TYPE})

@@ -54,7 +54,10 @@ final class SetProcessor implements ElementProcessor<Set> {
     @Override
     public Object getCompilationKey(Set set) {
         if (set.record() != null) {
-            return new Set(EMPTY_DATA, null, set.fields());
+            var key = new Set(EMPTY_DATA, null, set.fields());
+            var type = set.record().getClass();
+            // The columns are those of the table, which the statement names, unless the record has a model of its own.
+            return ProjectionPaths.mapsPaths(type) ? List.of(type, key) : key;
         }
         return new Set(null, null, set.fields());
     }
@@ -99,7 +102,7 @@ final class SetProcessor implements ElementProcessor<Set> {
                 var queryModel = binder.getQueryModel();
                 var table = queryModel.getTable();
                 //noinspection unchecked
-                var model = (Model<Data, ?>) binder.getModel(table.type());
+                var model = (Model<Data, ?>) binder.getModel(modelType(table.type(), set.record()));
                 model.validateForeignKeys(columns, set.record());
                 var mapped = model.values(columns, set.record());
                 for (var entry : mapped.entrySet()) {
@@ -131,6 +134,14 @@ final class SetProcessor implements ElementProcessor<Set> {
         }
     }
 
+    /**
+     * Returns the type whose columns a record sets: that of the table, except for a record of a projection that maps a
+     * component by path, whose table is its source.
+     */
+    private static Class<? extends Data> modelType(Class<? extends Data> table, Data record) {
+        return ProjectionPaths.mapsPaths(record.getClass()) ? record.getClass() : table;
+    }
+
     private List<Column> getColumns(Model<?, ?> model, Collection<Metamodel<?, ?>> fields) {
         return model.declaredColumns().stream()
                 .filter(column -> !column.primaryKey() && column.updatable()
@@ -150,7 +161,7 @@ final class SetProcessor implements ElementProcessor<Set> {
         var queryModel = compiler.getQueryModel();
         var table = queryModel.getTable();
         //noinspection unchecked
-        var model = (Model<Data, ?>) compiler.getModel(table.type());
+        var model = (Model<Data, ?>) compiler.getModel(modelType(table.type(), record));
         var columns = getColumns(model, fields);
         var mapped = model.values(columns, record);
         return renderSet(columns, table, compiler, column -> compiler.mapParameter(mapped.get(column)));

@@ -132,7 +132,8 @@ final class QueryTables {
      * Returns the type the query holds for a selected type: the type itself, or the source of a projection the query
      * does not hold. Such a projection is read from the rows of its source, whose components its own are named after,
      * so a path in the projection leads to the same table in the source. A path the source does not reach, because it
-     * holds a projection that leaves the table out, has no alias and is reported when the columns are resolved.
+     * holds a projection that leaves the table out, has no alias and is reported when the columns are resolved. A
+     * projection that maps a component by path is always read from its source, which leads to the tables on that path.
      *
      * <p>The query can hold neither of the two, in which case it cannot select the type.</p>
      *
@@ -145,7 +146,9 @@ final class QueryTables {
         }
         var held = heldTypes.get(selected);
         if (held == null) {
-            held = isNamed(selected) || !pathsTo(selected).isEmpty() ? selected : source.get();
+            held = !ProjectionPaths.mapsPaths(selected) && (isNamed(selected) || !pathsTo(selected).isEmpty())
+                    ? selected
+                    : source.get();
             heldTypes.put(selected, held);
         }
         return held;

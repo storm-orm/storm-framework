@@ -100,7 +100,7 @@ List<PetWithOwner> pets = orm.query(sql("""
 </TabItem>
 </Tabs>
 
-`@ProjectionOf` names the entity whose table the type reads, and the type takes the column names and the conversions of that entity. See [Projection of an Entity](projections.md#projection-of-an-entity). For a table without an entity, leave the annotation out: the table name then derives from the class name using camelCase to snake_case conversion, so `PetWithOwner` would map to `pet_with_owner`, and `@DbTable` names another table.
+`@ProjectionOf` names the entity whose table the type reads, and the type takes the column names and the conversions of that entity. A component can also read a [column of another table](projections.md#columns-of-other-tables), by its path. See [Projection of an Entity](projections.md#projection-of-an-entity). For a table without an entity, leave the annotation out: the table name then derives from the class name using camelCase to snake_case conversion, so `PetWithOwner` would map to `pet_with_owner`, and `@DbTable` names another table.
 
 **When to use:** Single-use queries where you want Storm's SQL generation, automatic joins via `@FK`, and type-safe column references.
 

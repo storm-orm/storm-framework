@@ -64,18 +64,41 @@ internal class ProjectionSources(
      * projection that does not say so itself, and the property itself otherwise.
      */
     fun mappingProperty(property: KSPropertyDeclaration): KSPropertyDeclaration {
-        val source = property.declaringClass()?.let(::source)
-        return if (source == null || property.declaresValueMapping()) property else property(source, property.name()) ?: property
+        val source = (if (property.declaresValueMapping()) null else sourceProperty(property)) ?: return property
+        // A path can lead to a property of a projection that the source refers to, which has a source as well.
+        val origin = if (source.declaresValueMapping() || source.sourcePath() != null) null else sourceProperty(source)
+        return origin ?: source
     }
 
     /**
-     * Returns the property of the source that a property of a projection is a key by, and `null` for any other property. A
-     * list of rows is no key of its own row.
+     * Returns the property of the source that a property of a projection is a primary or unique key by, and `null` for any
+     * other property. A property of another row is no key, and neither is a list of rows.
      */
-    fun keyProperty(property: KSPropertyDeclaration): KSPropertyDeclaration? {
-        val source = property.declaringClass()?.let(::source)?.let { property(it, property.name()) } ?: return null
-        val isPlainList = declaration(property.type.resolve())?.qualified() in LISTS && !property.isColumn() && !source.isColumn()
+    fun keyProperty(property: KSPropertyDeclaration): KSPropertyDeclaration? = if (property.isOwn()) foreignKeyProperty(property) else null
+
+    /** Returns the property of the source that a property of a projection is a foreign key by, in any row. */
+    private fun foreignKeyProperty(property: KSPropertyDeclaration): KSPropertyDeclaration? {
+        val source = sourceProperty(property) ?: return null
+        val isPlainList = property.isPlainList() && !source.isColumn()
         return source.takeUnless { isPlainList }
+    }
+
+    /**
+     * Returns the property of the source that a property of a projection reads: the one at its path, and the one of the
+     * same name otherwise. Returns `null` for a property without one, and for a list, whose path starts at its elements.
+     */
+    private fun sourceProperty(property: KSPropertyDeclaration): KSPropertyDeclaration? {
+        val source = property.declaringClass()?.let(::source) ?: return null
+        val path = property.sourcePath() ?: return property(source, property.name())
+        if (property.isPlainList() && heldRowType(property) != null) return null
+        var type: KSClassDeclaration? = source
+        var found: KSPropertyDeclaration? = null
+        path.split(".").forEach { name ->
+            val next = property(type ?: return null, name) ?: return null
+            found = next
+            type = target(next)
+        }
+        return found
     }
 
     /**
@@ -98,20 +121,23 @@ internal class ProjectionSources(
     fun check(type: KSClassDeclaration) {
         if (!isReadable(type) || !type.implements(DATA)) return
         if (type.isEntityOrProjection()) checkCollections(type, mutableSetOf())
+        checkAnnotations(type, mutableSetOf())
         properties(type).forEach { property ->
-            if (property.has(THROUGH) && !isList(property)) {
-                logger.error(
-                    "${property.path()} is not a list of a projection with @ProjectionOf, so @Through does not apply to it. " +
-                        "Remove @Through.",
-                    property,
-                )
-            }
             val target = declaration(property.type.resolve())
             if (target != null && property.isPartOfRow() && hasLists(target)) {
                 val name = target.name()
                 logger.error(
                     "${property.path()} refers to $name, which has a list. A projection with lists is read by itself or as the element of a list. " +
                         "Refer to it as Ref<$name>, or to a type without lists.",
+                    property,
+                )
+            }
+            if (target != null && property.isPartOfRow() && !type.has(PROJECTION_OF) && type.isEntityOrProjection() && mapsPaths(target, mutableSetOf())) {
+                val name = target.name()
+                val sourceName = sourceOf(target).name()
+                logger.error(
+                    "${property.path()} refers to $name, which maps a component by path from $sourceName. Such a projection is part of a " +
+                        "projection with @ProjectionOf, and of no other type. Refer to it as Ref<$name>, or to $sourceName.",
                     property,
                 )
             }
@@ -166,10 +192,89 @@ internal class ProjectionSources(
         checkCycle(type, listOf())
     }
 
+    /**
+     * Reports `@Projected` on a property it does not apply to, among those of a class and of its `@Inline` records.
+     *
+     * @param type the class to check.
+     * @param checked the classes checked so far, since a cycle of inline records is reported by a check of its own.
+     */
+    private fun checkAnnotations(type: KSClassDeclaration, checked: MutableSet<String>) {
+        if (!checked.add(type.qualified())) return
+        properties(type).forEach { property ->
+            val path = property.path()
+            val readsList = property.isJoined() || property.through() != null
+            if (property.has(PROJECTED) && !type.has(PROJECTION_OF)) {
+                logger.error(
+                    "$path is not a component of a projection with @ProjectionOf, so @Projected does not apply to it. Remove @Projected.",
+                    property,
+                )
+            } else if (readsList && !isList(property)) {
+                logger.error("$path is not a list of rows, so through and joined do not apply to it. Remove them from @Projected.", property)
+            } else if (property.has(PROJECTED) && !readsList && property.sourcePath() == null) {
+                logger.error(
+                    "$path has a @Projected that names no path and no type to go through, and joins nothing. Remove @Projected.",
+                    property,
+                )
+            }
+            declaration(property.type.resolve())?.takeIf { property.has(INLINE) }?.let { checkAnnotations(it, checked) }
+        }
+    }
+
+    /** Returns whether a class is known to map a property by path, itself or in a record that is part of its row. */
+    private fun mapsPaths(type: KSClassDeclaration, visited: MutableSet<String>): Boolean = visited.add(type.qualified()) &&
+        hasKnownMappings(type) &&
+        properties(type).filterNot(::isList).any { property ->
+            property.sourcePath() != null ||
+                property.isPartOfRow() &&
+                declaration(property.type.resolve())?.let { mapsPaths(it, visited) } == true
+        }
+
+    /**
+     * Returns the properties a path that `@Projected` names passes, the one it leads to included. Reports a path that leads
+     * nowhere, and returns an empty list for it, as for a path through a class whose properties are not known.
+     *
+     * @param property the property that has the annotation.
+     * @param start the class the path starts at.
+     * @param path the path.
+     */
+    private fun follow(property: KSPropertyDeclaration, start: KSClassDeclaration, path: String): List<KSPropertyDeclaration> {
+        val steps = mutableListOf<KSPropertyDeclaration>()
+        fun refuse(reason: String): List<KSPropertyDeclaration> {
+            logger.error("${property.path()} follows the path '$path' from ${start.name()}, but $reason", property)
+            return listOf()
+        }
+        var type: KSClassDeclaration? = start
+        path.split(".").forEach { name ->
+            val current = type
+            val previous = steps.lastOrNull()
+            if (current != null && Modifier.SEALED in current.modifiers) {
+                return refuse("${current.name()} is a sealed type, whose components differ per row. End the path at the foreign key to it.")
+            }
+            if (current == null || previous != null && (!current.isRecord() || !previous.has(FK) && previous.isColumn())) {
+                return refuse("'${steps.last().name()}' is one column, which has no components.")
+            }
+            if (!isReadable(current)) return listOf()
+            val next = property(current, name) ?: return refuse("${current.name()} has no component '$name'.")
+            if (isList(next)) return refuse("'$name' is a list of ${current.name()}, which holds rows of another table.")
+            if (next.sourcePath() != null) {
+                return refuse("${current.name()} maps '$name' by path itself. Refer to ${sourceOf(current).name()} in place of ${current.name()}.")
+            }
+            steps += next
+            type = target(next)
+        }
+        return steps
+    }
+
     private fun checkProperty(property: KSPropertyDeclaration, source: KSClassDeclaration) {
-        val sourceProperty = property(source, property.name())
+        val namedPath = property.sourcePath()
+        val steps = namedPath?.let { follow(property, source, it) }.orEmpty()
+        if (namedPath != null && steps.isEmpty()) return // The path is reported, or leads through a class that is not known.
+        val sourceProperty = if (namedPath == null) property(source, property.name()) else steps.last()
+        val sourcePath = "${source.name()}.${namedPath ?: property.name()}"
         val path = property.path()
-        if (property.has(PK) && sourceProperty?.has(PK) != true) {
+        if (namedPath != null && property.has(PK) && (!property.isOwn() || sourceProperty?.has(PK) != true)) {
+            logger.error("$path is marked as @PK, but $sourcePath is not the primary key of ${source.name()}. Remove @PK.", property)
+        } else if (property.has(PK) && sourceProperty?.has(PK) != true) {
             val key = primaryKey(source)?.name()
             logger.error(
                 if (key != null) {
@@ -181,55 +286,72 @@ internal class ProjectionSources(
             )
         } else if (property.has(FK) && sourceProperty?.has(FK) != true) {
             logger.error(
-                "$path takes its column from the foreign key of the same name, and ${source.name()} declares no foreign key '${property.name()}'.",
+                if (namedPath == null) {
+                    "$path takes its column from the foreign key of the same name, and ${source.name()} declares no foreign key '${property.name()}'."
+                } else {
+                    "$path is marked as @FK, but $sourcePath is no foreign key. Remove @FK."
+                },
                 property,
             )
         } else if (sourceProperty == null) {
             logger.error(
                 "$path is not a component of ${source.name()}. Use the name of a component of ${source.name()}, " +
-                    "or map the column on ${source.name()}.",
+                    "name the path it reads with @Projected, or map the column on ${source.name()}.",
                 property,
             )
+        } else if (!checkNullability(property, steps)) {
+            return
         } else if (columnNames(property).let { it.isNotEmpty() && it != columnNames(sourceProperty) }) {
-            logger.error("$path takes its column from ${sourceProperty.path()}. Remove the column name.", property)
+            logger.error("$path takes its column from $sourcePath. Remove the column name.", property)
         } else if (sourceProperty.has(FK)) {
-            checkForeignKey(property, sourceProperty)
+            checkForeignKey(property, sourceProperty, sourcePath)
         } else if (isOtherType(property.type.resolve(), sourceProperty.type.resolve())) {
-            checkOtherType(property, sourceProperty)
+            checkOtherType(property, sourceProperty, sourcePath)
         }
     }
 
-    private fun checkForeignKey(property: KSPropertyDeclaration, sourceProperty: KSPropertyDeclaration) {
+    /**
+     * Reports a property that is not nullable where a step of its path before the last one is: a row without the foreign
+     * key on the way has no value for it. Returns whether nothing was reported.
+     */
+    private fun checkNullability(property: KSPropertyDeclaration, steps: List<KSPropertyDeclaration>): Boolean {
+        val nullable = steps.dropLast(1).firstOrNull { actual(it.type.resolve()).isMarkedNullable }
+        if (nullable == null || actual(property.type.resolve()).isMarkedNullable) return true
+        logger.error("${property.path()} is not nullable, but ${nullable.path()} on its path is. Declare it nullable.", property)
+        return false
+    }
+
+    private fun checkForeignKey(property: KSPropertyDeclaration, sourceProperty: KSPropertyDeclaration, sourcePath: String) {
         val target = target(property)
         val entity = target(sourceProperty)?.let(::sourceOf)
         if (target != null && entity != null && !target.implements(DATA)) {
             val name = entity.name()
             logger.error(
-                "${property.path()} has type ${target.name()}, but ${sourceProperty.path()} is a foreign key to $name. " +
+                "${property.path()} has type ${target.name()}, but $sourcePath is a foreign key to $name. " +
                     "Use $name, Ref<$name>, or a projection with @ProjectionOf($name).",
                 property,
             )
         } else if (target != null && entity != null && sourceOf(target).qualified() != entity.qualified()) {
             logger.error(
-                "${property.path()} refers to ${target.name()}, but the foreign key ${sourceProperty.path()} refers to ${entity.name()}. " +
+                "${property.path()} refers to ${target.name()}, but the foreign key $sourcePath refers to ${entity.name()}. " +
                     "Use ${entity.name()}, or a projection with @ProjectionOf(${entity.name()}).",
                 property,
             )
         } else if (actual(sourceProperty.type.resolve()).isMarkedNullable && !actual(property.type.resolve()).isMarkedNullable) {
-            logger.error("${property.path()} is not nullable, but the foreign key ${sourceProperty.path()} is. Declare it nullable.", property)
+            logger.error("${property.path()} is not nullable, but the foreign key $sourcePath is. Declare it nullable.", property)
         }
     }
 
     /** Checks a property whose type is not the one of the source, which a primary key and an inline record keep. */
-    private fun checkOtherType(property: KSPropertyDeclaration, sourceProperty: KSPropertyDeclaration) {
+    private fun checkOtherType(property: KSPropertyDeclaration, sourceProperty: KSPropertyDeclaration, sourcePath: String) {
         val path = property.path()
         val type = declaration(property.type.resolve())?.name()
         val sourceType = declaration(sourceProperty.type.resolve()) ?: return
         if (property.has(PK)) {
-            logger.error("$path has type $type, but the primary key ${sourceProperty.path()} has type ${sourceType.name()}.", property)
+            logger.error("$path has type $type, but the primary key $sourcePath has type ${sourceType.name()}.", property)
         } else if (sourceType.isRecord() && !sourceProperty.isColumn() && !property.declaresValueMapping()) {
             logger.error(
-                "$path has type $type, but ${sourceProperty.path()} has type ${sourceType.name()}. " +
+                "$path has type $type, but $sourcePath has type ${sourceType.name()}. " +
                     "An inline record takes its columns from its own components, so both must have the same type.",
                 property,
             )
@@ -332,59 +454,77 @@ internal class ProjectionSources(
     }
 
     /**
-     * Reports a list that nothing connects to its projection, or that more than one foreign key does. The holder of the
-     * foreign key is the type `@Through` names, or else the source of the elements. A list that neither connects is
-     * left to the validation, since a coupling table of another module can connect the two.
+     * Reports a list that nothing connects to its projection, or that more than one foreign key does. The foreign key is one
+     * of the type the list goes through, or else of the source of the elements, or the one that its path leads to from
+     * there. A list that neither connects is left to the validation, since a coupling table of another module can connect
+     * the two.
      */
     private fun checkConnection(list: KSPropertyDeclaration, elementSource: KSClassDeclaration, source: KSClassDeclaration) {
         val path = list.path()
-        val through = list.annotated().firstNotNullOfOrNull { it.annotation(THROUGH) }
-        val holder = (if (through == null) elementSource else throughType(list, through)) ?: return
+        val through = list.through()
+        val holder = (if (through == null) elementSource else checkThroughType(list, declaration(through))) ?: return
         if (!isReadable(holder)) return
         val name = holder.name()
-        val by = through?.argument("by") as? String ?: ""
+        val holdsElements = holder.qualified() == elementSource.qualified()
+        list.sourcePath()?.let { parentPath ->
+            if (checkPathToParent(list, holder, parentPath, source) && !holdsElements) checkElementKey(list, holder, parentPath, elementSource)
+            return
+        }
         val foreignKeys = foreignKeys(holder, { sourceOf(it).qualified() == source.qualified() }).toList()
         val certain = foreignKeys.filter { it.certain }
-        if (by.isNotEmpty()) {
-            // A record whose components are not known can hold the key that is named.
-            if (foreignKeys.none { it.path == by || !it.certain && by.startsWith("${it.path}.") }) {
-                logger.error("$path names the foreign key '$by', but $name declares no such foreign key to ${source.name()}.", list)
-                return
+        if (foreignKeys.isEmpty()) {
+            if (through != null) {
+                logger.error(
+                    "$path cannot be read: $name declares no foreign key to ${source.name()}. " +
+                        "Name the path from $name to the foreign key with @Projected(\"...\").",
+                    list,
+                )
             }
-        } else if (foreignKeys.isEmpty()) {
-            if (through != null) logger.error("$path cannot be read: $name declares no foreign key to ${source.name()}.", list)
             return
-        } else if (certain.size > 1) {
+        }
+        if (certain.size > 1) {
             logger.error(
                 "$path is ambiguous: $name refers to ${source.name()} by more than one foreign key: " +
                     "${certain.joinToString(", ") { "$name.${it.path}" }}. " +
-                    "Name the one to follow: @Through($name, by = \"${certain.first().path}\").",
+                    "Name the one to follow: @Projected(\"${certain.first().path}\").",
                 list,
             )
             return
         }
-        if (holder.qualified() != elementSource.qualified()) {
-            // With more than one key of which some are not certain, the one the list follows is not known.
-            val parentKey = by.ifEmpty { foreignKeys.singleOrNull()?.path }
-            checkElementKey(list, holder, parentKey, elementSource)
-        }
+        // With more than one key of which some are not certain, the one the list follows is not known.
+        if (!holdsElements) checkElementKey(list, holder, foreignKeys.singleOrNull()?.path, elementSource)
     }
 
     /**
-     * Returns the type `@Through` names, or `null` for one that is not known, and for one that a list cannot go
+     * Reports a path of a list that does not end at a foreign key to the source of the projection. Returns whether the path
+     * is known to lead there.
+     */
+    private fun checkPathToParent(list: KSPropertyDeclaration, holder: KSClassDeclaration, path: String, source: KSClassDeclaration): Boolean {
+        val foreignKey = follow(list, holder, path).lastOrNull() ?: return false
+        val follows = "${list.path()} follows the path '$path' from ${holder.name()}, which"
+        val remedy = "The path of a list ends at a foreign key to ${source.name()}."
+        if (!foreignKey.has(FK)) {
+            logger.error("$follows is no foreign key. $remedy", list)
+            return false
+        }
+        val referred = target(foreignKey) ?: return false
+        val leadsToParent = sourceOf(referred).qualified() == source.qualified()
+        if (!leadsToParent) logger.error("$follows refers to ${referred.name()}. $remedy", list)
+        return leadsToParent
+    }
+
+    /**
+     * Returns the type a list goes through, or `null` for one that is not known, and for one that a list cannot go
      * through, which is reported.
      */
-    private fun throughType(list: KSPropertyDeclaration, through: KSAnnotation): KSClassDeclaration? {
-        val type = declaration(through.argument("value") as KSType) ?: return null
-        if (isPartOfHierarchy(type) || type.has(PROJECTION_OF)) {
-            logger.error(
-                "${list.path()} cannot go through ${type.name()}. @Through names a record or data class that maps a table or a " +
-                    "query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf.",
-                list,
-            )
-            return null
-        }
-        return type
+    private fun checkThroughType(list: KSPropertyDeclaration, type: KSClassDeclaration?): KSClassDeclaration? {
+        if (type == null || !isPartOfHierarchy(type) && !type.has(PROJECTION_OF)) return type
+        logger.error(
+            "${list.path()} cannot go through ${type.name()}. The type to go through is a record or data class that maps a table or a " +
+                "query by itself, and not a sealed entity, one of its subtypes or a type with @ProjectionOf.",
+            list,
+        )
+        return null
     }
 
     /**
@@ -410,7 +550,7 @@ internal class ProjectionSources(
         if (foreignKeys.isEmpty()) {
             logger.error(
                 "$path cannot be read: $name declares no foreign key to ${elementSource.name()}. " +
-                    "The list holds rows of the type @Through names, or the rows they refer to.",
+                    "The list holds rows of the type it goes through, or the rows they refer to.",
                 list,
             )
         } else if (certain.size > 1) {
@@ -494,12 +634,14 @@ internal class ProjectionSources(
      * Returns the entity or projection that a property holds rows of, in a collection, a map or an array and whatever
      * the class that declares it, or `null` for any other property and for one that is mapped to a column.
      */
-    private fun rowType(property: KSPropertyDeclaration): KSClassDeclaration? {
+    private fun rowType(property: KSPropertyDeclaration): KSClassDeclaration? = heldRowType(property)?.takeUnless { mappingProperty(property).isColumn() }
+
+    /** Returns the first entity or projection that the type of a property holds, whatever maps the property. */
+    private fun heldRowType(property: KSPropertyDeclaration): KSClassDeclaration? {
         val type = actual(property.type.resolve())
         if (declaration(type)?.let { container -> CONTAINERS.any { container.implements(it) } } != true) return null
         return type.arguments.mapNotNull { argument -> argument.type?.resolve()?.let(::declaration) }
             .firstOrNull { it.isEntityOrProjection() }
-            ?.takeUnless { mappingProperty(property).isColumn() }
     }
 
     /**
@@ -623,10 +765,31 @@ internal class ProjectionSources(
      */
     private fun KSPropertyDeclaration.has(annotation: String): Boolean = declares(annotation) ||
         annotation in KEYS &&
-        keyProperty(this)?.declares(annotation) == true
+        keyProperty(this)?.declares(annotation) == true ||
+        annotation == FK &&
+        foreignKeyProperty(this)?.let { it.declares(FK) || foreignKeyProperty(it)?.declares(FK) == true } == true
 
     /** Returns whether a property is a list that is read in the statement of its projection. */
-    private fun KSPropertyDeclaration.isJoined(): Boolean = annotated().any { it.annotation(THROUGH)?.argument("joined") == true }
+    private fun KSPropertyDeclaration.isJoined(): Boolean = projected("joined") == true
+
+    /** Returns the type that a list goes through, or `null` for a list that names none. */
+    private fun KSPropertyDeclaration.through(): KSType? = (projected("through") as? KSType)?.takeUnless { declaration(it)?.qualified() == DATA }
+
+    /**
+     * Returns the path that `@Projected` names for a property of a projection, or `null` for a property that names none, and
+     * for one whose class names no source.
+     */
+    private fun KSPropertyDeclaration.sourcePath(): String? = (projected("value") as? String)
+        ?.takeIf { it.isNotEmpty() && declaringClass()?.has(PROJECTION_OF) == true }
+
+    /** Returns whether a property reads one of the source itself, rather than one that a path can lead to. */
+    private fun KSPropertyDeclaration.isOwn(): Boolean = sourcePath()?.contains('.') != true
+
+    /** Returns whether a property is a list that no annotation maps to a column. */
+    private fun KSPropertyDeclaration.isPlainList(): Boolean = declaration(type.resolve())?.qualified() in LISTS && !isColumn()
+
+    /** Returns the value `@Projected` has for an attribute, or `null` for a property without the annotation. */
+    private fun KSPropertyDeclaration.projected(attribute: String): Any? = annotated().firstNotNullOfOrNull { it.annotation(PROJECTED) }?.argument(attribute)
 
     private fun KSPropertyDeclaration.declares(annotation: String): Boolean = annotated().any { it.annotation(annotation) != null }
 
@@ -661,7 +824,7 @@ internal class ProjectionSources(
         const val DB_ENUM = "st.orm.DbEnum"
         const val JSON = "st.orm.Json"
         const val CONVERT = "st.orm.Convert"
-        const val THROUGH = "st.orm.Through"
+        const val PROJECTED = "st.orm.Projected"
 
         /** The type of a list, which is read-only. */
         val LISTS = setOf("kotlin.collections.List", "java.util.List")

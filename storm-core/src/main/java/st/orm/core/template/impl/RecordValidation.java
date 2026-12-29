@@ -59,6 +59,7 @@ import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.Version;
 import st.orm.core.spi.ORMReflection;
+import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate;
@@ -907,6 +908,11 @@ final class RecordValidation {
                 if (ProjectionLists.hasLists(target)) {
                     throw new PersistenceException("Cannot resolve '%s' on %s: it references %s, which has a list. A projection with lists is read by itself or as the element of a list. Fetch it on demand instead."
                             .formatted(path, rootType.getSimpleName(), target.getSimpleName()));
+                }
+                if (ProjectionPaths.mapsPaths(target)) {
+                    throw new PersistenceException("Cannot resolve '%1$s' on %2$s: it references %3$s, which maps a component by path and is read from the rows of %4$s. Refer to %4$s, or fetch it on demand."
+                            .formatted(path, rootType.getSimpleName(), target.getSimpleName(),
+                                    ProjectionSource.sourceOf(target).getSimpleName()));
                 }
                 crossedReference = true;
                 current = target;

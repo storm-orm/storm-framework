@@ -40,12 +40,12 @@ import st.orm.FK;
 import st.orm.Inline;
 import st.orm.PK;
 import st.orm.Persist;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
-import st.orm.Through;
 import st.orm.UK;
 import st.orm.Version;
 import st.orm.core.spi.ProjectionSource;
@@ -99,7 +99,7 @@ final class ProjectionMapping {
         if (!useMessage.isEmpty()) {
             return useMessage;
         }
-        var misplaced = ProjectionLists.isEntityOrProjection(type)
+        var misplaced = ProjectionSource.isEntityOrProjection(type)
                 ? findMisplacedRows(type).orElse(null)
                 : null;    // Any other type is filled by its caller, with rows as the caller sees fit.
         if (misplaced != null) {
@@ -110,15 +110,18 @@ final class ProjectionMapping {
                     : "%s holds rows of %s, which only a projection with @ProjectionOf can have. Declare a List on such a projection, or map it to a column with @Json."
                             .formatted(path(misplaced), rows);
         }
-        for (var field : recordType.fields()) {
-            if (field.isAnnotationPresent(Through.class) && !ProjectionLists.isList(field)) {
-                return "%s is not a list of a projection with @ProjectionOf, so @Through does not apply to it. Remove @Through."
-                        .formatted(path(field));
-            }
+        String annotationMessage = validateAnnotations(type);
+        if (!annotationMessage.isEmpty()) {
+            return annotationMessage;
         }
         var source = ProjectionSource.find(type).orElse(null);
         if (source == null) {
-            return "";
+            var held = ProjectionSource.isEntityOrProjection(type) ? ProjectionPaths.findHeldProjection(type) : null;
+            return held == null
+                    ? ""
+                    : "%1$s refers to %2$s, which maps a component by path from %3$s. Such a projection is part of a projection with @ProjectionOf, and of no other type. Refer to it as Ref<%2$s>, or to %3$s."
+                            .formatted(path(held), held.type().getSimpleName(),
+                                    ProjectionSource.sourceOf(held.type()).getSimpleName());
         }
         String name = type.getSimpleName();
         String sourceName = source.getSimpleName();
@@ -155,6 +158,12 @@ final class ProjectionMapping {
             return "%s are joined to the same rows of %s, and would multiply each other's rows. Keep joined on one of them."
                     .formatted(String.join(" and ", joined), name);
         }
+        for (var queryColumn : RecordReflection.getQueryColumns(type)) {
+            if (ProjectionPaths.mapsPaths(type) && RecordReflection.findQueryColumn(source, queryColumn.field()).isEmpty()) {
+                return "%1$s maps a component by path, so its query column '%2$s' is one of %3$s. Declare it on %3$s."
+                        .formatted(name, queryColumn.field(), sourceName);
+            }
+        }
         String idMessage = validateIdType(type, source);
         if (!idMessage.isEmpty()) {
             return idMessage;
@@ -163,6 +172,43 @@ final class ProjectionMapping {
                 .map(cycle -> "%s reads itself without end: %s. Leave one of them out, or declare a foreign key as Ref."
                         .formatted(name, cycle))
                 .orElse("");
+    }
+
+    /**
+     * Validates that {@link Projected} is on components it applies to: a component of a projection that names its source,
+     * and a list of one for the attributes that say how a list is read.
+     */
+    private static String validateAnnotations(Class<?> type) {
+        for (var field : getRecordFields(type)) {
+            var projected = field.getAnnotation(Projected.class);
+            if (projected != null) {
+                boolean readsList = projected.joined() || ProjectionLists.throughType(field) != null;
+                if (ProjectionSource.find(type).isEmpty()) {
+                    return "%s is not a component of a projection with @ProjectionOf, so @Projected does not apply to it. Remove @Projected."
+                            .formatted(path(field));
+                }
+                if (readsList && !ProjectionLists.isList(field)) {
+                    return "%s is not a list of rows, so through and joined do not apply to it. Remove them from @Projected."
+                            .formatted(path(field));
+                }
+                if (!readsList && projected.value().isEmpty()) {
+                    return "%s has a @Projected that names no path and no type to go through, and joins nothing. Remove @Projected."
+                            .formatted(path(field));
+                }
+            }
+            if (isInline(field)) {
+                String message = validateAnnotations(field.type());
+                if (!message.isEmpty()) {
+                    return message;
+                }
+            }
+        }
+        return "";
+    }
+
+    /** Returns whether a field holds a record whose components are columns of the same table. */
+    private static boolean isInline(RecordField field) {
+        return isRecord(field.type()) && !field.isAnnotationPresent(FK.class) && getORMConverter(field).isEmpty();
     }
 
     /**
@@ -175,7 +221,7 @@ final class ProjectionMapping {
                 if (!ProjectionLists.isList(field)) {
                     return Optional.of(field);
                 }
-            } else if (isRecord(field.type()) && !field.isAnnotationPresent(FK.class) && getORMConverter(field).isEmpty()) {
+            } else if (isInline(field)) {
                 var misplaced = findMisplacedRows(field.type());
                 if (misplaced.isPresent()) {
                     return misplaced;
@@ -204,8 +250,20 @@ final class ProjectionMapping {
 
     private static String validateComponent(RecordField field, Class<?> source) throws SqlTemplateException {
         String path = path(field);
+        String declaredPath = ProjectionSource.findPath(field);
+        if (declaredPath != null) {
+            String pathMessage = ProjectionPaths.validatePath(path, source, declaredPath);
+            if (!pathMessage.isEmpty()) {
+                return pathMessage;
+            }
+        }
         var sourceField = ProjectionSource.findField(field);
-        String sourcePath = "%s.%s".formatted(source.getSimpleName(), field.name());
+        String sourcePath = "%s.%s".formatted(source.getSimpleName(), declaredPath == null ? field.name() : declaredPath);
+        if (field.isAnnotationPresent(PK.class) && declaredPath != null
+                && (declaredPath.contains(".") || sourceField == null || !sourceField.isAnnotationPresent(PK.class))) {
+            return "%s is marked as @PK, but %s is not the primary key of %s. Remove @PK."
+                    .formatted(path, sourcePath, source.getSimpleName());
+        }
         if (field.isAnnotationPresent(PK.class)
                 && (sourceField == null || !sourceField.isAnnotationPresent(PK.class))) {
             return findPkField(source)
@@ -216,12 +274,23 @@ final class ProjectionMapping {
         }
         if (field.isAnnotationPresent(FK.class)
                 && (sourceField == null || !sourceField.isAnnotationPresent(FK.class))) {
-            return "%s takes its column from the foreign key of the same name, and %s declares no foreign key '%s'."
-                    .formatted(path, source.getSimpleName(), field.name());
+            return declaredPath == null
+                    ? "%s takes its column from the foreign key of the same name, and %s declares no foreign key '%s'."
+                            .formatted(path, source.getSimpleName(), field.name())
+                    : "%s is marked as @FK, but %s is no foreign key. Remove @FK.".formatted(path, sourcePath);
         }
         if (sourceField == null) {
-            return "%s is not a component of %s. Use the name of a component of %2$s, or map the column on %2$s."
+            return "%s is not a component of %s. Use the name of a component of %2$s, name the path it reads with @Projected, or map the column on %2$s."
                     .formatted(path, source.getSimpleName());
+        }
+        if (declaredPath != null && !field.nullable()) {
+            // A row without the foreign key on the way has no value for the component.
+            var steps = ProjectionSource.follow(source, declaredPath);
+            for (var step : steps.subList(0, steps.size() - 1)) {
+                if (step.nullable()) {
+                    return "%s is not nullable, but %s on its path is. Declare it nullable.".formatted(path, path(step));
+                }
+            }
         }
         if (namesOtherColumn(field, sourceField)) {
             return "%s takes its column from %s. Remove the column name.".formatted(path, sourcePath);

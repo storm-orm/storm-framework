@@ -28,6 +28,7 @@ import static st.orm.core.template.TemplateString.combine;
 import static st.orm.core.template.TemplateString.wrap;
 import static st.orm.core.template.Templates.from;
 import static st.orm.core.template.Templates.subquery;
+import static st.orm.core.template.impl.ProjectionPaths.tableOf;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
 
@@ -512,7 +513,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
             clauses.addAll(having);
             clauses.addAll(orderBy);
             // The placement resolves the searches, since a semi-join takes no part where a search leaves out its columns.
-            var whereClause = FilterJoinPlacement.where(queryTemplate, fromType, join, conditions, clauses, subqueriesMayReadTable());
+            var whereClause = FilterJoinPlacement.where(queryTemplate, tableOf(fromType), join, conditions, clauses, subqueriesMayReadTable());
             // The composed condition is one WHERE element, so a subtype of a single-table hierarchy carries its
             // discriminator in front of it.
             condition = wrap(new Where(new TemplateExpression(whereClause), null));
@@ -555,7 +556,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
      * @return the statement with its WHERE clause.
      */
     protected final TemplateString appendRowMatch(TemplateString template) {
-        var conditions = RowCondition.split(fromType, !join.isEmpty(), where);
+        var conditions = RowCondition.split(tableOf(fromType), !join.isEmpty(), where);
         if (join.isEmpty() && conditions.related().isEmpty()) {
             return appendJoinsAndWhere(template);
         }
@@ -629,9 +630,10 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
      */
     @SuppressWarnings("unchecked")
     private QueryBuilder<Data, R, ID> addJoin(Join join) {
-        FilterJoinPlacement.verify(queryTemplate, fromType, this.join, join);
+        var added = ProjectionPaths.atSource(join);
+        FilterJoinPlacement.verify(queryTemplate, tableOf(fromType), this.join, added);
         List<Join> copy = new ArrayList<>(this.join);
-        copy.add(join);
+        copy.add(added);
         return (QueryBuilder<Data, R, ID>) copyWith(queryTemplate, fromType, copy, where, groupBy, having, orderBy, hints, orderFirstKeys);
     }
 
@@ -1004,7 +1006,7 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
                 requireNonNull(predicate, "predicate");
                 var node = node(predicate);
                 refuseSearchInJoin(node);
-                var resolved = JoinKeys.resolve(queryTemplate, relation, fromType, node);
+                var resolved = JoinKeys.resolve(queryTemplate, tableOf(relation), tableOf(fromType), node);
                 if (resolved.keys() == null) {
                     if (type instanceof FilterJoinType filterJoinType) {
                         throw new PersistenceException("%1$s(%2$s): the predicate equates no key of %2$s with a key of another table, so it relates %2$s to no row of the query. State the relation as a key comparison: on(%2$s_.<key>.id eq <Table>_.id), or on(%2$s_.<key> eq <Table>_.<key>) where both keys reference one table."

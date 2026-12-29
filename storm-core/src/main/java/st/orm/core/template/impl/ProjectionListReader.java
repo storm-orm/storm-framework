@@ -129,7 +129,7 @@ final class ProjectionListReader {
                 if (siblings == null) {
                     // The database matched the foreign key to a primary key that is not equal to it, as a collation
                     // that ignores case does. Leaving the row out would return an incomplete list.
-                    throw new PersistenceException("Cannot assign a row of %s to its %s: the foreign key %s holds '%s', which the database matched to a primary key that is written differently. Write the two alike, or read the list as joined with @Through, which leaves the match to the database."
+                    throw new PersistenceException("Cannot assign a row of %s to its %s: the foreign key %s holds '%s', which the database matched to a primary key that is written differently. Write the two alike, or read the list as joined with @Projected, which leaves the match to the database."
                             .formatted(elementType.getSimpleName(), list, list.foreignKey(), key));
                 }
                 siblings.add(row.value());

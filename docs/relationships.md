@@ -384,7 +384,7 @@ List<UserView> users = orm.entity(User.class).select(UserView.class).getResultLi
 </TabItem>
 </Tabs>
 
-The columns of the join entity itself, such as the time a role was granted, are read with a [list of the join entity](projections.md#many-to-many-lists). A join entity with a key of its own, or one between rows of the same table, is named with `@Through`.
+The columns of the join entity itself, such as the time a role was granted, are read with a [list of the join entity](projections.md#many-to-many-lists). A join entity with a key of its own, or one between rows of the same table, is named with `@Projected(through = ...)`.
 
 ---
 

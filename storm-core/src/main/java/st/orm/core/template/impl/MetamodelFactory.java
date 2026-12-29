@@ -91,10 +91,10 @@ public final class MetamodelFactory {
     };
 
     /**
-     * The foreign key a path through it to the referenced primary key stands for, per root table and path, since every
-     * statement resolves its paths by it. An empty optional records a path that is its own canonical form.
+     * The path each path resolves its columns by, per root table and path, since every statement resolves its paths by
+     * it: see {@link #canonical(Metamodel)}. An empty optional records a path that is its own canonical form.
      */
-    private static final ClassValue<ConcurrentMap<String, Optional<Metamodel<?, ?>>>> FOREIGN_KEY_CACHE = new ClassValue<>() {
+    private static final ClassValue<ConcurrentMap<String, Optional<Metamodel<?, ?>>>> CANONICAL_CACHE = new ClassValue<>() {
         @Override
         protected ConcurrentMap<String, Optional<Metamodel<?, ?>>> computeValue(Class<?> table) {
             return new ConcurrentHashMap<>();
@@ -161,7 +161,8 @@ public final class MetamodelFactory {
      * of a table reached through a foreign key resolves to the foreign key field itself: the key is the foreign key
      * column(s) on the referencing table, so the path means the same thing whether the relationship is declared as
      * a reference or as an entity. Reference paths are rewritten this way when they are built; generated entity
-     * metamodels are plain path carriers, so the equivalence is applied here instead. Every other metamodel is
+     * metamodels are plain path carriers, so the equivalence is applied here instead. A path from a projection that maps
+     * a component by path is one from its source, which stands for the table of the projection. Every other metamodel is
      * returned unchanged, and so is any metamodel whose path cannot be inspected reflectively.
      */
     public static Metamodel<?, ?> canonical(Metamodel<?, ?> metamodel) {
@@ -169,11 +170,18 @@ public final class MetamodelFactory {
             return metamodel;   // Rewriting it would drop the marking that keeps it out of this query's columns.
         }
         Class<? extends Data> rootTable = metamodel.root();
-        return FOREIGN_KEY_CACHE.get(rootTable)
-                .computeIfAbsent(metamodel.fieldPath(), path ->
-                        Optional.ofNullable(primaryKeyThroughForeignKeyPath(fieldResolutionClass(rootTable), path))
-                                .map(foreignKeyPath -> of(rootTable, foreignKeyPath)))
+        return CANONICAL_CACHE.get(rootTable)
+                .computeIfAbsent(metamodel.fieldPath(), path -> Optional.ofNullable(findCanonical(rootTable, path)))
                 .orElse(metamodel);
+    }
+
+    private static @Nullable Metamodel<?, ?> findCanonical(Class<? extends Data> rootTable, String path) {
+        if (ProjectionPaths.mapsPaths(rootTable)) {
+            return canonical(ProjectionPaths.atSource(of(rootTable, path)));
+        }
+        ProjectionPaths.requireReachable(rootTable, path);
+        String foreignKeyPath = primaryKeyThroughForeignKeyPath(fieldResolutionClass(rootTable), path);
+        return foreignKeyPath == null ? null : of(rootTable, foreignKeyPath);
     }
 
     /**

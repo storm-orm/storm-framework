@@ -104,7 +104,10 @@ final class SelectUsage {
             return;
         }
         Class<? extends Data> fromType = queryModel.getTable().type();
-        var paths = select.fields().stream().filter(field -> field.tableType() == fromType).toList();
+        var paths = select.fields().stream()
+                .<Metamodel<?, ?>>map(ProjectionPaths::atSource)
+                .filter(field -> field.tableType() == fromType)
+                .toList();
         boolean whole = select.complete() && namesNoColumn(select.fragments());
         var kind = whole ? IndexUsage.Kind.WHOLE_SELECT : IndexUsage.Kind.SELECT;
         if (paths.isEmpty()) {

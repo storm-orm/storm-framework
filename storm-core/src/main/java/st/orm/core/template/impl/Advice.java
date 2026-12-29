@@ -86,7 +86,7 @@ enum Advice {
     JOINED_LIST("joined-list", Category.PERFORMANCE, true,
             "the statement joins %1$s, so each row it returns repeats the columns of the rows that hold the list, and "
                     + "to join the lists of many rows the database can read the joined table in full.\n"
-                    + "fix: if the statement reads many rows, remove joined from the @Through of %1$s, so each list is read by a "
+                    + "fix: if the statement reads many rows, remove joined from the @Projected of %1$s, so each list is read by a "
                     + "statement of its own."),
 
     /** A limit or offset without an ORDER BY. */

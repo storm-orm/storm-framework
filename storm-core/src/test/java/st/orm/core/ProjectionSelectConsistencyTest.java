@@ -41,9 +41,9 @@ import st.orm.FK;
 import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
-import st.orm.Through;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
@@ -78,7 +78,7 @@ public class ProjectionSelectConsistencyTest {
             implements Projection<Integer> {}
 
     @ProjectionOf(Owner.class)
-    public record OwnerJoined(@PK Integer id, String firstName, Address address, @Through(value = Pet.class, joined = true) List<PetView> pets)
+    public record OwnerJoined(@PK Integer id, String firstName, Address address, @Projected(through = Pet.class, joined = true) List<PetView> pets)
             implements Projection<Integer> {}
 
     @ProjectionOf(City.class)

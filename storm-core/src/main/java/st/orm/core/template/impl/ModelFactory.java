@@ -156,12 +156,31 @@ final class ModelFactory {
             if (joinedParent.isPresent()) {
                 finalColumns = adjustColumnsForJoinedSubtype(finalColumns, joinedParent.get());
             }
+            if (ProjectionPaths.mapsPaths(type)) {
+                finalColumns = finalColumns.stream()
+                        .map(column -> isOwnColumn(column) ? column : ((ColumnImpl) column).written(false, false))
+                        .toList();
+            }
             // The first model of an entity is the moment it is first used, where no startup check saw it.
             DesignCheck.check(type);
             return new ModelImpl<>(recordType, tableName, fields, finalColumns, queryColumns, subtypeRelations);
         } catch (UncheckedSqlTemplateException e) {
             throw e.getCause();
         }
+    }
+
+    /**
+     * Returns whether a column is one of the table of its model, and not one of a table that a foreign key or the path of
+     * a component leads to.
+     */
+    static boolean isOwnColumn(Column column) {
+        var metamodel = column.metamodel();
+        return metamodel.path().isEmpty() && isOwnPath(metamodel.root(), metamodel.fieldPath());
+    }
+
+    private static boolean isOwnPath(Class<? extends Data> type, String path) {
+        return !ProjectionPaths.mapsPaths(type)
+                || MetamodelFactory.canonical(Metamodel.of(type, path)).path().isEmpty();
     }
 
     /**
@@ -447,8 +466,10 @@ final class ModelFactory {
                 return;
             }
             ColumnSpec spec = buildSpec(field, effectivePrimaryKey, fkAnnotation, parentNullable, inheritedPersist, pkContext);
+            var keyReference = ProjectionPaths.findKeyReference(field);
             if (fkAnnotation) {
-                var fkNames = getForeignKeys(field, ctx.builder().foreignKeyResolver(), ctx.builder().columnNameResolver());
+                var fkNames = getForeignKeys(keyReference == null ? field : keyReference,
+                        ctx.builder().foreignKeyResolver(), ctx.builder().columnNameResolver());
                 Metamodel<Data, ?> secondaryMetamodel = null;
                 if (!spec.ref()) {
                     var pkField = findPkField(field.type()).orElseThrow(
@@ -470,13 +491,15 @@ final class ModelFactory {
                 }
                 return;
             }
-            ColumnName columnName = getColumnName(field, ctx.builder().columnNameResolver());
+            var columnNames = keyReference == null
+                    ? List.of(getColumnName(field, ctx.builder().columnNameResolver()))
+                    : getForeignKeys(keyReference, ctx.builder().foreignKeyResolver(), ctx.builder().columnNameResolver());
             // Compound key components are registered under the key's group metamodel so that compound
             // lookups resolve to all key columns. The component's own metamodel is retained as the
             // secondary metamodel so that per-component metamodels, as exposed by generated metamodel
             // classes and Key.flatten(), resolve to their individual column as well.
             Metamodel<Data, ?> componentMetamodel = columnMetamodel != ownMetamodel ? ownMetamodel : null;
-            emitColumns(ctx, field, columnMetamodel, componentMetamodel, spec, keyScope, List.of(columnName), List.of(spec.dataType()), List.of(spec.dataType()));
+            emitColumns(ctx, field, columnMetamodel, componentMetamodel, spec, keyScope, columnNames, List.of(spec.dataType()), List.of(spec.dataType()));
         } catch (SqlTemplateException e) {
             throw new UncheckedSqlTemplateException(e);
         }
@@ -521,7 +544,8 @@ final class ModelFactory {
             var componentNames = getRecordType(type).fields().stream().map(RecordField::name).collect(toSet());
             // The columns the fields of this table map, as emitted: a query column cannot name one of them.
             var fieldColumns = ctx.columns().stream()
-                    .filter(column -> column.metamodel().table().fieldPath().equals(parentPath))
+                    .filter(column -> column.metamodel().table().fieldPath().equals(parentPath)
+                            && isOwnPath(type, column.metamodel().field()))
                     .collect(toMap(column -> column.name().toLowerCase(ROOT), column -> column.metamodel().field(), (first, second) -> first));
             var declared = new HashSet<String>();
             var declaredColumns = new HashSet<String>();

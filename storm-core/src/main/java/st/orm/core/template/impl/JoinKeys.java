@@ -21,6 +21,7 @@ import static st.orm.core.template.impl.RecordReflection.getRecordField;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.RecordReflection.isTableJoinCandidate;
+import static st.orm.core.template.impl.TemplatePreparation.toColumnMetamodel;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -195,6 +196,9 @@ final class JoinKeys {
     private static @Nullable Key key(Navigable<?, ?> path) throws SqlTemplateException {
         if (OuterPaths.isOuter(path)) {
             return null;    // A column of an enclosing query is no key of a table the join relates.
+        }
+        if (ProjectionPaths.mapsPaths(path.root())) {
+            return key(ProjectionPaths.atSource(toColumnMetamodel(path)));
         }
         if (path.fieldPath().isEmpty()) {
             // The root names the row, which its primary key identifies.

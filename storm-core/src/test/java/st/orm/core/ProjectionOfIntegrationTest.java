@@ -47,11 +47,11 @@ import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
 import st.orm.SqlFunction;
-import st.orm.Through;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.PreparedStatementTemplate;
 
@@ -277,7 +277,7 @@ public class ProjectionOfIntegrationTest {
     /** The key is an author with columns of its own, so the joined statement selects the key apart. */
     @ProjectionOf(Passport.class)
     public record PassportJoined(@PK @FK Author author,
-                                 @Through(value = Stamp.class, joined = true) List<StampView> stamps)
+                                 @Projected(through = Stamp.class, joined = true) List<StampView> stamps)
             implements Projection<Integer> {}
 
     @ProjectionOf(Desk.class)
@@ -342,7 +342,7 @@ public class ProjectionOfIntegrationTest {
     }
 
     @ProjectionOf(Room.class)
-    public record RoomDesks(@PK RoomKey id, @Through(value = Desk.class, joined = true) List<DeskView> desks) implements Projection<RoomKey> {}
+    public record RoomDesks(@PK RoomKey id, @Projected(through = Desk.class, joined = true) List<DeskView> desks) implements Projection<RoomKey> {}
 
     @DbTable("country")
     public record Country(@PK(generation = NONE) String code, String name) implements Entity<String> {}
@@ -357,7 +357,7 @@ public class ProjectionOfIntegrationTest {
     public record CountryView(@PK String code, List<TownView> towns) implements Projection<String> {}
 
     @ProjectionOf(Country.class)
-    public record CountryTowns(@PK String code, @Through(value = Town.class, joined = true) List<TownView> towns) implements Projection<String> {}
+    public record CountryTowns(@PK String code, @Projected(through = Town.class, joined = true) List<TownView> towns) implements Projection<String> {}
 
     @Test
     void keyThatTheDatabaseMatchesLooselyIsJoinedOrReported() throws SQLException {
@@ -375,6 +375,6 @@ public class ProjectionOfIntegrationTest {
         var exception = assertThrows(PersistenceException.class, countries::findAll);
         assertTrue(exception.getMessage().contains("CountryView.towns"), exception.getMessage());
         assertTrue(exception.getMessage().contains("'nl'"), exception.getMessage());
-        assertTrue(exception.getMessage().contains("joined with @Through"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("joined with @Projected"), exception.getMessage());
     }
 }

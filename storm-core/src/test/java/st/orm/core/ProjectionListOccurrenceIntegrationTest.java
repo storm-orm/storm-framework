@@ -43,10 +43,10 @@ import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
-import st.orm.Through;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -85,7 +85,7 @@ public class ProjectionListOccurrenceIntegrationTest {
 
     @ProjectionOf(Staff.class)
     public record ReportsJoined(@PK Integer id, @Nullable @FK Staff boss,
-                                @Through(value = Staff.class, joined = true) List<StaffWithBoss> reports)
+                                @Projected(through = Staff.class, joined = true) List<StaffWithBoss> reports)
             implements Projection<Integer> {}
 
     @ProjectionOf(Staff.class)
@@ -93,22 +93,22 @@ public class ProjectionListOccurrenceIntegrationTest {
 
     @ProjectionOf(Staff.class)
     public record ReportsEntityJoined(@PK Integer id, @Nullable @FK Staff boss,
-                                      @Through(value = Staff.class, joined = true) List<StaffWithBossEntity> reports)
+                                      @Projected(through = Staff.class, joined = true) List<StaffWithBossEntity> reports)
             implements Projection<Integer> {}
 
     @ProjectionOf(Staff.class)
     public record ReportsBossOnly(@PK Integer id, List<BossOnly> reports) implements Projection<Integer> {}
 
     @ProjectionOf(Staff.class)
-    public record ReportsBossOnlyJoined(@PK Integer id, @Through(value = Staff.class, joined = true) List<BossOnly> reports)
+    public record ReportsBossOnlyJoined(@PK Integer id, @Projected(through = Staff.class, joined = true) List<BossOnly> reports)
             implements Projection<Integer> {}
 
     /** The elements join the type the list goes through by a key of their own. */
     @ProjectionOf(Firm.class)
-    public record FirmHeads(@PK Integer id, @Through(Dept.class) List<Staff> heads) implements Projection<Integer> {}
+    public record FirmHeads(@PK Integer id, @Projected(through = Dept.class) List<Staff> heads) implements Projection<Integer> {}
 
     @ProjectionOf(Firm.class)
-    public record FirmHeadsJoined(@PK Integer id, @Through(value = Dept.class, joined = true) List<Staff> heads)
+    public record FirmHeadsJoined(@PK Integer id, @Projected(through = Dept.class, joined = true) List<Staff> heads)
             implements Projection<Integer> {}
 
     @ProjectionOf(Firm.class)
@@ -231,7 +231,7 @@ public class ProjectionListOccurrenceIntegrationTest {
 
     @ProjectionOf(Staff.class)
     public record StaffOfDeptJoined(@PK Integer id, @Nullable @FK Dept dept,
-                                    @Through(value = Staff.class, joined = true) List<StaffName> reports)
+                                    @Projected(through = Staff.class, joined = true) List<StaffName> reports)
             implements Projection<Integer> {}
 
     @Test
@@ -253,10 +253,10 @@ public class ProjectionListOccurrenceIntegrationTest {
     public record StaffInDept(@PK Integer id, @Nullable @FK DeptName dept) implements Projection<Integer> {}
 
     @ProjectionOf(Firm.class)
-    public record FirmHeadsInDept(@PK Integer id, @Through(Dept.class) List<StaffInDept> heads) implements Projection<Integer> {}
+    public record FirmHeadsInDept(@PK Integer id, @Projected(through = Dept.class) List<StaffInDept> heads) implements Projection<Integer> {}
 
     @ProjectionOf(Firm.class)
-    public record FirmHeadsInDeptJoined(@PK Integer id, @Through(value = Dept.class, joined = true) List<StaffInDept> heads)
+    public record FirmHeadsInDeptJoined(@PK Integer id, @Projected(through = Dept.class, joined = true) List<StaffInDept> heads)
             implements Projection<Integer> {}
 
     @Test
@@ -277,7 +277,7 @@ public class ProjectionListOccurrenceIntegrationTest {
     public record FirmDepts(@PK Integer id, List<DeptWithHead> depts) implements Projection<Integer> {}
 
     @ProjectionOf(Firm.class)
-    public record FirmDeptsJoined(@PK Integer id, @Through(value = Dept.class, joined = true) List<DeptWithHead> depts) implements Projection<Integer> {}
+    public record FirmDeptsJoined(@PK Integer id, @Projected(through = Dept.class, joined = true) List<DeptWithHead> depts) implements Projection<Integer> {}
 
     @Test
     void elementsReachTheirOwnTableThroughAnEntityBatched() {

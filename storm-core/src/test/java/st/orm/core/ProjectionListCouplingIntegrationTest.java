@@ -33,10 +33,10 @@ import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.Persist;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.Ref;
-import st.orm.Through;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -63,19 +63,19 @@ public class ProjectionListCouplingIntegrationTest {
     @ProjectionOf(Permission.class)
     public record BatchedPermission(@PK Integer id, List<NoteView> notes) implements Projection<Integer> {}
     @ProjectionOf(Permission.class)
-    public record JoinedPermission(@PK Integer id, @Through(value = Note.class, joined = true) List<NoteView> notes) implements Projection<Integer> {}
+    public record JoinedPermission(@PK Integer id, @Projected(through = Note.class, joined = true) List<NoteView> notes) implements Projection<Integer> {}
     @ProjectionOf(Role.class)
     public record BatchedRole(@PK Integer id, List<BatchedPermission> permissions) implements Projection<Integer> {}
     @ProjectionOf(Role.class)
-    public record JoinedRole(@PK Integer id, @Through(value = RolePermission.class, joined = true) List<JoinedPermission> permissions) implements Projection<Integer> {}
+    public record JoinedRole(@PK Integer id, @Projected(through = RolePermission.class, joined = true) List<JoinedPermission> permissions) implements Projection<Integer> {}
     @ProjectionOf(Role.class)
-    public record JoinedRoleOfBatched(@PK Integer id, @Through(value = RolePermission.class, joined = true) List<BatchedPermission> permissions) implements Projection<Integer> {}
+    public record JoinedRoleOfBatched(@PK Integer id, @Projected(through = RolePermission.class, joined = true) List<BatchedPermission> permissions) implements Projection<Integer> {}
     @ProjectionOf(Member.class)
     public record BatchedMember(@PK Integer id, List<BatchedRole> roles) implements Projection<Integer> {}
     @ProjectionOf(Member.class)
-    public record JoinedMember(@PK Integer id, @Through(value = MemberRole.class, joined = true) List<JoinedRole> roles) implements Projection<Integer> {}
+    public record JoinedMember(@PK Integer id, @Projected(through = MemberRole.class, joined = true) List<JoinedRole> roles) implements Projection<Integer> {}
     @ProjectionOf(Member.class)
-    public record JoinedMemberOfBatched(@PK Integer id, @Through(value = MemberRole.class, joined = true) List<JoinedRoleOfBatched> roles) implements Projection<Integer> {}
+    public record JoinedMemberOfBatched(@PK Integer id, @Projected(through = MemberRole.class, joined = true) List<JoinedRoleOfBatched> roles) implements Projection<Integer> {}
     @ProjectionOf(Member.class)
     public record BatchedMemberOfJoined(@PK Integer id, List<JoinedRole> roles) implements Projection<Integer> {}
 

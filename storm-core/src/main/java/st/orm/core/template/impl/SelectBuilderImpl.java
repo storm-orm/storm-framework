@@ -26,6 +26,7 @@ import static st.orm.core.template.Templates.from;
 import static st.orm.core.template.Templates.select;
 import static st.orm.core.template.impl.ExceptionHelper.getExceptionTransformer;
 import static st.orm.core.template.impl.LinkJoinType.LINK;
+import static st.orm.core.template.impl.ProjectionPaths.tableOf;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
 
@@ -420,16 +421,6 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     }
 
     /**
-     * Returns the query that selects the elements of a list, before a condition or an order.
-     *
-     * @param template the template the query runs on.
-     * @param type the projection the list holds, which may leave out its primary key.
-     */
-    static <E extends Data> SelectBuilderImpl<E, E, ?> selectElements(QueryTemplate template, Class<E> type) {
-        return new SelectBuilderImpl<>(template, type, type, wrap(select(type)), false, () -> template.model(type, false));
-    }
-
-    /**
      * Returns the query that selects the elements of a list, before a condition or an order. A list that goes through
      * a link joins the rows of the link, which hold the foreign key to the rows of the projection.
      *
@@ -438,7 +429,9 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     static <E extends Data> SelectBuilderImpl<E, E, ?> selectElements(QueryTemplate template, ProjectionList list) {
-        var elements = selectElements(template, (Class<E>) list.elementType());
+        var elementType = (Class<E>) list.elementType();
+        var elements = new SelectBuilderImpl<E, E, Object>(template, (Class) list.elementTable(), elementType,
+                wrap(select(elementType)), false, () -> (Model) template.model(elementType, false));
         var link = list.link();
         if (link == null) {
             return elements;
@@ -580,7 +573,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         // A grouped result is read in group order whatever its limit, and an ORDER BY on its group columns is served by
         // the same index, which the GROUP BY columns record as they render.
         if (withOrderBy && !distinct && (groupBy.isEmpty() ? limit != null : !orderBy.isEmpty())) {
-            var sortedBy = sortedBy(orderBy, fromType);
+            var sortedBy = sortedBy(orderBy, tableOf(fromType));
             if (!sortedBy.isEmpty()) {
                 facts.sortedBy(sortedBy);
             }
@@ -1074,7 +1067,8 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
                     return List.of();
                 }
                 direction = columns.clause();
-                for (var field : columns.fields()) {
+                for (var named : columns.fields()) {
+                    var field = ProjectionPaths.atSource(named);
                     if (field.tableType() != fromType) {
                         return paths;
                     }

@@ -5,7 +5,6 @@ import static st.orm.Operator.GREATER_THAN;
 import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 import static st.orm.Operator.LESS_THAN_OR_EQUAL;
 import static st.orm.template.Predicates.where;
-import static st.orm.template.Templates.sql;
 import static st.orm.template.Transactions.transaction;
 
 import java.util.List;
@@ -63,13 +62,9 @@ class StormQueries {
     }
     // end
 
-    // snippet: PetRow
-    record PetRow(String petName, String ownerLastName, String cityName) {}
-    // end
-
     // snippet: selectedColumns
-    List<PetRow> selectedColumns(long cityId) {
-        return pets.select(PetRow.class, sql("${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"))
+    List<PetSummary> selectedColumns(long cityId) {
+        return pets.select(PetSummary.class)
                 .where(Pet_.owner.city.id, EQUALS, cityId)
                 .getResultList();
     }
@@ -116,8 +111,8 @@ class StormQueries {
     // end
 
     // snippet: dynamic
-    List<PetRow> dynamic(Params.DynamicFilter filter) {
-        var query = pets.select(PetRow.class, sql("${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"))
+    List<PetSummary> dynamic(Params.DynamicFilter filter) {
+        var query = pets.select(PetSummary.class)
                 .where(Pet_.owner.city.id, EQUALS, filter.cityId());
         if (filter.byDate()) {
             query = query.where(Pet_.birthDate, GREATER_THAN_OR_EQUAL, filter.minBirthDate());
