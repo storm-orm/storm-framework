@@ -18,11 +18,20 @@ package st.orm.spring.impl;
 import org.jspecify.annotations.Nullable;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.core.Ordered;
+import org.springframework.core.PriorityOrdered;
 import org.springframework.stereotype.Component;
 import org.springframework.util.ClassUtils;
 
+/**
+ * Wraps each repository bean in a Spring proxy of its interface.
+ *
+ * <p>It runs before the post-processors that apply advice, such as {@code @Transactional} on a repository interface.
+ * They find a proxy of the interface and advise it by its interface. A repository of a class Storm wrote would get a
+ * subclass written at runtime instead, which a native image cannot do.</p>
+ */
 @Component
-public class RepositoryProxyingPostProcessor implements BeanPostProcessor {
+public class RepositoryProxyingPostProcessor implements BeanPostProcessor, PriorityOrdered {
 
     private final @Nullable Class<?> repositoryType;
 
@@ -45,6 +54,11 @@ public class RepositoryProxyingPostProcessor implements BeanPostProcessor {
         } catch (Throwable ignore) {
             return null;
         }
+    }
+
+    @Override
+    public int getOrder() {
+        return Ordered.LOWEST_PRECEDENCE;
     }
 
     @Override

@@ -33,8 +33,11 @@ import st.orm.PersistenceException;
  */
 public final class RepositoryClasses {
 
-    /** What the name of a repository class adds to the name of its interface. */
-    public static final String SUFFIX = "$$Storm";
+    /**
+     * What the name of a repository class adds to the name of its interface. It has a single dollar sign: Spring takes
+     * a class with two in its name for a subclass that CGLIB wrote, and cannot apply advice to it.
+     */
+    public static final String SUFFIX = "$Storm";
 
     private RepositoryClasses() {
     }

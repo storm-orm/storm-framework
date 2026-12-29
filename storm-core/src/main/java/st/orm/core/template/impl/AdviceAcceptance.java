@@ -19,7 +19,6 @@ import static java.util.Objects.requireNonNullElse;
 
 import java.lang.StackWalker.StackFrame;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -146,7 +145,7 @@ final class AdviceAcceptance {
     };
 
     private static void collect(Class<?> type, @Nullable String method, List<Standing> standings) {
-        if (Proxy.isProxyClass(type)) {
+        if (CallSiteCapture.dispatches(type)) {
             for (var repository : type.getInterfaces()) {
                 add(DECLARED.get(repository), method, standings);
             }

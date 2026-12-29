@@ -15,11 +15,13 @@
  */
 package clinic;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.sql.SQLException;
 import java.util.UUID;
@@ -57,7 +59,7 @@ class GeneratedRepositoryIT {
     void aRepositoryIsTheClassWrittenForItsInterfaceFromJava24() {
         var customers = orm.repository(CustomerRepository.class);
         if (Runtime.version().feature() >= 24) {
-            assertEquals(CustomerRepository.class.getName() + "$$Storm", customers.getClass().getName());
+            assertEquals(CustomerRepository.class.getName() + "$Storm", customers.getClass().getName());
         } else {
             assertTrue(Proxy.isProxyClass(customers.getClass()), customers.getClass().getName());
         }
@@ -73,6 +75,15 @@ class GeneratedRepositoryIT {
         assertEquals(2, customers.count());
         assertSame(orm, customers.orm());
         assertSame(customers, orm.repository(CustomerRepository.class));
+    }
+
+    @Test
+    void aMethodDeclaresTheExceptionsOfTheInterface() throws NoSuchMethodException {
+        var customers = orm.repository(ExportingCustomerRepository.class);
+        assertEquals("disk full", assertThrows(IOException.class, customers::export).getMessage());
+        assertArrayEquals(new Class<?>[]{IOException.class},
+                customers.getClass().getDeclaredMethod("export").getExceptionTypes());
+        assertEquals(0, customers.getClass().getDeclaredMethod("count").getExceptionTypes().length);
     }
 
     @Test

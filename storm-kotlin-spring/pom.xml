@@ -30,6 +30,9 @@
         <developerConnection>scm:git:ssh://github.com/storm-orm/storm-framework.git</developerConnection>
         <url>https://github.com/storm-orm/storm-framework/</url>
     </scm>
+    <properties>
+        <java24-repositories.skip>false</java24-repositories.skip>
+    </properties>
     <build>
         <!-- The tests are Kotlin only: the test source root names their directory rather than the absent java one. -->
         <testSourceDirectory>src/test/kotlin</testSourceDirectory>
@@ -73,6 +76,37 @@
                     <forkCount>1</forkCount>
                     <reuseForks>false</reuseForks>
                 </configuration>
+            </plugin>
+            <plugin>
+                <!-- Spring applies advice to a class that Storm wrote in another way than to a proxy. The packaged
+                     storm-core writes the class on Java 24 and up, so the test of the advice also runs there. The JDK is
+                     not opened to the tests, as an application does not open it either. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.7.0</version>
+                <executions>
+                    <execution>
+                        <id>java24-repositories</id>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${java24-repositories.skip}</skip>
+                            <jdkToolchain>
+                                <version>[24,)</version>
+                            </jdkToolchain>
+                            <includes>
+                                <include>**/RepositoryAdviceTest.*</include>
+                            </includes>
+                            <useModulePath>false</useModulePath>
+                            <argLine>-XX:+EnableDynamicAgentLoading -Xshare:off</argLine>
+                            <additionalClasspathElements>
+                                <additionalClasspathElement>${maven.multiModuleProjectDirectory}/.mvn/test-logging</additionalClasspathElement>
+                            </additionalClasspathElements>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
@@ -288,4 +322,18 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+    <profiles>
+        <!-- Without a toolchains file there is no JDK 24 or later to run the test on, see storm-core. -->
+        <profile>
+            <id>without-toolchains</id>
+            <activation>
+                <file>
+                    <missing>${user.home}/.m2/toolchains.xml</missing>
+                </file>
+            </activation>
+            <properties>
+                <java24-repositories.skip>true</java24-repositories.skip>
+            </properties>
+        </profile>
+    </profiles>
 </project>

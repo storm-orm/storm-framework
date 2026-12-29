@@ -110,6 +110,11 @@
                                 <version>[24,)</version>
                             </jdkToolchain>
                             <classesDirectory>${project.build.directory}/${project.build.finalName}.jar</classesDirectory>
+                            <includes>
+                                <include>**/*IT.java</include>
+                                <!-- Finds the annotated interface of a repository by its class on the stack. -->
+                                <include>**/AdviceAcceptanceIntegrationTest.java</include>
+                            </includes>
                             <useModulePath>false</useModulePath>
                             <!-- Without the coverage agent: the report reads the base classes, which the Java 24
                                  run does not execute. -->

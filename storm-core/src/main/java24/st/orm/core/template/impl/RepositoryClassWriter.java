@@ -29,20 +29,25 @@ import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
+import java.lang.classfile.attribute.ExceptionsAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Writes the class of a repository interface with the class-file API, which Java 24 and up provide. The class
  * implements the interface; each abstract method hands its arguments to the shared repository implementation that
- * declares it and returns its result, a Kotlin interface method with a body calls its {@code DefaultImpls}, and a Java
- * default method is inherited as it is. The methods have no branches, so they need no stack map frames.
+ * declares it and returns its result, a Kotlin interface method with a body calls its {@code DefaultImpls}, and a
+ * default method the interface inherits is called through the interface, so a stack trace names the repository of every
+ * call. A default method the interface declares itself names it already, and is inherited as it is. A method declares
+ * the exceptions that the interface declares, as Spring wraps a checked exception that a method of the class does not
+ * declare. The methods have no branches, so they need no stack map frames.
  *
  * @since 1.16
  */
@@ -54,7 +59,13 @@ final class RepositoryClassWriter {
     }
 
     /** A method of the interface and what its implementation calls. */
-    private record Target(Method method, @Nullable String field, @Nullable Method defaultImpl) {}
+    private record Target(Method method, @Nullable String field, @Nullable Method defaultImpl) {
+
+        /** Whether an implementation serves the method. */
+        boolean served() {
+            return field != null || defaultImpl != null || method.isDefault();
+        }
+    }
 
     /**
      * Returns the class file of the repository class for the interface.
@@ -110,9 +121,9 @@ final class RepositoryClassWriter {
     }
 
     /**
-     * Returns the abstract methods of the interface, one per name and descriptor, each with what it calls: the field of
-     * the shared implementation whose interface declares it, else the Kotlin {@code DefaultImpls} method that holds its
-     * body, else neither, for a method no implementation serves.
+     * Returns the methods to write, one per name and descriptor: the inherited default methods, and the abstract methods,
+     * each with what it calls: the field of the shared implementation whose interface declares it, else the Kotlin
+     * {@code DefaultImpls} method that holds its body, else neither, for a method no implementation serves.
      */
     private static Map<String, Target> targets(Class<?> type,
                                                Class<?> repositoryType,
@@ -120,27 +131,29 @@ final class RepositoryClassWriter {
                                                Class<?> projectionType) {
         var targets = new LinkedHashMap<String, Target>();
         for (var method : type.getMethods()) {
-            int modifiers = method.getModifiers();
-            if (!Modifier.isAbstract(modifiers) || Modifier.isStatic(modifiers)) {
+            var declaring = method.getDeclaringClass();
+            if (Modifier.isStatic(method.getModifiers()) || method.isDefault() && declaring == type) {
                 continue;
             }
-            var declaring = method.getDeclaringClass();
-            String field = declaring.isAssignableFrom(repositoryType) ? "repository"
+            String field = method.isDefault() ? null
+                    : declaring.isAssignableFrom(repositoryType) ? "repository"
                     : declaring.isAssignableFrom(entityType) ? "entity"
                     : declaring.isAssignableFrom(projectionType) ? "projection"
                     : null;
-            var target = new Target(method, field, field == null ? defaultImpl(method) : null);
+            var defaultImpl = method.isDefault() || field != null ? null : defaultImpl(method);
             var key = method.getName() + descriptor(method).descriptorString();
             var existing = targets.get(key);
             // A method several interfaces declare is served by the implementation where one serves it.
-            if (existing == null || (existing.field() == null && existing.defaultImpl() == null)) {
-                targets.put(key, target);
+            if (existing == null || !existing.served()) {
+                targets.put(key, new Target(method, field, defaultImpl));
             }
         }
         return targets;
     }
 
-    /** Writes one method: a call on a shared implementation, a call of its Kotlin body, or the refusal. */
+    /**
+     * Writes one method: a call on a shared implementation, a call of its Kotlin or default body, or the refusal.
+     */
     private static void method(ClassBuilder builder,
                                ClassDesc self,
                                Class<?> type,
@@ -148,26 +161,41 @@ final class RepositoryClassWriter {
                                Map<String, ClassDesc> fields) {
         var method = target.method();
         var descriptor = descriptor(method);
-        builder.withMethodBody(method.getName(), descriptor, ACC_PUBLIC, code -> {
-            if (target.field() != null) {
-                code.aload(0).getfield(self, target.field(), fields.get(target.field()));
-                loadArguments(code, method, 1);
-                code.invokeinterface(desc(method.getDeclaringClass()), method.getName(), descriptor);
-                code.return_(TypeKind.from(method.getReturnType()));
-            } else if (target.defaultImpl() != null) {
-                var defaultImpl = target.defaultImpl();
-                code.aload(0);
-                loadArguments(code, method, 1);
-                code.invokestatic(desc(defaultImpl.getDeclaringClass()), defaultImpl.getName(), descriptor(defaultImpl));
-                code.return_(TypeKind.from(method.getReturnType()));
-            } else {
-                code.new_(UNSUPPORTED).dup()
-                        .ldc("Unsupported repository method '%s' for type %s: no repository implementation serves it."
-                                .formatted(method.getName(), type.getName()))
-                        .invokespecial(UNSUPPORTED, INIT_NAME, MethodTypeDesc.of(CD_void, CD_String))
-                        .athrow();
-            }
-        });
+        builder.withMethod(method.getName(), descriptor, ACC_PUBLIC, declared -> declared
+                .with(ExceptionsAttribute.ofSymbols(descs(method.getExceptionTypes())))
+                .withCode(code -> body(code, self, type, target, fields)));
+    }
+
+    private static void body(CodeBuilder code,
+                             ClassDesc self,
+                             Class<?> type,
+                             Target target,
+                             Map<String, ClassDesc> fields) {
+        var method = target.method();
+        var descriptor = descriptor(method);
+        if (target.field() != null) {
+            code.aload(0).getfield(self, target.field(), fields.get(target.field()));
+            loadArguments(code, method, 1);
+            code.invokeinterface(desc(method.getDeclaringClass()), method.getName(), descriptor);
+            code.return_(TypeKind.from(method.getReturnType()));
+        } else if (target.defaultImpl() != null) {
+            var defaultImpl = target.defaultImpl();
+            code.aload(0);
+            loadArguments(code, method, 1);
+            code.invokestatic(desc(defaultImpl.getDeclaringClass()), defaultImpl.getName(), descriptor(defaultImpl));
+            code.return_(TypeKind.from(method.getReturnType()));
+        } else if (method.isDefault()) {
+            code.aload(0);
+            loadArguments(code, method, 1);
+            code.invokespecial(desc(type), method.getName(), descriptor, true);
+            code.return_(TypeKind.from(method.getReturnType()));
+        } else {
+            code.new_(UNSUPPORTED).dup()
+                    .ldc("Unsupported repository method '%s' for type %s: no repository implementation serves it."
+                            .formatted(method.getName(), type.getName()))
+                    .invokespecial(UNSUPPORTED, INIT_NAME, MethodTypeDesc.of(CD_void, CD_String))
+                    .athrow();
+        }
     }
 
     /** Loads the method's arguments, starting at the given local slot. */
@@ -199,8 +227,11 @@ final class RepositoryClassWriter {
     }
 
     private static MethodTypeDesc descriptor(Method method) {
-        return MethodTypeDesc.of(desc(method.getReturnType()),
-                Arrays.stream(method.getParameterTypes()).map(RepositoryClassWriter::desc).toArray(ClassDesc[]::new));
+        return MethodTypeDesc.of(desc(method.getReturnType()), descs(method.getParameterTypes()));
+    }
+
+    private static List<ClassDesc> descs(Class<?>[] types) {
+        return Arrays.stream(types).map(RepositoryClassWriter::desc).toList();
     }
 
     private static ClassDesc desc(Class<?> type) {
