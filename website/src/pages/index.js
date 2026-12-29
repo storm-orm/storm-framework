@@ -761,13 +761,13 @@ const SQL = [
 // are coming from; the rest are one click away. Nothing here changes on a timer.
 const VS = {
   hibernate: {
-    speed: ['9 of 13', 'workloads faster than Hibernate', 'Level on the other four; Storm is behind on none of the thirteen, and leads by up to 1.9x.'],
+    speed: ['10 of 13', 'workloads faster than Hibernate', 'Level on the other three; Storm is behind on none of the thirteen, and leads by up to 1.9x.'],
   },
   jooq: {
-    speed: ['11 of 13', 'workloads faster than jOOQ', 'Level on the selected columns and the dynamic query; Storm is behind on none of the thirteen, and leads by up to 3x.'],
+    speed: ['12 of 13', 'workloads faster than jOOQ', 'Level on the dynamic query; Storm is behind on none of the thirteen, and leads by up to 3x.'],
   },
   exposed: {
-    speed: ['10 of 13', 'workloads faster than Exposed', 'Level on the other three; Storm is behind on none of the thirteen, and leads by up to 2x.'],
+    speed: ['11 of 13', 'workloads faster than Exposed', 'Level on the other two; Storm is behind on none of the thirteen, and leads by up to 2x.'],
   },
   exposedDao: {
     speed: ['13 of 13', 'workloads faster than Exposed DAO', 'Faster on all thirteen workloads, from 6% to more than 2x ahead.'],
@@ -779,7 +779,7 @@ const VS = {
     speed: ['9 of 13', 'workloads faster than Jimmer', 'Level on the other four, the ten-row and hundred-row joins among them; Storm is behind on none of the thirteen, and leads by up to 3.3x.'],
   },
   jdbc: {
-    speed: ['Within 8%', 'of hand-written JDBC speed', 'averaged across the thirteen workloads, and 16% on its most expensive one; the next-closest framework averages 37%, and its most expensive workload costs 116%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
+    speed: ['Within 8%', 'of hand-written JDBC speed', 'averaged across the thirteen workloads, and 17% on its most expensive one; the next-closest framework averages 38%, and its most expensive workload costs 117%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
   },
 };
 const BENCH = 'https://github.com/storm-orm/storm-benchmarks';
