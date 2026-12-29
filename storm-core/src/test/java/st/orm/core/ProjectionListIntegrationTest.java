@@ -500,6 +500,25 @@ public class ProjectionListIntegrationTest {
     @ProjectionOf(Vet.class)
     public record VetJoined(@PK Integer id, @Through(value = VetSpecialty.class, joined = true) List<SpecialtyLink> specialties) implements Projection<Integer> {}
 
+    /** A key of another type than the one of its source, which the record reads as its own type. */
+    @ProjectionOf(Owner.class)
+    public record OwnerByNumber(@PK int id, @Through(value = Pet.class, joined = true) List<PetByNumber> pets) implements Projection<Integer> {}
+
+    @ProjectionOf(Pet.class)
+    public record PetByNumber(@PK int id, String name, @Through(value = Visit.class, joined = true) List<VisitView> visits)
+            implements Projection<Integer> {}
+
+    @Test
+    void keyOfAnotherTypeThanItsSourceKeepsTheRowsOfARecordTogether() {
+        var expected = orm.projection(OwnerJoined.class).getById(6);
+        var owner = orm.projection(OwnerByNumber.class).getById(6);
+        assertEquals(6, owner.id());
+        assertEquals(expected.pets().stream().map(PetJoined::id).toList(),
+                owner.pets().stream().map(PetByNumber::id).toList());
+        assertEquals(expected.pets().stream().map(PetJoined::visits).toList(),
+                owner.pets().stream().map(PetByNumber::visits).toList());
+    }
+
     @Test
     void constructorReceivesCompleteLists() {
         assertEquals(List.of(new PetName("ROSY"), new PetName("JEWEL")),

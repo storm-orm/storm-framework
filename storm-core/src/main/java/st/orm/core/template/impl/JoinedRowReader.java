@@ -91,7 +91,7 @@ final class JoinedRowReader<T> {
                 int column = level.keyPositions().get(i) - level.offset() - 1;
                 keys[i] = readers.of(type, level.keyPositions().get(i));
                 // A record that maps its key as it is takes the value that is read already.
-                if (column >= 0 && column < columns.length && mapper.getParameterTypes()[column] == type) {
+                if (column < columns.length && mapper.getParameterTypes()[column] == type) {
                     columns[column] = resultSet -> rowKey[part];
                 }
             }

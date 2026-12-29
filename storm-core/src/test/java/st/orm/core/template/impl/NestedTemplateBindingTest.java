@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.template.TemplateString.raw;
 import static st.orm.core.template.Templates.from;
 import static st.orm.core.template.Templates.subquery;
+import static st.orm.core.template.Templates.where;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,6 +32,7 @@ import st.orm.core.model.PetType;
 import st.orm.core.model.Specialty;
 import st.orm.core.template.Sql;
 import st.orm.core.template.SqlTemplate;
+import st.orm.core.template.SqlTemplate.NamedParameter;
 import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.TableAliasResolver;
 import st.orm.core.template.TemplateString;
@@ -63,6 +65,29 @@ class NestedTemplateBindingTest {
                 City.class, city, City.class,
                 subquery(raw("SELECT \0.city_id FROM \0 WHERE \0.id > \0", Owner.class, from(Owner.class, false),
                         Owner.class, owner), false));
+    }
+
+    /** A nested template is bound for its named values, as it is for its positional ones. */
+    @Test
+    void namedValuesOfNestedTemplateAreBound() throws SqlTemplateException {
+        for (int start : List.of(1, 3)) {
+            var sql = SqlTemplate.JPA.process(citiesOfOwners(start, start + 1));
+            assertEquals(List.of(start, start + 1), values(sql));
+            assertTrue(sql.parameters().stream().allMatch(NamedParameter.class::isInstance));
+        }
+    }
+
+    /** A nested template is bound for its bind variables, which hold no value until a record is given. */
+    @Test
+    void bindVarsOfNestedTemplateAreBound() throws SqlTemplateException {
+        for (int call = 0; call < 2; call++) {
+            var sql = SqlTemplate.PS.process(raw("SELECT \0 FROM \0 WHERE \0.id IN (\0)", City.class,
+                    from(City.class, false), City.class,
+                    subquery(raw("SELECT \0.city_id FROM \0 WHERE \0", Owner.class, from(Owner.class, false),
+                            where(SqlTemplate.PS.createBindVars())), false)));
+            assertEquals(List.of(), values(sql));
+            assertTrue(sql.bindVariables().isPresent());
+        }
     }
 
     @Test
