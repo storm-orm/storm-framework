@@ -111,7 +111,7 @@ const CSS = `
   .storm-home section.bench{padding:64px 0 0}
   .storm-home .vs-bench{margin-left:auto;font-size:14.5px;white-space:nowrap}
   /* The first answer to the comparison: the figure, what it counts, and the
-     twelve workloads plotted. */
+     thirteen workloads plotted. */
   .storm-home .readout{border-top:1px solid var(--border)}
   .storm-home .bnum{font-family:var(--display);font-size:clamp(52px,6.4vw,76px);font-weight:900;line-height:.86;text-transform:uppercase;color:var(--accent);white-space:nowrap}
   /* A figure is set in two ways at once: the number filled, the words around
@@ -142,7 +142,7 @@ const CSS = `
   .storm-home .taxis span:last-child{transform:translateX(-100%)}
   .storm-home .tnames{display:flex;flex-direction:column}
   .storm-home .tnames span{height:var(--trow);line-height:var(--trow);white-space:nowrap}
-  .storm-home .tplot{position:relative;height:calc(var(--trow) * 12);
+  .storm-home .tplot{position:relative;
     background:linear-gradient(to bottom,transparent calc(50% - .5px),var(--border-soft) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) 0 0/100% var(--trow)}
   .storm-home .tgrid{position:absolute;top:-6px;bottom:0;width:1px;background:var(--border-soft)}
   .storm-home .tgrid.base{background:var(--faint)}
@@ -761,25 +761,25 @@ const SQL = [
 // are coming from; the rest are one click away. Nothing here changes on a timer.
 const VS = {
   hibernate: {
-    speed: ['9 of 12', 'workloads faster than Hibernate', 'Level on the other three; Storm is behind on none of the twelve, and leads by up to 1.7x.'],
+    speed: ['9 of 13', 'workloads faster than Hibernate', 'Level on the other four; Storm is behind on none of the thirteen, and leads by up to 1.9x.'],
   },
   jooq: {
-    speed: ['9 of 12', 'workloads faster than jOOQ', 'jOOQ takes the object graph with a clever JSON-aggregate query, and the selected columns and the dynamic query are level; Storm leads the other nine, including all four writes.'],
+    speed: ['11 of 13', 'workloads faster than jOOQ', 'Level on the selected columns and the dynamic query; Storm is behind on none of the thirteen, and leads by up to 3x.'],
   },
   exposed: {
-    speed: ['10 of 12', 'workloads faster than Exposed', 'Level on the other two; Storm is behind on none of the twelve, and leads by up to 1.9x.'],
+    speed: ['10 of 13', 'workloads faster than Exposed', 'Level on the other three; Storm is behind on none of the thirteen, and leads by up to 2x.'],
   },
   exposedDao: {
-    speed: ['12 of 12', 'workloads faster than Exposed DAO', 'Faster on all twelve workloads, from 4% to more than 2x ahead.'],
+    speed: ['13 of 13', 'workloads faster than Exposed DAO', 'Faster on all thirteen workloads, from 6% to more than 2x ahead.'],
   },
   ktorm: {
-    speed: ['8 of 12', 'workloads faster than Ktorm', 'Level on the other four, the batch and graph inserts among them; Storm is behind on none of the twelve, and leads by up to 2.3x.'],
+    speed: ['10 of 13', 'workloads faster than Ktorm', 'Level on the other three, the graph insert among them; Storm is behind on none of the thirteen, and leads by up to 2.8x.'],
   },
   jimmer: {
-    speed: ['7 of 12', 'workloads faster than Jimmer', 'Level on the other five, the hundred-row and thousand-row joins among them; Storm is behind on none of the twelve, and leads by up to 1.9x.'],
+    speed: ['9 of 13', 'workloads faster than Jimmer', 'Level on the other four, the ten-row and hundred-row joins among them; Storm is behind on none of the thirteen, and leads by up to 3.3x.'],
   },
   jdbc: {
-    speed: ['Within 10%', 'of hand-written JDBC speed', 'averaged across the twelve workloads, and 27% on its most expensive one; the next-closest framework averages 24%, and its most expensive workload costs 88%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
+    speed: ['Within 8%', 'of hand-written JDBC speed', 'averaged across the thirteen workloads, and 16% on its most expensive one; the next-closest framework averages 37%, and its most expensive workload costs 116%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
   },
 };
 const BENCH = 'https://github.com/storm-orm/storm-benchmarks';
@@ -864,7 +864,7 @@ function figureHtml(figure) {
 // The scale is logarithmic, as suits a multiple: twice as slow is the same
 // distance anywhere on it, and the stretch just above JDBC, where most of the
 // results lie, gets the room.
-const TRACE_MIN = 0.75, TRACE_MAX = 3;
+const TRACE_MIN = 0.9, TRACE_MAX = 3.75;
 const TRACE_TICKS = [1, 1.5, 2, 3];
 const multiple = (workload, library) => workload.results[library][0] / workload.results.jdbc[0];
 const TRACE_ROWS = [...WORKLOADS].sort((a, b) => multiple(a, 'storm') - multiple(b, 'storm'));
@@ -897,7 +897,7 @@ function traceLead(storm, other) {
   return [...down, ...[...storm].reverse()].map(([x, y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(',');
 }
 const traceLabel = (key) =>
-  'Median time per operation on each of the twelve workloads, as a multiple of hand-written JDBC: Storm' +
+  'Median time per operation on each of the thirteen workloads, as a multiple of hand-written JDBC: Storm' +
   (key === 'jdbc' ? '.' : ` against ${LIBRARIES[key].label}.`);
 function traceHtml(selected) {
   const storm = tracePoints('storm');

@@ -8,7 +8,7 @@ import {
 } from '../components/tutorial/tutorialTheme';
 
 const TITLE = 'Benchmarks · ST/ORM vs Hibernate, jOOQ, Exposed, Ktorm and Jimmer';
-const DESC = 'Twelve workloads, eight implementations, one database: Storm runs 10% behind hand-written JDBC on average, the closest of the seven framework setups measured, and needs the fewest lines of code.';
+const DESC = 'Thirteen workloads, eight implementations, one database: Storm runs 8% behind hand-written JDBC on average, the closest of the seven framework setups measured, and needs the fewest lines of query code.';
 
 function fmt(v) {
   return v >= 1000 ? (v / 1000).toFixed(2) + ' ms' : Math.round(v) + ' µs';
@@ -70,28 +70,28 @@ function chartHtml(w) {
   </div>`;
 }
 
-// Queries LOC: the benchmark workload file per library, all twelve workloads, including its row mapping and without
+// Queries LOC: the benchmark workload file per library, all thirteen workloads, including its row mapping and without
 // the benchmark methods that hand the parameters of a run to the queries.
 // Entities LOC (below): the entity or table definition file. Both are non-blank, non-comment, non-import,
-// non-package source lines counted the same way; purpose-built workload shapes (fairness rule 3) count
-// toward queries rather than the model. Generated code (Storm's metamodel, jOOQ's table classes) and the
+// non-package source lines counted the same way; a type that queries on a table return counts as model code,
+// and the row of one query as query code (fairness rule 3). Generated code (Storm's metamodel, jOOQ's table classes) and the
 // result types shared by every implementation in the common module are excluded on all sides. The numbers
 // are the output of scripts/count_loc.py in the benchmark repository.
 const LOC = [
-  ['storm', 111, []],
-  ['ktorm', 125, []],
-  ['exposedDao', 136, []],
-  ['exposed', 138, ['hand-mapped rows']],
-  ['hibernate', 150, ['string queries']],
-  ['jimmer', 151, []],
-  ['jooq', 162, ['hand-mapped rows']],
-  ['jdbc', 351, ['hand-mapped rows', 'string queries']],
+  ['storm', 106, []],
+  ['ktorm', 130, []],
+  ['exposedDao', 143, []],
+  ['exposed', 147, ['hand-mapped rows']],
+  ['hibernate', 160, ['string queries']],
+  ['jimmer', 162, []],
+  ['jooq', 176, ['hand-mapped rows']],
+  ['jdbc', 382, ['hand-mapped rows', 'string queries']],
 ];
 
 // The entity or table definition file per library, same counting rule. Result types shared by every
 // implementation live in the common module and are excluded on all sides.
 const MODEL_LOC = [
-  ['storm', 31], ['jimmer', 48], ['exposed', 58], ['ktorm', 60], ['exposedDao', 74], ['hibernate', 115],
+  ['jimmer', 66], ['storm', 75], ['exposed', 77], ['ktorm', 85], ['exposedDao', 99], ['hibernate', 153],
 ];
 
 function modelLocHtml() {
@@ -103,9 +103,9 @@ function modelLocHtml() {
     </div>`).join('');
   return `<div class="bm-card bm-loc">
     <h3>Entities LOC</h3>
-    <p class="bm-desc">The entity or table definition file by the same counting rule. This is the model code developers write and maintain.</p>
+    <p class="bm-desc">The entity or table definition file by the same counting rule. This is the model code developers write and maintain. For Storm it includes the four projections that the queries return, such as an owner with its pets.</p>
     ${rows}
-    <p class="bm-note">JDBC and jOOQ have no hand-written model: JDBC maps rows by hand and jOOQ generates its table classes, so their cost appears in the suite total above instead. The Hibernate model is plain Java; with Lombok for the getters and setters it is 86 lines.</p>
+    <p class="bm-note">JDBC and jOOQ have no hand-written model: JDBC maps rows by hand and jOOQ generates its table classes, so their cost appears in the query lines below instead. The Hibernate model is plain Java; with Lombok for the getters and setters it is 108 lines.</p>
   </div>`;
 }
 
@@ -118,9 +118,9 @@ function locHtml() {
     </div>`).join('');
   return `<div class="bm-card bm-loc">
     <h3>Queries LOC</h3>
-    <p class="bm-desc">The workload file for all twelve workloads, including its row mapping, counted as non-blank, non-comment, non-import, non-package lines. Generated code is excluded for the two libraries that use it, Storm's metamodel and jOOQ's table classes, and result types shared across every implementation are excluded on all sides. Purpose-built shapes defined on top of a library's regular entity to speed a workload count toward its query lines.</p>
+    <p class="bm-desc">The workload file for all thirteen workloads, including its row mapping, counted as non-blank, non-comment, non-import, non-package lines. Generated code is excluded for the two libraries that use it, Storm's metamodel and jOOQ's table classes, and result types shared across every implementation are excluded on all sides. The row type of a query counts toward its query lines; a type that queries on a table share counts toward the model.</p>
     ${rows}
-    <p class="bm-note">Storm implements all twelve workloads in the fewest lines; every other implementation needs 13% to 216% more. The counts come from <code>scripts/count_loc.py</code> in the benchmark repository, so they can be reverified against any checkout. Beyond the line count, the labels show what a low number can leave unsaid: hand-mapped rows are written and maintained by hand, and string queries are not compile-checked.</p>
+    <p class="bm-note">Storm implements all thirteen workloads in the fewest lines; every other implementation needs 23% to 260% more. The counts come from <code>scripts/count_loc.py</code> in the benchmark repository, so they can be reverified against any checkout. Beyond the line count, the labels show what a low number can leave unsaid: hand-mapped rows are written and maintained by hand, and string queries are not compile-checked.</p>
   </div>`;
 }
 
@@ -138,7 +138,7 @@ const CODE_ENTITIES = [
   `    ${K('val')} lastName: ${T('String')},`,
   `    ${K('val')} address: ${T('String')},`,
   `    ${K('val')} telephone: ${T('String')},`,
-  `    ${A('@FK')} ${K('val')} city: ${T('City')},`,
+  `    ${A('@FK')} ${K('val')} city: ${T('Ref')}&lt;${T('City')}&gt;,`,
   `) : ${T('Entity')}&lt;${T('Long')}&gt;`,
   ``,
   `${K('data class')} ${T('Pet')}(`,
@@ -446,8 +446,10 @@ const CODE_SINGLE_JIMMER = [
 ].join('\n');
 
 const CODE_JOIN = [
-  `${K('val')} result = pets.${F('findAll')}((${T('Pet_')}.id ${F('greater')} base) ${K('and')} (${T('Pet_')}.id ${F('lessEq')} base + rows))`,
-  `${C('// Pet, Owner and City hydrated from one query')}`,
+  `${K('val')} result = pets.${F('select')}()`,
+  `    .${F('fetch')}(${T('Pet_')}.owner.city)  ${C('// the city of the owner, in the same statement')}`,
+  `    .${F('where')}((${T('Pet_')}.id ${F('greater')} base) ${K('and')} (${T('Pet_')}.id ${F('lessEq')} base + rows))`,
+  `    .resultList`,
 ].join('\n');
 const SQL_JOIN = [
   `${QK('SELECT')} p.id, p.name, p.birth_date, p.type_id, p.owner_id,`,
@@ -538,9 +540,14 @@ const SQL_JOIN_JIMMER = [
 ].join('\n');
 
 const CODE_COLUMNS = [
-  `${K('data class')} ${T('PetRow')}(${K('val')} petName: ${T('String')}, ${K('val')} ownerLastName: ${T('String')}, ${K('val')} cityName: ${T('String')})`,
+  `${A('@ProjectionOf')}(${T('Pet')}::${K('class')})`,
+  `${K('data class')} ${T('PetSummary')}(`,
+  `    ${A('@Projected')}(${S('"name"')}) ${K('val')} petName: ${T('String')},`,
+  `    ${A('@Projected')}(${S('"owner.lastName"')}) ${K('val')} ownerLastName: ${T('String')},`,
+  `    ${A('@Projected')}(${S('"owner.city.name"')}) ${K('val')} cityName: ${T('String')},`,
+  `) : ${T('Data')}`,
   ``,
-  `${K('val')} rows = pets.${F('select')}(${T('PetRow')}::${K('class')}) { ${S('"${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"')} }`,
+  `${K('val')} rows = pets.${F('select')}(${T('PetSummary')}::${K('class')})`,
   `    .${F('where')}(${T('Pet_')}.owner.city.id ${F('eq')} cityId)`,
   `    .resultList`,
 ].join('\n');
@@ -692,21 +699,10 @@ const SQL_BATCH_HIBERNATE = [
 ].join('\n');
 
 const CODE_UPDATE = [
-  `${A('@DbTable')}(${S('"owner"')})  ${C('// in-place optimization for writing: city as lazy ref')}`,
-  `${A('@DynamicUpdate')}(${T('UpdateMode')}.FIELD)`,
-  `${K('data class')} ${T('OwnerCityRef')}(`,
-  `    ${A('@PK')} ${K('val')} id: ${T('Long')} = ${N('0')},`,
-  `    ${K('val')} firstName: ${T('String')},`,
-  `    ${K('val')} lastName: ${T('String')},`,
-  `    ${K('val')} address: ${T('String')},`,
-  `    ${K('val')} telephone: ${T('String')},`,
-  `    ${A('@FK')} ${K('val')} city: ${T('Ref')}&lt;${T('City')}&gt;,`,
-  `) : ${T('Entity')}&lt;${T('Long')}&gt;`,
-  ``,
   `${F('transactionBlocking')} {`,
-  `    ${K('val')} owner = ownerCityRefs.${F('getById')}(id)`,
+  `    ${K('val')} owner = owners.${F('getById')}(id)`,
   `    owner.${F('copy')}(telephone = ${T('Params')}.${F('toggleTelephone')}(owner.telephone))`,
-  `        .${F('also')} { ownerCityRefs.${F('update')}(it) }  ${C('// only the changed column is written')}`,
+  `        .${F('also')} { owners.${F('update')}(it) }  ${C('// only the changed column is written')}`,
   `}`,
 ].join('\n');
 const SQL_UPDATE = [
@@ -969,7 +965,7 @@ const CODE_M2M_STORM = [
   `    ${K('val')} id: ${T('Long')},`,
   `    ${K('val')} firstName: ${T('String')},`,
   `    ${K('val')} lastName: ${T('String')},`,
-  `    ${A('@Through')}(${T('VetSpecialty')}::${K('class')}, joined = ${K('true')}) ${K('val')} specialties: ${T('List')}&lt;${T('Specialty')}&gt;,`,
+  `    ${A('@Projected')}(joined = ${K('true')}) ${K('val')} specialties: ${T('List')}&lt;${T('Specialty')}&gt;,`,
   `) : ${T('Projection')}&lt;${T('Long')}&gt;`,
   ``,
   `${K('val')} result = vets.${F('select')}(${T('VetView')}::${K('class')})`,
@@ -1188,8 +1184,10 @@ const SQL_M2M_JIMMER = [
 
 const CODE_KEYSET = [
   `${C('// The request states the key and the size; the position seeks past the cursor.')}`,
-  `${C('// Pet, Owner and City hydrate from one query.')}`,
-  `${K('val')} page = pets.${F('scroll')}(${T('Scrollable')}.${F('of')}(${T('Pet_')}.id, PAGE_SIZE).${F('after')}(cursor)).content`,
+  `${K('val')} page = pets.${F('select')}()`,
+  `    .${F('fetch')}(${T('Pet_')}.owner.city)`,
+  `    .${F('scroll')}(${T('Scrollable')}.${F('of')}(${T('Pet_')}.id, PAGE_SIZE).${F('after')}(cursor))`,
+  `    .content`,
 ].join('\n');
 const SQL_KEYSET = [
   `${QK('SELECT')} p.id, p.name, p.birth_date, p.type_id, p.owner_id,`,
@@ -1317,8 +1315,7 @@ const SQL_KEYSET_JIMMER = [
 // ---- Dynamic query ----
 
 const CODE_DYNAMIC = [
-  `${K('var')} query = pets.${F('select')}(${T('PetRow')}::${K('class')}) { ${S('"${Pet_.name}, ${Pet_.owner.lastName}, ${Pet_.owner.city.name}"')} }`,
-  `    .${F('where')}(${T('Pet_')}.owner.city.id ${F('eq')} filter.cityId)`,
+  `${K('var')} query = pets.${F('select')}(${T('PetSummary')}::${K('class')}).${F('where')}(${T('Pet_')}.owner.city.id ${F('eq')} filter.cityId)`,
   `${K('if')} (filter.byDate) query = query.${F('where')}(${T('Pet_')}.birthDate ${F('greaterEq')} filter.minBirthDate)`,
   `${K('if')} (filter.byType) query = query.${F('where')}(${T('Pet_')}.type.id ${F('eq')} filter.typeId)`,
   `${K('return')} query.resultList`,
@@ -1400,7 +1397,7 @@ const SQL_MULTI = [
   `${QK('RETURNING')} id`,
   ``,
   `${QK('UPDATE')} visit`,
-  `${QK('SET')} pet_id = ${QQ('?')}, visit_date = ${QQ('?')}, description = ${QQ('?')}  ${QC('-- the full row: Visit declares no field-level update tracking')}`,
+  `${QK('SET')} pet_id = ${QQ('?')}, visit_date = ${QQ('?')}, description = ${QQ('?')}  ${QC('-- the full row: the transaction inserted it and has not read it')}`,
   `${QK('WHERE')} id = ${QQ('?')}`,
 ].join('\n');
 const SQL_MULTI_AMEND = [
@@ -1485,7 +1482,7 @@ const CODE_MULTI_JIMMER = [
 const CODE_GINSERT = [
   `${K('val')} visits = graphs.${F('map')} { g ->`,
   `    ${K('val')} owner = ${T('Owner')}(firstName = …, lastName = …, address = …, telephone = …,`,
-  `                      city = ${T('City')}(id = g.cityId, name = ${S('""')}))`,
+  `                      city = ${F('refById')}&lt;${T('City')}&gt;(g.cityId))`,
   `    ${K('val')} pet = ${T('Pet')}(name = …, birthDate = …, type = ${F('refById')}&lt;${T('PetType')}&gt;(g.typeId), owner = owner)`,
   `    ${T('Visit')}(pet = ${T('Ref')}.${F('of')}(pet), visitDate = …, description = …)`,
   `}`,
@@ -1578,21 +1575,21 @@ const CHART_GRAYS = {
 const CHART_LABELS = {
   singleRowById: 'PK lookup', joinWithMapping10: 'join·10', joinWithMapping100: 'join·100',
   joinWithMapping1000: 'join·1k', selectedColumns: 'columns', keyset: 'keyset', dynamic: 'dynamic',
-  objectGraph: 'object graph', batchInsert: 'batch insert', updateById: 'update',
+  objectGraph: 'object graph', manyToMany: 'many-to-many', batchInsert: 'batch insert', updateById: 'update',
   multiStatement: 'multi-stmt', graphInsert: 'graph insert',
 };
 
 function lineChartHtml() {
   const W = 1000, H = 470, m = {t: 18, r: 118, b: 54, l: 44};
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
-  const yMin = 0.8, yMax = 3.5;
+  const yMin = 0.8, yMax = 3.75;
   const y = (v) => m.t + ph - ((Math.min(v, yMax) - yMin) / (yMax - yMin)) * ph;
   const ratio = (w, lib) => w.results[lib][0] / w.results.jdbc[0];
   // The x-axis opens with the primary key lookup, every application's entry point, then sorts
   // the rest by the field's worst multiple so the envelope opens toward the right: the harder
   // the workload, the further the field drifts from JDBC. The three join sizes travel as one
   // family (keyed by the family's worst multiple, ascending row count inside) so the hydration
-  // ramp reads as one story and closes the chart. The per-workload cards above follow the same
+  // ramp reads as one story. The per-workload cards above follow the same
   // order, frozen from this dataset.
   const maxRatio = (w) => Math.max(...CHART_LIBS.map((lib) => ratio(w, lib)));
   const joinIds = ['joinWithMapping10', 'joinWithMapping100', 'joinWithMapping1000'];
@@ -1656,7 +1653,7 @@ function lineChartHtml() {
 
   return `<div class="bm-lc" id="bm-lc">
     <div class="bm-lc-head"><h3>Time relative to hand-written JDBC</h3><span class="bm-lc-hint">library ÷ JDBC · lower is faster</span></div>
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Each framework's time as a multiple of the JDBC baseline across the twelve workloads">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Each framework's time as a multiple of the JDBC baseline across the thirteen workloads">
       ${grid}${yLabels}${xLabels}
       ${series}
       ${daggerMark}
@@ -1859,30 +1856,30 @@ ${navHtml('benchmarks')}
 
 <div class="pagehero">
   <h1>Concise <span class="ol">by design.</span><br><span class="grad">Fast <span class="ol">by default.</span></span></h1>
-  <p class="dek">Across twelve workloads Storm adds less than half the overhead of the next closest framework: 10% over hand-written JDBC on average, against 24%. Storm is in the leading group on eleven of the twelve workloads, and it needs the fewest lines of code for the same work.</p>
+  <p class="dek">Across thirteen workloads Storm adds less than a quarter of the overhead of the next closest framework: 8% over hand-written JDBC on average, against 37%. Storm is in the leading group on all thirteen workloads, and it needs the fewest lines of query code for the same work.</p>
   <p class="dek">Eight implementations run against the same database with identical schema, data, and transaction boundaries. Every result includes a real TCP round trip, and the source behind every number is open for inspection.</p>
-  <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.17.0 · measured 2026-12-24</p>
+  <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.18.0 · measured 2026-12-29</p>
 
   <div class="bm-stats">
-    <div class="bm-stat"><b>2x</b><span>less overhead than the next closest framework. Storm averages 10% over hand-written JDBC across the twelve workloads, the next closest 24%.</span></div>
-    <div class="bm-stat"><b>11 <span class="ol">of 12</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than five.</span></div>
-    <div class="bm-stat"><b>111 <span class="ol">lines</span></b><span>of query code for all twelve workloads, the fewest of the eight implementations. The next needs 125.</span></div>
+    <div class="bm-stat"><b>4x</b><span>less overhead than the next closest framework. Storm averages 8% over hand-written JDBC across the thirteen workloads, the next closest 37%.</span></div>
+    <div class="bm-stat"><b>13 <span class="ol">of 13</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than four.</span></div>
+    <div class="bm-stat"><b>106 <span class="ol">lines</span></b><span>of query code for all thirteen workloads, the fewest of the eight implementations. The next needs 130.</span></div>
   </div>
   ${stormFieldHtml('benchmarks')}
 </div>
 
 <div class="art art-wide">
   <h2>Performance results</h2>
-  <p>The workloads cover common data-access paths: point reads, joined entity hydration, selected columns, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates and one-to-many object graphs.</p>
-  <p>Eight implementations, one database, one discipline: same schema, same data, same transaction boundaries, every score a real network round trip away from PostgreSQL. The chart plots every workload as a multiple of the hand-written JDBC baseline, so each line traces a framework's overhead across the twelve workloads. The chart opens with the primary key lookup and then orders the workloads by how far the field spreads from JDBC, keeping the three join sizes together, so overhead grows to the right and a flat line means the framework does not follow. Lower is faster; the dashed line is JDBC itself.</p>
+  <p>The workloads cover common data-access paths: point reads, joined entity hydration, selected columns, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates, one-to-many object graphs and many-to-many lists.</p>
+  <p>Eight implementations, one database, one discipline: same schema, same data, same transaction boundaries, every score a real network round trip away from PostgreSQL. The chart plots every workload as a multiple of the hand-written JDBC baseline, so each line traces a framework's overhead across the thirteen workloads. The chart opens with the primary key lookup and then orders the workloads by how far the field spreads from JDBC, keeping the three join sizes together, so overhead grows to the right and a flat line means the framework does not follow. Lower is faster; the dashed line is JDBC itself.</p>
   ${lineChartHtml()}
-  <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on eleven of the twelve workloads. No other framework is there on more than five. On three of them Storm is in front alone: the primary-key lookup, keyset pagination and the ten-row join. One workload clearly goes elsewhere: jOOQ takes the object graph with a single MULTISET JSON aggregate instead of repeated join rows, and Storm needs 30% more time there. Inside a leading group the frameworks are a few percent apart, and their order can change from one run to the next.</p>
+  <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on all thirteen workloads. No other framework is there on more than four. On six of them Storm is in front alone: the primary-key lookup, the batch insert, keyset pagination, the thousand-row join, the object graph and the many-to-many lists. Inside a leading group the frameworks are a few percent apart, and their order can change from one run to the next.</p>
 
-  <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the dynamic query, costs 27% over hand-written JDBC. Every other framework has at least one workload that costs 87% or more, and for five of the six it is close to double or above.</p>
+  <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the thousand-row join, costs 16% over hand-written JDBC. Every other framework has at least one workload that takes more than twice as long as hand-written JDBC.</p>
 
-  <p class="bm-matrix-read">Hydration is where the field spreads furthest. On the thousand-row join Storm and Jimmer are level, 19% and 20% behind hand-written JDBC. The other frameworks are between 54% and 180% behind.</p>
+  <p class="bm-matrix-read">Lists are where the field spreads furthest. Storm reads the object graph 14% behind hand-written JDBC and the many-to-many lists 9% behind. The next framework is 43% behind on the first and 27% on the second, and the last one takes more than three times as long as hand-written JDBC on both. Hydration comes next: on the thousand-row join Storm is 16% behind and Jimmer 22%, and the other frameworks are between 57% and 188% behind.</p>
 
-  <p class="bm-matrix-read">On the writes the largest differences are in volume: Hibernate needs 1.6x as long as Storm for the batch insert and 1.4x as long for the graph insert.</p>
+  <p class="bm-matrix-read">On the writes the largest differences are in volume: Hibernate needs 1.7x as long as Storm for the batch insert and 1.5x as long for the graph insert.</p>
 
   <details class="bm-details">
     <summary>Per-workload charts: each framework's distance to the fastest, fork range on hover</summary>
@@ -1894,12 +1891,11 @@ ${charts}
 
   <details class="bm-details" id="optimizations">
     <summary>Optimizations applied: each library's fastest documented setup</summary>
-    <p class="bm-desc">Each library gets the most performant solution its ecosystem documents; every entry is documented, recommended by production guidance for that library, and free of semantic penalty for its workload (the full rules are under Methodology). Storm's row is listed for symmetry: it runs unconfigured, and its fast paths are defaults rather than settings.</p>
+    <p class="bm-desc">Each library gets the most performant solution its ecosystem documents; every entry is documented, recommended by production guidance for that library, and free of semantic penalty for its workload (the full rules are under Methodology). Storm has no row: it runs unconfigured with its PostgreSQL dialect module on the classpath, and its fast paths (updates of the changed columns, multi-row RETURNING batches, the literal page size) are defaults rather than settings.</p>
     <div class="bm-scroll"><table class="bm-facts">
     <thead><tr><th>Scope</th><th>Optimization</th><th>Effect</th></tr></thead>
     <tbody>
       <tr><td>Everyone</td><td>Sequence-fed primary keys on the insert-target tables</td><td>No library loses JDBC batching to an identity column; Hibernate's pooled generator (<code>allocationSize&nbsp;=&nbsp;50</code>) allocates ids client-side.</td></tr>
-      <tr><td>Storm</td><td><code>@DynamicUpdate(FIELD)</code> on a purpose-built update shape</td><td>Writes only the changed column; the shape's lines count toward Storm's query LOC. Storm's only opt-in besides the PostgreSQL dialect module on the classpath; the multi-row RETURNING batches and the literal page size are default behavior.</td></tr>
       <tr><td>Hibernate</td><td><code>@DynamicUpdate</code> on the owner entity</td><td>Writes only the changed column.</td></tr>
       <tr><td>Hibernate</td><td>HQL <code>limit 20</code>, a literal</td><td>PostgreSQL caches the generic plan for the keyset join instead of replanning it on every call.</td></tr>
       <tr><td>jOOQ</td><td><code>limit(inline(20))</code></td><td>The same plan-cache effect on the keyset query.</td></tr>
@@ -1917,7 +1913,7 @@ ${charts}
     <div class="bm-scroll"><table class="bm-facts">
     <thead><tr><th>Where</th><th>Difference</th><th>In the numbers</th></tr></thead>
     <tbody>
-      <tr><td>Create then amend</td><td>Storm and Hibernate write the full row, since Visit declares no field-level change tracking; the others write only the amended column.</td><td>Same statement count, wider UPDATE.</td></tr>
+      <tr><td>Create then amend</td><td>Storm and Hibernate write the full row, the others only the amended column. Storm compares a row with what the transaction read, and this one was inserted; Hibernate's <code>@DynamicUpdate</code> is on the owner entity.</td><td>Same statement count, wider UPDATE.</td></tr>
       <tr><td>Keyset, Ktorm</td><td><code>take(n)</code> has no literal form, so the page size stays a bind parameter.</td><td>PostgreSQL replans the three-table join on every call, a planning pass the literal-limit implementations skip.</td></tr>
       <tr><td>Joins and keyset, Exposed&nbsp;DAO</td><td>Its eager loading fetches associations in follow-up batched queries.</td><td>Extra round trips by design; query counts are listed with each workload.</td></tr>
       <tr><td>Batch insert, Hibernate</td><td>Ids are allocated client-side from the pooled sequence; no keys are requested from the driver.</td><td>About two <code>nextval</code> calls per hundred rows; the rows go out as one JDBC batch of single-row statements.</td></tr>
@@ -1929,7 +1925,7 @@ ${charts}
   <p>Numbers without code invite tuned-benchmark suspicion, so the counts below, and the workloads that follow, show exactly what each library runs, trimmed of harness plumbing. The full sources for all eight implementations are in the benchmark repository.</p>
   ${modelLocHtml()}
   ${locHtml()}
-  <p class="bm-note">LOC is indicative, not conclusive: twelve workloads over a five-table schema is a small corpus, and a different application profile shifts the counts. It is presented as an illustration of these benchmark implementations, not as a universal measure of framework complexity.</p>
+  <p class="bm-note">LOC is indicative, not conclusive: thirteen workloads over an eight-table schema is a small corpus, and a different application profile shifts the counts. It is presented as an illustration of these benchmark implementations, not as a universal measure of framework complexity.</p>
 
   <h2>Inspect each workload</h2>
   <p>Each workload shows Storm's implementation. Pick another library from the selector to compare it, or toggle <i>Show SQL</i> for the exact statement on the wire.</p>
@@ -1937,7 +1933,7 @@ ${charts}
   ${codeBlock({
     title: 'The model',
     file: 'Entities.kt',
-    desc: `Storm's model is plain data classes. Nullability, keys and relations live in the type: <code>@FK val owner: Owner</code> hydrates through a join, <code>Ref&lt;PetType&gt;</code> stays a lazy reference until asked. No proxies, no session lifecycle, nothing to configure. Compare it against the JPA entities, table objects and interfaces the other libraries declare for the same five tables.`,
+    desc: `Storm's model is plain data classes. Nullability, keys and relations live in the type: <code>@FK val owner: Owner</code> hydrates through a join, <code>Ref&lt;PetType&gt;</code> stays a lazy reference until asked. No proxies, no session lifecycle, nothing to configure. Compare it against the JPA entities, table objects and interfaces the other libraries declare for the same tables.`,
     storm: CODE_ENTITIES,
     others: [
       {label: 'JDBC', file: 'Models.java', tag: 'Java', code: CODE_MODEL_JDBC, selected: true},
@@ -1972,7 +1968,7 @@ ${charts}
   ${codeBlock({
     title: 'Selected columns',
     file: 'selectedColumns',
-    desc: 'A template picks three columns across the graph; the metamodel keeps every path compile-checked.',
+    desc: 'A projection maps three columns across the graph by their path; every path is checked at compile time.',
     storm: CODE_COLUMNS,
     sql: SQL_COLUMNS,
     others: [
@@ -2007,7 +2003,7 @@ ${charts}
   ${codeBlock({
     title: 'Read, modify, update',
     file: 'updateById',
-    desc: `Storm's regular <code>Owner</code> is an aggregate: reading one loads its city through a join. Every other library declares that association lazy and reads the owner row alone, so to keep the read side of this workload identical for everyone, the benchmark uses a dedicated shape of the same table where city stays a lazy <code>Ref</code>. That shape is one record; declaring it is Storm's equivalent of the <code>FetchType.LAZY</code> the others put on their entities, and its ten lines are counted against Storm in the Queries LOC table above. On the write side, <code>@DynamicUpdate(FIELD)</code> writes only the column that changed. Entities are immutable; an update is a <code>copy</code>.`,
+    desc: `Read an owner, change its telephone and write it back, in one transaction. Every implementation reads the owner row alone: in Storm the entity holds its city as a <code>Ref</code>, where the others declare the association lazy. Storm compares the updated record with the one the transaction read and writes only the column that changed. Entities are immutable; an update is a <code>copy</code>.`,
     storm: CODE_UPDATE,
     sql: SQL_UPDATE,
     others: [
@@ -2077,7 +2073,7 @@ ${charts}
   ${codeBlock({
     title: 'Many-to-many',
     file: 'manyToMany',
-    desc: `Load the fifty vets of a city, each with their list of specialties. A table of its own, <code>vet_specialty</code>, connects the two, and a vet has none to three specialties. Each listing shows how the library maps the relationship, and then the query. In Storm the list of the view goes through that table, and it is read in the statement of the vets because the lists are short and the vets few. Hibernate fetches the collection with a left join. Exposed, Ktorm and the JDBC baseline read one left join over the three tables and group the rows in memory. jOOQ nests the specialties with <code>MULTISET</code>. Exposed DAO and Jimmer load the specialties in a follow-up batched query. This workload has no measurement on this page yet.`,
+    desc: `Load the fifty vets of a city, each with their list of specialties. A table of its own, <code>vet_specialty</code>, connects the two, and a vet has none to three specialties. Each listing shows how the library maps the relationship, and then the query. In Storm the list of the view goes through that table, and it is read in the statement of the vets because the lists are short and the vets few. Hibernate fetches the collection with a left join. Exposed, Ktorm and the JDBC baseline read one left join over the three tables and group the rows in memory. jOOQ nests the specialties with <code>MULTISET</code>. Exposed DAO and Jimmer load the specialties in a follow-up batched query.`,
     storm: CODE_M2M_STORM,
     sql: SQL_M2M,
     sqlExtras: [['JDBC', SQL_M2M_JDBC], ['Hibernate', SQL_M2M_HIBERNATE], ['jOOQ', SQL_M2M_JOOQ], ['Exposed', SQL_M2M_EXPOSED], ['Exposed DAO', SQL_M2M_EXPOSED_DAO], ['Ktorm', SQL_M2M_KTORM], ['Jimmer', SQL_M2M_JIMMER]],
@@ -2131,7 +2127,7 @@ ${charts}
   ${codeBlock({
     title: 'Three-table join',
     file: 'joinWithMapping',
-    desc: `No fetch joins to spell out and no N+1 to dodge: the entity graph declares what a Pet is, so selecting pets hydrates owner and city from one query. When reading the three sizes, note that the bound range predicate races PostgreSQL's plan-cache decision, which follows the bind values: 10-row spans keep every implementation on per-call custom planning, while 100-row spans sit at the custom-versus-generic cost crossover and can settle either way per statement, which is why the 100-row column carries a plan-regime component on top of framework overhead (a baseline faster at 100 rows than at 10 is the cached-plan signature). The 1,000-row join, where the regimes converge, is the cleanest read of per-row mapping cost.`,
+    desc: `A pet holds its owner, so selecting pets hydrates the owner through a join. An owner holds its city as a <code>Ref</code>, and <code>fetch</code> reads the city in the same statement. When reading the three sizes, note that the bound range predicate races PostgreSQL's plan-cache decision, which follows the bind values: 10-row spans keep every implementation on per-call custom planning, while 100-row spans sit at the custom-versus-generic cost crossover and can settle either way per statement, which is why the 100-row column carries a plan-regime component on top of framework overhead (a baseline faster at 100 rows than at 10 is the cached-plan signature). The 1,000-row join, where the regimes converge, is the cleanest read of per-row mapping cost.`,
     storm: CODE_JOIN,
     sql: SQL_JOIN,
     sqlExtras: [['Exposed DAO', SQL_JOIN_EXPOSED_DAO], ['Ktorm', SQL_JOIN_KTORM], ['Jimmer', SQL_JOIN_JIMMER]],
@@ -2159,14 +2155,14 @@ ${charts}
     <li><b>JMH, properly.</b> Five forks, five 3-second measurement iterations after warmup, single thread: latency, not throughput. Each figure is the median of the five forks, with the fork range, fastest to slowest, in brackets alongside. The median is robust to a fork drawing an unlucky GC, scheduling or JIT profile, and does not reward implementations whose forks vary more; the raw per-fork data is committed with each run, so any other estimator can be recomputed from the same artifacts. Sanity checks run every workload once per trial and verify row counts before anything is timed.</li>
     <li><b>Same work for everyone.</b> Identical schema and data, identical transaction boundaries on writes, and update values derived from the value just read, so change-detecting libraries can never silently skip a write. On the update workload every implementation reads a lazy association shape and issues a single UPDATE.</li>
     <li><b>The fastest documented setup for everyone.</b> Each library runs the most performant solution its ecosystem documents: its own modules and configuration are allowed, the benchmark code stays within its API, and the JDBC driver and database run stock for everyone, so the suite measures the ORM rather than driver tuning. Every optimization must be documented, recommended by production guidance, and free of semantic penalty for its workload; best practice takes precedence over raw speed. Each application is tracked in <a href="#optimizations">the optimizations table</a>.</li>
-    <li><b>Extra shapes count as query code.</b> A library may define a purpose-built entity shape for a workload on top of its regular entity for that type, held to the same bar as any optimization: documented features, recommended practice, no semantic penalty. Because such a shape exists to speed a query, its lines count toward the query comparison rather than the model comparison.</li>
+    <li><b>One entity per table.</b> Every library maps a table with one entity, which all workloads use. A type that queries on the table return, such as an owner with its pets, counts as model code for every library that declares one. The row type of a single query counts as query code.</li>
     <li><b>Rows are the unit of comparison.</b> Libraries within one chart ran in the same session under the same conditions. Comparing across charts, or treating values as absolute costs, carries environment drift that comparing within a chart does not.</li>
   </ul>
 
-  <p>Versions: Storm 1.17.0, Hibernate 7.4.18, jOOQ 3.21.10, Exposed 1.6.2, Ktorm 4.2.1, Jimmer 0.12.6, PostgreSQL 17, JDK 21.</p>
+  <p>Versions: Storm 1.18.0, Hibernate 7.4.18, jOOQ 3.21.10, Exposed 1.6.2, Ktorm 4.2.1, Jimmer 0.12.6, PostgreSQL 17, JDK 21.</p>
 
   <h3>Reproducing these numbers</h3>
-  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 26.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts. The figures on this page are those of <a class="tlink" href="https://github.com/storm-orm/storm-benchmarks/tree/main/results/2026-12-24" target="_blank" rel="noopener">the run of 2026-12-24</a>.</p>
+  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 26.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts. The figures on this page are those of <a class="tlink" href="https://github.com/storm-orm/storm-benchmarks/actions/runs/52484598332" target="_blank" rel="noopener">the run of 2026-12-29</a>.</p>
   <p>To reproduce: fork the repository and dispatch the <code>benchmark</code> workflow, choosing the Storm ref to build, the runner label and the mode; a comparable dedicated runner class gives comparable stability. Or run the suite locally with JDK 21 and Docker: <code>scripts/run.sh</code> starts one tuned container and runs every module. Absolute numbers depend on the hardware; the comparison within a table is the point.</p>
   <div class="getit">
     ${clonebar('git clone https://github.com/storm-orm/storm-benchmarks.git')}

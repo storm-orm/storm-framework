@@ -175,7 +175,7 @@ for (const [library, path] of Object.entries(QUERY_FILES)) {
 }
 const javaQueries = javaForm('StormQueries.java');
 QUERIES.stormJava = {...link(FRAMEWORK, `${JAVA_FORM}/StormQueries.java`),
-  ...queriesOf(new Map([...WORKLOADS, 'PetRow'].map((name) => [name, snippet(javaQueries, name)])))};
+  ...queriesOf(new Map(WORKLOADS.map((name) => [name, snippet(javaQueries, name)])))};
 
 const out = fileURLToPath(new URL('../src/components/benchmarks/comparison.js', import.meta.url));
 writeFileSync(out, `// Written by scripts/comparison.mjs from the storm-benchmarks repository. Do not edit.\n` +
