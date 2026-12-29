@@ -5,7 +5,9 @@ import TabItem from '@theme/TabItem';
 
 An entity describes a table. A projection of that entity describes what a read returns: some of its columns, columns of the rows it refers to, and lists of the rows that refer to it. The projection names the entity and the fields to read, and takes the rest from the entity: the table, the column names, the keys and the relations. It is **read-only**, and nothing is created in the database.
 
-Most reads take the entity as it is. Add a projection where a read needs what the entity does not give, above all a list of children. [Which Type to Use](#which-type-to-use) compares them.
+The mapping of a projection is checked against the entity. A field that the entity does not have, another type or a path that leads nowhere is a compile error. This is the work of the [metamodel processor](metamodel.md#installation), KSP for Kotlin and an annotation processor for Java, which also generates `Owner_`. In a build without it, Storm reports the mistake at runtime, when the projection is first used.
+
+Most reads take the entity as it is. Add a projection where a read needs another shape: fewer columns, the columns of several tables in one flat row, a relationship inline that the entity holds as a `Ref`, or a one-to-many or many-to-many relationship. [Which Type to Use](#which-type-to-use) compares them.
 
 A projection is a plain Kotlin data class or Java record, as an entity is. It can also read a [database view](#projection-of-a-database-view) or a [query of your own](#projection-with-custom-sql), without an entity.
 
@@ -157,7 +159,7 @@ record OwnerSummary(Integer id,
 
 - **One mapping.** The table, the column names, the converters and the keys come from the entity. Rename a column or add a converter there, and every projection of the entity follows.
 - **No annotations to repeat.** A component is a primary key, a foreign key or a unique key where the entity says so, which makes `@PK`, `@FK` and `@UK` optional in the projection.
-- **Checked against the entity.** A misspelled name or path, another type or a foreign key the entity does not have is an error. The compiler reports most mistakes, and the validation at startup finds the rest. See [Rules](#rules).
+- **Checked against the entity.** A misspelled name or path, another type or a foreign key the entity does not have is an error. The metamodel processor reports most mistakes as a compile error, and the validation at startup finds the rest. See [Rules](#rules).
 - **The queries of the entity.** A projection joins through the foreign keys of its entity, and a query can filter and sort by [columns the projection leaves out](#columns-the-projection-leaves-out).
 
 ### Projection with Foreign Keys
@@ -391,7 +393,7 @@ The rule is about lists. A single related row, such as the `type` of a pet, is t
 
 ### Sorting and Filtering a List
 
-A list is always complete, and holds every child once, in the order of their primary key. This holds for a [joined list](#joined-lists) as well, whatever the query orders its own rows by. The database compares the keys, so text keys are in the order of its collation. A condition on the query selects parents and never shortens a list: an owner found by the name of one pet has all pets in the list. To [find parents by their children](#columns-the-projection-leaves-out), use a semi-join.
+A list is always complete, and holds every child once, in the order of their primary key. A condition on the query selects parents and never shortens a list: an owner found by the name of one pet has all pets in the list. To [find parents by their children](#columns-the-projection-leaves-out), use a semi-join.
 
 Because the list is complete, the code that uses it can put it in another order or take a part of it: `pet.visits.sortedByDescending { it.visitDate }` in Kotlin, a stream in Java.
 
@@ -749,9 +751,9 @@ record VisitView(Integer id, LocalDate visitDate) implements Projection<Integer>
 
 The path of a list starts at the rows that connect it, here the visits, and ends at the foreign key to the projection. A key in an inline record is named with that record: `address.city`. Without the path, a list of visits in a projection of `Vet` is refused, because nothing says which key it follows.
 
-### A List over Two Foreign Keys
+### Second-Level Relationships
 
-The path of a list can pass more than one foreign key, so a list also holds rows that are further away. A visit refers to a pet and the pet to an owner, which gives an owner the visits of all its pets:
+A list can also hold rows that are further away, such as the visits of an owner. Its path then passes more than one foreign key: a visit refers to a pet, and the pet to an owner:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -802,6 +804,88 @@ WHERE p.owner_id IN (?, ?, ?)
 ORDER BY v.id
 ```
 
+**With a path, a row is in the list once.** Each foreign key refers to one row, so a visit has one pet and that pet has one owner. The visit is in the list of that owner and in no other. This holds however many foreign keys the path passes. A visit of a pet without an owner is in no list.
+
+**With `through`, a row is in the list once as well.** The types of an owner's pets are reached from the owner through `Pet`, and two pets can have the same type. An owner with two dogs has the type `dog` once:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerWithTypes(
+    val id: Int,
+    val lastName: String,
+    @Projected(through = Pet::class) val types: List<PetType>
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerWithTypes(Integer id,
+                      String lastName,
+                      @Projected(through = Pet.class) List<PetType> types
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+Storm tells the rows apart by their primary key, so two types with the same name are two elements, also when the element leaves out the key. To get one element for every pet, list the pets, each with its type.
+
+A path and `through` can be combined, and the path then starts at the type that `through` names: `@Projected("owner.address.city", through = Pet::class)` gives a city the types of all pets that live there.
+
+**Beyond a many-to-many relationship, nest the lists.** A role does not refer to its users, so no path leads from a permission to a user. Read the roles with their permissions, and combine them in code. Two roles can give the same permission. Each list holds it once, and `distinct()` does the same for the combination:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(User::class)
+data class UserWithPermissions(
+    val id: Int,
+    val name: String,
+    val roles: List<RoleWithPermissions>
+) : Projection<Int>
+
+@ProjectionOf(Role::class)
+data class RoleWithPermissions(
+    val id: Int,
+    val name: String,
+    val permissions: List<Permission>
+) : Projection<Int>
+
+val permissions = user.roles.flatMap { it.permissions }.distinct()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(User.class)
+record UserWithPermissions(Integer id,
+                           String name,
+                           List<RoleWithPermissions> roles
+) implements Projection<Integer> {}
+
+@ProjectionOf(Role.class)
+record RoleWithPermissions(Integer id,
+                           String name,
+                           List<Permission> permissions
+) implements Projection<Integer> {}
+
+List<Permission> permissions = user.roles().stream()
+        .flatMap(role -> role.permissions().stream())
+        .distinct()
+        .toList();
+```
+
+</TabItem>
+</Tabs>
+
 ### How Lists Are Read
 
 **Statements.** The parents are read by one statement, and each list by one more, for all parents at once. The owners with pets and visits take three statements, however many rows there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents.
@@ -814,7 +898,7 @@ ORDER BY v.id
 2. The elements themselves, where their entity has an `@FK` to the entity of the projection, as the entity or as a `Ref`. The element may leave that key out.
 3. The one [coupling table](#many-to-many-lists) between the two.
 
-Where the entity has [more than one foreign key](#two-foreign-keys-to-the-parent) to the entity of the projection, or [reaches it over other tables](#a-list-over-two-foreign-keys), the path of `@Projected` names the one to follow.
+Where the entity has [more than one foreign key](#two-foreign-keys-to-the-parent) to the entity of the projection, or [reaches it over other tables](#second-level-relationships), the path of `@Projected` names the one to follow.
 
 #### Joined Lists
 
@@ -878,6 +962,7 @@ Start with the entity where its own shape fits the read. Storm checks it against
 | To write rows, or to read them as the table has them | The `Entity` |
 | Parents with lists of their children | A projection of the parent [with a `List`](#projection-with-lists), [one per entity](#one-projection-per-entity) |
 | The other side of a many-to-many relationship, such as the roles of a user | A `List` of that side in the projection, which Storm reads [through the coupling table](#many-to-many-lists) |
+| Rows two relationships away, such as the visits of an owner | A `List` with [the path to the owner](#second-level-relationships) |
 | A relationship inline that the entity holds as a `Ref` | A [projection of the entity](#projection-with-foreign-keys) for a result you return or serialize, [`fetch(...)`](refs.md#resolving-a-ref-as-part-of-the-query) on the query for code that works with the entity |
 | Columns of several tables in one flat row, such as a pet with the name of its owner | A projection of the entity, with [the path of each column](#columns-of-other-tables) |
 | Fewer columns, because the width of the entity shows in the [slow statement log](sql-logging.md#the-slow-statement-log) or the [performance log](sql-logging.md#the-performance-log) | A [projection of the entity](#projection-of-an-entity) |
@@ -1601,7 +1686,7 @@ The function can join two fields, compute one or leave a level out, and the comp
 
 ## Rules
 
-[Record validation](validation.md#record-validation) checks these rules at startup. The metamodel processor reports a violation earlier, as a compile error, where the declarations alone are enough to tell.
+[Record validation](validation.md#record-validation) checks these rules at startup. The metamodel processor reports a violation earlier, as a compile error, where the declarations alone are enough to tell. A build without the processor has neither: the validation at startup reads the types from an index that the processor writes, so Storm checks a projection when it is first used.
 
 ### Components
 

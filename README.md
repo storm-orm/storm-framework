@@ -60,6 +60,7 @@ Storm draws on decades of ORM experience but starts from a different premise: ca
 | Traditional ORM pain | Storm |
 |----------------------|-------|
 | N+1 queries from lazy loading | An entity graph is one statement, and the types you read decide how many a call takes |
+| Lazy collections, fetch joins and DTO mapping | A projection maps a read to the entity, with columns by path and with one-to-many and many-to-many relationships, and is checked against the entity at compile time |
 | Hidden magic: proxies, implicit flush, cascades | Stateless records, explicit and predictable |
 | Entity state confusion: managed, detached, transient | Immutable records, no state to manage |
 | Entities tied to a session or context | Stateless records, cached and shared across layers |
@@ -275,7 +276,7 @@ Everything you need to build applications with Storm. Start with Getting Started
 |-------|-------------|
 | [Getting Started](docs/getting-started.md) | Installation and first steps (7 min) |
 | [Entities](docs/entities.md) | Defining entities, annotations, naming (12 min) |
-| [Projections](docs/projections.md) | Read an entity in the shape a screen needs, with lists of its children (12 min) |
+| [Projections](docs/projections.md) | Map a read to an entity: fewer columns, columns by path, one-to-many and many-to-many relationships (12 min) |
 | [Relationships](docs/relationships.md) | Many-to-one, one-to-many, many-to-many (13 min) |
 | [Repositories](docs/repositories.md) | Repository pattern and custom methods (5 min) |
 | [Queries](docs/queries.md) | Select, filter, aggregate, order (8 min) |

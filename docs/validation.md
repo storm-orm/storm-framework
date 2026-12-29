@@ -15,7 +15,7 @@ Both levels are optional and configurable. Structural validation runs automatica
 
 When Storm first encounters an entity or projection type, it inspects the record structure and validates that the definition is well-formed. This catches common modeling mistakes early, at startup rather than at query time.
 
-Storm finds the types to check at startup in the type index the metamodel processor writes at compile time. A `private` type, or one nested in a private type, is local to the class that declares it: Storm maps it as usual, in a native image too, and checks it where that class first uses it rather than at startup. That makes `private` the natural choice for a result type that only one class needs, such as the row of a query a service runs: declared next to the query, it stays out of the application-wide model, without a metamodel of its own.
+Storm finds the types to check at startup in the type index the metamodel processor writes at compile time. Without the processor there is no index, and Storm checks each type where it is first used. A `private` type, or one nested in a private type, is local to the class that declares it: Storm maps it as usual, in a native image too, and checks it where that class first uses it rather than at startup. That makes `private` the natural choice for a result type that only one class needs, such as the row of a query a service runs: declared next to the query, it stays out of the application-wide model, without a metamodel of its own.
 
 ### What Gets Checked
 

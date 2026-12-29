@@ -268,7 +268,7 @@ Nodes beyond a Ref are navigation-only: usable in where/orderBy/groupBy/having/s
 
 ### Columns of Several Tables in One Row
 
-Declare a projection of the entity and name the path of each column that is not a field of the entity itself. The path is the one of the metamodel, `Pet_.owner.lastName`, and is checked at compile time and at startup. It follows foreign keys, also those held as a `Ref`, and the field is nullable where a foreign key on the path is:
+Declare a projection of the entity and name the path of each column that is not a field of the entity itself. The path is the one of the metamodel, `Pet_.owner.lastName`. The metamodel processor (KSP or annotation processor) checks it at compile time; in a build without it, Storm reports a mistake when the projection is first used. It follows foreign keys, also those held as a `Ref`, and the field is nullable where a foreign key on the path is:
 ```kotlin
 @ProjectionOf(Pet::class)
 data class PetSummary(
@@ -308,6 +308,8 @@ data class UserView(
     @Projected("order.user") val lines: List<OrderLine>                             // OrderLine refers to Order, Order to User
 ) : Projection<Int>
 ```
+
+An element is in a list once, however many rows lead to it: a product with two reviews of the user is in `reviewed` once. To get one element for every connecting row, list the connecting rows themselves.
 
 `@Projected(joined = true)` reads a list in the statement of its parents. Use it for one row or a page with short lists.
 
