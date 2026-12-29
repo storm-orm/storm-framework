@@ -118,12 +118,12 @@ interface TemplateBinder {
     /**
      * Binds a nested template using attached binding semantics.
      *
-     * <p>Attached binding consumes bind hints because the nested template contributed hints during compilation.</p>
+     * <p>Attached binding consumes bind hints because the nested template contributed hints during compilation. What
+     * the compilation worked out about the template is taken from them, so only its values are read here.</p>
      *
-     * @param template  the nested template to bind.
-     * @param correlate whether correlation rules apply to the nested template.
+     * @param template the nested template to bind.
      */
-    void bind(TemplateString template, boolean correlate);
+    void bind(TemplateString template);
 
     /**
      * Binds an element using detached binding semantics.

@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import st.orm.core.template.impl.SetProcessor.SetBindHint;
+import st.orm.core.template.impl.TemplateProcessor.TemplateBindHint;
 import st.orm.core.template.impl.ValuesProcessor.ValuesBindHint;
 import st.orm.core.template.impl.WhereProcessor.WhereBindHint;
 
@@ -40,6 +41,7 @@ import st.orm.core.template.impl.WhereProcessor.WhereBindHint;
 public sealed interface BindHint
         permits BindHint.NoBindHint,
                 SetBindHint,
+                TemplateBindHint,
                 ValuesBindHint,
                 WhereBindHint {
 

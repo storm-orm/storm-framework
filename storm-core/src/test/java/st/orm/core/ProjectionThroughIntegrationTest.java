@@ -306,11 +306,14 @@ public class ProjectionThroughIntegrationTest {
                   FROM vet v
                 ) r
                 LEFT JOIN (
-                  SELECT sv.id AS c1, sv.name AS c2, vs.vet_id AS k1, sv.id AS k2
+                  SELECT vs.vet_id AS k1, vs.specialty_id AS k2
+                  FROM vet_specialty vs
+                ) t1 ON t1.k1 = r.k1
+                LEFT JOIN (
+                  SELECT sv.id AS c1, sv.name AS c2, sv.id AS k1
                   FROM specialty sv
-                  INNER JOIN vet_specialty vs ON vs.specialty_id = sv.id
-                ) l1 ON l1.k1 = r.k1
-                ORDER BY r.k1, l1.k2""", statements.getFirst());
+                ) l1 ON l1.k1 = t1.k2
+                ORDER BY r.k1, l1.k1""", statements.getFirst());
     }
 
     /** An element that leaves out its key, and a link that can connect a pair twice, each take a key column. */
@@ -318,18 +321,21 @@ public class ProjectionThroughIntegrationTest {
     void keyIsSelectedApartOnlyWhereTheResultLacksIt() {
         capture(() -> orm.entity(PetType.class).select(TypeNamesJoined.class).where(Ref.of(PetType.class, 0)).getResultList());
         assertEquals("""
-                SELECT r.c1, l1.c1, l1.k2, l1.k3
+                SELECT r.c1, l1.c1, l1.k1, t1.k3
                 FROM (
                   SELECT pt.id AS c1, pt.id AS k1
                   FROM pet_type pt
                   WHERE pt.id = ?
                 ) r
                 LEFT JOIN (
-                  SELECT ofn.first_name AS c1, p.type_id AS k1, ofn.id AS k2, p.id AS k3
+                  SELECT p.type_id AS k1, p.owner_id AS k2, p.id AS k3
+                  FROM pet p
+                ) t1 ON t1.k1 = r.k1
+                LEFT JOIN (
+                  SELECT ofn.first_name AS c1, ofn.id AS k1
                   FROM owner ofn
-                  INNER JOIN pet p ON p.owner_id = ofn.id
-                ) l1 ON l1.k1 = r.k1
-                ORDER BY r.k1, l1.k2, l1.k3""", statements.getFirst());
+                ) l1 ON l1.k1 = t1.k2
+                ORDER BY r.k1, l1.k1, t1.k3""", statements.getFirst());
         var cats = orm.entity(PetType.class).select(TypeNamesJoined.class).where(Ref.of(PetType.class, 0)).getSingleResult();
         assertEquals(List.of(new OwnerFirstName("Betty"), new OwnerFirstName("Jean"), new OwnerFirstName("Jean")), cats.owners());
     }

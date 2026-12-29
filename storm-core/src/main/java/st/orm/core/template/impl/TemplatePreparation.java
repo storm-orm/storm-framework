@@ -2032,7 +2032,9 @@ class TemplatePreparation {
             case SelectedRows(var select, var ignore) ->
                     collectReferencedTablePaths(rootTable, select, paths, tables, hydratedTables, hydratedPaths);
             case DerivedSelect(var table, var keys) -> {
-                hydratedTables.add(table);
+                if (table != null) {
+                    hydratedTables.add(table);
+                }
                 for (var key : keys) {
                     addReferencedTablePath(rootTable, MetamodelFactory.canonical(key), paths);
                 }

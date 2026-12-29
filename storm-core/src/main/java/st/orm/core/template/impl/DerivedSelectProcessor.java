@@ -52,8 +52,10 @@ final class DerivedSelectProcessor implements ElementProcessor<DerivedSelect> {
     @Override
     public CompiledElement compile(DerivedSelect select, TemplateCompiler compiler) throws SqlTemplateException {
         var columns = new ArrayList<String>();
-        for (var column : compiler.getQueryModel().getColumns(select.table(), NESTED, FetchPlan.NONE)) {
-            columns.add("%s AS c%d".formatted(column.toSql(), columns.size() + 1));
+        if (select.table() != null) {
+            for (var column : compiler.getQueryModel().getColumns(select.table(), NESTED, FetchPlan.NONE)) {
+                columns.add("%s AS c%d".formatted(column.toSql(), columns.size() + 1));
+            }
         }
         int key = 0;
         for (var path : select.keys()) {

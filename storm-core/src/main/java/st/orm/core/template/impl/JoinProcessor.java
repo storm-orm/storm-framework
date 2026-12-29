@@ -143,10 +143,10 @@ final class JoinProcessor implements ElementProcessor<Join> {
     public void bind(Join join, TemplateBinder binder, BindHint bindHint) throws SqlTemplateException {
         // The source is written before the ON clause, so its values come first.
         if (join.source() instanceof TemplateSource source) {
-            binder.bind(source.template(), false);
+            binder.bind(source.template());
         }
         if (join.target() instanceof TemplateTarget(var template)) {
-            binder.bind(template, true);
+            binder.bind(template);
         }
         if (join.target() instanceof TableTarget target && target.condition() != null) {
             binder.getQueryModel().bindExpression(new TemplateExpression(target.condition().toTemplate()), binder);

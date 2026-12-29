@@ -140,13 +140,12 @@ public final class Elements {
      * {@code k2} for the paths, since the columns of joined tables can have the same name and the statement around the
      * derived table addresses the paths by theirs.</p>
      *
-     * @param table the selected type.
+     * @param table the selected type, or {@code null} for a derived table that selects the paths alone.
      * @param keys the paths to select after its columns.
      * @since 1.18
      */
-    public record DerivedSelect(Class<? extends Data> table, List<Metamodel<?, ?>> keys) implements Element {
+    public record DerivedSelect(@Nullable Class<? extends Data> table, List<Metamodel<?, ?>> keys) implements Element {
         public DerivedSelect {
-            requireNonNull(table, "table");
             keys = List.copyOf(requireNonNull(keys, "keys"));
         }
     }
