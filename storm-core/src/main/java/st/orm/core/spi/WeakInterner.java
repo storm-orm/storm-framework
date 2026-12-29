@@ -19,7 +19,6 @@ import static java.util.Objects.requireNonNull;
 
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 import org.jspecify.annotations.Nullable;
@@ -228,60 +227,128 @@ public final class WeakInterner {
     }
 
     /**
-     * Instances held weakly by type and key. The two-level structure lets the hot path look up and store an instance
-     * using the key value already in hand.
+     * Instances held weakly by type and key, in a hash table whose entries are the weak references themselves.
+     *
+     * <p>A row looks up every record and reference it holds, so a lookup is one probe with the type and the key at
+     * hand, and an instance costs no object besides its weak reference.</p>
      *
      * @param <T> the type of the instances.
      */
     private static final class KeyedInstances<T> {
-        private final Map<Class<?>, Map<Object, KeyedReference<T>>> byType = new HashMap<>();
+        /** The first entry of each bucket. The length is a power of two. */
+        private @Nullable KeyedReference<T>[] buckets = newBuckets(16);
+        private int size;
 
-        /** Queue for tracking garbage-collected instances to enable lazy cleanup of {@link #byType}. */
+        /** Queue for tracking garbage-collected instances to enable lazy cleanup of {@link #buckets}. */
         private final ReferenceQueue<T> queue = new ReferenceQueue<>();
 
         /** Returns the instance, or {@code null} if there is none or it is garbage collected. */
         @Nullable
         T get(Class<?> type, @Nullable Object key) {
-            removeCollected();
-            var byKey = byType.get(type);
-            var reference = byKey == null ? null : byKey.get(key);
+            var reference = find(type, key, hash(type, key));
             return reference == null ? null : reference.get();
         }
 
         /** Stores the instance, in place of any other with its type and key. */
         void put(Class<?> type, @Nullable Object key, T instance) {
-            var byKey = byType.computeIfAbsent(type, ignore -> new HashMap<>());
-            byKey.put(key, new KeyedReference<>(byKey, key, instance, queue));
+            removeCollected();
+            int hash = hash(type, key);
+            var existing = find(type, key, hash);
+            if (existing != null) {
+                remove(existing);
+            }
+            if (size == buckets.length) {
+                grow();
+            }
+            int bucket = hash & (buckets.length - 1);
+            buckets[bucket] = new KeyedReference<>(type, key, hash, instance, queue, buckets[bucket]);
+            size++;
         }
 
-        /**
-         * Removes the entries of instances that are garbage collected.
-         *
-         * <p>The two-argument remove takes out the exact stale reference only, never a newer entry that has the same
-         * key.</p>
-         */
-        private void removeCollected() {
-            for (var stale = queue.poll(); stale != null; stale = queue.poll()) {
-                var reference = (KeyedReference<?>) stale;
-                reference.owner.remove(reference.key, reference);
+        private @Nullable KeyedReference<T> find(Class<?> type, @Nullable Object key, int hash) {
+            for (var reference = buckets[hash & (buckets.length - 1)]; reference != null; reference = reference.next) {
+                if (reference.isFor(type, key, hash)) {
+                    return reference;
+                }
             }
+            return null;
+        }
+
+        /** Removes the entries of instances that are garbage collected. */
+        private void removeCollected() {
+            for (var collected = queue.poll(); collected != null; collected = queue.poll()) {
+                remove((KeyedReference<?>) collected);
+            }
+        }
+
+        /** Removes this exact entry, and never a newer one that has the same type and key. */
+        private void remove(KeyedReference<?> reference) {
+            int bucket = reference.hash & (buckets.length - 1);
+            KeyedReference<T> previous = null;
+            for (var current = buckets[bucket]; current != null; previous = current, current = current.next) {
+                if (current == reference) {
+                    if (previous == null) {
+                        buckets[bucket] = current.next;
+                    } else {
+                        previous.next = current.next;
+                    }
+                    size--;
+                    return;
+                }
+            }
+        }
+
+        private void grow() {
+            var grown = KeyedInstances.<T>newBuckets(buckets.length * 2);
+            for (var first : buckets) {
+                for (var reference = first; reference != null; ) {
+                    var next = reference.next;
+                    int bucket = reference.hash & (grown.length - 1);
+                    reference.next = grown[bucket];
+                    grown[bucket] = reference;
+                    reference = next;
+                }
+            }
+            buckets = grown;
+        }
+
+        private static int hash(Class<?> type, @Nullable Object key) {
+            // Called on the key itself: Objects.hashCode serves objects of every type, which makes its call slower.
+            int hash = 31 * type.hashCode() + (key == null ? 0 : key.hashCode());
+            // The bucket follows from the low bits only, so the high bits take part in them.
+            return hash ^ (hash >>> 16);
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T> @Nullable KeyedReference<T>[] newBuckets(int length) {
+            return (KeyedReference<T>[]) new KeyedReference<?>[length];
         }
     }
 
     /**
-     * A weak reference to an instance that retains its key and the map that holds it, for the cleanup of that map.
+     * A weak reference to an instance that retains what it is found by, and links the entries of a bucket.
      */
     private static final class KeyedReference<T> extends WeakReference<T> {
-        final Map<Object, KeyedReference<T>> owner;
+        final Class<?> type;
         final @Nullable Object key;
+        final int hash;
+        @Nullable KeyedReference<T> next;
 
-        KeyedReference(Map<Object, KeyedReference<T>> owner,
+        KeyedReference(Class<?> type,
                        @Nullable Object key,
+                       int hash,
                        T instance,
-                       ReferenceQueue<? super T> queue) {
+                       ReferenceQueue<? super T> queue,
+                       @Nullable KeyedReference<T> next) {
             super(instance, queue);
-            this.owner = owner;
+            this.type = type;
             this.key = key;
+            this.hash = hash;
+            this.next = next;
+        }
+
+        boolean isFor(Class<?> type, @Nullable Object key, int hash) {
+            return this.hash == hash && this.type == type && (key == null ? this.key == null : key.equals(this.key));
         }
     }
 }

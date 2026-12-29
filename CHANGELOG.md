@@ -43,6 +43,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a projection a 
 - Building a query takes 15 to 25% less time and about a quarter less memory. Threads that build queries at the same time no longer wait for each other, and an `IN` list that binds as one array is compiled once.
 - A query with a subquery takes less time to build (#1111): the joins and aliases of the subquery are worked out once, when the statement is compiled, and no longer on every call.
 - Reading references takes less time (#1106): rows that refer to the same row share a `Ref` that is created once. A query with `fetch` checks its paths the first time only.
+- Mapping rows takes about a quarter less time for a result whose rows hold other records or a `Ref` (#1113).
 - A `@Json` `Set` read with Jackson keeps the order of its JSON array (#1069).
 - The generated Kotlin `OwnerRefMetamodel` has a second type parameter for its value (#1077). Only code that writes that type by hand has to add it.
 
