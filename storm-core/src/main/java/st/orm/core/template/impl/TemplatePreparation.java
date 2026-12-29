@@ -1174,7 +1174,9 @@ class TemplatePreparation {
         mutableElements.replaceAll(element -> switch (element) {
             case From ignore when !placed && !joinNodes.isEmpty() ->
                     new Wrapped(Stream.concat(Stream.of(new ElementNode(from, false)), joinNodes.stream()).toList());
-            case JoinedTables ignore when !joinNodes.isEmpty() -> new Wrapped(joinNodes);
+            // The element keeps its place before the joins, as it is bound there.
+            case JoinedTables tables when !joinNodes.isEmpty() ->
+                    new Wrapped(Stream.concat(Stream.of(new ElementNode(tables, false)), joinNodes.stream()).toList());
             default -> element;
         });
     }
