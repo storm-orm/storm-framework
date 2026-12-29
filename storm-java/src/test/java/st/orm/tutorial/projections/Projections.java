@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
+import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
@@ -60,6 +61,17 @@ record PetWithOwner(
 ) implements Projection<Integer> {}
 // end
 
+// snippet: row
+// One flat row, with columns of the owner
+@ProjectionOf(Pet.class)
+record PetRow(
+    Integer id,
+    String name,
+    @Projected("owner.lastName") String ownerLastName,
+    @Projected("owner.city") String ownerCity
+) implements Projection<Integer> {}
+// end
+
 // snippet: list
 @ProjectionOf(Owner.class)
 record OwnerView(
@@ -92,27 +104,36 @@ class Projections {
 
     void query(ORMTemplate orm) {
         // snippet: query
-        var owners = orm.entity(Owner.class);
+        // From the projection, with its own fields
+        var summaries = orm.projection(OwnerSummary.class);
 
-        var all = owners.select(OwnerSummary.class).getResultList();
-        var smiths = owners.select(OwnerSummary.class)
-            .where(Owner_.lastName, EQUALS, "Smith")
+        var all = summaries.findAll();
+        var smiths = summaries.findAll(where(OwnerSummary_.lastName, EQUALS, "Smith"));
+
+        // From the entity, with every field of Owner
+        var inMadison = orm.entity(Owner.class).select(OwnerSummary.class)
+            .where(Owner_.city, EQUALS, "Madison")
             .getResultList();
         // end
     }
 
     void nested(ORMTemplate orm) {
         // snippet: nested-query
-        // The predicate follows the path of the entity
-        var smithsPets = orm.entity(Pet.class).select(PetWithOwner.class)
-            .where(Pet_.owner.lastName, EQUALS, "Smith")
-            .getResultList();
+        // The predicate follows the path to the owner
+        var smithsPets = orm.projection(PetWithOwner.class)
+            .findAll(where(PetWithOwner_.owner.lastName, EQUALS, "Smith"));
+        // end
+    }
+
+    void row(ORMTemplate orm) {
+        // snippet: row-query
+        var rows = orm.projection(PetRow.class).findAll(where(PetRow_.ownerLastName, EQUALS, "Smith"));
         // end
     }
 
     void list(ORMTemplate orm) {
         // snippet: list-use
-        var owners = orm.entity(Owner.class).select(OwnerView.class).getResultList();
+        var owners = orm.projection(OwnerView.class).findAll();
         // end
     }
 

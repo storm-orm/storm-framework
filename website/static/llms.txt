@@ -282,7 +282,7 @@ val pets = orm.entity(Pet::class).select(PetSummary::class).where(Pet_.owner.cit
 
 ### Parents with Their Children
 
-An entity holds no lists. To read parents with their children, declare a projection of the entity with a `List`, and select it wherever the entity is selected:
+An entity describes a table and holds no lists. A projection of it describes what a read returns: it names the entity, takes the table, columns, keys and relations from it, and is read-only. To read parents with their children, declare a projection with a `List`:
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(val id: Int, val name: String, val pets: List<PetView>) : Projection<Int>
@@ -290,10 +290,12 @@ data class OwnerView(val id: Int, val name: String, val pets: List<PetView>) : P
 @ProjectionOf(Pet::class)
 data class PetView(val id: Int, val name: String) : Projection<Int>
 
-val owners = orm.entity(Owner::class).select(OwnerView::class).resultList
+val owners = orm.projection(OwnerView::class).findAll()
 ```
 
 The list follows the foreign key from `Pet` to `Owner`. Each list is read by one statement for all parents, an owner without pets has an empty list, and a page counts owners. A child can have a list of its own.
+
+The elements of a list of children are a projection, because the entity `Pet` holds its `Owner`, which would be read and serialized again for every pet. The elements of a many-to-many list are the entity, `List<Role>`, because a `Role` does not refer to the user. A query on the projection takes the fields it declares (`OwnerView_.name`). For a condition on a column it leaves out, start from the entity: `orm.entity(Owner::class).select(OwnerView::class).where(Owner_.city eq city)`.
 
 Many-to-many needs no annotation when the join entity has its two foreign keys as its primary key: `val roles: List<Role>` in a projection of `User` reads through `UserRole`. Name the connecting entity with `through` where Storm cannot pick it, and the path to the foreign key where there is more than one to the parent, or where it is in another table:
 ```kotlin

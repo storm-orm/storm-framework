@@ -55,7 +55,7 @@ interface OwnerRepository extends EntityRepository<Owner, Integer> {
 ```
 
 - Conditions and order take the paths of the entity (`Owner_`), also for tables the projection leaves out.
-- Name the shape before `By`, where `Ref` goes: `findAllByCity` returns owners, `findAllViewByCity` returns views.
+- Name the shape before `By`, where `Ref` goes: `findAllByCity` returns `Owner`, `findAllViewByCity` returns `OwnerView`.
 - Extend `ProjectionRepository` only for a projection without an entity (a database view, a `@ProjectionQuery`) or for code that must not write.
 
 **Result types are plain records, never `Data`.** Custom query result types (aggregation DTOs, computed shapes) do NOT implement `Data`, which is reserved for table-backed types. Define them in or beside the repository whose queries return them, not in the entity package, and document each one as a query result shape:
@@ -267,7 +267,7 @@ List<UsersPerCity> perCity = users.select(UsersPerCity.class, sql("${User_.city}
 ```
 
 - `orderBy`, `orderByDescending` and `orderFirst` each append a sort key, so they apply in the order they are called. `orderFirst` takes any predicate `where` takes; keyset `scroll` follows it (see /storm-query-java under **Search**).
-- A parent with its children, an owner with their pets, is the view of the parent, `OwnerView`: a projection with `@ProjectionOf` and a `List` (/storm-query-java) that every such read reuses. It is not JSON aggregation, and not a read of the parents and a `groupingBy` over a read of the children.
+- A parent with its children, an owner with their pets, is a projection of the parent, `OwnerView`, with `@ProjectionOf` and a `List` (/storm-query-java) that every such read reuses. It is not JSON aggregation, and not a read of the parents and a `groupingBy` over a read of the children.
 - A count or another aggregate per group is `groupBy` with a plain result record (/storm-query-java under **Aggregation**).
 - Leave it in code only for a good reason, and state it in a comment: an order or grouping no column, `SqlFunction` or template can express, a result already in memory for another reason, or a shape one statement cannot give without a worse plan.
 

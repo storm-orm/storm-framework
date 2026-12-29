@@ -5,7 +5,7 @@ This page defines key terms used throughout the Storm documentation.
 ---
 
 **Coupling Table**
-An entity whose primary key is made of its two foreign keys, such as `UserRole` between `User` and `Role`. A list of a projection reads through it without an annotation: `roles: List<Role>` in a view of a user. See [Many-to-Many Lists](projections.md#many-to-many-lists).
+An entity whose primary key is made of its two foreign keys, such as `UserRole` between `User` and `Role`. A list of a projection reads through it without an annotation: `roles: List<Role>` in a projection of `User`. See [Many-to-Many Lists](projections.md#many-to-many-lists).
 
 **Dirty Checking**
 The process of determining which fields of an entity have changed since it was last read from the database. Storm compares the current entity state against the observed state stored in the transaction context. Only the changed columns are included in the UPDATE statement; a row that the transaction did not read is written in full. Because entities are immutable, dirty checking is fast and requires no bytecode manipulation. See [Dirty Checking](dirty-checking.md).
@@ -38,7 +38,7 @@ The central entry point for all Storm database operations (`ORMTemplate`). Creat
 The row a scroll request continues from, and on which side of it. A `Scrollable` states it through `after`, `before` or `from(cursor)`, and a `Window` hands it back inside `next()` and `previous()`. Like the cursor string that carries it between requests, a position is opaque: it says whether the request continues after or before the row, and the engine reads the row it names.
 
 **Projection**
-A read-only data class or record that implements the `Projection<ID>` interface. A projection reads the rows of an entity (`@ProjectionOf`), a database view, or a query (`@ProjectionQuery`). A projection of an entity takes its mapping from the entity, can read columns of the tables the entity refers to (`@Projected`), and can hold lists of the rows that refer to it. Unlike entities, projections only support read operations. See [Projections](projections.md).
+A read-only data class or record that describes what a read returns, and implements the `Projection<ID>` interface. A projection reads the rows of an entity (`@ProjectionOf`), a database view, or a query (`@ProjectionQuery`). A projection of an entity takes its mapping from the entity, can read columns of the tables the entity refers to (`@Projected`), and can hold lists of the rows that refer to it. Unlike entities, projections only support read operations. See [Projections](projections.md).
 
 **Ref**
 A lightweight identifier (`Ref<T>`) that carries only the record type and primary key, deferring the loading of the full record until `fetch()` is called. Using `Ref<City>` instead of `City` in a foreign key field avoids the automatic JOIN, reducing query width when the related data is not always needed. See [Refs](refs.md).

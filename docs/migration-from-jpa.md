@@ -363,7 +363,7 @@ Storm approach (query the "many" side):
 val pets = orm.findAll(Pet_.owner eq owner)
 ```
 
-Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`:
+Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`. A `Pet` holds its `Owner`, so the list holds a `PetView`, which leaves the owner out:
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
@@ -371,7 +371,7 @@ data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>
 @ProjectionOf(Pet::class)
 data class PetView(val id: Int, val name: String) : Projection<Int>
 
-val owners = orm.entity(Owner::class).select(OwnerView::class).resultList
+val owners = orm.projection(OwnerView::class).findAll()
 ```
 
 ### ManyToMany Collections
@@ -383,12 +383,12 @@ JPA approach:
 private List<Role> roles;
 ```
 
-Storm maps the join table as an [entity of its own](relationships.md#many-to-many), which is what a write inserts and deletes. A read that shows users with their roles is a projection with a list of the roles, which Storm reads through the join entity:
+Storm maps the join table as an [entity of its own](relationships.md#many-to-many), which is what a write inserts and deletes. A read that shows users with their roles is a projection with a list of the roles, which Storm reads through the join entity. A `Role` does not refer to a user, so the list can hold the entity itself:
 ```kotlin
 @ProjectionOf(User::class)
 data class UserView(val id: Int, val name: String, val roles: List<Role>) : Projection<Int>
 
-val users = orm.entity(User::class).select(UserView::class).resultList
+val users = orm.projection(UserView::class).findAll()
 ```
 
 Without child collections on entities there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.
