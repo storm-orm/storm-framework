@@ -751,9 +751,9 @@ record VisitView(Integer id, LocalDate visitDate) implements Projection<Integer>
 
 The path of a list starts at the rows that connect it, here the visits, and ends at the foreign key to the projection. A key in an inline record is named with that record: `address.city`. Without the path, a list of visits in a projection of `Vet` is refused, because nothing says which key it follows.
 
-### A List over Two Foreign Keys
+### Second-Level Relationships
 
-The path of a list can pass more than one foreign key, so a list also holds rows that are further away. A visit refers to a pet and the pet to an owner, which gives an owner the visits of all its pets:
+A list can also hold rows that are further away, such as the visits of an owner. Its path then passes more than one foreign key: a visit refers to a pet, and the pet to an owner:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -804,6 +804,94 @@ WHERE p.owner_id IN (?, ?, ?)
 ORDER BY v.id
 ```
 
+**With a path, a row is in the list once.** Each foreign key refers to one row, so a visit has one pet and that pet has one owner. The visit is in the list of that owner and in no other. This holds however many foreign keys the path passes. A visit of a pet without an owner is in no list.
+
+**With `through`, a row can be in the list more than once.** The types of an owner's pets are reached from the owner through `Pet`, and two pets can have the same type:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Owner::class)
+data class OwnerWithTypes(
+    val id: Int,
+    val lastName: String,
+    @Projected(through = Pet::class) val types: List<PetType>
+) : Projection<Int>
+
+val types = owner.types.distinct()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Owner.class)
+record OwnerWithTypes(Integer id,
+                      String lastName,
+                      @Projected(through = Pet.class) List<PetType> types
+) implements Projection<Integer> {}
+
+List<PetType> types = owner.types().stream().distinct().toList();
+```
+
+</TabItem>
+</Tabs>
+
+The list has an element for every pet, so an owner with two dogs has the type `dog` twice. Only a [coupling table](#many-to-many-lists) between the two gives every element once by itself, because it holds a pair once.
+
+Call `distinct()` on the list. On the query it acts on the owners, and leaves their lists as they are. It compares the elements by their values, so let the element declare its key: without it, two different rows with the same values become one. A [joined list](#joined-lists) holds the same elements, so all of this applies to it as well.
+
+A path and `through` can be combined, and the path then starts at the type that `through` names: `@Projected("owner.address.city", through = Pet::class)` gives a city the types of all pets that live there, again one for every pet.
+
+**Beyond a many-to-many relationship, nest the lists.** A role does not refer to its users, so no path leads from a permission to a user. Read the roles with their permissions, and combine them in code. Two roles can give the same permission, so this needs `distinct()` as well:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(User::class)
+data class UserWithPermissions(
+    val id: Int,
+    val name: String,
+    val roles: List<RoleWithPermissions>
+) : Projection<Int>
+
+@ProjectionOf(Role::class)
+data class RoleWithPermissions(
+    val id: Int,
+    val name: String,
+    val permissions: List<Permission>
+) : Projection<Int>
+
+val permissions = user.roles.flatMap { it.permissions }.distinct()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(User.class)
+record UserWithPermissions(Integer id,
+                           String name,
+                           List<RoleWithPermissions> roles
+) implements Projection<Integer> {}
+
+@ProjectionOf(Role.class)
+record RoleWithPermissions(Integer id,
+                           String name,
+                           List<Permission> permissions
+) implements Projection<Integer> {}
+
+List<Permission> permissions = user.roles().stream()
+        .flatMap(role -> role.permissions().stream())
+        .distinct()
+        .toList();
+```
+
+</TabItem>
+</Tabs>
+
 ### How Lists Are Read
 
 **Statements.** The parents are read by one statement, and each list by one more, for all parents at once. The owners with pets and visits take three statements, however many rows there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents.
@@ -816,7 +904,7 @@ ORDER BY v.id
 2. The elements themselves, where their entity has an `@FK` to the entity of the projection, as the entity or as a `Ref`. The element may leave that key out.
 3. The one [coupling table](#many-to-many-lists) between the two.
 
-Where the entity has [more than one foreign key](#two-foreign-keys-to-the-parent) to the entity of the projection, or [reaches it over other tables](#a-list-over-two-foreign-keys), the path of `@Projected` names the one to follow.
+Where the entity has [more than one foreign key](#two-foreign-keys-to-the-parent) to the entity of the projection, or [reaches it over other tables](#second-level-relationships), the path of `@Projected` names the one to follow.
 
 #### Joined Lists
 
@@ -880,6 +968,7 @@ Start with the entity where its own shape fits the read. Storm checks it against
 | To write rows, or to read them as the table has them | The `Entity` |
 | Parents with lists of their children | A projection of the parent [with a `List`](#projection-with-lists), [one per entity](#one-projection-per-entity) |
 | The other side of a many-to-many relationship, such as the roles of a user | A `List` of that side in the projection, which Storm reads [through the coupling table](#many-to-many-lists) |
+| Rows two relationships away, such as the visits of an owner | A `List` with [the path to the owner](#second-level-relationships) |
 | A relationship inline that the entity holds as a `Ref` | A [projection of the entity](#projection-with-foreign-keys) for a result you return or serialize, [`fetch(...)`](refs.md#resolving-a-ref-as-part-of-the-query) on the query for code that works with the entity |
 | Columns of several tables in one flat row, such as a pet with the name of its owner | A projection of the entity, with [the path of each column](#columns-of-other-tables) |
 | Fewer columns, because the width of the entity shows in the [slow statement log](sql-logging.md#the-slow-statement-log) or the [performance log](sql-logging.md#the-performance-log) | A [projection of the entity](#projection-of-an-entity) |
