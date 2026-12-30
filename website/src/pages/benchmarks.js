@@ -5,7 +5,7 @@ import {LIBS, WORKLOADS} from '../components/benchmarks/workloads';
 import {TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles, clonebar} from '../components/tutorial/tutorialTheme';
 
 const TITLE = 'Benchmarks · ST/ORM vs Hibernate, jOOQ, Exposed, Ktorm and Jimmer';
-const DESC = 'Thirteen workloads, eight implementations, one database: Storm runs 7% behind hand-written JDBC on average, the closest of the seven framework setups measured, and needs the fewest lines of query code.';
+const DESC = 'Thirteen workloads, eight implementations, one database: Storm runs 9% behind hand-written JDBC on average, the closest of the seven framework setups measured, and needs the fewest lines of query code.';
 
 function fmt(v) {
   return v >= 1000 ? (v / 1000).toFixed(2) + ' ms' : Math.round(v) + ' µs';
@@ -30,8 +30,8 @@ const WHY = {
   joinWithMapping10: 'At this size PostgreSQL makes a new plan for every call, for every implementation.',
   joinWithMapping100: 'At this size PostgreSQL can settle on a cached plan or on a new plan per call, and that choice is part of these numbers.',
   joinWithMapping1000: 'The best view of what it costs a library to map a row.',
-  objectGraph: 'Storm, JDBC and Jimmer read the pets of all owners in a second query. Exposed DAO reads the city and the pets in two more queries. Hibernate, Exposed and Ktorm read one join with a row per pet. jOOQ nests the pets as JSON in the database.',
-  manyToMany: 'Storm, JDBC, Hibernate, Exposed and Ktorm read one left join. jOOQ nests the specialties as JSON in the database. Exposed DAO and Jimmer read them in a second query.',
+  objectGraph: 'Storm, JDBC, Jimmer, Exposed and Ktorm read the pets of all owners in a second query. Exposed DAO reads the city and the pets in two more queries. Hibernate reads one join with a row per pet. jOOQ nests the pets as JSON in the database.',
+  manyToMany: 'Storm, JDBC, Hibernate, jOOQ, Exposed and Ktorm read one left join. Exposed DAO and Jimmer read them in a second query.',
 };
 // The suite measures the join at three sizes; its code is one query.
 const queryOf = (id) => id.replace(/\d+$/, '');
@@ -95,12 +95,12 @@ function chartHtml(w) {
 // are the output of scripts/count_loc.py in the benchmark repository.
 const LOC = [
   ['storm', 112, []],
-  ['ktorm', 130, []],
+  ['ktorm', 131, []],
   ['exposedDao', 143, []],
   ['exposed', 147, ['hand-mapped rows']],
   ['hibernate', 160, ['string queries']],
   ['jimmer', 163, []],
-  ['jooq', 177, ['hand-mapped rows']],
+  ['jooq', 184, ['hand-mapped rows']],
   ['jdbc', 383, ['hand-mapped rows', 'string queries']],
 ];
 
@@ -136,7 +136,7 @@ function locHtml() {
     <h3>Queries LOC</h3>
     <p class="bm-desc">The workload file for all thirteen workloads, including its row mapping, counted as non-blank, non-comment, non-import, non-package lines. Generated code is excluded for the two libraries that use it, Storm's metamodel and jOOQ's table classes, and result types shared across every implementation are excluded on all sides. The row type of a query counts toward its query lines; a type that queries on a table share counts toward the model.</p>
     ${rows}
-    <p class="bm-note">Storm implements all thirteen workloads in the fewest lines; every other implementation needs 16% to 242% more. The counts come from <code>scripts/count_loc.py</code> in the benchmark repository, so they can be reverified against any checkout. Beyond the line count, the labels show what a low number can leave unsaid: hand-mapped rows are written and maintained by hand, and string queries are not compile-checked.</p>
+    <p class="bm-note">Storm implements all thirteen workloads in the fewest lines; every other implementation needs 17% to 242% more. The counts come from <code>scripts/count_loc.py</code> in the benchmark repository, so they can be reverified against any checkout. Beyond the line count, the labels show what a low number can leave unsaid: hand-mapped rows are written and maintained by hand, and string queries are not compile-checked.</p>
   </div>`;
 }
 
@@ -159,7 +159,7 @@ const CHART_LABELS = {
 function lineChartHtml() {
   const W = 1000, H = 470, m = {t: 18, r: 118, b: 54, l: 44};
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
-  const yMin = 0.8, yMax = 3.75;
+  const yMin = 0.8, yMax = 3.1;
   const y = (v) => m.t + ph - ((Math.min(v, yMax) - yMin) / (yMax - yMin)) * ph;
   const ratio = (w, lib) => w.results[lib][0] / w.results.jdbc[0];
   // The x-axis opens with the primary key lookup, every application's entry point, then sorts
@@ -414,14 +414,14 @@ ${navHtml('benchmarks')}
 
 <div class="pagehero">
   <h1>Concise <span class="ol">by design.</span><br><span class="grad">Fast <span class="ol">by default.</span></span></h1>
-  <p class="dek">Across thirteen workloads Storm adds less than a quarter of the overhead of the next closest framework: 7% over hand-written JDBC on average, against 33%. Storm is in the leading group on all thirteen workloads, and it needs the fewest lines of query code for the same work.</p>
+  <p class="dek">Across thirteen workloads Storm adds less than half the overhead of the next closest framework: 9% over hand-written JDBC on average, against 19%. Storm is in the leading group on twelve of the thirteen workloads, and it needs the fewest lines of query code for the same work.</p>
   <p class="dek">Eight implementations run against the same database with identical schema, data, and transaction boundaries. Every result includes a real TCP round trip, and the source behind every number is open for inspection.</p>
   <p class="bm-meta">PostgreSQL 17 over TCP · JMH · Storm 1.18.0 · measured 2026-12-30</p>
 
   <div class="bm-stats">
-    <div class="bm-stat"><b>4x</b><span>less overhead than the next closest framework. Storm averages 7% over hand-written JDBC across the thirteen workloads, the next closest 33%.</span></div>
-    <div class="bm-stat"><b>13 <span class="ol">of 13</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than four.</span></div>
-    <div class="bm-stat"><b>112 <span class="ol">lines</span></b><span>of query code for all thirteen workloads, the fewest of the eight implementations. The next needs 130.</span></div>
+    <div class="bm-stat"><b>2x</b><span>less overhead than the next closest framework. Storm averages 9% over hand-written JDBC across the thirteen workloads, the next closest 19%.</span></div>
+    <div class="bm-stat"><b>12 <span class="ol">of 13</span></b><span>workloads on which Storm is in the leading group, within 3% of the fastest framework. No other framework is there on more than four.</span></div>
+    <div class="bm-stat"><b>112 <span class="ol">lines</span></b><span>of query code for all thirteen workloads, the fewest of the eight implementations. The next needs 131.</span></div>
   </div>
   ${stormFieldHtml('benchmarks')}
 </div>
@@ -431,13 +431,13 @@ ${navHtml('benchmarks')}
   <p>The workloads cover common data-access paths: point reads, joined entity hydration, selected columns, keyset pagination, dynamic queries, batch and dependency-ordered writes, change-aware updates, one-to-many object graphs and many-to-many lists.</p>
   <p>Eight implementations, one database, one discipline: same schema, same data, same transaction boundaries, every score a real network round trip away from PostgreSQL. The chart plots every workload as a multiple of the hand-written JDBC baseline, so each line traces a framework's overhead across the thirteen workloads. The chart opens with the primary key lookup and then orders the workloads by how far the field spreads from JDBC, keeping the three join sizes together, so overhead grows to the right and a flat line means the framework does not follow. Lower is faster; the dashed line is JDBC itself.</p>
   ${lineChartHtml()}
-  <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on all thirteen workloads. No other framework is there on more than four. On seven of them Storm is in front alone: the primary-key lookup, the graph insert, the batch insert, keyset pagination, the thousand-row join, the object graph and the many-to-many lists. On the two inserts that lead is 3% and 4%. Inside a leading group the frameworks are at most 3% apart, which is too close to rank them.</p>
+  <p class="bm-matrix-read">Storm is in the leading group, within 3% of the fastest framework, on twelve of the thirteen workloads. The exception is the hundred-row join, where Storm is 4% behind Jimmer, the fastest there, and 3% behind jOOQ. No other framework is in the leading group on more than four workloads. Storm is in front alone on four: the primary-key lookup, the thousand-row join, the object graph and the many-to-many lists. Inside a leading group the frameworks are at most 3% apart, which is too close to rank them.</p>
 
-  <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the thousand-row join, costs 16% over hand-written JDBC. Every other framework has at least one workload that takes more than twice as long as hand-written JDBC.</p>
+  <p class="bm-matrix-read">Storm has no workload where it falls far behind. Its most expensive one, the thousand-row join, costs 18% over hand-written JDBC. For jOOQ that is the object graph, at 44%. Every other framework has at least one workload that takes twice as long as hand-written JDBC or longer.</p>
 
-  <p class="bm-matrix-read">Lists are where the field spreads furthest. Storm reads the object graph 14% behind hand-written JDBC and the many-to-many lists 7% behind. The next framework is 30% behind on the first and 25% on the second, and the last one takes more than three times as long as hand-written JDBC on both. Hydration comes next: on the thousand-row join Storm is 16% behind and Jimmer 22%, and the other frameworks are between 54% and 188% behind.</p>
+  <p class="bm-matrix-read">Hydration is where the field spreads furthest. On the thousand-row join Storm is 18% behind hand-written JDBC, Jimmer 22% and jOOQ 25%, and the other frameworks are between 54% and 179% behind. Lists separate the frameworks as well. Storm reads the object graph 14% behind hand-written JDBC and the many-to-many lists 9% behind. The next framework is 29% behind on the first and 16% on the second, and the last one takes more than twice as long as hand-written JDBC on both.</p>
 
-  <p class="bm-matrix-read">On the writes the largest differences are in volume: Hibernate needs 1.7x as long as Storm for the batch insert and 1.5x as long for the graph insert.</p>
+  <p class="bm-matrix-read">On the writes the largest differences are in volume: Hibernate needs 1.7x as long as Storm for the batch insert and 1.4x as long for the graph insert.</p>
 
   <details class="bm-details">
     <summary>Per-workload charts: each framework's distance to the fastest, fork range on hover</summary>
@@ -449,15 +449,21 @@ ${charts}
 
   <details class="bm-details" id="optimizations">
     <summary>Optimizations applied: each library's fastest documented setup</summary>
-    <p class="bm-desc">Each library gets the most performant solution its ecosystem documents; every entry is documented, recommended by production guidance for that library, and free of semantic penalty for its workload (the full rules are under Methodology). Storm has no row: it runs unconfigured with its PostgreSQL dialect module on the classpath, and its fast paths (updates of the changed columns, multi-row RETURNING batches, the literal page size) are defaults rather than settings.</p>
+    <p class="bm-desc">Each library gets the most performant solution its ecosystem documents; every entry is documented, recommended by production guidance for that library, and free of semantic penalty for its workload (the full rules are under Methodology). Storm runs unconfigured with its PostgreSQL dialect module on the classpath. Its row in the table is part of the model in the code, not a setting, and its fast paths (updates of the changed columns, multi-row RETURNING batches, the literal page size) are defaults.</p>
     <div class="bm-scroll"><table class="bm-facts">
     <thead><tr><th>Scope</th><th>Optimization</th><th>Effect</th></tr></thead>
     <tbody>
       <tr><td>Everyone</td><td>Sequence-fed primary keys on the insert-target tables</td><td>No library loses JDBC batching to an identity column; Hibernate's pooled generator (<code>allocationSize&nbsp;=&nbsp;50</code>) allocates ids client-side.</td></tr>
+      <tr><td>Storm</td><td><code>@Projected(joined&nbsp;=&nbsp;true)</code> on the specialties of a vet</td><td>The many-to-many lists come with the statement of the vets; without it they are read by a second one.</td></tr>
       <tr><td>Hibernate</td><td><code>@DynamicUpdate</code> on the owner entity</td><td>Writes only the changed column.</td></tr>
       <tr><td>Hibernate</td><td>HQL <code>limit 20</code>, a literal</td><td>PostgreSQL caches the generic plan for the keyset join instead of replanning it on every call.</td></tr>
       <tr><td>jOOQ</td><td><code>limit(inline(20))</code></td><td>The same plan-cache effect on the keyset query.</td></tr>
-      <tr><td>Exposed</td><td><code>batchInsert(…, useMultiRowValues&nbsp;=&nbsp;true)</code></td><td>One multi-row <code>INSERT … RETURNING</code> per batch; the default sends one statement per row in a JDBC batch.</td></tr>
+      <tr><td>jOOQ</td><td>Flat columns and <code>Records.mapping</code> in the joins and the keyset query</td><td>PostgreSQL returns a nested <code>row(…)</code> as one text value, which jOOQ parses for every row; flat columns are read from the result set directly.</td></tr>
+      <tr><td>jOOQ</td><td>One left join, grouped by the vet, for the many-to-many lists</td><td><code>MULTISET</code> would join the specialties again for every vet. For the object graph it is the fastest form, and stays.</td></tr>
+      <tr><td>Exposed</td><td>Two queries for the object graph</td><td>The owners with their city, then the pets of all of them; one join repeats the owner and the city for every pet.</td></tr>
+      <tr><td>Exposed, and Exposed&nbsp;DAO in the graph insert</td><td><code>batchInsert(…, useMultiRowValues&nbsp;=&nbsp;true)</code></td><td>One multi-row <code>INSERT … RETURNING</code> per batch; the default sends one statement per row in a JDBC batch.</td></tr>
+      <tr><td>Ktorm</td><td>Two entity sequences for the object graph</td><td>The owners with their city, then the pets without their references; one join creates an owner and a city entity for every pet.</td></tr>
+      <tr><td>Ktorm</td><td>Named columns in the <code>select</code> of the many-to-many lists</td><td>Ktorm finds a named column by its label, and a column of a <code>select&nbsp;*</code> by the names of its table and column, for every value.</td></tr>
       <tr><td>Ktorm</td><td><code>bulkInsertReturning</code> from <code>ktorm-support-postgresql</code></td><td>One multi-row <code>INSERT … RETURNING</code> per batch; core Ktorm would retrieve keys row by row.</td></tr>
       <tr><td>Jimmer</td><td><code>ReferenceFetchType.JOIN_ALWAYS</code> on the owner and city of a fetcher</td><td>The references come with the main query; the default loads each with a separate batched query.</td></tr>
       <tr><td>Jimmer</td><td><code>setDefaultListBatchSize(128)</code></td><td>The lists of up to 128 parents come with one statement; the default of 16 takes four for the 50 owners or vets of a city.</td></tr>
@@ -506,7 +512,7 @@ ${charts}
   <p>Versions: Storm 1.18.0, Hibernate 7.4.18, jOOQ 3.21.10, Exposed 1.6.2, Ktorm 4.2.1, Jimmer 0.12.6, PostgreSQL 17, JDK 21.</p>
 
   <h3>Reproducing these numbers</h3>
-  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 26.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts. The figures on this page are those of <a class="tlink" href="https://github.com/storm-orm/storm-benchmarks/actions/runs/52653272159" target="_blank" rel="noopener">the run of 2026-12-30</a>.</p>
+  <p>The published figures come from the repository's <code>benchmark</code> GitHub Actions workflow on a GitHub-hosted dedicated runner (dedicated, 4 vCPU, 16 GB, Ubuntu 26.04), which builds Storm from source at the commit stated with each run, executes the full suite against PostgreSQL 17 in Docker, and uploads the results as an artifact. The raw per-fork JMH data, the merged tables and a metadata file recording the exact versions, runner and JMH configuration are committed under <code>results/</code> in the repository, so every published number can be recomputed from its artifacts. The figures on this page are those of <a class="tlink" href="https://github.com/storm-orm/storm-benchmarks/actions/runs/52728586234" target="_blank" rel="noopener">the run of 2026-12-30</a>.</p>
   <p>To reproduce: fork the repository and dispatch the <code>benchmark</code> workflow, choosing the Storm ref to build, the runner label and the mode; a comparable dedicated runner class gives comparable stability. Or run the suite locally with JDK 21 and Docker: <code>scripts/run.sh</code> starts one tuned container and runs every module. Absolute numbers depend on the hardware; the comparison within a table is the point.</p>
   <div class="getit">
     ${clonebar('git clone https://github.com/storm-orm/storm-benchmarks.git')}
