@@ -497,8 +497,19 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
     }
 
     private TemplateString appendJoinsAndWhere(TemplateString template, List<Where> conditions) {
-        var parts = new ArrayList<TemplateString>(join.size() + 3);
+        var parts = new ArrayList<TemplateString>();
         parts.add(template);
+        addJoinsAndWhere(parts, conditions);
+        return TemplateString.combine(parts);
+    }
+
+    /**
+     * Adds the joins and the WHERE clause to the parts of a statement.
+     *
+     * @param parts the parts of the statement up to its joins.
+     * @param conditions the conditions of the WHERE clause.
+     */
+    protected final void addJoinsAndWhere(List<TemplateString> parts, List<Where> conditions) {
         boolean hasFilterJoin = false;
         for (var it : join) {
             if (FilterJoinPlacement.isFilterJoin(it)) {
@@ -532,7 +543,6 @@ abstract class QueryBuilderImpl<T extends Data, R, ID> extends QueryBuilder<T, R
             // rows of the subtype it reads.
             parts.add(wrap(new SubtypeRows()));
         }
-        return TemplateString.combine(parts);
     }
 
     /**

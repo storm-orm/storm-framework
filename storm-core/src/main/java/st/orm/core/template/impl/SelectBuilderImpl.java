@@ -511,7 +511,8 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         if (distinct && withOrderBy && hasOrderFirst()) {
             throw new PersistenceException("orderFirst cannot order a distinct query: the database orders a distinct result only by the columns it selects. A semiJoin filters by a related table without repeating rows, so the query needs no distinct.");
         }
-        TemplateString template = TemplateString.of("SELECT" + hintAfterKeyword() + " " + (distinct ? "DISTINCT " : ""));
+        var parts = new ArrayList<TemplateString>();
+        parts.add(TemplateString.of("SELECT" + hintAfterKeyword() + " " + (distinct ? "DISTINCT " : "")));
         if (distinct && selectedRecordType() == fromType) {
             Class<? extends Data> repeating = repeatingJoin();
             if (repeating != null) {
@@ -523,10 +524,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         }
         if (queryTemplate.dialect().applyLimitAfterSelect()) {
             if (limit != null && offset == null) {
-                template = TemplateString.combine(
-                        template,
-                        TemplateString.of(queryTemplate.dialect().limit(limit)),
-                        TemplateString.of(" "));
+                parts.add(TemplateString.of(queryTemplate.dialect().limit(limit) + " "));
             }
         }
         // What a select built from a template reads, which an index that holds it serves without reading the table,
@@ -535,46 +533,52 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         if (!selectsEntity(selectClause)) {
             facts.select(selectClause);
         }
-        template = TemplateString.combine(template, selectClause, TemplateString.raw("\nFROM \0", from(fromType, true)));
+        parts.add(selectClause);
+        parts.add(TemplateString.of("\nFROM "));
+        parts.add(wrap(from(fromType, true)));
         boolean hasLock = hasLockHint();
         if (hasLock && queryTemplate.dialect().applyLockHintAfterFrom()) {
-            template = TemplateString.combine(template, TemplateString.of("\n"), forLock, wrap(new JoinedTables()));
+            parts.add(TemplateString.of("\n"));
+            parts.add(forLock);
+            parts.add(wrap(new JoinedTables()));
         }
-        template = appendJoinsAndWhere(template);
+        addJoinsAndWhere(parts, where);
         if (!groupBy.isEmpty()) {
-            template = TemplateString.combine(template, TemplateString.of("\nGROUP BY "), TemplateString.join(", ", groupBy));
+            parts.add(TemplateString.of("\nGROUP BY "));
+            parts.add(TemplateString.join(", ", groupBy));
         }
         if (!having.isEmpty()) {
+            parts.add(TemplateString.of("\nHAVING "));
             if (having.size() == 1) {
-                template = TemplateString.combine(template, TemplateString.of("\nHAVING "), having.getFirst());
+                parts.add(having.getFirst());
             } else {
                 var operands = having.stream()
                         .map(h -> TemplateString.combine(TemplateString.of("("), h, TemplateString.of(")")))
                         .toList();
-                template = TemplateString.combine(template, TemplateString.of("\nHAVING "), TemplateString.join("\n  AND ", operands));
+                parts.add(TemplateString.join("\n  AND ", operands));
             }
         }
         if (withOrderBy && !orderBy.isEmpty()) {
-            template = TemplateString.combine(template, TemplateString.of("\nORDER BY "), TemplateString.join(", ", orderBy));
+            parts.add(TemplateString.of("\nORDER BY "));
+            parts.add(TemplateString.join(", ", orderBy));
         }
         if ((!withOrderBy || orderBy.isEmpty()) && offset != null) {
             // An offset on an unordered result is refused by some databases; the dialect says what ordering, if
             // any, satisfies them. A distinct result is only ordered by what it selects.
             String orderByForOffset = queryTemplate.dialect().orderByForOffset();
             if (orderByForOffset != null) {
-                template = TemplateString.combine(template, TemplateString.of("\n"),
-                        TemplateString.of(distinct ? "ORDER BY 1" : orderByForOffset));
+                parts.add(TemplateString.of("\n" + (distinct ? "ORDER BY 1" : orderByForOffset)));
             }
         }
         if (!queryTemplate.dialect().applyLimitAfterSelect()) {
             if (limit != null && offset == null) {
-                template = TemplateString.combine(template, TemplateString.of("\n"), TemplateString.of(queryTemplate.dialect().limit(limit)));
+                parts.add(TemplateString.of("\n" + queryTemplate.dialect().limit(limit)));
             }
         }
         if (limit != null && offset != null) {
-            template = TemplateString.combine(template, TemplateString.of("\n"), TemplateString.of(queryTemplate.dialect().limit(offset, limit)));
+            parts.add(TemplateString.of("\n" + queryTemplate.dialect().limit(offset, limit)));
         } else if (offset != null) {
-            template = TemplateString.combine(template, TemplateString.of("\n"), TemplateString.of(queryTemplate.dialect().offset(offset)));
+            parts.add(TemplateString.of("\n" + queryTemplate.dialect().offset(offset)));
         }
         // A limited result read in the order of an index stops at the limit, where one in any other order sorts every
         // matching row first. Only an order on the query's own table can be read that way, and only for rows that
@@ -596,9 +600,10 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             facts.advise(Advice.DEEP_OFFSET.format(offset));
         }
         if (hasLock && !queryTemplate.dialect().applyLockHintAfterFrom()) {
-            template = TemplateString.combine(template, TemplateString.of("\n"), forLock);
+            parts.add(TemplateString.of("\n"));
+            parts.add(forLock);
         }
-        return template;
+        return TemplateString.combine(parts);
     }
 
     /**
