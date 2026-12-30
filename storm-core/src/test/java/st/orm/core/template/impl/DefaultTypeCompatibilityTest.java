@@ -131,6 +131,13 @@ class DefaultTypeCompatibilityTest {
     }
 
     @Test
+    void testBooleanWithANumberThatHoldsAFlag() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(boolean.class, NUMERIC, "NUMBER"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(Boolean.class, DECIMAL, "NUMBER"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(boolean.class, BIGINT, "BIGINT"));
+    }
+
+    @Test
     void testBooleanWithVarcharIsIncompatible() {
         assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(boolean.class, VARCHAR, "VARCHAR"));
     }
@@ -280,6 +287,25 @@ class DefaultTypeCompatibilityTest {
     @Test
     void testLocalDateWithDateType() {
         assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDate.class, DATE, "DATE"));
+    }
+
+    @Test
+    void testAColumnIsCheckedByTheNameItIsDeclaredWithAsWell() {
+        // A database whose DATE holds a time as well.
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDate.class, TIMESTAMP, "DATE"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDateTime.class, TIMESTAMP, "DATE"));
+        // A driver that reports every type it does not know as text.
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDate.class, VARCHAR, "date"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDateTime.class, VARCHAR, "DATETIME"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(ByteBuffer.class, VARCHAR, "BLOB"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(LocalDate.class, VARCHAR, "TIMESTAMP"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(LocalDate.class, VARCHAR, "TEXT"));
+    }
+
+    @Test
+    void testATypeJdbcDoesNotDefineIsNotRefused() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(Instant.class, -155, "datetimeoffset"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(double.class, 101, "BINARY_DOUBLE"));
     }
 
     @Test

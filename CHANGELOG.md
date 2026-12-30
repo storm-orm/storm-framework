@@ -27,6 +27,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - `Model.source` names the type whose rows a type reads, and `Model.id(record)` reads the id of a record. An `Owner` and an `OwnerView` of the same row have the same source and id.
 - A compound key can hold references, as in `UserRolePk(@FK val user: Ref<User>, @FK val role: Ref<Role>)`. They are read as ids: to `fetch` the row with the query, declare the foreign key on the entity as well.
 - A column that the primary key has as well is written by the key alone, so the foreign keys of a coupling table need no `@Persist(insertable = false, updatable = false)` (#1080). A foreign key that shares only some of its columns with the key writes the others itself.
+- Schema validation checks the SQL of a `@ProjectionQuery` (#1137), so the whole model is checked before the first query runs. The database has to accept the query, and the query has to return a column for each field, of a type that fits. A mismatch stops the startup with the default `schema-mode: fail`, and `@DbIgnore` on the projection leaves it out.
 
 ### Changed
 
@@ -96,6 +97,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - `@AcceptAdvice` on a repository interface had no effect on its built-in methods on Java 24 and up (#1089).
 - On Java 24 and up, a Spring application did not start with `@Transactional` on a repository interface where Spring proxies classes, which is the default of Spring Boot (#1089). The class Storm writes for the interface is now named with `$Storm` instead of `$$Storm`, which Spring reserves for its own classes.
 - The class Storm writes for a repository on Java 24 and up declares the exceptions of the interface (#1089). The docs say when a Kotlin method needs `@Throws` for its caller to catch a checked exception.
+- Schema validation refused correct mappings on three databases (#1137), and with the default `schema-mode: fail` the application did not start. On SQLite these were a `DATE`, a `TIMESTAMP`, a `DATETIME` and a `BLOB` column. On Oracle they were a `LocalDate` on a `DATE`, a `Boolean` on a `NUMBER`, a `TIMESTAMP WITH TIME ZONE` and a `BINARY_DOUBLE`, and on SQL Server a `DATETIMEOFFSET`.
+- On SQLite, a date that a query computes, such as `MIN(visit_date)`, could not be read as a `LocalDate` where the column stores it as text (#1137).
 
 ## [1.17.0] - 2026-12-27
 

@@ -22,7 +22,7 @@ Compare Storm entities against the live database schema.
    - Missing sequences for @PK(generation = SEQUENCE) fields
 
 Respect suppression annotations:
-- Skip types annotated with `@DbIgnore` or `@ProjectionQuery`
+- Skip types annotated with `@DbIgnore`
 - Skip fields annotated with `@DbIgnore`
 - If a type carries both `Data` and `@DbIgnore` and is only used as a query result shape (an aggregation DTO), suggest rewriting it as a plain data class/record without the `Data` marker. That removes it from validation scope instead of suppressing it
 - `@PK(constraint = false)` suppresses the missing PK constraint warning
@@ -30,6 +30,8 @@ Respect suppression annotations:
 - Composite (multi-column) DB unique constraints that the entity does not model produce no warning: modeling them requires structural changes that should be a deliberate choice
 - `@FK(constraint = false)` suppresses the missing FK constraint warning
 - Polymorphic FKs (sealed interface targets) cannot have standard DB FK constraints; skip FK validation for these
+
+**For a `@ProjectionQuery`, check the query instead of a table.** Its SQL must be valid, and must return a column for every field, of a type that fits. Do not report nullability or constraints for it. `validateSchema()` has the database check this without reading rows.
 
 **Do not flag extra DB columns for projections, only for entities.** Projections intentionally map a subset of columns.
 

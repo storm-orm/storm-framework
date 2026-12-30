@@ -24,6 +24,9 @@ import java.lang.annotation.Target;
 /**
  * Projection records marked with this annotation type can specify a SQL query that represents the projection.
  *
+ * <p>Schema validation has the database check the query, without reading rows: the query has to be valid, and to return
+ * a column for each component of the record, of a type that fits it.</p>
+ *
  * <p>Usage examples:
  *
  * <p>Define a projection record with a SQL query.

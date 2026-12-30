@@ -1178,7 +1178,7 @@ record BasketSummary(
 
 Storm reads the query as a derived table, so conditions, sorting and pagination apply to its rows and to the columns it computes.
 
-The SQL is your own, so this is the one kind of projection that Storm does not compare with your entities or your database in advance. A table or column that does not exist shows when the query runs. Cover such a projection with a test.
+The SQL is your own, and [schema validation](validation.md#schema-validation) checks it against the database at startup. The database has to accept the query, and the query has to return a column for each field, of a type that fits the field. Whether it returns the rows you mean is for a test to show.
 
 A projection of a view or a query declares its foreign keys with `@FK` as well, and refers to entities and projections alike.
 

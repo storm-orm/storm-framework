@@ -32,6 +32,12 @@ public class MySQLSchemaValidatorConformanceTest extends AbstractSchemaValidator
     }
 
     @Override
+    protected String typeProbeDdl() {
+        return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at TIMESTAMP(6) NOT NULL, opened_at DATETIME(6) NOT NULL, "
+                + "active BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, ratio DOUBLE NOT NULL, content BLOB NOT NULL, code BINARY(16) NOT NULL)";
+    }
+
+    @Override
     protected boolean supportsSequences() {
         return false;
     }

@@ -36,8 +36,10 @@ public record SchemaValidationError(
     public enum ErrorKind {
         /** The mapped table does not exist in the database. */
         TABLE_NOT_FOUND,
-        /** A mapped column does not exist in the database table. */
+        /** A mapped column does not exist in the database table, or the query of the projection does not return it. */
         COLUMN_NOT_FOUND,
+        /** The database does not accept the query of a {@code @ProjectionQuery}. @since 1.18 */
+        QUERY_INVALID,
         /** The Java type is not compatible with the SQL column type. */
         TYPE_INCOMPATIBLE,
         /** The Java type is numerically convertible but with potential precision or range differences. */

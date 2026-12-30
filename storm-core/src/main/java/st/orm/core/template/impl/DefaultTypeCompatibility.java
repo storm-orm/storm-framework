@@ -46,22 +46,27 @@ import static java.sql.Types.VARCHAR;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.sql.JDBCType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Default implementation of {@link TypeCompatibility} that covers common Java-to-SQL type mappings.
  *
- * <p>Unknown Java types are treated as compatible to avoid false positives for types that are handled by custom
- * converters or database-specific extensions.</p>
+ * <p>Unknown Java types, and SQL types that JDBC does not define, are treated as compatible to avoid false positives for
+ * types that are handled by custom converters or database-specific extensions.</p>
  *
  * <p>Numeric cross-category conversions (e.g., Java {@code Integer} mapped to SQL {@code FLOAT}) are reported as
  * {@link Compatibility#NARROWING} rather than {@link Compatibility#INCOMPATIBLE}, since JDBC handles the conversion
@@ -87,13 +92,24 @@ final class DefaultTypeCompatibility implements TypeCompatibility {
             double.class, Double.class,
             BigDecimal.class, BigInteger.class);
 
+    /** The type codes JDBC defines. */
+    private static final Set<Integer> SQL_TYPES = Arrays.stream(JDBCType.values())
+            .map(JDBCType::getVendorTypeNumber)
+            .collect(Collectors.toUnmodifiableSet());
+
+    /** The type codes JDBC defines by name, with {@code DATETIME}, which databases use for a {@code TIMESTAMP}. */
+    private static final Map<String, Integer> SQL_TYPES_BY_NAME = Stream.concat(
+                    Arrays.stream(JDBCType.values()).map(type -> Map.entry(type.getName(), type.getVendorTypeNumber())),
+                    Stream.of(Map.entry("DATETIME", TIMESTAMP)))
+            .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+
     private final Map<Class<?>, Set<Integer>> compatibilityMap;
 
     DefaultTypeCompatibility() {
         Map<Class<?>, Set<Integer>> map = new HashMap<>();
 
-        // Boolean types.
-        Set<Integer> booleanTypes = Set.of(BIT, BOOLEAN, TINYINT, SMALLINT, INTEGER);
+        // Boolean types. A database without a boolean column type keeps a flag in a number.
+        Set<Integer> booleanTypes = Set.of(BIT, BOOLEAN, TINYINT, SMALLINT, INTEGER, BIGINT, DECIMAL, NUMERIC);
         map.put(boolean.class, booleanTypes);
         map.put(Boolean.class, booleanTypes);
 
@@ -151,15 +167,35 @@ final class DefaultTypeCompatibility implements TypeCompatibility {
         this.compatibilityMap = Map.copyOf(map);
     }
 
+    /**
+     * Checks the type the driver reports, and the type its name stands for where the two differ. A driver reports a
+     * {@code DATE} that holds a time as well as {@code TIMESTAMP}, and the driver of a database that types values
+     * rather than columns reports a {@code DATE} as {@code VARCHAR}. The name is what the column was declared with.
+     */
     @Override
     public Compatibility check(Class<?> javaType, int sqlType, String sqlTypeName) {
+        // A type of the database's own, such as a timestamp with time zone that JDBC has no code for. Skip validation to
+        // avoid false positives.
+        if (!SQL_TYPES.contains(sqlType)) {
+            return Compatibility.COMPATIBLE;
+        }
+        Compatibility compatibility = check(javaType, sqlType);
+        if (compatibility == Compatibility.INCOMPATIBLE) {
+            Integer declaredType = SQL_TYPES_BY_NAME.get(sqlTypeName.toUpperCase(Locale.ROOT));
+            if (declaredType != null) {
+                return check(javaType, declaredType);
+            }
+        }
+        return compatibility;
+    }
+
+    private Compatibility check(Class<?> javaType, int sqlType) {
         // Enum types can be stored as character or integer columns.
         if (javaType.isEnum()) {
             return Set.of(CHAR, VARCHAR, NCHAR, NVARCHAR, TINYINT, SMALLINT, INTEGER).contains(sqlType)
                     ? Compatibility.COMPATIBLE
                     : Compatibility.INCOMPATIBLE;
         }
-
         Set<Integer> compatibleTypes = compatibilityMap.get(javaType);
         if (compatibleTypes == null) {
             // Unknown type: skip validation to avoid false positives (may use a converter).
@@ -168,17 +204,10 @@ final class DefaultTypeCompatibility implements TypeCompatibility {
         if (compatibleTypes.contains(sqlType)) {
             return Compatibility.COMPATIBLE;
         }
-
-        // Special case: UUID stored as native database type (reported as OTHER with type name "uuid").
-        if (javaType == UUID.class && sqlType == OTHER && sqlTypeName.equalsIgnoreCase("uuid")) {
-            return Compatibility.COMPATIBLE;
-        }
-
         // Numeric cross-category: JDBC handles the conversion, but precision or range may differ.
         if (NUMERIC_JAVA_TYPES.contains(javaType) && NUMERIC_SQL_TYPES.contains(sqlType)) {
             return Compatibility.NARROWING;
         }
-
         return Compatibility.INCOMPATIBLE;
     }
 }

@@ -82,7 +82,8 @@ Schema validation compares your entity and projection definitions against the ac
 | Check | Error Kind | Severity |
 |-------|-----------|----------|
 | Table exists in the database | `TABLE_NOT_FOUND` | Error |
-| Each mapped column exists in the table | `COLUMN_NOT_FOUND` | Error |
+| Each mapped column exists in the table, or in the result of the query of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql) | `COLUMN_NOT_FOUND` | Error |
+| The database accepts the query of a `@ProjectionQuery` | `QUERY_INVALID` | Error |
 | Kotlin/Java type is compatible with the SQL column type | `TYPE_INCOMPATIBLE` | Error |
 | Entity primary key columns match the database primary key | `PRIMARY_KEY_MISMATCH` | Error |
 | `@FK` constraint references the correct target table | `FOREIGN_KEY_MISMATCH` | Error |
@@ -99,7 +100,9 @@ Schema validation compares your entity and projection definitions against the ac
 
 **Warnings** indicate situations where the mapping works at runtime but may involve subtle differences, such as precision loss when mapping a Kotlin `Int` to an Oracle `NUMBER` column. Warnings are logged but do not cause validation to fail (unless strict mode is enabled).
 
-**What is not checked.** The SQL of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql) is your own, and Storm sends it as you wrote it. Storm checks the record, but not the tables and columns that the SQL names, so cover such a projection with a test. A type or field with [`@DbIgnore`](#suppressing-validation-with-dbignore) is left out as well, and a private type is checked only when you pass it.
+**The SQL of a `@ProjectionQuery` is checked by the database.** Storm runs the query with a condition that no row meets, so the database checks every table and column in it and reads no rows. The query has to be valid, and it has to return a column for each field, of a type that fits the field. Two things are left out, because a database does not report them reliably for a query: whether a column can be null, and, on SQLite, the types. Whether the query returns the rows you mean is for a test to show.
+
+**What is not checked.** A type or field with [`@DbIgnore`](#suppressing-validation-with-dbignore) is left out, and a private type is checked only when you pass it. The [SQL templates](sql-templates.md) in your code are not part of the model: the compiler checks [their quotes, parentheses and comments](string-templates.md#what-the-compiler-checks), and a test that runs the query checks the rest.
 
 An entity can map to any relation the database reports, whatever type name its driver gives it: a table, a view, a materialized view, a partitioned table or a foreign table. System objects, sequences, indexes, types and temporary tables are not looked up. A view declares no column `NOT NULL`, so a non-nullable field on a view column is not reported as a nullability mismatch.
 

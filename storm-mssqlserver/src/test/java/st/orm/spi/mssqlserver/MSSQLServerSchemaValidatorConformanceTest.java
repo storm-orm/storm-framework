@@ -33,6 +33,17 @@ public class MSSQLServerSchemaValidatorConformanceTest extends AbstractSchemaVal
     }
 
     @Override
+    protected String typeProbeDdl() {
+        return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at DATETIMEOFFSET NOT NULL, opened_at DATETIME2 NOT NULL, "
+                + "active BIT NOT NULL, amount DECIMAL(10, 2) NOT NULL, ratio FLOAT NOT NULL, content VARBINARY(MAX) NOT NULL, code UNIQUEIDENTIFIER NOT NULL)";
+    }
+
+    @Override
+    protected boolean selectsConditions() {
+        return false;
+    }
+
+    @Override
     protected String generatedColumnProbeDdl() {
         return "CREATE TABLE generated_probe (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(50) NOT NULL, name_folded AS (LOWER(name)) PERSISTED NOT NULL)";
     }

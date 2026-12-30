@@ -1620,7 +1620,8 @@ class QueryImpl implements Query, KeyedQuery {
      * <p>A {@link LocalDate} is read directly where the dialect confirms the driver returns one, and from a
      * {@code DATE} column only, the column type JDBC defines that conversion for. A driver may refuse it for a column
      * of another type, such as a timestamp with time zone, or take the date in another time zone than that of the
-     * JVM.</p>
+     * JVM. Where the driver does not report the type of a computed column, such as {@code MIN(visit_date)}, the type
+     * says nothing about its values, and the date is read directly as well.</p>
      *
      * @param targetType the type to read the column as.
      * @param metaData the metadata of the result set.
@@ -1630,7 +1631,7 @@ class QueryImpl implements Query, KeyedQuery {
     private static ColumnReader columnReaderFor(Class<?> targetType, ResultSetMetaData metaData, int columnIndex,
                                                 SqlDialect dialect) throws SQLException {
         if (targetType == LocalDate.class && dialect.readsDateAsLocalDate()
-                && metaData.getColumnType(columnIndex) == Types.DATE) {
+                && (metaData.getColumnType(columnIndex) == Types.DATE || !dialect.reportsExpressionTypes())) {
             return DATE_READER;
         }
         return COLUMN_READERS.get(targetType);

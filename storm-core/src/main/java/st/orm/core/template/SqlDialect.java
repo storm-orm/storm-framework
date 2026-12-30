@@ -733,6 +733,21 @@ public interface SqlDialect {
     }
 
     /**
+     * Returns whether the JDBC driver reports the type of a column that a query computes, such as {@code COUNT(*)}, in
+     * the metadata of the result.
+     *
+     * <p>The default is {@code true}. A dialect whose database types the values rather than the columns returns
+     * {@code false}: schema validation then checks that the query of a {@link st.orm.ProjectionQuery} returns the
+     * columns of its projection, and leaves out their types.</p>
+     *
+     * @return {@code true} if the metadata of a result holds the type of a computed column.
+     * @since 1.18
+     */
+    default boolean reportsExpressionTypes() {
+        return true;
+    }
+
+    /**
      * Returns the SQL statement for getting the next value of the given sequence.
      *
      * @param sequenceName the name of the sequence.

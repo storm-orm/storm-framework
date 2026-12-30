@@ -20,7 +20,12 @@ import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Savepoint;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -69,6 +74,9 @@ import st.orm.mapping.RecordField;
  * <p>This validator compares Storm's {@link Model}/{@link Column} metadata (built from entity classes) against the
  * database's {@link java.sql.DatabaseMetaData}. It detects mismatches such as missing tables, missing columns,
  * type incompatibilities, nullability mismatches, primary key mismatches, and missing sequences.</p>
+ *
+ * <p>The query of a {@link ProjectionQuery} is checked by the database itself, without reading rows: it has to be valid,
+ * and to return the columns of its projection with types that fit.</p>
  *
  * <p>Usage example:</p>
  * <pre>{@code
@@ -197,7 +205,7 @@ public final class SchemaValidator {
             reads.resolve("");
             for (Class<? extends Data> type : tablesOf(types)) {
                 var model = modelOf(type);
-                if (model != null) {
+                if (model != null && RecordReflection.findProjectionQuery(type).isEmpty()) {
                     reads.resolve(model.schema());
                 }
             }
@@ -257,6 +265,40 @@ public final class SchemaValidator {
         }
 
         /**
+         * Returns the columns a query returns, as the database describes them. The database checks the query in the
+         * place a read of its projection gives it, and the condition holds for no row, so it reads none.
+         *
+         * @throws SQLException if the database does not accept the query.
+         */
+        List<ResultColumn> describe(String query) throws SQLException {
+            // Where a transaction is open, a statement that fails can end it, and with it the reads that follow.
+            Savepoint savepoint = connection.getAutoCommit() ? null : connection.setSavepoint();
+            try (PreparedStatement statement = connection.prepareStatement(
+                         "SELECT * FROM (%s) q WHERE 1 = 0".formatted(query));
+                 ResultSet resultSet = statement.executeQuery()) {
+                ResultSetMetaData metaData = resultSet.getMetaData();
+                List<ResultColumn> columns = new ArrayList<>();
+                for (int index = 1; index <= metaData.getColumnCount(); index++) {
+                    columns.add(new ResultColumn(metaData.getColumnLabel(index), metaData.getColumnType(index),
+                            metaData.getColumnTypeName(index)));
+                }
+                return columns;
+            } catch (SQLException e) {
+                if (savepoint != null) {
+                    connection.rollback(savepoint);
+                }
+                throw e;
+            }
+        }
+
+        /**
+         * Returns whether the types of the columns {@link #describe(String)} returns can be relied on.
+         */
+        boolean reportsExpressionTypes() {
+            return dialect.reportsExpressionTypes();
+        }
+
+        /**
          * Publishes the schemas read for the data source, and their indexes, for what needs them after startup.
          */
         void publish() {
@@ -268,10 +310,19 @@ public final class SchemaValidator {
     }
 
     /**
-     * Returns the model of a type whose table the schema holds, or {@code null} for a type that has none to check: an
-     * interface that is not a sealed entity, a type that cannot be modeled, or one annotated with {@link DbIgnore}
-     * or {@link ProjectionQuery}. A sealed entity checks its own table: the single table of a single-table
-     * hierarchy, or the base table of a joined one, whose subtypes check their extension tables.
+     * A column of the result of a query.
+     *
+     * @param name     the name the query gives the column.
+     * @param dataType the SQL type from {@link Types}.
+     * @param typeName the database-specific type name.
+     */
+    private record ResultColumn(String name, int dataType, String typeName) {}
+
+    /**
+     * Returns the model of a type to check against the database, or {@code null} for a type that has nothing to check:
+     * an interface that is not a sealed entity, a type that cannot be modeled, or one annotated with
+     * {@link DbIgnore}. A sealed entity checks its own table: the single table of a single-table hierarchy, or the
+     * base table of a joined one, whose subtypes check their extension tables.
      */
     private @Nullable Model<?, ?> modelOf(Class<? extends Data> type) {
         // A joined hierarchy's sealed type checks the base table; each subtype checks its extension table.
@@ -287,10 +338,9 @@ public final class SchemaValidator {
             // Type cannot be modeled (e.g., invalid record structure). Skip; RecordValidation handles this.
             return null;
         }
-        // A projection has no table to check where the source it names has none.
+        // A projection has nothing to check where the source it names has nothing.
         if (model.recordType().isAnnotationPresent(DbIgnore.class)
-                || ProjectionSource.find(type).filter(source -> source.isAnnotationPresent(DbIgnore.class)).isPresent()
-                || RecordReflection.findProjectionQuery(type).isPresent()) {
+                || ProjectionSource.find(type).filter(source -> source.isAnnotationPresent(DbIgnore.class)).isPresent()) {
             return null;
         }
         return model;
@@ -521,6 +571,11 @@ public final class SchemaValidator {
         if (model == null) {
             return;
         }
+        Optional<ProjectionQuery> projectionQuery = RecordReflection.findProjectionQuery(type);
+        if (projectionQuery.isPresent()) {
+            validateQuery(type, model, projectionQuery.get().value(), reads, errors);
+            return;
+        }
         boolean requirePrimaryKey = Entity.class.isAssignableFrom(type);
         String tableName = model.name();
         String entitySchema = model.schema();
@@ -616,6 +671,52 @@ public final class SchemaValidator {
         // Only applies to Entity types (projections intentionally select a subset of columns).
         if (requirePrimaryKey) {
             validateUnmappedColumns(type, schema, tableName, qualifiedTableName, mappedColumns, errors);
+        }
+    }
+
+    /**
+     * Validates a type that reads the rows of a {@link ProjectionQuery}: the database accepts the query, and the query
+     * returns each column of the type once, with a compatible type.
+     *
+     * <p>Nullability is left out, as it is for a view: a driver reports a column of a query as the column of the table
+     * it comes from, also where an outer join makes it null, or reports every column as nullable.</p>
+     */
+    private void validateQuery(
+            Class<? extends Data> type,
+            Model<?, ?> model,
+            String query,
+            SchemaReads reads,
+            List<SchemaValidationError> errors
+    ) {
+        List<ResultColumn> resultColumns;
+        try {
+            resultColumns = reads.describe(query);
+        } catch (SQLException e) {
+            errors.add(new SchemaValidationError(type, ErrorKind.QUERY_INVALID,
+                    "The database does not accept the query: %s".formatted(e.getMessage())));
+            return;  // No point checking columns of a query that returns none.
+        }
+        Set<String> ignoredComponents = getIgnoredFields(model);
+        List<Column> columns = new ArrayList<>(model.declaredColumns());
+        columns.addAll(model.queryColumns());
+        for (Column column : columns) {
+            if (isIgnored(column, ignoredComponents)) {
+                continue;
+            }
+            List<ResultColumn> matches = resultColumns.stream()
+                    .filter(resultColumn -> resultColumn.name().equalsIgnoreCase(column.name()))
+                    .toList();
+            if (matches.isEmpty()) {
+                errors.add(new SchemaValidationError(type, ErrorKind.COLUMN_NOT_FOUND,
+                        "Column '%s' not found in the result of the query.".formatted(column.name())));
+            } else if (matches.size() > 1) {
+                errors.add(new SchemaValidationError(type, ErrorKind.QUERY_INVALID,
+                        "The query returns %d columns named '%s'.".formatted(matches.size(), column.name())));
+            } else if (reads.reportsExpressionTypes() && matches.getFirst().dataType() != Types.NULL) {
+                // A column that is NULL in every row, NULL AS remark, has no type to check.
+                validateColumnType(type, column, matches.getFirst().dataType(), matches.getFirst().typeName(),
+                        "the result of the query", errors);
+            }
         }
     }
 
@@ -890,20 +991,8 @@ public final class SchemaValidator {
             return null;
         }
         DbColumn dbCol = dbColumn.get();
-        // Type compatibility check against the persisted type, so foreign key columns are validated
-        // against the referenced key's terminal type rather than being skipped as unknown entity types.
-        Compatibility compatibility = typeCompatibility.check(column.persistedType(), dbCol.dataType(), dbCol.typeName());
-        if (compatibility == Compatibility.NARROWING) {
-            errors.add(new SchemaValidationError(type, ErrorKind.TYPE_NARROWING,
-                    "Column '%s' in table '%s': Java type '%s' mapped to SQL type '%s' (%d) may involve precision or range loss."
-                            .formatted(columnName, qualifiedTableName, column.persistedType().getSimpleName(),
-                                    dbCol.typeName(), dbCol.dataType())));
-        } else if (compatibility == Compatibility.INCOMPATIBLE) {
-            errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
-                    "Column '%s' in table '%s': Java type '%s' is not compatible with SQL type '%s' (%d)."
-                            .formatted(columnName, qualifiedTableName, column.persistedType().getSimpleName(),
-                                    dbCol.typeName(), dbCol.dataType())));
-        }
+        validateColumnType(type, column, dbCol.dataType(), dbCol.typeName(),
+                "table '%s'".formatted(qualifiedTableName), errors);
         // Nullability check: entity field is non-nullable but database column allows NULL.
         // We only flag the case where the entity says non-null but the DB says nullable,
         // since the reverse (entity nullable, DB not null) is safe. A view's columns read as nullable
@@ -914,6 +1003,34 @@ public final class SchemaValidator {
                             .formatted(columnName, qualifiedTableName)));
         }
         return dbCol;
+    }
+
+    /**
+     * Checks that the type of a field can hold the values of its column. The check is against the persisted type, so
+     * that the column of a foreign key is checked against the type of the key it refers to.
+     *
+     * @param location where the column is, as the message names it.
+     */
+    private void validateColumnType(
+            Class<? extends Data> type,
+            Column column,
+            int dataType,
+            String typeName,
+            String location,
+            List<SchemaValidationError> errors
+    ) {
+        Compatibility compatibility = typeCompatibility.check(column.persistedType(), dataType, typeName);
+        if (compatibility == Compatibility.NARROWING) {
+            errors.add(new SchemaValidationError(type, ErrorKind.TYPE_NARROWING,
+                    "Column '%s' in %s: Java type '%s' mapped to SQL type '%s' (%d) may involve precision or range loss."
+                            .formatted(column.name(), location, column.persistedType().getSimpleName(), typeName,
+                                    dataType)));
+        } else if (compatibility == Compatibility.INCOMPATIBLE) {
+            errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
+                    "Column '%s' in %s: Java type '%s' is not compatible with SQL type '%s' (%d)."
+                            .formatted(column.name(), location, column.persistedType().getSimpleName(), typeName,
+                                    dataType)));
+        }
     }
 
     /**

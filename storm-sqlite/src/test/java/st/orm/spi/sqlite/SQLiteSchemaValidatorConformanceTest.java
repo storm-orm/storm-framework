@@ -7,6 +7,12 @@ import st.orm.test.StormTest;
 public class SQLiteSchemaValidatorConformanceTest extends AbstractSchemaValidatorConformanceTest {
 
     @Override
+    protected String typeProbeDdl() {
+        return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at TIMESTAMP NOT NULL, opened_at DATETIME NOT NULL, "
+                + "active BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, ratio DOUBLE NOT NULL, content BLOB NOT NULL, code VARCHAR(36) NOT NULL)";
+    }
+
+    @Override
     protected boolean supportsSequences() {
         return false;
     }

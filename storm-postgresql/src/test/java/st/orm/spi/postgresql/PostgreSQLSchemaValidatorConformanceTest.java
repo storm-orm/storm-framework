@@ -2,6 +2,7 @@ package st.orm.spi.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -15,9 +16,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.PK;
+import st.orm.PersistenceException;
+import st.orm.Projection;
+import st.orm.ProjectionQuery;
 import st.orm.StormConfig;
 import st.orm.core.spi.Providers;
+import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.impl.DatabaseSchema;
+import st.orm.core.template.impl.SchemaValidationError.ErrorKind;
 import st.orm.core.template.impl.SchemaValidator;
 import st.orm.tck.AbstractSchemaValidatorConformanceTest;
 import st.orm.tck.ContainerDataSource;
@@ -48,6 +54,12 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
     }
 
     @Override
+    protected String typeProbeDdl() {
+        return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at TIMESTAMPTZ NOT NULL, opened_at TIMESTAMP NOT NULL, "
+                + "active BOOLEAN NOT NULL, amount NUMERIC(10, 2) NOT NULL, ratio DOUBLE PRECISION NOT NULL, content BYTEA NOT NULL, code UUID NOT NULL)";
+    }
+
+    @Override
     protected String expressionIndexDdl() {
         return "CREATE UNIQUE INDEX index_probe_lower ON index_probe ((lower(a)))";
     }
@@ -68,6 +80,20 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
                 statement.execute("DROP TABLE index_partial");
             }
         }
+    }
+
+    /** The database accepts the query, but not a read of the {@code id} that it returns twice. */
+    @ProjectionQuery("SELECT o.id, p.id, p.name FROM owner o JOIN pet p ON p.owner_id = o.id")
+    public record OwnerPet(@PK Integer id, @Nullable String name) implements Projection<Integer> {}
+
+    @Test
+    public void testAColumnTheProjectionQueryReturnsTwiceIsReported() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(OwnerPet.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertEquals(ErrorKind.QUERY_INVALID, errors.getFirst().kind());
+        assertEquals("The query returns 2 columns named 'id'.", errors.getFirst().message());
+        var query = ORMTemplate.of(dataSource).projection(OwnerPet.class).select();
+        assertThrows(PersistenceException.class, query::getResultList);
     }
 
     // Private, so validation at startup leaves it to this test.

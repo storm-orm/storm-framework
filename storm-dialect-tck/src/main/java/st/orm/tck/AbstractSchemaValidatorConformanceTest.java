@@ -2,6 +2,7 @@ package st.orm.tck;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static st.orm.GenerationStrategy.NONE;
@@ -11,11 +12,18 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +33,9 @@ import org.slf4j.LoggerFactory;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.PK;
+import st.orm.PersistenceException;
+import st.orm.Projection;
+import st.orm.ProjectionQuery;
 import st.orm.QueryColumn;
 import st.orm.StormConfig;
 import st.orm.UK;
@@ -33,6 +44,7 @@ import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.impl.DatabaseSchema;
 import st.orm.core.template.impl.DatabaseSchema.ConstraintKind;
 import st.orm.core.template.impl.DatabaseSchema.DbIndex;
+import st.orm.core.template.impl.SchemaValidationError;
 import st.orm.core.template.impl.SchemaValidationError.ErrorKind;
 import st.orm.core.template.impl.SchemaValidator;
 import st.orm.core.template.impl.SlowStatementLog;
@@ -85,6 +97,17 @@ public abstract class AbstractSchemaValidatorConformanceTest {
      */
     protected @Nullable String generatedColumnProbeDdl() {
         return null;
+    }
+
+    /**
+     * The statement that creates {@code type_probe}, with a {@code NOT NULL} column for each field of {@link TypeProbe},
+     * of the type the database has for its values.
+     */
+    protected abstract String typeProbeDdl();
+
+    /** Whether a query can select a condition, as in {@code COUNT(p.id) > 0 AS has_pets}. */
+    protected boolean selectsConditions() {
+        return true;
     }
 
     /** {@code generated_probe} with its generated column declared as a query column. */
@@ -182,10 +205,98 @@ public abstract class AbstractSchemaValidatorConformanceTest {
             String lastName
     ) implements Entity<Integer> {}
 
+    /** The values a table commonly holds, each in the type that fits it. */
+    @DbTable("type_probe")
+    public record TypeProbe(
+            @PK(generation = NONE) Integer id,
+            LocalDate birthDate,
+            Instant createdAt,
+            LocalDateTime openedAt,
+            boolean active,
+            BigDecimal amount,
+            double ratio,
+            ByteBuffer content,
+            UUID code
+    ) implements Entity<Integer> {}
+
+    /** The columns of {@code type_probe} as the result of a query. */
+    @ProjectionQuery("SELECT p.* FROM type_probe p")
+    public record TypeProbeQuery(
+            @PK Integer id,
+            LocalDate birthDate,
+            Instant createdAt,
+            LocalDateTime openedAt,
+            boolean active,
+            BigDecimal amount,
+            double ratio,
+            ByteBuffer content,
+            UUID code
+    ) implements Projection<Integer> {}
+
+    /** A query with the columns such a query usually computes, each in a field of the type that fits it. */
+    @ProjectionQuery("""
+            SELECT o.id, o.first_name, COUNT(p.id) AS pet_count, MIN(p.birth_date) AS first_birth_date,
+                   MAX(p.name) AS pet_name, AVG(p.id * 1.5) AS average_id, SUM(p.id) AS total_id,
+                   CASE WHEN COUNT(p.id) > 0 THEN 1 ELSE 0 END AS has_pets,
+                   CASE WHEN COUNT(p.id) > 1 THEN 'many' ELSE 'few' END AS amount
+            FROM owner o
+              LEFT JOIN pet p ON p.owner_id = o.id
+            GROUP BY o.id, o.first_name
+            """)
+    public record OwnerSummary(
+            @PK Integer id,
+            String firstName,
+            int petCount,
+            @Nullable LocalDate firstBirthDate,
+            @Nullable String petName,
+            @Nullable BigDecimal averageId,
+            @Nullable Long totalId,
+            boolean hasPets,
+            String amount
+    ) implements Projection<Integer> {}
+
+    /** A query that selects a condition. */
+    @ProjectionQuery("""
+            SELECT o.id, COUNT(p.id) > 0 AS has_pets
+            FROM owner o
+              LEFT JOIN pet p ON p.owner_id = o.id
+            GROUP BY o.id
+            """)
+    public record OwnerWithPets(@PK Integer id, boolean hasPets) implements Projection<Integer> {}
+
+    /** A query that names a column its table does not have. */
+    @ProjectionQuery("SELECT id, frist_name AS first_name FROM owner")
+    public record InvalidQuery(@PK Integer id, @Nullable String firstName) implements Projection<Integer> {}
+
+    /** A query that does not return the column of a field. */
+    @ProjectionQuery("SELECT id, first_name FROM owner")
+    public record MissingQueryColumn(
+            @PK Integer id,
+            @Nullable String firstName,
+            @Nullable String telephone
+    ) implements Projection<Integer> {}
+
+    /** A query that returns a text where the field is a date. */
+    @ProjectionQuery("SELECT id, first_name FROM owner")
+    public record QueryTypeMismatch(@PK Integer id, @Nullable LocalDate firstName) implements Projection<Integer> {}
+
     @Test
     public void testValidEntitiesPass() {
         var errors = SchemaValidator.of(dataSource).validate(List.of(Vet.class, Owner.class));
         assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+    }
+
+    @Test
+    public void testTheTypesOfTheDatabasePass() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute(typeProbeDdl());
+            try {
+                var errors = SchemaValidator.of(dataSource).validate(List.of(TypeProbe.class, TypeProbeQuery.class));
+                assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+            } finally {
+                statement.execute("DROP TABLE type_probe");
+            }
+        }
     }
 
     @Test
@@ -228,6 +339,74 @@ public abstract class AbstractSchemaValidatorConformanceTest {
         var errors = SchemaValidator.of(dataSource).validate(List.of(PrimaryKeyMismatchEntity.class));
         assertFalse(errors.isEmpty());
         assertTrue(errors.stream().anyMatch(error -> error.kind() == ErrorKind.PRIMARY_KEY_MISMATCH));
+    }
+
+    @Test
+    public void testAProjectionQueryThatCanBeReadPasses() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(OwnerSummary.class));
+        assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+        assertFalse(ORMTemplate.of(dataSource).projection(OwnerSummary.class).select().getResultList().isEmpty());
+    }
+
+    @Test
+    public void testAProjectionQueryThatSelectsAConditionPasses() {
+        assumeTrue(selectsConditions());
+        var errors = SchemaValidator.of(dataSource).validate(List.of(OwnerWithPets.class));
+        assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+        assertTrue(ORMTemplate.of(dataSource).projection(OwnerWithPets.class).select().getResultList().stream()
+                .anyMatch(OwnerWithPets::hasPets));
+    }
+
+    @Test
+    public void testAnInvalidProjectionQueryIsReported() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(InvalidQuery.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertEquals(ErrorKind.QUERY_INVALID, errors.getFirst().kind());
+        assertTrue(errors.getFirst().message().toLowerCase().contains("frist_name"), errors::toString);
+        var query = ORMTemplate.of(dataSource).projection(InvalidQuery.class).select();
+        assertThrows(PersistenceException.class, query::getResultList);
+    }
+
+    @Test
+    public void testAColumnTheProjectionQueryDoesNotReturnIsReported() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(MissingQueryColumn.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertEquals(ErrorKind.COLUMN_NOT_FOUND, errors.getFirst().kind());
+        assertTrue(errors.getFirst().message().contains("telephone"), errors::toString);
+        var query = ORMTemplate.of(dataSource).projection(MissingQueryColumn.class).select();
+        assertThrows(PersistenceException.class, query::getResultList);
+    }
+
+    @Test
+    public void testAColumnOfAnotherTypeInTheProjectionQueryIsReported() throws SQLException {
+        try (var connection = dataSource.getConnection()) {
+            assumeTrue(Providers.getSqlDialect(connection, StormConfig.defaults()).reportsExpressionTypes());
+        }
+        var errors = SchemaValidator.of(dataSource).validate(List.of(QueryTypeMismatch.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertEquals(ErrorKind.TYPE_INCOMPATIBLE, errors.getFirst().kind());
+        assertTrue(errors.getFirst().message().contains("first_name"), errors::toString);
+    }
+
+    @Test
+    public void testAnInvalidProjectionQueryLeavesTheOtherTypesToCheck() {
+        // Without auto-commit all checks share a transaction, which a failed statement ends on some databases.
+        var errors = SchemaValidator.of(withoutAutoCommit())
+                .validate(List.of(InvalidQuery.class, OwnerSummary.class, Vet.class, MissingTableEntity.class));
+        assertEquals(List.of(ErrorKind.QUERY_INVALID, ErrorKind.TABLE_NOT_FOUND),
+                errors.stream().map(SchemaValidationError::kind).toList(), errors::toString);
+    }
+
+    /** The data source of the test, with connections that do not commit by themselves. */
+    private DataSource withoutAutoCommit() {
+        return (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[]{DataSource.class},
+                (proxy, method, arguments) -> {
+                    var result = method.invoke(dataSource, arguments);
+                    if (result instanceof Connection connection) {
+                        connection.setAutoCommit(false);
+                    }
+                    return result;
+                });
     }
 
     @Test
