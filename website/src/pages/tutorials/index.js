@@ -53,7 +53,7 @@ ${navHtml('tutorials')}
   </a>
   <a class="tcard" href="/tutorials/projections">
     <div class="tt">Projections: your data in the shape a read needs<span class="arrow">→</span></div>
-    <div class="td">A Storm projection is a read-only type over an entity, a database view or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
+    <div class="td">A Storm projection is a read-only type over a database view, an entity or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
     <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/mapped-collections">

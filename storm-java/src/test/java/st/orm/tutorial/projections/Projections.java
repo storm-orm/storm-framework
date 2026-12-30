@@ -102,6 +102,13 @@ record OwnerWithPetCount(
 /** The Java examples of the tutorial on projections. */
 class Projections {
 
+    void view(ORMTemplate orm) {
+        // snippet: view-query
+        var inMadison = orm.projection(OwnerAddressView.class)
+            .findAll(where(OwnerAddressView_.city, EQUALS, "Madison"));
+        // end
+    }
+
     void query(ORMTemplate orm) {
         // snippet: query
         // From the projection, with its own fields
