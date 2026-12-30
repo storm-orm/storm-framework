@@ -391,6 +391,19 @@ data class UserView(val id: Int, val name: String, val roles: List<Role>) : Proj
 val users = orm.projection(UserView::class).findAll()
 ```
 
+### Changing a Relationship
+
+In JPA you change a relationship by changing a collection or a reference, and the owning side decides what is written. In Storm you write the entity that holds the foreign key. There is no second side to update:
+
+| JPA | Storm |
+|---|---|
+| `owner.getPets().add(pet)` with `pet.setOwner(owner)` | `orm insert Pet(name = "Rex", owner = owner)` |
+| `pet.setOwner(newOwner)` | `orm update pet.copy(owner = newOwner)` |
+| `user.getRoles().add(role)` | `orm insert UserRole(user, role)` |
+| `user.getRoles().remove(role)` | `orm remove UserRole(user, role)` |
+
+`UserRole` is the entity of the join table, with a [constructor that takes the user and the role](entities.md#composite-primary-keys). See [Creating and Removing Links](relationships.md#creating-links).
+
 Without child collections on entities there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.
 
 ## Transaction Migration

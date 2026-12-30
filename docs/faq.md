@@ -460,6 +460,21 @@ val users = orm.projection(UserWithOrders::class).findAll()
 
 The user holds the orders as a list, and an order holds its user as a `Ref`. See [Designing Projections with Lists](projections.md#projections-or-entities-in-a-list) for the type to choose for each relationship, and [One Projection per Entity](projections.md#one-projection-per-entity) for keeping the number of classes small.
 
+### How do I add a child to a parent, or a role to a user?
+
+Write the entity that holds the foreign key. A list in a projection is read-only, so there is no collection to add to:
+
+```kotlin
+// One-to-many: the order names its user
+orm insert Order(user = user, status = "NEW")
+
+// Many-to-many: a row of the join entity is the link
+orm insert UserRole(user, role)
+orm remove UserRole(user, role)
+```
+
+`UserRole` has a composite key. Give it a [constructor that takes the two entities](entities.md#composite-primary-keys), so the code never passes the key. See [Creating and Removing Links](relationships.md#creating-links).
+
 ### Why doesn't Storm support lazy loading?
 
 Lazy loading requires runtime proxies that intercept method calls on entity fields. This introduces hidden database access, makes entity behavior depend on session state, and is the primary source of `LazyInitializationException` in JPA applications. Storm avoids this entirely by loading the full entity graph in one query. When you genuinely need to defer loading of a relationship (for example, a rarely-accessed large sub-graph), use `Ref<T>`. A `Ref` holds only the foreign key ID until you explicitly call `fetch()`, making the database access visible and intentional.

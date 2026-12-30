@@ -31,13 +31,19 @@ record Pet(
 
 // snippet: many-to-many
 // The join table is a real entity with a composite key
-record UserRolePk(int userId, int roleId) {}
+record UserRolePk(Integer userId, Integer roleId) {}
 
 record UserRole(
     @PK UserRolePk userRolePk,
     @FK User user,
     @FK Role role
-) implements Entity<UserRolePk> {}
+) implements Entity<UserRolePk> {
+
+    // Takes the two entities, and derives the key from them
+    public UserRole(User user, Role role) {
+        this(new UserRolePk(user.id(), role.id()), user, role);
+    }
+}
 // end
 
 // snippet: owners-with-pets
@@ -104,6 +110,31 @@ class MappedCollections {
     void usersWithRoles(ORMTemplate orm) {
         // snippet: users-with-roles-use
         var users = orm.projection(UserView.class).findAll();
+        // end
+    }
+
+    void linkOneToMany(ORMTemplate orm, Owner owner, Owner newOwner) {
+        // snippet: link-one-to-many
+        // Create the link: insert the pet with its owner
+        var pet = orm.entity(Pet.class)
+            .insertAndFetch(Pet_.builder().name("Rex").owner(owner).build());
+
+        // Change the link: update the pet with another owner
+        orm.entity(Pet.class).update(Pet_.builder(pet).owner(newOwner).build());
+        // end
+    }
+
+    void linkManyToMany(ORMTemplate orm, User user, Role role, Role admin, Role editor) {
+        // snippet: link-many-to-many
+        // Create the link: insert a row of the join entity
+        orm.entity(UserRole.class).insert(new UserRole(user, role));
+
+        // Remove the link: the user and the role stay
+        orm.entity(UserRole.class).remove(new UserRole(user, role));
+
+        // A new user with two roles, in one call: the user is inserted first
+        var alice = User_.builder().name("Alice").build();
+        orm.writeSet().insert(new UserRole(alice, admin), new UserRole(alice, editor));
         // end
     }
 

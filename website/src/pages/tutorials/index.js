@@ -59,7 +59,7 @@ ${navHtml('tutorials')}
   <a class="tcard" href="/tutorials/mapped-collections">
     <div class="tt">One-to-many and many-to-many<span class="arrow">→</span></div>
     <div class="td">JPA maps the pets of an owner as a collection on the entity. In Storm the list belongs to the read: a projection with a list reads owners with their pets in two statements, and a query takes the pets of one owner with a filter, an order and a limit.</div>
-    <div class="tm"><span>JPA to Storm</span><span>8 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
+    <div class="tm"><span>JPA to Storm</span><span>10 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/query-results">
     <div class="tt">Typed query results without an entity<span class="arrow">→</span></div>

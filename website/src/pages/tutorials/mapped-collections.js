@@ -104,7 +104,33 @@ const CODE_STORM_JOIN_ENTITY = [
   P('    '), A('@PK'), P(' '), K('val '), P('userRolePk: '), T('UserRolePk'), P(',\n'),
   P('    '), A('@FK'), P(' '), K('val '), P('user: '), T('User'), P(',\n'),
   P('    '), A('@FK'), P(' '), K('val '), P('role: '), T('Role'), P(',\n'),
-  P(') : '), T('Entity'), P('<'), T('UserRolePk'), P('>\n\n'),
+  P(') : '), T('Entity'), P('<'), T('UserRolePk'), P('> {\n'),
+  C('    // Takes the two entities, and derives the key from them\n'),
+  P('    '), K('constructor'), P('(user: '), T('User'), P(', role: '), T('Role'), P(') : '), K('this'), P('('), T('UserRolePk'), P('(user.id, role.id), user, role)\n'),
+  P('}\n\n'),
+].join('');
+
+const CODE_STORM_LINK_PET = [
+  C('// Create the link: insert the pet with its owner\n'),
+  K('val '), P('pet = orm '), K('insert '), T('Pet'), P('(name = '), S('"Rex"'), P(', owner = owner)\n\n'),
+  C('// Change the link: update the pet with another owner\n'),
+  P('orm '), K('update '), P('pet.'), F('copy'), P('(owner = newOwner)'),
+].join('');
+
+const CODE_STORM_LINK_ROLE = [
+  C('// Create the link: insert a row of the join entity\n'),
+  P('orm '), K('insert '), T('UserRole'), P('(user, role)\n\n'),
+  C('// Remove the link: the user and the role stay\n'),
+  P('orm '), K('remove '), T('UserRole'), P('(user, role)\n\n'),
+  C('// A new user with two roles, in one call: the user is inserted first\n'),
+  K('val '), P('alice = '), T('User'), P('(name = '), S('"Alice"'), P(')\n'),
+  P('orm.'), F('writeSet'), P('().'), F('insert'), P('('), T('UserRole'), P('(alice, admin), '), T('UserRole'), P('(alice, editor))'),
+].join('');
+
+const SQL_STORM_LINK_ROLE = [
+  QC('-- the last call: one batch per table'), '\n',
+  QK('INSERT INTO'), ' "user" (name) ', QK('VALUES'), ' (', QQ('?'), ')\n\n',
+  QK('INSERT INTO'), ' user_role (user_id, role_id) ', QK('VALUES'), ' (', QQ('?'), ', ', QQ('?'), ')',
 ].join('');
 
 const CODE_STORM_PETS_OF_OWNER = [
@@ -169,7 +195,7 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>One-to-many and many-to-many</div>
   <h1>One-to-many and <span class="grad">many-to-many</span></h1>
   <p class="dek">JPA puts the collection on the entity and loads it on first access. In Storm the list belongs to the read that needs it, and the children of all parents come in one statement.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>8 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
+  <div class="meta"><span>Series · JPA to Storm</span><span>10 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
   ${glance({
     left: {label: 'JPA, on the entity', code: [A('@OneToMany'), P('(mappedBy = '), S('"owner"'), P(')\n'),
       '<span class="only-kotlin">', K('var '), P('pets: '), T('MutableList'), P('<'), T('Pet'), P('>'), '</span>',
@@ -200,11 +226,21 @@ ${navHtml('tutorials')}
   <p>Storm models the join table as the database has it, an entity with a composite key. The list has the same form as before, and Storm finds the join entity itself, because its primary key is its two foreign keys. A <code>Role</code> does not refer to a user, so this list holds the entity, and no second projection is needed:</p>
   ${editor({file: 'UserView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_JOIN_ENTITY + CODE_STORM_USERS_WITH_ROLES, sql: SQL_STORM_USERS_WITH_ROLES,
     java: {file: 'UserView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many') + '\n\n' + javaSnippet(JAVA, 'users-with-roles') + '\n\n' + javaSnippet(JAVA, 'users-with-roles-use')}})}
-  <p>The join entity is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, writes are plain inserts and deletes of <code>UserRole</code> rows, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
+  <p>The join entity is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, a link is a row that you <a class="tlink" href="#creating-links">insert and remove</a>, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
   <p>An entity between two tables can also have a key of its own, such as a <code>Review</code> of a product by a user. The list then names it: <code class="only-kotlin">@Projected(through = Review::class)</code><code class="only-java">@Projected(through = Review.class)</code>. See <a class="tlink" href="/docs/projections#many-to-many-lists">Many-to-Many Lists</a>.</p>
   <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/projections#projection-with-lists">One-to-Many and Many-to-Many</a> for paging, for sorting or limiting a list, and for reading a list in the statement of its parents.</p>
 
-  <h2><span class="hno">05</span>Which type for which relationship</h2>
+  <h2 id="creating-links"><span class="hno">05</span>Creating and removing links</h2>
+  <p>A list only reads. A link between two rows is always written through one entity: the one that holds the foreign key. That is <code>Pet</code> for the pets of an owner, and <code>UserRole</code> for the roles of a user. A pet names its owner:</p>
+  ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LINK_PET,
+    java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'link-one-to-many')}})}
+  <p>A row of the join entity names both sides, so inserting it gives the user the role, and removing it takes the role away:</p>
+  ${editor({file: 'RoleService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LINK_ROLE, sql: SQL_STORM_LINK_ROLE,
+    java: {file: 'RoleService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'link-many-to-many')}})}
+  <p><code>UserRole</code> has a constructor that takes the two entities. The key and the foreign keys share their columns, and the constructor derives the one from the other, so the calling code never writes a key. To replace a role, remove one row and insert another: the two foreign keys are the key of the row, so an <code>update</code> with another role writes nothing.</p>
+  <p>In the JPA model above, the owning side decides. <code>Owner.pets</code> has a <code>mappedBy</code>, so a pet that is only added to that collection gets no owner in the database. Code sets <code>pet.owner</code> too, and keeps the two in step. In Storm there is one place to write a link, and one call that shows it. See <a class="tlink" href="/docs/relationships#creating-links">Creating and Removing Links</a>.</p>
+
+  <h2><span class="hno">06</span>Which type for which relationship</h2>
   <p>In JPA you decide per association who owns it, how it is fetched and what cascades. In Storm you decide per read what the other row is to this one, and the type follows from that:</p>
   <table class="cmp">
     <tr><th>The other row</th><th>Hold it as</th><th>Example</th></tr>
@@ -217,7 +253,7 @@ ${navHtml('tutorials')}
   <p>The <code>Ref</code> makes <code>PetView</code> useful by itself. A page about one pet reads the same class, knows the owner, and can <code>fetch()</code> it. In the list it costs nothing, because the list reads the key of the owner in any case. With the whole <code>Owner</code> there, every pet would read and repeat it. An <code>OwnerView</code> there does not compile: it holds pets, which would hold their owner, and so on.</p>
   <p>A city is not the parent of its owners. For an owner, the city is a property, as the name is. When one screen shows a city with its owners, add a projection for that screen, <code>CityWithOwners</code>, and leave <code>OwnerView</code> as it is. See <a class="tlink" href="/docs/projections#projections-or-entities-in-a-list">Designing Projections with Lists</a>.</p>
 
-  <h2><span class="hno">06</span>The children of one parent</h2>
+  <h2><span class="hno">07</span>The children of one parent</h2>
   <p>A page about one owner that pages through the pets needs a query, not a list. The query is on the child side, and it returns entities that you can change and write back:</p>
   ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_PETS_OF_OWNER,
     java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'one-to-many-use') + '\n\n' + javaSnippet(JAVA, 'compose')}})}
@@ -226,7 +262,7 @@ ${navHtml('tutorials')}
     java: {file: 'RoleService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many-use')}})}
   <p>The second form uses <code>semiJoin</code>: the join table filters the roles and adds no columns, so the query reads roles only, where the first form reads each <code>UserRole</code> with its user and its role. For the roles of a team, <code>UserRole_.user inList members</code>, a join returns a role once per member who holds it, while the semi-join returns each role once and needs no <code>distinct</code>. See <a class="tlink" href="/docs/queries#filtering-by-related-rows">Filtering by Related Rows</a>.</p>
 
-  <h2><span class="hno">07</span>Side by side</h2>
+  <h2><span class="hno">08</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>JPA</th><th>Storm</th></tr>
     <tr><td>Where the list lives</td><td>On the entity</td><td>On a projection, for the reads that need it</td></tr>
@@ -235,15 +271,17 @@ ${navHtml('tutorials')}
     <tr><td>When it loads</td><td>On first access, the whole collection, per owner</td><td>With the parents, complete when the call returns</td></tr>
     <tr><td>Children of one parent</td><td><code>owner.pets</code>, one property</td><td><code>orm.findAll(Pet_.owner eq owner)</code>, one line</td></tr>
     <tr><td>Filter, sort, page</td><td>A separate repository query in practice</td><td>The same query, composed</td></tr>
+    <tr><td>Creating a link</td><td>Change the owning side, and keep the collection in step</td><td>Insert the entity that holds the foreign key</td></tr>
     <tr><td>Join table</td><td>Hidden until it needs columns, then refactored</td><td>An entity from day one</td></tr>
     <tr><td>Outside the session</td><td>An untouched lazy collection throws <code>LazyInitializationException</code></td><td>Results are plain values</td></tr>
   </table>
   <p>For a small association that is always read whole and inside the session, JPA's property is the shorter code. A list that several screens show, or that is filtered and paged, is written as a type or a query in either framework.</p>
 
-  <h2><span class="hno">08</span>Keep going</h2>
+  <h2><span class="hno">09</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/relationships">Relationships</a>
+    <a href="/docs/relationships#creating-links">Creating and Removing Links</a>
     <a href="/docs/relationships#statements-per-call">Statements per Call</a>
     <a href="/docs/projections">Projections</a>
     <a href="/docs/refs">Refs</a>

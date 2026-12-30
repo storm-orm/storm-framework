@@ -344,6 +344,8 @@ Everything else on this page applies to both.
 
 An entity holds the rows it refers to: a `Pet` has its `Owner`. The other direction, the pets of an owner, is a `List` in a projection. The same goes for a many-to-many relationship, such as the [roles of a user](#many-to-many-lists).
 
+A list shows the links that exist, and never writes one. To add a pet to an owner, insert a `Pet` with that owner. To give a user a role, insert a `UserRole` with the user and the role. See [Creating and Removing Links](relationships.md#creating-links).
+
 ### Owners with Their Pets
 
 A screen shows the owners with the names of their pets. Declare that result as two projections, and read all of them:
@@ -1078,6 +1080,7 @@ record OwnerView(Integer id,
 | A `Set`, a `Map`, an array or a `MutableList` | A `List`, which the code that uses it turns into another shape |
 | Going `through` an entity with two foreign keys to the elements | A list of that entity, or of a projection of it |
 | Going `through` the rows of a `@ProjectionQuery` to other rows | A list of the rows of the query, each with the other side |
+| Writing through a list, such as adding a role to `UserView.roles` | [Write the entity that holds the link](relationships.md#creating-links): insert or remove a `UserRole` |
 | A list on an entity, on an inline record, or on a projection without `@ProjectionOf` | A projection of the entity. An entity is one row of its table, for reading and for writing |
 
 A list that `@Json` maps is a [JSON column](json.md), not a list of related rows.
@@ -1103,7 +1106,7 @@ Start with the entity where its own shape fits the read. Storm checks it against
 | The children you query, grouped by their parent | [`resultGroupedBy`](queries.md#grouped-results) on the query for the children |
 | Values collected across several tables into one column | [JSON aggregation](json.md#json-aggregation) |
 
-A projection is not for writes. To change a few columns, use the entity of the table: the [`update()` builder](queries.md#updating-rows-by-condition) sets only the columns it names, and an [update of an entity](dirty-checking.md) writes only the columns that changed.
+A projection is not for writes. To change a few columns, use the entity of the table: the [`update()` builder](queries.md#updating-rows-by-condition) sets only the columns it names, and an [update of an entity](dirty-checking.md) writes only the columns that changed. To link two rows, or to remove a link, write the [entity that holds the foreign key](relationships.md#creating-links).
 
 ### One Projection per Entity
 

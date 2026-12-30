@@ -130,6 +130,8 @@ Three further properties shape day-to-day use:
 
 Most tables need step 1 alone. Add a projection where a read needs another shape, and a list where it needs the rows on the other side.
 
+**Projections and lists read, entities write.** A relationship is created by writing the entity that holds the foreign key: a pet with its owner, or a `UserRole` with its user and its role. See [Creating and Removing Links](relationships.md#creating-links).
+
 **The model is checked before the first query runs.** At compile time, the [metamodel processor](metamodel.md#installation) checks each projection against its entity, and gives you typed paths for the queries. At startup, the Spring Boot starters and the Ktor plugin compare the entities and projections with the tables and views of the database. The exception is the SQL of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql). You write it yourself, and a table or column that does not exist shows when the query runs. See [Schema Validation](validation.md).
 
 ## Learning Paths
