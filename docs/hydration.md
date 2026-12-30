@@ -315,7 +315,7 @@ When `city` is nullable and all city columns are NULL in a row, the hydrated `ci
 
 ---
 
-## Refs (Lazy References)
+## Refs (Deferred Loading)
 
 Eagerly loading every related entity is not always desirable. When a `User` references a `City`, which references a `Country`, a simple user query can cascade into loading the entire object graph. In many cases, the calling code only needs the foreign key value, not the full related entity.
 
@@ -628,6 +628,6 @@ If all columns for `address` are NULL, the field is set to `null`. If some colum
 ## See Also
 
 - [Entity Cache](entity-cache.md) - identity interning across a transaction
-- [Refs](refs.md) - Ref column layout and lazy loading
+- [Refs](refs.md) - Ref column layout and deferred loading
 - [Projections](projections.md) - reading an entity in another shape, with lists of its children
 - [Entities](entities.md) - entity definitions and annotations

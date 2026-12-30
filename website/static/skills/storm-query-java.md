@@ -15,7 +15,7 @@ import st.orm.Operator;                           // EQUALS, NOT_EQUALS, LIKE, I
 import static st.orm.Operator.*;                  // Static import for operator constants
 import st.orm.Metamodel;                          // Generated metamodel fields (User_, City_, etc.)
 import static st.orm.Metamodel.outer;             // outer(City_.id): a column of the enclosing query in a subquery
-import st.orm.Ref;                                // Lazy-loaded reference
+import st.orm.Ref;                                // Reference with deferred loading
 import st.orm.Page;                               // Offset-based pagination result
 import st.orm.Pageable;                           // Pagination request
 import st.orm.Scrollable;                         // Keyset scrolling cursor (single type param: Scrollable<T>)

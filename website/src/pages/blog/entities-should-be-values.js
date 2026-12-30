@@ -5,7 +5,7 @@ const TITLE = 'Entities are just data: immutable records, not managed objects';
 const DESC =
   'In ST/ORM an entity is a plain record, an immutable value with no session ' +
   'and no hidden state. This post covers what that gives you across an ' +
-  'application, and how dirty checking and lazy loading still work.';
+  'application, and how dirty checking and deferred loading work.';
 const SLUG = 'entities-should-be-values';
 const DATE = '2025-10-28';
 
@@ -26,7 +26,7 @@ const BODY = `
   <p>With no session or persistence state inside, an entity can go anywhere: from the repository to a service, into a controller, across a coroutine boundary and back. A service that returns one is not also returning a dependency on an open session, and since there is no session to outlive, the error a managed model throws after its session closes cannot happen. You can cache an entity because it will not change underneath you, and serialize it because it is nothing but its fields.</p>
 
   <h2>What you do not give up</h2>
-  <p>Two questions usually follow: what about dirty checking, and what about lazy loading? You keep both. To change an entity you make a copy with the new values. ST/ORM compares it with the value it read in the same transaction and writes only the columns that differ, or nothing when nothing changed, with no proxy involved. To defer a load, you declare the field as a <code>Ref</code> and fetch it with a call you write yourself. The difference from a managed model is that both happen where you can see them.</p>
+  <p>Two questions usually follow: what about dirty checking, and what about loading related data later? You keep both. To change an entity you make a copy with the new values. ST/ORM compares it with the value it read in the same transaction and writes only the columns that differ, or nothing when nothing changed, with no proxy involved. To defer a load, you declare the field as a <code>Ref</code> and fetch it with a call you write yourself. The difference from a managed model is that both happen where you can see them.</p>
 
   <p>So the database owns the data model, and the application works with plain typed values. You can pass them around, test them and cache them without asking which session they belong to.</p>
 

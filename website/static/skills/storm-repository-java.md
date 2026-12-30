@@ -15,7 +15,7 @@ import st.orm.template.ORMTemplate;               // ORM entry point
 import st.orm.template.QueryBuilder;              // Query builder
 import st.orm.Operator;                           // EQUALS, NOT_EQUALS, IN, etc.
 import static st.orm.Operator.*;                  // Static import for operator constants
-import st.orm.Ref;                                // Lazy-loaded reference
+import st.orm.Ref;                                // Reference with deferred loading
 import st.orm.Page;                               // Offset-based pagination result
 import st.orm.Pageable;                           // Pagination request
 import st.orm.Scrollable;                         // Keyset scrolling cursor

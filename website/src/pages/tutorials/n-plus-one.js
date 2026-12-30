@@ -209,7 +209,7 @@ ${navHtml('tutorials')}
   <div class="note">The JPA snippets follow Baeldung's <a href="https://www.baeldung.com/spring-hibernate-n1-problem" rel="noopener">guide to the N+1 problem</a>. Within JPA, JOIN FETCH and entity graphs are the right fixes.</div>
 
   <h2><span class="hno">04</span>The Storm way</h2>
-  <p>Storm decides loading in the model. A foreign key field declared with the entity type is loaded in the same query, through a join. There is no lazy variant of that field type:</p>
+  <p>Storm decides loading in the model, by the type of the foreign key field. A field of type <code>Owner</code> is always loaded, in the same query, through a join. A field of type <code>Ref&lt;Owner&gt;</code> defers the load, as section 05 shows. The list shows the owner of every pet, so the field here is an <code>Owner</code>:</p>
   ${editor({file: 'Entities.kt', tag: 'Kotlin · Storm', code: CODE_STORM_ENTITIES,
     java: {file: 'Entities.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'entities')}})}
   <p>The same list-and-render code runs one query for every caller:</p>

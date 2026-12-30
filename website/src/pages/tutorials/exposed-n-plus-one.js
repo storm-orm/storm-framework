@@ -143,7 +143,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">03</span>The Storm way</h2>
   <p>Storm decides in the model. A relation declared with the entity type is joined in the same query, for every caller, and the same call produces the same SQL each time:</p>
   ${editor({file: 'FeedService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_MODEL, sql: SQL_STORM_MODEL})}
-  <p>There is no eager-loading call to add, because the field is not lazy. Where deferring the load is the right choice, that is also a field type:</p>
+  <p>There is no eager-loading call to add, because the field is always loaded. Where deferring the load is the right choice, that is also a field type:</p>
   ${editor({file: 'Entities.kt', tag: 'Kotlin · Storm', code: CODE_STORM_REF})}
   <p>A loop that fetches a <code>Ref</code> per row is an N+1 you can see in the code. A query that needs the owners resolves them in the same statement with <code>select().fetch(Pet_.owner)</code>, and in development the advice log reports a loop of single fetches (<a class="tlink" href="/tutorials/advice">Statement advice</a>). The <a class="tlink" href="/tutorials/n-plus-one">JPA edition of this tutorial</a> covers both in more depth, and query counts are one-line assertions with <a class="tlink" href="/tutorials/testing">SqlCapture</a>.</p>
 
@@ -159,7 +159,7 @@ ${navHtml('tutorials')}
     <tr><th></th><th>Exposed DAO</th><th>Storm</th></tr>
     <tr><td>Default</td><td>Lazy; each reference loads on first read</td><td>Joined in the same query</td></tr>
     <tr><td>Eager loading</td><td><code>.with()</code> per call site, one batched <code>IN</code> query</td><td>The field type: an entity field is always joined</td></tr>
-    <tr><td>Choosing laziness</td><td>The default</td><td>A type: <code>Ref&lt;T&gt;</code>, loaded by <code>fetch()</code> or by the query's <code>fetch(...)</code></td></tr>
+    <tr><td>Deferring the load</td><td>The default</td><td>A type: <code>Ref&lt;T&gt;</code>, loaded by <code>fetch()</code> or by the query's <code>fetch(...)</code></td></tr>
     <tr><td>Parents with their children</td><td><code>referrersOn</code> with <code>.with()</code> per call site</td><td>A projection with a <code>List</code></td></tr>
     <tr><td>Result scope</td><td>Loaded references are cached in their transaction</td><td>Plain values, usable anywhere</td></tr>
   </table>

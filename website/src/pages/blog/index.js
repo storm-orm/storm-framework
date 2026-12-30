@@ -110,7 +110,7 @@ const POSTS = [
     tag: 'Design',
     title: 'Entities are just data',
     blurb:
-      'An entity in ST/ORM is a plain record, a value with no session and no hidden state. This post covers what that gets you across an application, and how dirty checking and lazy loading still work.',
+      'An entity in ST/ORM is a plain record, a value with no session and no hidden state. This post covers what that gets you across an application, and how dirty checking and deferred loading work.',
   },
   {
     slug: 'data-layer-first-principles',

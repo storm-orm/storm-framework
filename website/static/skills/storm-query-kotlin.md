@@ -13,7 +13,7 @@ Help the user write Storm queries using Kotlin.
 import st.orm.template.*                         // QueryBuilder, eq, neq, like, ref, orm, etc.
 import st.orm.repository.*                       // findBy, findAllBy, insert, writeSet, ... (wildcard: see below)
 import st.orm.Operator.*                         // escape hatch: only when the operator is chosen at runtime
-import st.orm.Ref                                // Lazy-loaded reference
+import st.orm.Ref                                // Reference with deferred loading
 import st.orm.Page                               // Offset-based pagination result
 import st.orm.Pageable                           // Pagination request
 import st.orm.Scrollable                         // Keyset scrolling cursor (single type param: Scrollable<T>)

@@ -16,7 +16,7 @@ Help the user create Storm entities using Java.
 - `st.orm.Version`: optimistic locking
 - `st.orm.DynamicUpdate`: per-entity update mode and dirty-check strategy
 - `st.orm.Inline`: embedded component
-- `st.orm.Ref`: lazy-loaded reference
+- `st.orm.Ref`: reference with deferred loading
 - `st.orm.GenerationStrategy`: PK generation: `IDENTITY`, `SEQUENCE`, `NONE`
 
 Ask the user to describe their domain model: tables, columns, types, constraints, and relationships.

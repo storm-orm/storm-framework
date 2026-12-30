@@ -123,7 +123,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">04</span>Results are values</h2>
   <p>The DSL's mapped rows are plain values too; it is the DAO's entities that belong to their transaction. Storm returns immutable data classes without a mapping step:</p>
   ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_VALUES})}
-  <p>Reads need no <code>transaction { }</code>: repositories take a connection per operation, and a transaction comes in where atomicity matters. Lazy loading exists in Storm as a type. A field declared <code>Ref&lt;Owner&gt;</code> holds the key, and loading the owner is an explicit <code>fetch()</code> call. The <a class="tlink" href="/tutorials/n-plus-one">N+1 tutorial</a> covers that model.</p>
+  <p>Reads need no <code>transaction { }</code>: repositories take a connection per operation, and a transaction comes in where atomicity matters. Deferred loading in Storm is a field type. A field declared <code>Ref&lt;Owner&gt;</code> holds the key, and loading the owner is an explicit <code>fetch()</code> call. The <a class="tlink" href="/tutorials/n-plus-one">N+1 tutorial</a> covers that model.</p>
 
   <h2><span class="hno">05</span>Side by side</h2>
   <table class="cmp">

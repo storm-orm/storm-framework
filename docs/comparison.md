@@ -47,7 +47,7 @@ _All comparisons on this page last reviewed 2026-12-30, for Storm 1.18.0 against
 | N+1 prevention | Yes | Manual | Manual | Manual | Manual | Manual | Yes | Manual | To-one only |
 | Parents with lists of children | `@ProjectionOf` | Fetch join, batch fetching | Via JPA | Nested result maps | `MULTISET` | Row reducers | Fetchers | Eager loading (DAO) | Manual |
 | Query across relations | Implicit joins | Implicit joins (HQL), Criteria | Derived/JPQL | Manual SQL | Path joins | Manual SQL | Implicit joins | Joins, `ON` from the foreign key | Reference tables |
-| Lazy loading | Refs | Yes | Yes | Nested selects (opt-in) | No | No | Fetchers | DAO only | No |
+| Deferred loading | Refs | Yes | Yes | Nested selects (opt-in) | No | No | Fetchers | DAO only | No |
 | Keyset scrolling | Yes | Hibernate (incubating) | Yes | No | Yes | No | No | Batches only | No |
 | JSON columns | Module | Yes (Hibernate) | Via JPA | Manual | Yes | Module | Yes | Module | Module |
 | JSON aggregation | SQL function into a typed collection | HQL functions<sup>12</sup> | Via JPA | Manual | Yes | SQL function, read with the JSON module | No | No | No |
