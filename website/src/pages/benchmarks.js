@@ -30,8 +30,8 @@ const WHY = {
   joinWithMapping10: 'At this size PostgreSQL makes a new plan for every call, for every implementation.',
   joinWithMapping100: 'At this size PostgreSQL can settle on a cached plan or on a new plan per call, and that choice is part of these numbers.',
   joinWithMapping1000: 'The best view of what it costs a library to map a row.',
-  objectGraph: 'Storm and JDBC read the pets of all owners in a second query, and Exposed DAO and Jimmer in follow-up batches. Hibernate, Exposed and Ktorm read one join with a row per pet. jOOQ nests the pets as JSON in the database.',
-  manyToMany: 'Storm, JDBC, Hibernate, Exposed and Ktorm read one left join. jOOQ nests the specialties as JSON in the database. Exposed DAO and Jimmer read them in follow-up queries.',
+  objectGraph: 'Storm, JDBC and Jimmer read the pets of all owners in a second query. Exposed DAO reads the city and the pets in two more queries. Hibernate, Exposed and Ktorm read one join with a row per pet. jOOQ nests the pets as JSON in the database.',
+  manyToMany: 'Storm, JDBC, Hibernate, Exposed and Ktorm read one left join. jOOQ nests the specialties as JSON in the database. Exposed DAO and Jimmer read them in a second query.',
 };
 // The suite measures the join at three sizes; its code is one query.
 const queryOf = (id) => id.replace(/\d+$/, '');
@@ -99,7 +99,7 @@ const LOC = [
   ['exposedDao', 143, []],
   ['exposed', 147, ['hand-mapped rows']],
   ['hibernate', 160, ['string queries']],
-  ['jimmer', 162, []],
+  ['jimmer', 163, []],
   ['jooq', 177, ['hand-mapped rows']],
   ['jdbc', 383, ['hand-mapped rows', 'string queries']],
 ];
@@ -460,6 +460,7 @@ ${charts}
       <tr><td>Exposed</td><td><code>batchInsert(…, useMultiRowValues&nbsp;=&nbsp;true)</code></td><td>One multi-row <code>INSERT … RETURNING</code> per batch; the default sends one statement per row in a JDBC batch.</td></tr>
       <tr><td>Ktorm</td><td><code>bulkInsertReturning</code> from <code>ktorm-support-postgresql</code></td><td>One multi-row <code>INSERT … RETURNING</code> per batch; core Ktorm would retrieve keys row by row.</td></tr>
       <tr><td>Jimmer</td><td><code>ReferenceFetchType.JOIN_ALWAYS</code> on the owner and city of a fetcher</td><td>The references come with the main query; the default loads each with a separate batched query.</td></tr>
+      <tr><td>Jimmer</td><td><code>setDefaultListBatchSize(128)</code></td><td>The lists of up to 128 parents come with one statement; the default of 16 takes four for the 50 owners or vets of a city.</td></tr>
       <tr><td>Jimmer</td><td><code>setConstraintViolationTranslatable(false)</code></td><td>Removes the SAVEPOINT / RELEASE pair around each save command; constraint violations surface as raw exceptions, which these workloads never read.</td></tr>
     </tbody>
   </table></div>
@@ -472,7 +473,7 @@ ${charts}
     <thead><tr><th>Where</th><th>Difference</th><th>In the numbers</th></tr></thead>
     <tbody>
       <tr><td>Create then amend</td><td>Storm and Hibernate write the full row, the others only the amended column. Storm compares a row with what the transaction read, and this one was inserted; Hibernate's <code>@DynamicUpdate</code> is on the owner entity.</td><td>Same statement count, wider UPDATE.</td></tr>
-      <tr><td>Keyset, Ktorm</td><td><code>take(n)</code> has no literal form, so the page size stays a bind parameter.</td><td>PostgreSQL replans the three-table join on every call, a planning pass the literal-limit implementations skip.</td></tr>
+      <tr><td>Keyset, Ktorm and Jimmer</td><td><code>take(n)</code> and <code>limit(n)</code> have no literal form, so the page size stays a bind parameter.</td><td>PostgreSQL replans the three-table join on every call, a planning pass the literal-limit implementations skip.</td></tr>
       <tr><td>Joins and keyset, Exposed&nbsp;DAO</td><td>Its eager loading fetches associations in follow-up batched queries.</td><td>Extra round trips by design; the comparison page shows every statement.</td></tr>
       <tr><td>Batch insert, Hibernate</td><td>Ids are allocated client-side from the pooled sequence; no keys are requested from the driver.</td><td>About two <code>nextval</code> calls per hundred rows; the rows go out as one JDBC batch of single-row statements.</td></tr>
     </tbody>
@@ -495,7 +496,7 @@ ${charts}
   <p>Every rule below is enforced by the harness code, not just described here.</p>
   <ul>
     <li><b>Real round trips.</b> One tuned PostgreSQL 17 container, reached over TCP. On the published runner the bare <code>SELECT 1</code> baseline measured about 120 µs, and every score includes it. That compresses relative differences; the mapping-heavy workloads are where library differences show.</li>
-    <li><b>JMH, properly.</b> Five forks, five 3-second measurement iterations after warmup, single thread: latency, not throughput. Each figure is the median of the five forks, with the fork range, fastest to slowest, in brackets alongside. The median is robust to a fork drawing an unlucky GC, scheduling or JIT profile, and does not reward implementations whose forks vary more; the raw per-fork data is committed with each run, so any other estimator can be recomputed from the same artifacts. Sanity checks run every workload once per trial and verify row counts before anything is timed.</li>
+    <li><b>JMH, properly.</b> Five forks, five 3-second measurement iterations after warmup, single thread: latency, not throughput. Each figure is the median of the five forks, with the fork range, fastest to slowest, in brackets alongside. The median is robust to a fork drawing an unlucky GC, scheduling or JIT profile, and does not reward implementations whose forks vary more; the raw per-fork data is committed with each run, so any other estimator can be recomputed from the same artifacts. Sanity checks run every workload once per trial, before anything is timed: they verify the row counts, and that every library has loaded the type of a pet and the city of an owner.</li>
     <li><b>Same work for everyone.</b> Identical schema and data, identical transaction boundaries on writes, and update values derived from the value just read, so change-detecting libraries can never silently skip a write. On the update workload every implementation reads a lazy association shape and issues a single UPDATE.</li>
     <li><b>The fastest documented setup for everyone.</b> Each library runs the most performant solution its ecosystem documents: its own modules and configuration are allowed, the benchmark code stays within its API, and the JDBC driver and database run stock for everyone, so the suite measures the ORM rather than driver tuning. Every optimization must be documented, recommended by production guidance, and free of semantic penalty for its workload; best practice takes precedence over raw speed. Each application is tracked in <a href="#optimizations">the optimizations table</a>.</li>
     <li><b>One entity per table.</b> Every library maps a table with one entity, which all workloads use. A type that queries on the table return, such as an owner with its pets, counts as model code for every library that declares one. The row type of a single query counts as query code.</li>
