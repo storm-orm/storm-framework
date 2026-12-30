@@ -49,8 +49,8 @@ _All comparisons on this page last reviewed 2026-12-30, for Storm 1.18.0 against
 | Query across relations | Implicit joins | Implicit joins (HQL), Criteria | Derived/JPQL | Manual SQL | Path joins | Manual SQL | Implicit joins | Joins, `ON` from the foreign key | Reference tables |
 | Lazy loading | Refs | Yes | Yes | Nested selects (opt-in) | No | No | Fetchers | DAO only | No |
 | Keyset scrolling | Yes | Hibernate (incubating) | Yes | No | Yes | No | No | Batches only | No |
-| JSON columns | Module | Yes<sup>12</sup> | Via JPA | Manual | Yes | Module | Yes | Module | Module |
-| JSON aggregation | SQL function into a typed collection | HQL functions<sup>13</sup> | Via JPA | Manual | Yes | SQL function, read with the JSON module | No | No | No |
+| JSON columns | Module | Yes (Hibernate) | Via JPA | Manual | Yes | Module | Yes | Module | Module |
+| JSON aggregation | SQL function into a typed collection | HQL functions<sup>12</sup> | Via JPA | Manual | Yes | SQL function, read with the JSON module | No | No | No |
 
 <sup>9</sup> Hibernate Processor and the Query Validator check HQL at compile time.
 
@@ -58,52 +58,50 @@ _All comparisons on this page last reviewed 2026-12-30, for Storm 1.18.0 against
 
 <sup>11</sup> Jimmer has no SQL template engine, but native SQL fragments can be embedded in its type-safe DSL via `sql(...)`.
 
-<sup>12</sup> Hibernate 6.0+; older versions need a third-party library or custom `AttributeConverter`.
-
-<sup>13</sup> Incubating in Hibernate 7, and enabled with a setting.
+<sup>12</sup> Incubating in Hibernate 7, and enabled with a setting.
 
 ### Writes & Transactions
 
 | Feature | Storm | JPA | Spring Data | MyBatis | jOOQ | JDBI | Jimmer | Exposed | Ktorm |
 |---------|-------|-----|-------------|---------|------|------|--------|---------|-------|
-| Cascade persist | Write sets<sup>14</sup> | Yes | Yes | No | No | No | Yes | No | No |
-| Columns an update writes | Changed<sup>15</sup> | All; changed with `@DynamicUpdate` | Via JPA | Hand-written | Assigned | Hand-written | Assigned | Changed (DAO), assigned (DSL) | Changed or assigned |
+| Cascade persist | Write sets<sup>13</sup> | Yes | Yes | No | No | No | Yes | No | No |
+| Columns an update writes | Changed<sup>14</sup> | All; changed with `@DynamicUpdate` | Via JPA | Hand-written | Assigned | Hand-written | Assigned | Changed (DAO), assigned (DSL) | Changed or assigned |
 | Upsert | Yes | Hibernate | Via Hibernate | Hand-written | Yes | Hand-written | Yes | DSL | PostgreSQL, MySQL, SQLite |
-| Programmatic and declarative transactions | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes<sup>16</sup> | Yes |
-| Rerun after a deadlock or serialization failure | `retries`<sup>17</sup> | No | Via Spring | No | No | `SerializableTransactionRunner` | No | `maxAttempts` | No |
-| Database violation reported as | Typed, with fields<sup>18</sup> | Exception with constraint name and kind (Hibernate) | Spring data access types | Wrapped driver exception | Integrity exception with SQL state | Wrapped driver exception | Typed, with path and fields | Wrapped driver exception | Driver exception |
+| Programmatic and declarative transactions | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes<sup>15</sup> | Yes |
+| Rerun after a deadlock or serialization failure | `retries`<sup>16</sup> | No | Via Spring | No | No | `SerializableTransactionRunner` | No | `maxAttempts` | No |
+| Database violation reported as | Typed, with fields<sup>17</sup> | Exception with constraint name and kind (Hibernate) | Spring data access types | Wrapped driver exception | Integrity exception with SQL state | Wrapped driver exception | Typed, with path and fields | Wrapped driver exception | Driver exception |
 
-<sup>14</sup> Storm persists entity graphs through [write sets](write-sets.md): dependency-ordered, mixed-type batch writes with generated-key propagation, declared explicitly at the call site (`orm.writeSet()`) rather than configured on the mapping.
+<sup>13</sup> Storm persists entity graphs through [write sets](write-sets.md): dependency-ordered, mixed-type batch writes with generated-key propagation, declared explicitly at the call site (`orm.writeSet()`) rather than configured on the mapping.
 
-<sup>15</sup> Compared with the row that the transaction read. A row that it did not read is [written in full](dirty-checking.md).
+<sup>14</sup> Compared with the row that the transaction read. A row that it did not read is [written in full](dirty-checking.md).
 
-<sup>16</sup> Exposed requires `transaction {}` blocks natively, but supports declarative `@Transactional` via its Spring integration module.
+<sup>15</sup> Exposed requires `transaction {}` blocks natively, but supports declarative `@Transactional` via its Spring integration module.
 
-<sup>17</sup> Storm reruns a block after a deadlock or a serialization failure, when `retries` is set. Exposed reruns it after any `SQLException`, with three attempts by default. JDBI's runner reruns after a serialization failure. Spring's `@Retryable` can rerun a `@Transactional` method of any library that takes part in Spring's transactions.
+<sup>16</sup> Storm reruns a block after a deadlock or a serialization failure, when `retries` is set. Exposed reruns it after any `SQLException`, with three attempts by default. JDBI's runner reruns after a serialization failure. Spring's `@Retryable` can rerun a `@Transactional` method of any library that takes part in Spring's transactions.
 
-<sup>18</sup> Storm reads column limits from the database schema for `validate`. A library that checks limits before the write declares them itself: on the entity, in a table definition, or in generated code.
+<sup>17</sup> Storm reads column limits from the database schema for `validate`. A library that checks limits before the write declares them itself: on the entity, in a table definition, or in generated code.
 
 ### Runtime & Ecosystem
 
 | Feature | Storm | JPA | Spring Data | MyBatis | jOOQ | JDBI | Jimmer | Exposed | Ktorm |
 |---------|-------|-----|-------------|---------|------|------|--------|---------|-------|
-| Schema validation | Yes | Yes | Via JPA | No | N/A<sup>19</sup> | No | Yes (opt-in) | Yes | No |
+| Schema validation | Yes | Yes | Via JPA | No | N/A<sup>18</sup> | No | Yes (opt-in) | Yes | No |
 | Query diagnostics | Slow query log, [advice](advice.md), statement totals per call | Slow query log, statistics | Via JPA | Statement log | Repeated and duplicate statements (opt-in) | Statement log, JFR, OpenTelemetry | Statement log | Slow query log, statement counts | Statement log |
 | Java support | Yes (21+) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 | Kotlin support | First-class | Good | Good | Good | Good | Good | First-class | Native | Native |
 | Coroutines | Yes | No | No | No | Module | Experimental | No | Yes | No |
 | Spring integration | Yes | Yes | Native | Yes | Yes | Yes | Yes | Yes | Yes |
-| Runtime mechanism | Codegen<sup>20</sup> | Bytecode | Bytecode | Reflection | Codegen | Reflection | Codegen | Kotlin objects, some reflection | Dynamic proxies |
-| GraalVM native images | Native support<sup>21</sup> | Via Spring AOT / Quarkus | Via Spring AOT | Manual | Manual<sup>22</sup> | Experimental (GraalVM 25+) | Manual | Via Spring Boot | Manual |
+| Runtime mechanism | Codegen<sup>19</sup> | Bytecode | Bytecode | Reflection | Codegen | Reflection | Codegen | Kotlin objects, some reflection | Dynamic proxies |
+| GraalVM native images | Native support<sup>20</sup> | Via Spring AOT / Quarkus | Via Spring AOT | Manual | Manual<sup>21</sup> | Experimental (GraalVM 25+) | Manual | Via Spring Boot | Manual |
 | Community | New | Huge | Huge | Large | Medium | Medium | Small | Medium | Small |
 
-<sup>19</sup> jOOQ generates code from the database schema, so schema validation is inherent in its code generation step.
+<sup>18</sup> jOOQ generates code from the database schema, so schema validation is inherent in its code generation step.
 
-<sup>20</sup> Storm uses codegen with reflection fallback.
+<sup>19</sup> Storm uses codegen with reflection fallback.
 
-<sup>21</sup> Storm ships its reachability metadata and registers entities and repositories from the compile-time type index, through Spring AOT hints on Spring Boot and through a built-in GraalVM feature elsewhere. See [GraalVM Native Images](graalvm.md).
+<sup>20</sup> Storm ships its reachability metadata and registers entities and repositories from the compile-time type index, through Spring AOT hints on Spring Boot and through a built-in GraalVM feature elsewhere. See [GraalVM Native Images](graalvm.md).
 
-<sup>22</sup> jOOQ's generated record classes need reflection configuration, which framework tooling or the tracing agent can produce.
+<sup>21</sup> jOOQ's generated record classes need reflection configuration, which framework tooling or the tracing agent can produce.
 
 ---
 
