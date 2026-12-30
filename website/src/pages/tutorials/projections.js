@@ -5,8 +5,8 @@ import {
 } from '../../components/tutorial/tutorialTheme';
 import JAVA from '../../../../storm-java/src/test/java/st/orm/tutorial/projections/Projections.java?raw';
 
-// Tutorial: Projection, a read-only type over an entity in another shape, a
-// database view or a SQL query. Custom per-query result shapes are covered in the
+// Tutorial: Projection, a read-only type over a database view, an entity in
+// another shape or a SQL query. Custom per-query result shapes are covered in the
 // query-results and sql-templates tutorials instead.
 
 // Examples of other libraries in Java. They are not compiled with the Storm examples.
@@ -25,7 +25,7 @@ class OwnerAddressView {
 
 const TITLE = 'Projections: Your Data in the Shape a Read Needs';
 const DESC =
-  'A Storm projection is a read-only type over an entity, a database view or a ' +
+  'A Storm projection is a read-only type over a database view, an entity or a ' +
   'SQL query, with typed predicates and lists of children. In JPA the ' +
   'same job falls to Hibernate annotations on entities and Spring Data projections.';
 
@@ -59,7 +59,15 @@ const CODE_STORM_VIEW = [
   P('    '), K('val '), P('fullName: '), T('String'), P(',\n'),
   P('    '), K('val '), P('address: '), T('String'), P(',\n'),
   P('    '), K('val '), P('city: '), T('String'), P(',\n'),
-  P(') : '), T('Projection'), P('<'), T('Int'), P('>'),
+  P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  K('val '), P('inMadison = orm.'), F('projection'), P('('), T('OwnerAddressView'), P('::'), K('class'), P(')\n'),
+  P('    .'), F('findAll'), P('('), T('OwnerAddressView_'), P('.city '), K('eq'), P(' '), S('"Madison"'), P(')'),
+].join('');
+
+const SQL_STORM_VIEW = [
+  QK('SELECT'), ' oav.id, oav.full_name, oav.address, oav.city\n',
+  QK('FROM'), ' owner_address_view oav\n',
+  QK('WHERE'), ' oav.city = ', QQ('?'),
 ].join('');
 
 const CODE_STORM_QUERY = [
@@ -180,11 +188,11 @@ ${navHtml('tutorials')}
 <div class="art">
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>Projections</div>
   <h1>Projections: your data in <span class="grad">the shape a read needs</span></h1>
-  <p class="dek">An entity describes a table. A Storm projection describes what a read returns: some columns, related records, lists of children. It is read-only, and reads an entity, a database view or a SQL query.</p>
+  <p class="dek">An entity maps a table. A Storm projection is read-only: it maps a database view, or it reads an entity in another shape, with some of the columns, related records and lists of children. It can read a SQL query as well.</p>
   <div class="meta"><span>Series · JPA to Storm</span><span>6 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
 
   <h2><span class="hno">01</span>The task</h2>
-  <p>An owners list reads three columns of a wide <code>owner</code> table. An owner page shows the names of the pets. A dashboard lists owners with their number of pets. A reporting screen reads a database view the DBA maintains. None of them writes.</p>
+  <p>A reporting screen reads a database view the DBA maintains. An owners list reads three columns of a wide <code>owner</code> table. An owner page shows the names of the pets. A dashboard lists owners with their number of pets. None of them writes.</p>
 
   <h2><span class="hno">02</span>The JPA way</h2>
   <p>JPA's mapped type is the entity, and an entity is read-write. Hibernate's <code>@Immutable</code> marks one read-only, which is the usual mapping for a view:</p>
@@ -192,8 +200,14 @@ ${navHtml('tutorials')}
     java: {file: 'OwnerAddressView.java', tag: 'Java · JPA', source: JAVA_JPA_IMMUTABLE}})}
   <p><code>@Immutable</code> is Hibernate's, not JPA's. Hibernate does not write changes to such an entity, and its instances are still managed by the persistence context. A Spring Data repository over it offers <code>save()</code> unless you declare a narrower one with only the find methods. For a subset of a table, Spring Data's interface and class projections shape the result of a repository method. For a type backed by SQL, Hibernate has <code>@Subselect</code>.</p>
 
-  <h2><span class="hno">03</span>The Storm way</h2>
-  <p>Storm has a type for it. An <code>Entity</code> describes a table, and is there to read and to write. A <code>Projection</code> of that entity describes what a read returns, and is read-only. It names the entity and the fields to read, and nothing is created in the database:</p>
+  <h2><span class="hno">03</span>The Storm way: a view</h2>
+  <p>Storm has a type for it. An <code>Entity</code> maps a table, and is there to read and to write. A <code>Projection</code> is read-only, and maps a view the same way:</p>
+  ${editor({file: 'OwnerAddressView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_VIEW, sql: SQL_STORM_VIEW,
+    java: {file: 'OwnerAddressView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'view') + '\n\n' + javaSnippet(JAVA, 'view-query')}})}
+  <p>The repository of a projection has the read API of an entity's repository and no <code>insert</code>, <code>update</code> or <code>remove</code>, so a write does not compile. A view with another name than the class takes <code>@DbTable</code>: see <a class="tlink" href="/docs/projections#mapping-to-custom-tables">Mapping to Custom Tables</a>.</p>
+
+  <h2><span class="hno">04</span>Another shape of an entity</h2>
+  <p>A view has to be created in the database, and kept in step with its tables. To read an entity in another shape, you do not need one. A projection with <code>@ProjectionOf</code> names the entity and the fields to read, and nothing is created in the database:</p>
   ${editor({file: 'OwnerSummary.kt', tag: 'Kotlin · Storm', code: CODE_STORM_SUBSET,
     java: {file: 'OwnerSummary.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'subset')}})}
   <p><code>@ProjectionOf</code> names the entity, and the mapping stays there. The table, the column names, the converters and the keys come from <code>Owner</code>, so a renamed column is changed in one place and <code>@PK</code> and <code>@FK</code> are not repeated. A component that <code>Owner</code> does not have is a compile error.</p>
@@ -203,7 +217,7 @@ ${navHtml('tutorials')}
     java: {file: 'OwnerService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'query')}})}
   <p>The results are immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span>, not proxies, and <code>OwnerSummary_.lastName</code> is a path in the generated metamodel. In an application, the queries of an owner fit in one <code>OwnerRepository</code>, whichever type they return. See <a class="tlink" href="/docs/projections#in-the-repository-of-the-entity">In the Repository of the Entity</a>.</p>
 
-  <h2><span class="hno">04</span>Relationships and lists</h2>
+  <h2><span class="hno">05</span>Relationships and lists</h2>
   <p>Each projection chooses how it reads a foreign key: as the whole entity, as a narrower projection, or as a <code>Ref</code> that holds the key alone. Here a pet brings the three columns of <code>OwnerSummary</code>. Storm joins them into the same statement, and a predicate follows the path:</p>
   ${editor({file: 'PetWithOwner.kt', tag: 'Kotlin · Storm', code: CODE_STORM_NESTED, sql: SQL_STORM_NESTED,
     java: {file: 'PetWithOwner.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'nested') + '\n\n' + javaSnippet(JAVA, 'nested-query')}})}
@@ -218,16 +232,13 @@ ${navHtml('tutorials')}
   <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The same <code>PetView</code> serves a page about one pet. Where the element does not refer back, as the roles of a user, the list holds the entity: <code>List&lt;Role&gt;</code>. The <a class="tlink" href="/tutorials/mapped-collections">tutorial on collections</a> compares this with <code>@OneToMany</code>, and shows a many-to-many list.</p>
   <p>A few reusable classes go a long way: the entity for every write and most reads, and at most one projection per entity, such as <code>OwnerView</code>, with the lists that nearly every reader needs. Name another projection after what it adds, as in <code>PetWithOwner</code>, and add it only when a read shows the need. See <a class="tlink" href="/docs/projections#one-projection-per-entity">One Projection per Entity</a>.</p>
 
-  <h2><span class="hno">05</span>Views and SQL</h2>
-  <p>A projection without <code>@ProjectionOf</code> maps a database view by its name:</p>
-  ${editor({file: 'OwnerAddressView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_VIEW,
-    java: {file: 'OwnerAddressView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'view')}})}
-  <p><code>@ProjectionQuery</code> backs a projection with SQL of its own. Storm reads that SQL as a derived table, so a typed predicate applies to its columns, the aggregate included. A projection like these has no entity, so it has a repository of its own. That one has the read API of an entity's repository and no <code>insert</code>, <code>update</code> or <code>remove</code>, so a write does not compile:</p>
+  <h2><span class="hno">06</span>SQL of your own</h2>
+  <p><code>@ProjectionQuery</code> backs a projection with SQL of its own. Storm reads that SQL as a derived table, so a typed predicate applies to its columns, the aggregate included:</p>
   ${editor({file: 'OwnerWithPetCount.kt', tag: 'Kotlin · Storm', code: CODE_STORM_PQ, sql: SQL_STORM_PQ,
     java: {file: 'OwnerWithPetCount.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'projection-query') + '\n\n' + javaSnippet(JAVA, 'projection-query-use')}})}
   <div class="note">For a computed result that serves one query, a plain <span class="only-kotlin">data class</span><span class="only-java">record</span> is enough: see <a href="/tutorials/query-results">Typed query results</a> for mapping by position, and <a href="/tutorials/sql-templates">SQL templates</a> for shapes inside full SQL.</div>
 
-  <h2><span class="hno">06</span>Side by side</h2>
+  <h2><span class="hno">07</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>JPA with Hibernate</th><th>Storm</th></tr>
     <tr><td>Read-only type</td><td>An entity with Hibernate's <code>@Immutable</code></td><td><code>Projection</code>: its repository has no write methods</td></tr>
@@ -239,7 +250,7 @@ ${navHtml('tutorials')}
     <tr><td>Instances</td><td>Managed entities, or projection proxies</td><td>Immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span></td></tr>
   </table>
 
-  <h2><span class="hno">07</span>Keep going</h2>
+  <h2><span class="hno">08</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/projections">Projections</a>

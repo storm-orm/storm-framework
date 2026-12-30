@@ -3,15 +3,106 @@
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-An entity describes a table. A projection of that entity describes what a read returns: some of its columns, columns of the rows it refers to, and lists of the rows that refer to it. The projection names the entity and the fields to read, and takes the rest from the entity: the table, the column names, the keys and the relations. It is **read-only**, and nothing is created in the database.
+An entity maps a table. A projection is **read-only**, and maps what you only read. Like an entity, it is a plain Kotlin data class or Java record.
 
-The mapping of a projection is checked against the entity. A field that the entity does not have, another type or a path that leads nowhere is a compile error. This is the work of the [metamodel processor](metamodel.md#installation), KSP for Kotlin and an annotation processor for Java, which also generates `Owner_`. In a build without it, Storm reports the mistake at runtime, when the projection is first used.
+A projection can map a [database view](#projection-of-a-database-view), the same way an entity maps a table. Often you do not need a view in the database: with `@ProjectionOf`, a projection reads an entity in another shape, with fewer columns, with columns of related rows, or with lists of related rows. A projection can also read a [query of your own](#projection-with-custom-sql).
 
-Most reads take the entity as it is. Add a projection where a read needs another shape: fewer columns, the columns of several tables in one flat row, a relationship inline that the entity holds as a `Ref`, or a one-to-many or many-to-many relationship. [Which Type to Use](#which-type-to-use) compares them.
+This page starts with the view, the simplest of the three. After that it is about [projections of an entity](#projection-of-an-entity), the form most applications need.
 
-A projection is a plain Kotlin data class or Java record, as an entity is. It can also read a [database view](#projection-of-a-database-view) or a [query of your own](#projection-with-custom-sql), without an entity.
+Most reads take the entity as it is. Add a projection where a read needs another shape. [Which Type to Use](#which-type-to-use) compares the options.
 
-## A First Example
+## Projection of a Database View
+
+This view has the owners with the name of their city:
+
+```sql
+CREATE VIEW owner_address_view AS
+SELECT o.id, o.first_name || ' ' || o.last_name AS full_name, o.address, c.name AS city
+FROM owner o
+JOIN city c ON c.id = o.city_id
+```
+
+The projection is a data class (Kotlin) or record (Java) that implements `Projection<ID>`, where `ID` is the type of the primary key. It has a component for each column to read:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class OwnerAddressView(
+    @PK val id: Int,
+    val fullName: String,
+    val address: String,
+    val city: String
+) : Projection<Int>
+
+val ownersInMadison: List<OwnerAddressView> = orm.projection(OwnerAddressView::class)
+    .findAll(OwnerAddressView_.city eq "Madison")
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record OwnerAddressView(@PK Integer id,
+                        String fullName,
+                        String address,
+                        String city
+) implements Projection<Integer> {}
+
+List<OwnerAddressView> ownersInMadison = orm.projection(OwnerAddressView.class)
+    .findAll(where(OwnerAddressView_.city, EQUALS, "Madison"));
+```
+
+</TabItem>
+</Tabs>
+
+```sql
+SELECT oav.id, oav.full_name, oav.address, oav.city
+FROM owner_address_view oav
+WHERE oav.city = ?
+```
+
+The [repository of a projection](#querying-projections) has the read operations of an entity's repository, and no insert, update or remove. A view whose rows have no key is a [`Projection<Void>`](#projection-without-primary-key).
+
+Storm derives the names from the class, using camelCase to snake_case conversion. Name the class as the view is named: `OwnerAddressView` for `owner_address_view`, and `OwnerDirectory` for a view `owner_directory`.
+
+### Mapping to Custom Tables
+
+Use `@DbTable` for a view or a table with another name, and `@DbColumn` for a column with another name than its component:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@DbTable("v_owner")
+data class OwnerContact(
+    @PK val id: Int,
+    @DbColumn("full_name") val name: String
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@DbTable("v_owner")
+record OwnerContact(@PK Integer id,
+                    @DbColumn("full_name") String name
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+This is the mapping for a database view, and for a table without an entity. Where the table has an entity, [`@ProjectionOf`](#projection-of-an-entity) takes both names from it.
+
+## Projection of an Entity
+
+A view has to be created in the database, and kept in step with its tables. With `@ProjectionOf`, a projection reads an entity in another shape, and nothing is created in the database. It names the entity and the fields to read, and takes the rest from the entity: the table, the column names, the keys and the relations. It can also hold lists of related rows, where a view returns flat rows.
+
+That mapping is checked against the entity. A field that the entity does not have, another type or a path that leads nowhere is a compile error. This is the work of the [metamodel processor](metamodel.md#installation), KSP for Kotlin and an annotation processor for Java, which also generates `Owner_`. In a build without it, Storm reports the mistake at runtime, when the projection is first used.
+
+### Owners with Their Pets
 
 These entities map the tables. A `Pet` refers to its `Owner`:
 
@@ -125,9 +216,9 @@ The result is complete when the call returns, so an endpoint can return it as it
 ]
 ```
 
-## Projection of an Entity
+### Choosing the Fields
 
-A projection is a data class (Kotlin) or record (Java) that implements `Projection<ID>`, where `ID` is the type of the primary key. With `@ProjectionOf` it reads the rows of an entity. The components choose what to read, by the names they have on the entity, or by a [path](#columns-of-other-tables) to a related row:
+The components of a projection choose what to read, by the names they have on the entity, or by a [path](#columns-of-other-tables) to a related row:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -1000,66 +1091,6 @@ A few classes that you use everywhere can represent the whole data model. Most t
 | Fewer columns than the class reads | Read the class as it is, and add a summary once a log shows that the width costs time |
 
 **Declare the projection next to its entity**, where every query finds it. A class that is made for one query, such as an owner with the number of pets, belongs next to that query.
-
-## Projection of a Database View
-
-Without `@ProjectionOf`, a projection maps a view or a table by itself. Storm derives the name from the class name using camelCase to snake_case conversion, so this projection reads the `owner_address_view` view. Name the class as the view is named: `OwnerAddressView` for `owner_address_view`, and `OwnerDirectory` for a view `owner_directory`:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-data class OwnerAddressView(
-    @PK val id: Int,
-    val fullName: String,
-    val address: String,
-    val city: String
-) : Projection<Int>
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-record OwnerAddressView(@PK Integer id,
-                        String fullName,
-                        String address,
-                        String city
-) implements Projection<Integer> {}
-```
-
-</TabItem>
-</Tabs>
-
-### Mapping to Custom Tables
-
-Use `@DbTable` for a view or a table with another name, and `@DbColumn` for a column with another name than its component:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-@DbTable("v_owner")
-data class OwnerSummary(
-    @PK val id: Int,
-    @DbColumn("full_name") val name: String
-) : Projection<Int>
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-@DbTable("v_owner")
-record OwnerSummary(@PK Integer id,
-                    @DbColumn("full_name") String name
-) implements Projection<Integer> {}
-```
-
-</TabItem>
-</Tabs>
-
-This is the mapping for a database view, and for a table without an entity. Where the table has an entity, [`@ProjectionOf`](#projection-of-an-entity) takes both names from it.
 
 ## Projection with Custom SQL
 

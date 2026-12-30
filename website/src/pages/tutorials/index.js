@@ -51,15 +51,15 @@ ${navHtml('tutorials')}
     <div class="td">Why a JPA list query over a lazy relation runs 1 + N selects, what JOIN FETCH, entity graphs and batch fetching change, and how Storm decides loading in the entity model.</div>
     <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
+  <a class="tcard" href="/tutorials/projections">
+    <div class="tt">Projections: your data in the shape a read needs<span class="arrow">→</span></div>
+    <div class="td">A Storm projection is a read-only type over a database view, an entity or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
+    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
+  </a>
   <a class="tcard" href="/tutorials/mapped-collections">
     <div class="tt">One-to-many and many-to-many<span class="arrow">→</span></div>
     <div class="td">JPA maps the pets of an owner as a collection on the entity. In Storm the list belongs to the read: a projection with a list reads owners with their pets in two statements, and a query takes the pets of one owner with a filter, an order and a limit.</div>
     <div class="tm"><span>JPA to Storm</span><span>7 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
-  </a>
-  <a class="tcard" href="/tutorials/projections">
-    <div class="tt">Projections: your data in the shape a read needs<span class="arrow">→</span></div>
-    <div class="td">A Storm projection is a read-only type over an entity, a database view or a SQL query, with a repository without write methods, typed predicates and lists of children. In JPA the same job falls to Hibernate's @Immutable and @Subselect.</div>
-    <div class="tm"><span>JPA to Storm</span><span>6 min read</span><span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></span></div>
   </a>
   <a class="tcard" href="/tutorials/query-results">
     <div class="tt">Typed query results without an entity<span class="arrow">→</span></div>

@@ -185,7 +185,7 @@ ${navHtml('tutorials')}
 
   <h2><span class="hno">03</span>The Storm way: one-to-many</h2>
   <p>A Storm entity describes a table, so it holds no collections. The foreign key lives where the schema has it, on <code>Pet</code>.</p>
-  <p>A <a class="tlink" href="/docs/projections">projection</a> of the entity describes what a read returns. It names the entity and the fields to read, and takes the table, the columns and the relations from the entity. It is read-only, and it can hold a list of the rows that refer to it. Nothing is created in the database.</p>
+  <p>A <a class="tlink" href="/docs/projections">projection</a> of the entity describes what a read returns. It names the entity and the fields to read, and takes the table, the columns and the relations from the entity. It is read-only, and it can hold a list of the rows that refer to it. Nothing is created in the database. The <a class="tlink" href="/tutorials/projections">tutorial on projections</a> starts from the beginning.</p>
   <p>Here <code>OwnerView</code> is an owner with the pets. A <code>Pet</code> holds its <code>Owner</code>, and in a list of pets under their owner that would read the owner again for every pet. <code>PetView</code> leaves it out:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_OWNERS_WITH_PETS, sql: SQL_STORM_OWNERS_WITH_PETS,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'one-to-many') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets-use')}})}
