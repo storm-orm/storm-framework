@@ -477,8 +477,8 @@ const K = (x) => ({x, c: 'code-k'}),
   P = (x) => ({x, c: 'code-pl'});
 
 // The examples of "Storm at a glance", in the order a project meets them: the
-// model first, in its three steps of entities, projections and one-to-many, then
-// what the model gives you, then the setup for a coding agent and the principles
+// model first (entities, projections, one-to-many and many-to-many), then what
+// the model gives you, then the setup for a coding agent and the principles
 // behind all of it.
 const SCENES = [
   { name:'Entities', file:'Entities.kt',
@@ -567,6 +567,41 @@ const SCENES = [
       C("// One statement for the owners, and one for the pets of all of them.\n"),
       K("var "),P("ownersWithPets = orm."),F("projection"),P("("),T("OwnerView"),P("."),K("class"),P(")\n"),
       P("    ."),F("findAll"),P("("),F("where"),P("(OwnerView_.city.name, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P("));") ] } },
+
+  { name:'Many-to-many', file:'UserView.kt',
+    caption:"the roles of a user, read through the join table",
+    code:[ C("// The join table is an entity. Its key is its two foreign keys.\n"),
+      K("data class "),T("UserRolePk"),P("("),K("val "),P("userId: "),T("Int"),P(", "),K("val "),P("roleId: "),T("Int"),P(")\n\n"),
+      K("data class "),T("UserRole"),P("(\n"),
+      P("    "),A("@PK"),P(" "),K("val "),P("userRolePk: "),T("UserRolePk"),P(",\n"),
+      P("    "),A("@FK"),P(" "),K("val "),P("user: "),T("User"),P(",\n"),
+      P("    "),A("@FK"),P(" "),K("val "),P("role: "),T("Role"),P("\n"),
+      P(") : "),T("Entity"),P("<"),T("UserRolePk"),P(">\n\n"),
+      C("// UserView, a projection of User, holds the roles as a list.\n"),
+      A("@ProjectionOf"),P("("),T("User"),P("::"),K("class"),P(")\n"),
+      K("data class "),T("UserView"),P("(\n"),
+      P("    "),K("val "),P("id: "),T("Int"),P(",\n"),
+      P("    "),K("val "),P("name: "),T("String"),P(",\n"),
+      P("    "),K("val "),P("roles: "),T("List"),P("<"),T("Role"),P(">   "),C("// found through UserRole\n"),
+      P(") : "),T("Projection"),P("<"),T("Int"),P(">\n\n"),
+      C("// One statement for the users, and one for the roles of all of them.\n"),
+      K("val "),P("usersWithRoles = orm."),F("projection"),P("("),T("UserView"),P("::"),K("class"),P(")."),F("findAll"),P("()") ],
+    java:{ file:'UserView.java', code:[ C("// The join table is an entity. Its key is its two foreign keys.\n"),
+      K("record "),T("UserRolePk"),P("("),K("int"),P(" userId, "),K("int"),P(" roleId) {}\n\n"),
+      K("record "),T("UserRole"),P("(\n"),
+      P("    "),A("@PK"),P(" "),T("UserRolePk"),P(" userRolePk,\n"),
+      P("    "),A("@FK"),P(" "),T("User"),P(" user,\n"),
+      P("    "),A("@FK"),P(" "),T("Role"),P(" role\n"),
+      P(") "),K("implements "),T("Entity"),P("<"),T("UserRolePk"),P("> {}\n\n"),
+      C("// UserView, a projection of User, holds the roles as a list.\n"),
+      A("@ProjectionOf"),P("("),T("User"),P("."),K("class"),P(")\n"),
+      K("record "),T("UserView"),P("(\n"),
+      P("    "),T("Integer"),P(" id,\n"),
+      P("    "),T("String"),P(" name,\n"),
+      P("    "),T("List"),P("<"),T("Role"),P("> roles   "),C("// found through UserRole\n"),
+      P(") "),K("implements "),T("Projection"),P("<"),T("Integer"),P("> {}\n\n"),
+      C("// One statement for the users, and one for the roles of all of them.\n"),
+      K("var "),P("usersWithRoles = orm."),F("projection"),P("("),T("UserView"),P("."),K("class"),P(")."),F("findAll"),P("();") ] } },
 
   { name:'Query', file:'OwnerService.kt',
     caption:"one-line queries to get all the data you need · no N+1",
@@ -746,6 +781,16 @@ const SQL = [
   '<span class="sqlk">FROM</span> pet pv\n'+
   '<span class="sqlk">WHERE</span> pv.owner_id <span class="sqlk">IN</span> (<span class="sqlq">?</span>, <span class="sqlq">?</span>, <span class="sqlq">?</span>)\n'+
   '<span class="sqlk">ORDER BY</span> pv.id',
+
+  '<span class="sqlc">-- the users</span>\n'+
+  '<span class="sqlk">SELECT</span> uv.id, uv.name\n'+
+  '<span class="sqlk">FROM</span> "user" uv\n\n'+
+  '<span class="sqlc">-- the roles of all of them, through the join table</span>\n'+
+  '<span class="sqlk">SELECT</span> r.id, r.name, ur.user_id\n'+
+  '<span class="sqlk">FROM</span> role r\n'+
+  '<span class="sqlk">INNER JOIN</span> user_role ur <span class="sqlk">ON</span> ur.role_id = r.id\n'+
+  '<span class="sqlk">WHERE</span> ur.user_id <span class="sqlk">IN</span> (<span class="sqlq">?</span>, <span class="sqlq">?</span>, <span class="sqlq">?</span>)\n'+
+  '<span class="sqlk">ORDER BY</span> r.id',
 
   '<span class="sqlc">-- getById(1): one statement loads the owner, its city and the city\'s country</span>\n'+
   OWNER_GRAPH+
