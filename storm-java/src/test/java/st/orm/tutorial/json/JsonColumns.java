@@ -2,13 +2,13 @@ package st.orm.tutorial.json;
 
 import java.util.List;
 import java.util.Map;
-import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Json;
 import st.orm.PK;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
+import st.orm.Ref;
 import st.orm.template.ORMTemplate;
 
 // snippet: basic
@@ -48,7 +48,12 @@ record OwnerView(
 
 // The diet is read as it is on Pet, from the JSON column
 @ProjectionOf(Pet.class)
-record PetView(String name, Diet diet) implements Data {}
+record PetView(
+    Integer id,
+    String name,
+    Diet diet,
+    Ref<Owner> owner
+) implements Projection<Integer> {}
 // end
 
 /** The Java examples of the tutorial on JSON columns. */

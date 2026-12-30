@@ -982,7 +982,7 @@ var users = orm.projection(UserLine.class).findAll();
 </Tabs>
 
 - **Checked against the entity.** The [metamodel processor](metamodel.md#installation) reports a wrong name, type or path as a compile error. In a build without it, Storm reports the mistake when the projection is first used.
-- **One-to-many and many-to-many relationships.** A projection holds the many side as a `List`, such as the [users of a city](projections.md#projection-with-lists) or the [roles of a user](projections.md#many-to-many-lists). An entity holds only the relationships its own foreign keys declare.
+- **One-to-many and many-to-many relationships.** A projection holds the many side as a `List`, such as the [pets of an owner](projections.md#projection-with-lists) or the [roles of a user](projections.md#many-to-many-lists). An entity holds only the relationships its own foreign keys declare.
 - **Read-only.** Writes go through the entity.
 
 Start with the entity, and add a projection where a read needs one.

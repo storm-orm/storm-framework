@@ -78,10 +78,12 @@ data class OrderView(
 
 @ProjectionOf(LineItem::class)
 data class LineItemView(
+    val id: Long,
+    val order: Ref<Order>,
     val productName: String,
     val quantity: Int,
     val unitPrice: BigDecimal
-) : Data
+) : Projection<Long>
 
 interface OrderRepository : EntityRepository<Order, Long> {
 
@@ -103,10 +105,12 @@ public record OrderView(
 
 @ProjectionOf(LineItem.class)
 public record LineItemView(
+    Long id,
+    Ref<Order> order,
     String productName,
     int quantity,
     BigDecimal unitPrice
-) implements Data {}
+) implements Projection<Long> {}
 
 public interface OrderRepository extends EntityRepository<Order, Long> {
 
@@ -119,7 +123,7 @@ public interface OrderRepository extends EntityRepository<Order, Long> {
 </TabItem>
 </Tabs>
 
-The orders are read by one statement and their line items by one more, however many orders there are. An order without line items has an empty list. See [Projection with Lists](projections.md#projection-with-lists) for the rules, and for reading both in one statement.
+The orders are read by one statement and their line items by one more, however many orders there are. An order without line items has an empty list. A line holds its order as a `Ref`, which is the key alone. See [One-to-Many and Many-to-Many](projections.md#projection-with-lists) for how to design such projections, and for reading both in one statement.
 
 ### Querying the Children
 

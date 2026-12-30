@@ -363,13 +363,13 @@ Storm approach (query the "many" side):
 val pets = orm.findAll(Pet_.owner eq owner)
 ```
 
-Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`. A `Pet` holds its `Owner`, so the list holds a `PetView`, which leaves the owner out:
+Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`. The list holds a `PetView`, which refers back to its owner by key. That `Ref` takes the place of the back reference of a bidirectional association:
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
 
 @ProjectionOf(Pet::class)
-data class PetView(val id: Int, val name: String) : Projection<Int>
+data class PetView(val id: Int, val name: String, val owner: Ref<Owner>) : Projection<Int>
 
 val owners = orm.projection(OwnerView::class).findAll()
 ```

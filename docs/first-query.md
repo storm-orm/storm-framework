@@ -209,11 +209,11 @@ A `User` holds its `City`, and a query for users brings the cities along. In the
 data class CityWithUsers(
     val id: Int,
     val name: String,
-    val users: List<UserView>
+    val users: List<UserSummary>
 ) : Projection<Int>
 
 @ProjectionOf(User::class)
-data class UserView(
+data class UserSummary(
     val id: Int,
     val name: String
 ) : Projection<Int>
@@ -228,11 +228,11 @@ val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
 @ProjectionOf(City.class)
 record CityWithUsers(Integer id,
                      String name,
-                     List<UserView> users
+                     List<UserSummary> users
 ) implements Projection<Integer> {}
 
 @ProjectionOf(User.class)
-record UserView(Integer id, String name) implements Projection<Integer> {}
+record UserSummary(Integer id, String name) implements Projection<Integer> {}
 
 List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 ```
@@ -242,7 +242,7 @@ List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 
 A projection is read-only, and takes the table, the columns and the relations from the entity it names. Every city is part of the result, also the ones without users, and the users of all cities are read by one statement.
 
-The list holds `UserView` and not `User`, because a `User` holds its `City`, which would be read again for every user. See [Projections](projections.md) for lists over more levels, and for the other shapes a projection can read.
+The list holds `UserSummary`, with the columns this read shows. A `User` holds its `City`, which would be read again for every user. [Designing Projections with Lists](projections.md#projections-or-entities-in-a-list) says which type to use for each relationship.
 
 ## Streaming
 
@@ -335,6 +335,6 @@ Start with the simplest approach that fits your query, and move down the table o
 - [Queries](queries.md) -- full query reference
 - [Repositories](repositories.md) -- repository pattern and Spring integration
 - [Entities](entities.md) -- annotations, nullability, and naming conventions
-- [Relationships](relationships.md) -- many-to-one, one-to-many, many-to-many
 - [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
+- [Relationships](relationships.md) -- many-to-one, one-to-many, many-to-many
 - [Metamodel](metamodel.md) -- compile-time type-safe field references

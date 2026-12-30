@@ -39,8 +39,8 @@ const sidebars: SidebarsConfig = {
       label: 'Core Concepts',
       items: [
         'entities',
-        'relationships',
         'projections',
+        'relationships',
         'repositories',
         'queries',
         'search',

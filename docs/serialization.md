@@ -173,7 +173,7 @@ Java records are natively supported by Jackson. No module registration is needed
 
 ### Projections with Lists
 
-A [projection with a list](projections.md#projection-with-lists) serializes as a nested array. The result is complete when the query returns, so serializing it reads nothing from the database:
+A [projection with a list](projections.md#projection-with-lists) serializes as a nested array. The result is complete when the query returns, so serializing it reads nothing from the database. The `Ref` to the owner is written as its key:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -189,12 +189,19 @@ data class OwnerView(
 
 @Serializable
 @ProjectionOf(Pet::class)
-data class PetView(val id: Int, val name: String) : Projection<Int>
+data class PetView(
+    val id: Int,
+    val name: String,
+    @Contextual val owner: Ref<Owner>,
+) : Projection<Int>
 
 val owner = orm.projection(OwnerView::class).getById(3)
-val json = Json.encodeToString(owner)
-// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
+val json = Json { serializersModule = StormSerializers }
+    .encodeToString(owner)
+// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy","owner":3},{"id":4,"name":"Jewel","owner":3}]}
 ```
+
+The compiler plugin of kotlinx.serialization asks for `@Serializable` on `Owner` as well, because the `Ref` names it.
 
 </TabItem>
 <TabItem value="java" label="Java">
@@ -207,11 +214,17 @@ record OwnerView(Integer id,
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(Integer id, String name) implements Projection<Integer> {}
+record PetView(Integer id,
+               String name,
+               Ref<Owner> owner
+) implements Projection<Integer> {}
+
+ObjectMapper mapper = new ObjectMapper();
+mapper.registerModule(new StormModule());
 
 OwnerView owner = orm.projection(OwnerView.class).getById(3);
 String json = mapper.writeValueAsString(owner);
-// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy"},{"id":4,"name":"Jewel"}]}
+// {"id":3,"firstName":"Eduardo","pets":[{"id":3,"name":"Rosy","owner":3},{"id":4,"name":"Jewel","owner":3}]}
 ```
 
 </TabItem>

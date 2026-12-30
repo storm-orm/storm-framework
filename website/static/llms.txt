@@ -288,14 +288,21 @@ An entity describes a table and holds no lists. A projection of it describes wha
 data class OwnerView(val id: Int, val name: String, val pets: List<PetView>) : Projection<Int>
 
 @ProjectionOf(Pet::class)
-data class PetView(val id: Int, val name: String) : Projection<Int>
+data class PetView(val id: Int, val name: String, val owner: Ref<Owner>) : Projection<Int>
 
 val owners = orm.projection(OwnerView::class).findAll()
 ```
 
 The list follows the foreign key from `Pet` to `Owner`. Each list is read by one statement for all parents, an owner without pets has an empty list, and a page counts owners. A child can have a list of its own.
 
-The elements of a list of children are a projection, because the entity `Pet` holds its `Owner`, which would be read and serialized again for every pet. The elements of a many-to-many list are the entity, `List<Role>`, because a `Role` does not refer to the user. A query on the projection takes the fields it declares (`OwnerView_.name`). For a condition on a column it leaves out, start from the entity: `orm.entity(Owner::class).select(OwnerView::class).where(Owner_.city eq city)`.
+Choose the type of each relationship by what the other row is to this one:
+- The children, which belong to this row: a list of their projection, `List<PetView>` in `OwnerView`. The entity `Pet` holds its `Owner`, which would be read and serialized again for every pet.
+- The parent, which this row belongs to: a `Ref` to the entity, `Ref<Owner>` in `PetView`. It adds no join and no column to the read.
+- A row that describes this one, such as the `City` of an owner: the entity.
+- The other side of a many-to-many relationship: a list of the entity, `List<Role>`, because a `Role` does not refer to the user.
+- Rows that only refer to this one and can be many, such as the owners of a city: no list. Query them, or add a projection for the one read that shows them, `CityWithOwners`.
+
+A query on the projection takes the fields it declares (`OwnerView_.name`). For a condition on a column it leaves out, start from the entity: `orm.entity(Owner::class).select(OwnerView::class).where(Owner_.city eq city)`.
 
 Many-to-many needs no annotation when the join entity has its two foreign keys as its primary key: `val roles: List<Role>` in a projection of `User` reads through `UserRole`. Name the connecting entity with `through` where Storm cannot pick it, and the path to the foreign key where there is more than one to the parent, or where it is in another table:
 ```kotlin
@@ -464,7 +471,9 @@ SQL Templates are an escape hatch. Three rules:
 
 3. **No collection fields on entities.** Storm entities cannot have List<Child>
    fields. Relationships are modeled from the child side using @FK. To get a
-   user's orders, query from Order with a filter on User.
+   user's orders, query from Order with a filter on User. To read users
+   together with their orders, declare a projection of User with a List: see
+   Parents with Their Children.
 
 4. **Close Java Streams.** In Java, `select().getResultStream()` returns a
    Stream backed by a database cursor. Always use try-with-resources:

@@ -330,7 +330,7 @@ data class Order(
 1. **Use for truly dynamic data.** Don't use JSON to avoid proper schema design.
 2. **Consider query patterns.** JSON columns are harder to filter and index than normalized columns.
 3. **Size limits.** Be aware of column size limits for large JSON documents.
-4. **Read child rows as a projection.** Rows that have a table of their own need no JSON, see [Projection with Lists](projections.md#projection-with-lists).
+4. **Read child rows as a projection.** Rows that have a table of their own need no JSON, see [One-to-Many and Many-to-Many](projections.md#projection-with-lists).
 
 ---
 

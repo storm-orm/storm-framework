@@ -6,7 +6,7 @@ import TabItem from '@theme/TabItem';
 A relationship has two directions, and Storm reads both. The database owns your data model, and your entities capture it as immutable classes:
 
 - **The row you refer to.** A `User` declares its `City` with `@FK`. Every read of a user joins the city and returns it with the user, fully populated.
-- **The rows that refer to you.** The users of a city are a `List` in a projection of `City`. Storm finds them by the same foreign key, for all cities of the result at once. See [One-to-Many](#one-to-many).
+- **The rows that refer to you.** The pets of an owner are a `List` in a projection of `Owner`. Storm finds them by the foreign key that `Pet` declares, for all owners of the result at once. See [One-to-Many](#one-to-many).
 
 This design enables:
 
@@ -178,52 +178,58 @@ This is a query like any other, so it takes conditions, an order and a limit.
 
 ### Parents with Their Children
 
-A [projection of an entity](projections.md) describes what a read returns, and can hold a `List` of the children:
+A [projection of an entity](projections.md#projection-of-an-entity) describes what a read returns, and can hold a `List` of the children. A `Pet` declares `@FK val owner: Owner`, and that foreign key connects the list:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-@ProjectionOf(City::class)
-data class CityWithUsers(
+@ProjectionOf(Owner::class)
+data class OwnerView(
     val id: Int,
     val name: String,
-    val users: List<UserView>
+    val pets: List<PetView>
 ) : Projection<Int>
 
-@ProjectionOf(User::class)
-data class UserView(
+@ProjectionOf(Pet::class)
+data class PetView(
     val id: Int,
-    val name: String
+    val name: String,
+    val owner: Ref<Owner>
 ) : Projection<Int>
 
-val cities: List<CityWithUsers> = orm.projection(CityWithUsers::class).findAll()
+val owners: List<OwnerView> = orm.projection(OwnerView::class).findAll()
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-@ProjectionOf(City.class)
-record CityWithUsers(Integer id,
-                     String name,
-                     List<UserView> users
+@ProjectionOf(Owner.class)
+record OwnerView(Integer id,
+                 String name,
+                 List<PetView> pets
 ) implements Projection<Integer> {}
 
-@ProjectionOf(User.class)
-record UserView(Integer id, String name) implements Projection<Integer> {}
+@ProjectionOf(Pet.class)
+record PetView(Integer id,
+               String name,
+               Ref<Owner> owner
+) implements Projection<Integer> {}
 
-List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
+List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
 ```
 
 </TabItem>
 </Tabs>
 
-A city without users is part of the result, with an empty list. The users of all cities are read by one statement, so there is no N+1.
+An owner without pets is part of the result, with an empty list. The pets of all owners are read by one statement, so there is no N+1.
 
-A list can also hold rows that are two or more relationships away, such as the orders of the users of a city. See [Second-Level Relationships](projections.md#second-level-relationships) for the path.
+**The parent holds its children as a list, and a child holds its parent as a `Ref`.** The `Ref` is the key of the owner, which the list reads in any case. A page about one pet reads the same `PetView` and knows its owner. With the whole `Owner` there, every pet would read and repeat it.
 
-The list holds `UserView` and not `User`, because a `User` holds its `City`, which would be read again for every user. `UserView` can serve other reads of a user as well: [One Projection per Entity](projections.md#one-projection-per-entity) says when a class is worth adding, and how to name it. See [Projection with Lists](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
+**A list is for rows that belong to the parent.** The pets of an owner are few, and a reader of an owner wants to see them. The users of a city are many, and a user does not belong to a city: the city is a property of the user. Query them [by their city](#the-children-of-a-parent), or add a variation such as `CityWithUsers` for the one read that shows them. [Designing Projections with Lists](projections.md#projections-or-entities-in-a-list) has the choice for each relationship.
+
+A list can also hold rows that are two or more relationships away, such as the visits of the pets of an owner. See [Second-Level Relationships](projections.md#second-level-relationships) for the path, and [One-to-Many and Many-to-Many](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
 
 ### Children Grouped by Their Parent
 
@@ -777,7 +783,7 @@ A test can hold you to these numbers: [`SqlCapture`](testing.md#verifying-query-
 ## Tips
 
 1. **Model foreign keys as direct types by default.** A join on a primary key is cheap, and one query beats several. Reach for `Ref` when an edge lets the graph grow, not because a join exists. See [Entity Design](entity-design.md).
-2. **Let the read decide for one-to-many.** Query the child entity for the children of one parent, and read a [projection with a list](projections.md#projection-with-lists) for parents with their children.
+2. **Let the read decide for one-to-many.** Query the child entity for the children of one parent, and read a [projection with a list](projections.md#projection-with-lists) for parents with their children. In that projection the parent holds a list, and the child holds its parent as a `Ref`.
 3. **Use join entities for many-to-many.** Explicit join tables give you control over the relationship.
 4. **Match nullability to your schema.** Use nullable FKs only when the database column allows NULL.
 5. **Use Ref for circular references.** Prevents infinite recursion in self-referential entities.

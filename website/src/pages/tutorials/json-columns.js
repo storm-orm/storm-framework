@@ -57,7 +57,12 @@ const CODE_ROWS = [
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   C('// The diet is read as it is on Pet, from the JSON column\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('PetView'), P('('), K('val '), P('name: '), T('String'), P(', '), K('val '), P('diet: '), T('Diet'), P(') : '), T('Data'), P('\n\n'),
+  K('data class '), T('PetView'), P('(\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('name: '), T('String'), P(',\n'),
+  P('    '), K('val '), P('diet: '), T('Diet'), P(',\n'),
+  P('    '), K('val '), P('owner: '), T('Ref'), P('<'), T('Owner'), P('>,\n'),
+  P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
 
@@ -65,7 +70,7 @@ const SQL_ROWS = [
   QC('-- one statement for the owners, one for the pets of all of them'), '\n',
   QK('SELECT'), ' ov.id, ov.first_name\n',
   QK('FROM'), ' owner ov\n\n',
-  QK('SELECT'), ' pv.name, pv.diet, pv.owner_id\n',
+  QK('SELECT'), ' pv.id, pv.name, pv.diet, pv.owner_id\n',
   QK('FROM'), ' pet pv\n',
   QK('WHERE'), ' pv.owner_id ', QK('IN'), ' (', QQ('?'), ', ', QQ('?'), ', ', QQ('?'), ')\n',
   QK('ORDER BY'), ' pv.id',
@@ -99,7 +104,7 @@ ${navHtml('tutorials')}
   <p>JSON is for data without a table of its own. Pets have one, so an owner with their pets is not a job for a JSON column or a JSON aggregate. Declare the shape to read as projections, and Storm fills the list from the rows:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_ROWS, sql: SQL_ROWS,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'rows') + '\n\n' + javaSnippet(JAVA, 'rows-use')}})}
-  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The diet needs no <code>@Json</code> here: the projection takes the conversion from <code>Pet</code>. See <a class="tlink" href="/docs/projections#projection-with-lists">Projection with Lists</a>.</p>
+  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The diet needs no <code>@Json</code> here: the projection takes the conversion from <code>Pet</code>. See <a class="tlink" href="/docs/projections#projection-with-lists">One-to-Many and Many-to-Many</a>.</p>
   <p>A JSON aggregate remains useful for values that a query collects across several tables, such as the names of all pets in a city. The <a class="tlink" href="/docs/json#json-aggregation">JSON docs</a> show one.</p>
 
   <h2><span class="hno">05</span>Keep going</h2>
