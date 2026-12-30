@@ -12,7 +12,7 @@ import {TUT_CSS, navHtml, FOOT_HTML, wireSqlToggles} from '../components/tutoria
 // the full docs pairing. Jimmer has a card but no matrix column: the matrix stays at
 // the mainstream decision set for readability, while the card and its docs
 // pairing cover the closest peer in the place that can express the real
-// difference (conciseness). Kept fair per the project's competitor-copy rule:
+// difference (how a type and a query are written). Kept fair per the project's competitor-copy rule:
 // only differences that are real and that the rival does not already cover
 // are called out.
 
@@ -37,7 +37,7 @@ const FRAMEWORKS = [
   {
     name: 'JPA / Hibernate',
     slug: 'storm-vs-jpahibernate',
-    desc: 'The default for Java persistence. Storm trades managed entities, proxies, and lazy loading for immutable records and explicit, single-query loading. Hibernate remains the better call if you rely on second-level caching or deep inheritance hierarchies.',
+    desc: 'The default for Java persistence. Storm trades managed entities, proxies, and lazy loading for immutable records and explicit loading in one query. Hibernate remains the better call if you rely on second-level caching or deep inheritance hierarchies.',
     chips: ['Java + Kotlin', 'Mutable, managed'],
   },
   {
@@ -49,13 +49,13 @@ const FRAMEWORKS = [
   {
     name: 'jOOQ',
     slug: 'storm-vs-jooq',
-    desc: 'A type-safe SQL DSL generated from your schema. jOOQ excels at complex SQL; Storm is more concise for entity work, deriving joins from @FK. Storm is fully open source.',
+    desc: 'A type-safe SQL DSL generated from your schema. jOOQ excels at complex SQL; Storm is more concise for entity work, deriving joins from @FK. jOOQ is open source for open-source databases and commercial for others, such as Oracle and SQL Server.',
     chips: ['Java + Kotlin', 'SQL-shaped DSL'],
   },
   {
     name: 'Jimmer',
     slug: 'storm-vs-jimmer',
-    desc: 'The closest peer: a modern, immutable, stateless Kotlin and Java ORM that also prevents N+1. The difference is conciseness. Storm keeps a plain data class and one-line queries; Jimmer uses interface entities, @IdView, and explicit fetchers, which make it the better call for GraphQL-style object shaping.',
+    desc: 'The closest peer: a modern, immutable, stateless Kotlin and Java ORM that also prevents N+1. Storm uses plain data classes and one-line queries, and joins foreign keys by default. Jimmer uses interface entities and object fetchers, which make it the better call for GraphQL-style object shaping.',
     chips: ['Java + Kotlin', 'Immutable'],
   },
   {
@@ -67,13 +67,13 @@ const FRAMEWORKS = [
   {
     name: 'Exposed',
     slug: 'storm-vs-exposed',
-    desc: 'JetBrains’ Kotlin framework, defining tables as DSL objects. Storm declares the model once as annotated data classes and supports seven Spring-style transaction propagation modes without requiring Spring. Exposed is the better call if you need R2DBC or its built-in schema and migration tooling.',
+    desc: 'JetBrains’ Kotlin framework, defining tables as DSL objects. Storm declares the model once as annotated data classes and supports all seven Spring-style transaction propagation modes without requiring Spring. Exposed is the better call if you need R2DBC or its built-in schema and migration tooling.',
     chips: ['Kotlin only', 'DSL tables'],
   },
   {
     name: 'Ktorm',
     slug: 'storm-vs-ktorm',
-    desc: 'A lightweight Kotlin ORM built on mutable entity interfaces and DSL tables. Storm uses immutable data classes and loads an entity with everything behind its foreign keys in one statement. Ktorm needs no code generation.',
+    desc: 'A lightweight Kotlin ORM built on mutable entity interfaces and DSL tables, with a sequence API that joins references automatically. Storm uses immutable data classes and reads lists of children through projections. Ktorm is the better call if you want to query tables like Kotlin collections.',
     chips: ['Kotlin only', 'Mutable interfaces'],
   },
 ];
@@ -83,7 +83,7 @@ function buildBody() {
   // rather than squeeze. The wrapper is the scroller and carries the card
   // chrome; it is focusable and labelled, because a scrollable region a
   // keyboard cannot reach is a region a keyboard user cannot read.
-  // The line counts are those of the five entities in the side-by-side below.
+  // The line counts are those of the entities in the side-by-side below.
   const matrix = `
 <div class="cmp-scroll" tabindex="0" role="region" aria-label="Framework comparison matrix">
 <table class="cmp cmp-brand">
@@ -91,20 +91,21 @@ function buildBody() {
     <th>Feature</th><th>Storm</th><th>JPA / Hibernate</th><th>jOOQ</th><th>Exposed</th><th>Ktorm</th>
   </tr></thead>
   <tbody>
-    <tr><td>Entity model</td><td>Immutable data class (4 to 8 lines)</td><td>Mutable class (10 to 36 lines in Java, 8 to 16 in Kotlin)</td><td>Generated from schema</td><td>DSL table object (+ optional DAO)</td><td>Mutable interface (+ DSL table)</td></tr>
-    <tr><td>Immutable entities</td><td>Yes</td><td>No</td><td>Yes</td><td>DSL only</td><td>No</td></tr>
-    <tr><td>Type-safe queries</td><td>Yes</td><td>Criteria API</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-    <tr><td>N+1 handling</td><td>Single-query entity graph</td><td>Common pitfall</td><td>Manual</td><td>Manual joins (DSL) · eager-load (DAO)</td><td>Manual</td></tr>
+    <tr><td>Entity model</td><td>Immutable data class (4 to 8 lines)</td><td>Mutable class (10 to 36 lines in Java, 8 to 18 in Kotlin)</td><td>Generated from schema</td><td>DSL table object (+ optional DAO)</td><td>Mutable interface (+ DSL table)</td></tr>
+    <tr><td>Immutable entities</td><td>Yes</td><td>No</td><td>Optional: generated POJOs</td><td>DSL · read-only entities in the DAO</td><td>Data classes, without references</td></tr>
+    <tr><td>Type-safe queries</td><td>Yes</td><td>Criteria API · HQL checked by Hibernate Processor</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>N+1 handling</td><td>Single-query entity graph</td><td>Opt-in: fetch join, entity graph, batch fetching</td><td>Manual</td><td>Joins (DSL) · eager loading (DAO)</td><td>References joined automatically · collections manual</td></tr>
     <tr><td>Parents with lists of children</td><td>A projection of the entity with a List</td><td>Fetch join or batch fetching on a mapped collection</td><td>multiset</td><td>Eager loading (DAO)</td><td>Manual</td></tr>
-    <tr><td>Query across relations</td><td>One line: joins and mapping derived from @FK</td><td>JPQL strings or Criteria builders</td><td>Implicit path joins + multiset</td><td>Manual joins and row mapping</td><td>Manual joins</td></tr>
-    <tr><td>Session state</td><td>None: no session, no flush</td><td>Persistence context, flush, dirty checking</td><td>None</td><td>DSL none · DAO transaction-bound</td><td>Per-entity change tracking</td></tr>
-    <tr><td>Deferred loading</td><td>Explicit Ref&lt;T&gt;</td><td>Proxies, session-bound</td><td>Not applicable</td><td>DAO lazy, transaction-bound</td><td>Manual joins</td></tr>
-    <tr><td>Standalone transactions</td><td>Propagation, isolation, timeout, commit hooks</td><td>EntityTransaction · JTA/Spring for more</td><td>Lambda API, nested</td><td>Nested, isolation config</td><td>Lambda API</td></tr>
-    <tr><td>Row mapping</td><td>Compile-time generated, reflection-free</td><td>Reflection / bytecode</td><td>Generated records</td><td>Manual (DSL)</td><td>Dynamic proxies</td></tr>
+    <tr><td>Query across relations</td><td>One line: joins and mapping derived from @FK</td><td>HQL and JPQL paths, or Criteria builders</td><td>Implicit path joins + multiset</td><td>Joins on the foreign key, manual row mapping</td><td>Reference tables (sequences) · manual joins (DSL)</td></tr>
+    <tr><td>Session state</td><td>No session, no flush · entity cache per transaction</td><td>Persistence context, flush, dirty checking</td><td>None · records track their changes</td><td>DSL none · DAO transaction-bound</td><td>Per-entity change tracking</td></tr>
+    <tr><td>Deferred loading</td><td>Explicit Ref&lt;T&gt;</td><td>Proxies, session-bound</td><td>Not applicable</td><td>DAO lazy, transaction-bound</td><td>None: references are joined</td></tr>
+    <tr><td>Standalone transactions</td><td>Propagation, isolation, timeout, retries, commit hooks</td><td>EntityTransaction, timeout · JTA/Spring for propagation</td><td>Lambda API, nested</td><td>Nested or independent, isolation, retries, commit hooks</td><td>Lambda API</td></tr>
+    <tr><td>Columns an update writes</td><td>The changed ones</td><td>All, or the changed ones with @DynamicUpdate</td><td>The assigned ones</td><td>The assigned ones (DSL) · the changed ones (DAO)</td><td>The changed or the assigned ones</td></tr>
+    <tr><td>Row mapping</td><td>Compile-time generated, reflection-free</td><td>Reflection / bytecode</td><td>Generated records</td><td>Manual (DSL) · property delegates (DAO)</td><td>Dynamic proxies</td></tr>
     <tr><td>GraalVM native images</td><td>Native support for Spring and Ktor</td><td>Via Spring Boot AOT or Quarkus</td><td>Reflection config for generated records</td><td>Via the Spring Boot integration</td><td>Manual configuration</td></tr>
-    <tr><td>Full SQL escape hatch</td><td>SQL / SQL templates</td><td>Native queries</td><td>It is SQL</td><td>Raw exec()</td><td>Raw JDBC</td></tr>
+    <tr><td>Full SQL escape hatch</td><td>SQL templates, checked at compile time</td><td>Native queries</td><td>It is SQL</td><td>Raw exec()</td><td>Raw JDBC</td></tr>
     <tr><td>Languages</td><td>Kotlin + Java</td><td>Kotlin + Java</td><td>Kotlin + Java</td><td>Kotlin only</td><td>Kotlin only</td></tr>
-    <tr><td>License</td><td>Apache 2.0</td><td>LGPL 2.1</td><td>Commercial for some DBs</td><td>Apache 2.0</td><td>Apache 2.0</td></tr>
+    <tr><td>License</td><td>Apache 2.0</td><td>Apache 2.0</td><td>Apache 2.0 · commercial for Oracle, SQL Server and others</td><td>Apache 2.0</td><td>Apache 2.0</td></tr>
   </tbody>
 </table>
 </div>`;
