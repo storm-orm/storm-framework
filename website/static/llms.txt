@@ -465,9 +465,10 @@ SQL Templates are an escape hatch. Three rules:
        .where(User_.name eq "Alice")
    ```
 
-2. **No lazy loading, no proxies, no persistence context.** Entities are plain
-   records/data classes. There is no managed state, no dirty tracking, no
-   automatic flush. You explicitly call insert/update/remove.
+2. **No proxies, no persistence context, explicit deferred loading.** Entities
+   are plain records/data classes. There is no managed state, no dirty tracking,
+   no automatic flush. You explicitly call insert/update/remove. A foreign key
+   declared as Ref<T> loads when you call fetch().
 
 3. **No collection fields on entities.** Storm entities cannot have List<Child>
    fields. Relationships are modeled from the child side using @FK. To get a

@@ -18,7 +18,7 @@ import st.orm.repository.*                       // EntityRepository, plus every
                                                  // them one by one is how an import ends up missing.
 import st.orm.template.*                         // ORMTemplate, QueryBuilder, orm, ref, eq, neq, etc.
 import st.orm.Operator.*                         // escape hatch: only when the operator is chosen at runtime
-import st.orm.Ref                                // Lazy-loaded reference
+import st.orm.Ref                                // Reference with deferred loading
 import st.orm.Page                               // Offset-based pagination result
 import st.orm.Pageable                           // Pagination request
 import st.orm.Scrollable                         // Keyset scrolling cursor (single type param: Scrollable<T>)

@@ -229,7 +229,7 @@ With the BOM imported, add Storm modules without specifying versions.
 
 ## Agentic Coding
 
-A coding agent is only as right as what it can read. In Storm the data class is the table, its keys and its relations, every database call is a visible line of code, and the domain model already gives one-line, type-safe queries across relations. There are no proxies, no lazy loading and no persistence context, so the code the agent reads is exactly what runs.
+A coding agent is only as right as what it can read. In Storm the data class is the table, its keys and its relations, every database call is a visible line of code, and the domain model already gives one-line, type-safe queries across relations. There are no proxies and no persistence context, and deferred loading is an explicit call, so the code the agent reads is exactly what runs.
 
 One command sets your agent up:
 
@@ -281,7 +281,7 @@ Everything you need to build applications with Storm. Start with Getting Started
 | [Repositories](docs/repositories.md) | Repository pattern and custom methods (5 min) |
 | [Queries](docs/queries.md) | Select, filter, aggregate, order (8 min) |
 | [Metamodel](docs/metamodel.md) | Compile-time type safety (10 min) |
-| [Refs](docs/refs.md) | Lazy loading and optimized references (7 min) |
+| [Refs](docs/refs.md) | Deferred loading and optimized references (7 min) |
 | [Entity Design](docs/entity-design.md) | Choosing between inlined foreign keys and Refs (9 min) |
 | [Batch & Streaming](docs/batch-streaming.md) | Bulk operations and Flow/Stream (5 min) |
 | [Upserts](docs/upserts.md) | Insert-or-update operations (6 min) |

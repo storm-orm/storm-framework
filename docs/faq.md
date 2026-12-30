@@ -207,7 +207,7 @@ Each rule has one home. Product rules go on the request type, invariants in the 
 
 Every database call is a line of code you can see, and the types you read decide [how many statements it takes](relationships.md#statements-per-call), not the number of rows. Nothing about this is configured.
 
-**Storm issues no query you did not ask for.** There is no lazy loading and no persistence context, so reading a field never triggers a statement behind your back. A *hidden* N+1, the kind that appears in production because a template touched a relationship, cannot occur.
+**Storm issues no query you did not ask for.** There are no proxies and there is no persistence context, so reading a field never triggers a statement behind your back. A `Ref` loads when your code calls `fetch()`. A *hidden* N+1, the kind that appears in production because a template touched a relationship, cannot occur.
 
 **The graph you declared travels with the read.** Relationships declared with `@FK` are joined into the same statement and hydrated from one result set, so for those the problem never arises. That join is cheap: it is the join you would otherwise write by hand, across indexed foreign keys, and it replaces N round trips with one.
 
@@ -475,13 +475,15 @@ orm remove UserRole(user, role)
 
 `UserRole` has a composite key. Give it a [constructor that takes the two entities](entities.md#composite-primary-keys), so the code never passes the key. See [Creating and Removing Links](relationships.md#creating-links).
 
-### Why doesn't Storm support lazy loading?
+### Does Storm support lazy loading?
 
-Lazy loading requires runtime proxies that intercept method calls on entity fields. This introduces hidden database access, makes entity behavior depend on session state, and is the primary source of `LazyInitializationException` in JPA applications. Storm avoids this entirely by loading the full entity graph in one query. When you genuinely need to defer loading of a relationship (for example, a rarely-accessed large sub-graph), use `Ref<T>`. A `Ref` holds only the foreign key ID until you explicitly call `fetch()`, making the database access visible and intentional.
+Storm has deferred loading instead. A foreign key field declared as `Ref<T>` holds only the key, and the entity loads when your code calls [`fetch()`](refs.md#deferred-loading). Use it for a relationship that most reads do not need, such as a large sub-graph. A field declared with the entity type is always loaded, in the same query.
 
 ```kotlin
 data class User(@PK val id: Int = 0, @FK val department: Ref<Department>) : Entity<Int>
 ```
+
+Lazy loading works through proxies, where reading a field can run a query. Storm does not have it, because it hides database access, makes an entity depend on the session that loaded it, and is the source of `LazyInitializationException` in JPA applications.
 
 ### How do I handle circular references?
 
