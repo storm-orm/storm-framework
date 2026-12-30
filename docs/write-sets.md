@@ -208,7 +208,7 @@ record UserRole(@PK UserRolePk userRolePk,
 </TabItem>
 </Tabs>
 
-The secondary constructor derives the key components from the referenced entities, so call sites pass the entities and never spell out the composite key.
+The secondary constructor derives the key components from the referenced entities, so call sites pass the entities and never spell out the composite key. A row of this entity is the link between a user and a role, and inserting it is how the link is [created](relationships.md#creating-links).
 
 Write sets recognize this shape. A foreign key field whose column is part of the primary key takes part in insert discovery like any other: an unsaved entity held by the field is discovered and inserted first, and its generated key is written into the key component of that column before the junction row is inserted. The key components for already-persisted entities are set as usual, so mixed rows work naturally:
 

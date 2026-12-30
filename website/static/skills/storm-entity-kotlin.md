@@ -112,7 +112,8 @@ Generation rules:
    - Annotate the PK field with `@PK(generation = NONE)`. The PK class is implicitly `@Inline`.
    - **Place `@FK` fields on the entity itself to load related entities via JOINs.** A column that is also in the PK data class is written by the PK, so the FK field needs no `@Persist`. When the two hold different values, the row gets the value of the PK. FK fields for columns NOT in the PK write their own column.
    - **This shape is what a list reads through.** An entity whose primary key is its two foreign keys is a coupling table: `roles: List<Role>` in a projection of `User` finds `UserRole` by itself (/storm-query-kotlin).
-   - **Add a convenience constructor** that accepts the FK entities or refs and builds the PK, which hides the PK wiring from client code:
+   - **Always give it a constructor that takes the related entities** and derives the PK: `UserRole(user, role)`. Callers then never pass the key next to the entities, where the two could differ. A column of the link itself (`grantedAt`) is one more parameter. Storm reads rows through the primary constructor.
+   - **A row is the link.** Insert it to create the link, remove it to end the link. To replace one side, remove the row and insert another: an `update` with another role writes nothing, because the foreign keys are the key.
    ```kotlin
    // Simple case: all FK columns are in the PK
    data class UserRolePk(
@@ -133,7 +134,8 @@ Generation rules:
    }
 
    // Client code never constructs the PK:
-   orm insert UserRole(user = user, role = role)
+   orm insert UserRole(user, role)   // the user has the role
+   orm remove UserRole(user, role)   // the user and the role stay
 
    // Mixed case: some FK columns are in the PK, some are not
    data class UserAddressPk(

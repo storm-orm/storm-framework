@@ -8,6 +8,8 @@ A relationship has two directions, and Storm reads both. The database owns your 
 - **The row you refer to.** A `User` declares its `City` with `@FK`. Every read of a user joins the city and returns it with the user, fully populated.
 - **The rows that refer to you.** The pets of an owner are a `List` in a projection of `Owner`. Storm finds them by the foreign key that `Pet` declares, for all owners of the result at once. See [One-to-Many](#one-to-many).
 
+Both are ways to read. A relationship is always **written through one entity: the one that holds the foreign key**. A pet is linked to an owner by writing the `Pet`, and a role to a user by writing a `UserRole`. See [Creating and Removing Links](#creating-links).
+
 This design enables:
 
 - **Loading you can count.** An entity and everything behind its foreign keys is one statement, and a list is one more. Nothing loads behind your back. See [Statements per Call](#statements-per-call).
@@ -266,7 +268,7 @@ The grouping starts from the children, so a city without a matching user is not 
 
 ## Many-to-Many
 
-Use a join entity with composite primary key:
+Use a join entity with composite primary key. Each of its rows is one link between a user and a role:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -281,10 +283,12 @@ data class UserRole(
     @PK val userRolePk: UserRolePk,
     @FK val user: User,
     @FK val role: Role
-) : Entity<UserRolePk>
+) : Entity<UserRolePk> {
+    constructor(user: User, role: Role) : this(UserRolePk(user.id, role.id), user, role)
+}
 ```
 
-The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities. [Write sets](write-sets.md#junction-tables) recognize this shape: a junction row referencing an unsaved entity is inserted after its parent, with the generated key propagated into the composite PK.
+The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities. The second constructor takes the two entities and derives the key from them. Use it wherever you [create a link](#linking-through-a-join-entity).
 
 Query through the join entity:
 
@@ -324,10 +328,15 @@ record UserRolePk(Integer userId, Integer roleId) {}
 record UserRole(@PK UserRolePk userRolePk,
                 @FK User user,
                 @FK Role role
-) implements Entity<UserRolePk> {}
+) implements Entity<UserRolePk> {
+
+    public UserRole(User user, Role role) {
+        this(new UserRolePk(user.id(), role.id()), user, role);
+    }
+}
 ```
 
-The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities.
+The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities. The second constructor takes the two entities and derives the key from them. Use it wherever you [create a link](#linking-through-a-join-entity).
 
 Query through the join entity:
 
@@ -395,6 +404,118 @@ List<UserView> users = orm.projection(UserView.class).findAll();
 </Tabs>
 
 The columns of the join entity itself, such as the time a role was granted, are read with a [list of the join entity](projections.md#many-to-many-lists). A join entity with a key of its own, or one between rows of the same table, is named with `@Projected(through = ...)`.
+
+---
+
+## Creating and Removing Links {#creating-links}
+
+In the database, a link between two rows is a foreign key, and one table holds it. Storm follows that: the entity with the `@FK` holds the link, and writing that entity is the only way to create, change or remove it.
+
+| | One-to-many: the pets of an owner | Many-to-many: the roles of a user |
+|---|---|---|
+| **The link is held by** | `Pet`, in its `owner` | `UserRole`, one row per link |
+| **Create** | Insert the pet with its owner | Insert a `UserRole` with the user and the role |
+| **Change** | Update the pet with another owner | Remove the `UserRole` and insert another |
+| **Remove** | Remove the pet, or update it with `null` where the owner is nullable | Remove the `UserRole` |
+
+**A list never writes.** `OwnerView.pets` and `UserView.roles` show the links that exist. A projection is read-only, and its repository has no `insert` or `update`. There is one place to write a link, so there are no two sides to keep in step, and no rule about which side wins.
+
+### Linking a Child to Its Parent
+
+The child names its parent:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+// Create the link: insert the pet with its owner
+val pet = orm insert Pet(name = "Rex", owner = owner)
+
+// Change the link: update the pet with another owner
+orm update pet.copy(owner = newOwner)
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+// Create the link: insert the pet with its owner
+var pet = orm.entity(Pet.class)
+    .insertAndFetch(Pet_.builder().name("Rex").owner(owner).build());
+
+// Change the link: update the pet with another owner
+orm.entity(Pet.class).update(Pet_.builder(pet).owner(newOwner).build());
+```
+
+</TabItem>
+</Tabs>
+
+### Linking Through a Join Entity
+
+A row of the join entity names both sides. Its constructor takes the two entities, so the code never writes the key itself:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+// Create the link: the user has the role
+orm insert UserRole(user, role)
+
+// Remove the link: the user and the role stay
+orm remove UserRole(user, role)
+
+// Remove every role of a user
+orm.removeAllBy(UserRole_.user, user)
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+var userRoles = orm.entity(UserRole.class);
+
+// Create the link: the user has the role
+userRoles.insert(new UserRole(user, role));
+
+// Remove the link: the user and the role stay
+userRoles.remove(new UserRole(user, role));
+
+// Remove every role of a user
+userRoles.removeAllBy(UserRole_.user, user);
+```
+
+</TabItem>
+</Tabs>
+
+- **The constructor keeps the key and the foreign keys equal.** The key and the foreign keys share their columns. Passing them separately states each value twice, and where they differ, the row gets the value of the key. Storm reads rows through the primary constructor in Kotlin and the canonical constructor in Java, so the second one is only for your own code.
+- **To replace a role, remove one row and insert another**, in one [transaction](transactions.md). The two foreign keys are the key of the row, so an `update` of a `UserRole` with another role writes nothing.
+- **A link exists once.** Inserting the same pair again is refused by the primary key with an `IntegrityViolationException`.
+- **A column of the link itself is one more parameter.** A `UserRole` with a `grantedAt` takes the user, the role and the time.
+
+When the user is new as well, a [write set](write-sets.md#junction-tables) inserts the user and the links in one call:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val alice = User(name = "Alice")   // not in the database yet
+
+// Inserts the user first, then the two links with the generated key
+orm.writeSet().insert(UserRole(alice, admin), UserRole(alice, editor))
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+var alice = User_.builder().name("Alice").build();   // not in the database yet
+
+// Inserts the user first, then the two links with the generated key
+orm.writeSet().insert(new UserRole(alice, admin), new UserRole(alice, editor));
+```
+
+</TabItem>
+</Tabs>
 
 ---
 

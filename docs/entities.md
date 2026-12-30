@@ -219,7 +219,9 @@ data class UserRole(
     @PK val userRolePk: UserRolePk,
     @FK val user: User,
     @FK val role: Role
-) : Entity<UserRolePk>
+) : Entity<UserRolePk> {
+    constructor(user: User, role: Role) : this(UserRolePk(user.id, role.id), user, role)
+}
 ```
 
 </TabItem>
@@ -231,13 +233,20 @@ record UserRolePk(Integer userId, Integer roleId) {}
 record UserRole(@PK UserRolePk userRolePk,
                 @FK User user,
                 @FK Role role
-) implements Entity<UserRolePk> {}
+) implements Entity<UserRolePk> {
+
+    public UserRole(User user, Role role) {
+        this(new UserRolePk(user.id(), role.id()), user, role);
+    }
+}
 ```
 
 </TabItem>
 </Tabs>
 
-The foreign keys share their columns with the key. The key writes these columns, and the foreign keys load the related entities. When a foreign key shares only some of its columns with the key, it writes the others itself. If the two hold different values, the row gets the value of the key. A row like this one, with no column outside its key, has nothing to update, so `update` sends no statement for it. See [Many-to-Many](relationships.md#many-to-many) for how to query such an entity.
+**Give the entity a constructor that takes only the related entities**, as above. It derives the key, so the code that creates a row passes the user and the role once: `UserRole(user, role)`. Without it, every caller passes the key and the entities, and has to keep the two equal. Storm reads rows through the primary constructor in Kotlin and the canonical constructor in Java, so the second one is only for your own code.
+
+The foreign keys share their columns with the key. The key writes these columns, and the foreign keys load the related entities. When a foreign key shares only some of its columns with the key, it writes the others itself. If the two hold different values, the row gets the value of the key. A row like this one, with no column outside its key, has nothing to update, so `update` sends no statement for it. See [Many-to-Many](relationships.md#many-to-many) for how to query such an entity, and [Creating and Removing Links](relationships.md#creating-links) for how to write it.
 
 ---
 

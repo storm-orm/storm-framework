@@ -5,7 +5,7 @@ This page defines key terms used throughout the Storm documentation.
 ---
 
 **Coupling Table**
-An entity whose primary key is made of its two foreign keys, such as `UserRole` between `User` and `Role`. A list of a projection reads through it without an annotation: `roles: List<Role>` in a projection of `User`. See [Many-to-Many Lists](projections.md#many-to-many-lists).
+An entity whose primary key is made of its two foreign keys, such as `UserRole` between `User` and `Role`. Each row is one link: inserting a `UserRole` gives the user the role, and removing it takes the role away. See [Creating and Removing Links](relationships.md#creating-links). A list of a projection reads through it without an annotation: `roles: List<Role>` in a projection of `User`. See [Many-to-Many Lists](projections.md#many-to-many-lists).
 
 **Dirty Checking**
 The process of determining which fields of an entity have changed since it was last read from the database. Storm compares the current entity state against the observed state stored in the transaction context. Only the changed columns are included in the UPDATE statement; a row that the transaction did not read is written in full. Because entities are immutable, dirty checking is fast and requires no bytecode manipulation. See [Dirty Checking](dirty-checking.md).
