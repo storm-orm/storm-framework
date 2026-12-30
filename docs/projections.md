@@ -3,13 +3,15 @@
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-An entity describes a table. A projection of that entity describes what a read returns: some of its columns, columns of the rows it refers to, and lists of the rows that refer to it. The projection names the entity and the fields to read, and takes the rest from the entity: the table, the column names, the keys and the relations. It is **read-only**, and nothing is created in the database.
+An entity maps a table. A projection is **read-only**, and maps what you only read. Like an entity, it is a plain Kotlin data class or Java record.
 
-The mapping of a projection is checked against the entity. A field that the entity does not have, another type or a path that leads nowhere is a compile error. This is the work of the [metamodel processor](metamodel.md#installation), KSP for Kotlin and an annotation processor for Java, which also generates `Owner_`. In a build without it, Storm reports the mistake at runtime, when the projection is first used.
+A projection can map a [database view](#projection-of-a-database-view), the same way an entity maps a table. Often you do not need a view in the database: with `@ProjectionOf`, a projection reads an entity in another shape, with fewer columns, with columns of related rows, or with lists of related rows. A projection can also read a [query of your own](#projection-with-custom-sql).
 
-Most reads take the entity as it is. Add a projection where a read needs another shape: fewer columns, the columns of several tables in one flat row, a relationship inline that the entity holds as a `Ref`, or a one-to-many or many-to-many relationship. [Which Type to Use](#which-type-to-use) compares them.
+This page starts with projections of an entity, the form most applications need. Such a projection names the entity and the fields to read, and takes the rest from the entity: the table, the column names, the keys and the relations.
 
-A projection is a plain Kotlin data class or Java record, as an entity is. It can also read a [database view](#projection-of-a-database-view) or a [query of your own](#projection-with-custom-sql), without an entity.
+That mapping is checked against the entity. A field that the entity does not have, another type or a path that leads nowhere is a compile error. This is the work of the [metamodel processor](metamodel.md#installation), KSP for Kotlin and an annotation processor for Java, which also generates `Owner_`. In a build without it, Storm reports the mistake at runtime, when the projection is first used.
+
+Most reads take the entity as it is. Add a projection where a read needs another shape. [Which Type to Use](#which-type-to-use) compares the options.
 
 ## A First Example
 
