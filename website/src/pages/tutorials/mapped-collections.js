@@ -76,9 +76,13 @@ const CODE_STORM_OWNERS_WITH_PETS = [
   P('    '), K('val '), P('name: '), T('String'), P(',\n'),
   P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
-  C('// A pet in that list, without its owner\n'),
+  C('// A pet, which knows its owner by the key\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('PetView'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  K('data class '), T('PetView'), P('(\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('name: '), T('String'), P(',\n'),
+  P('    '), K('val '), P('owner: '), T('Ref'), P('<'), T('Owner'), P('>,\n'),
+  P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   C('// Every owner, with the pets or with an empty list\n'),
   K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
@@ -165,7 +169,7 @@ ${navHtml('tutorials')}
   <div class="crumbs"><a href="/tutorials/">Tutorials</a><span class="sep">/</span>One-to-many and many-to-many</div>
   <h1>One-to-many and <span class="grad">many-to-many</span></h1>
   <p class="dek">JPA puts the collection on the entity and loads it on first access. In Storm the list belongs to the read that needs it, and the children of all parents come in one statement.</p>
-  <div class="meta"><span>Series · JPA to Storm</span><span>7 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
+  <div class="meta"><span>Series · JPA to Storm</span><span>8 min read</span><span class="only-kotlin">Kotlin</span><span class="only-java">Java</span></div>
   ${glance({
     left: {label: 'JPA, on the entity', code: [A('@OneToMany'), P('(mappedBy = '), S('"owner"'), P(')\n'),
       '<span class="only-kotlin">', K('var '), P('pets: '), T('MutableList'), P('<'), T('Pet'), P('>'), '</span>',
@@ -186,7 +190,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">03</span>The Storm way: one-to-many</h2>
   <p>A Storm entity describes a table, so it holds no collections. The foreign key lives where the schema has it, on <code>Pet</code>.</p>
   <p>A <a class="tlink" href="/docs/projections">projection</a> of the entity describes what a read returns. It names the entity and the fields to read, and takes the table, the columns and the relations from the entity. It is read-only, and it can hold a list of the rows that refer to it. Nothing is created in the database. The <a class="tlink" href="/tutorials/projections">tutorial on projections</a> starts from the beginning.</p>
-  <p>Here <code>OwnerView</code> is an owner with the pets. A <code>Pet</code> holds its <code>Owner</code>, and in a list of pets under their owner that would read the owner again for every pet. <code>PetView</code> leaves it out:</p>
+  <p>Here <code>OwnerView</code> is an owner with the pets. The owner holds the pets as a list, and a pet holds its owner as a <a class="tlink" href="/docs/refs"><code>Ref</code></a>, which is the key and no join:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_OWNERS_WITH_PETS, sql: SQL_STORM_OWNERS_WITH_PETS,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'one-to-many') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets') + '\n\n' + javaSnippet(JAVA, 'owners-with-pets-use')}})}
   <p>There is no <code>mappedBy</code>: the list is connected by the foreign key that <code>Pet</code> declares. A field that the entity does not have is a compile error. The result is complete when the call returns. An owner without pets has an empty list, and a page holds whole owners however many pets they have.</p>
@@ -198,9 +202,22 @@ ${navHtml('tutorials')}
     java: {file: 'UserView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many') + '\n\n' + javaSnippet(JAVA, 'users-with-roles') + '\n\n' + javaSnippet(JAVA, 'users-with-roles-use')}})}
   <p>The join entity is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, writes are plain inserts and deletes of <code>UserRole</code> rows, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
   <p>An entity between two tables can also have a key of its own, such as a <code>Review</code> of a product by a user. The list then names it: <code class="only-kotlin">@Projected(through = Review::class)</code><code class="only-java">@Projected(through = Review.class)</code>. See <a class="tlink" href="/docs/projections#many-to-many-lists">Many-to-Many Lists</a>.</p>
-  <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/projections#projection-with-lists">Projection with Lists</a> for paging, for sorting or limiting a list, and for reading a list in the statement of its parents.</p>
+  <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/projections#projection-with-lists">One-to-Many and Many-to-Many</a> for paging, for sorting or limiting a list, and for reading a list in the statement of its parents.</p>
 
-  <h2><span class="hno">05</span>The children of one parent</h2>
+  <h2><span class="hno">05</span>Which type for which relationship</h2>
+  <p>In JPA you decide per association who owns it, how it is fetched and what cascades. In Storm you decide per read what the other row is to this one, and the type follows from that:</p>
+  <table class="cmp">
+    <tr><th>The other row</th><th>Hold it as</th><th>Example</th></tr>
+    <tr><td>Belongs to this one: a child that almost every reader needs</td><td>A list of its projection</td><td><code>pets</code> in <code>OwnerView</code>: <code>List&lt;PetView&gt;</code></td></tr>
+    <tr><td>Is the one this row belongs to: the parent</td><td>A <code>Ref</code> to the entity</td><td><code>owner</code> in <code>PetView</code>: <code>Ref&lt;Owner&gt;</code></td></tr>
+    <tr><td>Describes this one, and the reader wants to see it</td><td>The entity</td><td>The <code>city</code> of an owner: <code>City</code></td></tr>
+    <tr><td>Is on the other side of a join table</td><td>A list of the entity</td><td><code>roles</code> in <code>UserView</code>: <code>List&lt;Role&gt;</code></td></tr>
+    <tr><td>Only refers to this one, and there can be many</td><td>Leave it out, and query it</td><td>The owners of a <code>City</code></td></tr>
+  </table>
+  <p>The <code>Ref</code> makes <code>PetView</code> useful by itself. A page about one pet reads the same class, knows the owner, and can <code>fetch()</code> it. In the list it costs nothing, because the list reads the key of the owner in any case. With the whole <code>Owner</code> there, every pet would read and repeat it. An <code>OwnerView</code> there does not compile: it holds pets, which would hold their owner, and so on.</p>
+  <p>A city is not the parent of its owners. For an owner, the city is a property, as the name is. When one screen shows a city with its owners, add a projection for that screen, <code>CityWithOwners</code>, and leave <code>OwnerView</code> as it is. See <a class="tlink" href="/docs/projections#projections-or-entities-in-a-list">Designing Projections with Lists</a>.</p>
+
+  <h2><span class="hno">06</span>The children of one parent</h2>
   <p>A page about one owner that pages through the pets needs a query, not a list. The query is on the child side, and it returns entities that you can change and write back:</p>
   ${editor({file: 'PetService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_PETS_OF_OWNER,
     java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'one-to-many-use') + '\n\n' + javaSnippet(JAVA, 'compose')}})}
@@ -209,11 +226,12 @@ ${navHtml('tutorials')}
     java: {file: 'RoleService.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many-use')}})}
   <p>The second form uses <code>semiJoin</code>: the join table filters the roles and adds no columns, so the query reads roles only, where the first form reads each <code>UserRole</code> with its user and its role. For the roles of a team, <code>UserRole_.user inList members</code>, a join returns a role once per member who holds it, while the semi-join returns each role once and needs no <code>distinct</code>. See <a class="tlink" href="/docs/queries#filtering-by-related-rows">Filtering by Related Rows</a>.</p>
 
-  <h2><span class="hno">06</span>Side by side</h2>
+  <h2><span class="hno">07</span>Side by side</h2>
   <table class="cmp">
     <tr><th></th><th>JPA</th><th>Storm</th></tr>
     <tr><td>Where the list lives</td><td>On the entity</td><td>On a projection, for the reads that need it</td></tr>
     <tr><td>Parents with their children</td><td>A fetch join or batch fetching on the collection</td><td>One statement for the parents, one per list</td></tr>
+    <tr><td>Back to the parent</td><td>A second association, kept in step with <code>mappedBy</code></td><td><code>Ref&lt;Owner&gt;</code> on the child's projection</td></tr>
     <tr><td>When it loads</td><td>On first access, the whole collection, per owner</td><td>With the parents, complete when the call returns</td></tr>
     <tr><td>Children of one parent</td><td><code>owner.pets</code>, one property</td><td><code>orm.findAll(Pet_.owner eq owner)</code>, one line</td></tr>
     <tr><td>Filter, sort, page</td><td>A separate repository query in practice</td><td>The same query, composed</td></tr>
@@ -222,7 +240,7 @@ ${navHtml('tutorials')}
   </table>
   <p>For a small association that is always read whole and inside the session, JPA's property is the shorter code. A list that several screens show, or that is filtered and paged, is written as a type or a query in either framework.</p>
 
-  <h2><span class="hno">07</span>Keep going</h2>
+  <h2><span class="hno">08</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/relationships">Relationships</a>

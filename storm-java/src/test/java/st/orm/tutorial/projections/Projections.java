@@ -14,6 +14,7 @@ import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
+import st.orm.Ref;
 import st.orm.template.ORMTemplate;
 
 record Owner(
@@ -81,7 +82,11 @@ record OwnerView(
 ) implements Projection<Integer> {}
 
 @ProjectionOf(Pet.class)
-record PetView(Integer id, String name) implements Projection<Integer> {}
+record PetView(
+    Integer id,
+    String name,
+    Ref<Owner> owner   // the key of the owner, without a join
+) implements Projection<Integer> {}
 // end
 
 // snippet: projection-query

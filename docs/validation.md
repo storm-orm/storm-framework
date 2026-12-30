@@ -7,7 +7,7 @@ This page covers checking entity definitions against the database. To check the 
 
 Storm validates your entity and projection definitions at two levels: structural validation ensures your records follow the ORM's rules (valid primary key types, correct use of annotations, no circular dependencies), while schema validation compares your definitions against the actual database to catch mismatches before they surface as runtime errors.
 
-Both levels are optional and configurable. Structural validation runs automatically on first use; schema validation must be explicitly enabled.
+Both levels are configurable. Structural validation runs when the application creates its `ORMTemplate`. Schema validation runs at startup with the Spring Boot starters and the Ktor plugin, and elsewhere you [call it yourself](#programmatic-api). The [metamodel processor](metamodel.md#installation) comes before both: it reports a projection that does not fit its entity as a compile error.
 
 ---
 
@@ -98,6 +98,8 @@ Schema validation compares your entity and projection definitions against the ac
 **Errors** indicate definitive mismatches that will cause runtime failures, such as missing tables or columns.
 
 **Warnings** indicate situations where the mapping works at runtime but may involve subtle differences, such as precision loss when mapping a Kotlin `Int` to an Oracle `NUMBER` column. Warnings are logged but do not cause validation to fail (unless strict mode is enabled).
+
+**What is not checked.** The SQL of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql) is your own, and Storm sends it as you wrote it. Storm checks the record, but not the tables and columns that the SQL names, so cover such a projection with a test. A type or field with [`@DbIgnore`](#suppressing-validation-with-dbignore) is left out as well, and a private type is checked only when you pass it.
 
 An entity can map to any relation the database reports, whatever type name its driver gives it: a table, a view, a materialized view, a partitioned table or a foreign table. System objects, sequences, indexes, types and temporary tables are not looked up. A view declares no column `NOT NULL`, so a non-nullable field on a view column is not reported as a nullability mismatch.
 

@@ -250,8 +250,8 @@ ${navHtml('tutorials')}
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/refs">Refs</a>
-    <a href="/docs/relationships">Relationships</a>
     <a href="/docs/projections">Projections</a>
+    <a href="/docs/relationships">Relationships</a>
     <a href="/docs/entity-design">Entity Design</a>
     <a href="/docs/advice">Statement Advice</a>
     <a href="/docs/hydration">Hydration</a>

@@ -11,6 +11,7 @@ import st.orm.FK;
 import st.orm.PK;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
+import st.orm.Ref;
 import st.orm.template.ORMTemplate;
 
 record Owner(@PK Integer id, String name) implements Entity<Integer> {}
@@ -48,9 +49,13 @@ record OwnerView(
     List<PetView> pets
 ) implements Projection<Integer> {}
 
-// A pet in that list, without its owner
+// A pet, which knows its owner by the key
 @ProjectionOf(Pet.class)
-record PetView(Integer id, String name) implements Projection<Integer> {}
+record PetView(
+    Integer id,
+    String name,
+    Ref<Owner> owner
+) implements Projection<Integer> {}
 // end
 
 // snippet: users-with-roles

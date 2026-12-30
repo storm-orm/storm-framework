@@ -125,7 +125,12 @@ function buildBody(version) {
     P('    ') + K('val ') + P('bookmarks: ') + T('List') + P('<') + T('BookmarkView') + P('>,\n') +
     P(') : ') + T('Projection') + P('<') + T('Int') + P('>\n\n') +
     A('@ProjectionOf') + P('(') + T('Bookmark') + P('::') + K('class') + P(')\n') +
-    K('data class ') + T('BookmarkView') + P('(') + K('val ') + P('id: ') + T('Int') + P(', ') + K('val ') + P('title: ') + T('String') + P(', ') + K('val ') + P('url: ') + T('String') + P(') : ') + T('Projection') + P('<') + T('Int') + P('>');
+    K('data class ') + T('BookmarkView') + P('(\n') +
+    P('    ') + K('val ') + P('id: ') + T('Int') + P(',\n') +
+    P('    ') + K('val ') + P('title: ') + T('String') + P(',\n') +
+    P('    ') + K('val ') + P('url: ') + T('String') + P(',\n') +
+    P('    ') + K('val ') + P('folder: ') + T('Ref') + P('<') + T('Folder') + P('>,   ') + C('// the id of the folder, without a join\n') +
+    P(') : ') + T('Projection') + P('<') + T('Int') + P('>');
   const foldersSql =
     QC('-- one statement for the folders, one for the bookmarks of all of them\n') +
     QK('SELECT') + ' f.id, f.name\n' +
@@ -204,7 +209,7 @@ function buildBody(version) {
     P('curl -s localhost:8080/bookmarks\n\n') +
     C('# or the folders, each with a list of its bookmarks\n') +
     P('curl -s localhost:8080/folders\n') +
-    C('# [{"id":1,"name":"Reading","bookmarks":[{"id":1,"title":"Storm","url":"https://orm.st"}]},\n#  {"id":2,"name":"Recipes","bookmarks":[]}]');
+    C('# [{"id":1,"name":"Reading","bookmarks":[{"id":1,"title":"Storm","url":"https://orm.st","folder":1}]},\n#  {"id":2,"name":"Recipes","bookmarks":[]}]');
 
   const test =
     C('// BookmarkRoutesTest.kt\n') +
@@ -268,7 +273,7 @@ ${navHtml('tutorials')}
   <p>An interface that extends <code>EntityRepository</code> inherits the CRUD methods. Add your own queries as default methods; <code>Bookmark_</code> is the generated metamodel, so a misspelled field fails to compile. <code>FolderRepository</code> declares nothing of its own.</p>
   ${editor({file: 'Repositories.kt', tag: 'Kotlin', code: repo, copy: true})}
 
-  <p>The API also lists the folders, each with its bookmarks. A <code>Folder</code> describes a table, so it holds no collection. A projection of it describes what a read returns: <code>FolderView</code> is a folder with its bookmarks. <code>@ProjectionOf</code> takes the table and the columns from the entity, and the list is connected by the <code>@FK</code> that <code>Bookmark</code> already has. <code>BookmarkView</code> leaves out the folder, which would repeat for every bookmark:</p>
+  <p>The API also lists the folders, each with its bookmarks. A <code>Folder</code> describes a table, so it holds no collection. A projection of it describes what a read returns: <code>FolderView</code> is a folder with its bookmarks. <code>@ProjectionOf</code> takes the table and the columns from the entity, and the list is connected by the <code>@FK</code> that <code>Bookmark</code> already has. <code>BookmarkView</code> holds its folder as a <code>Ref</code>, which is the id of the folder. The whole <code>Folder</code> would repeat for every bookmark:</p>
   ${editor({file: 'FolderView.kt', tag: 'Kotlin', code: folders, sql: foldersSql, copy: true})}
   <p>A <a class="tlink" href="/docs/projections">projection</a> is read-only and complete when the call returns. A folder without bookmarks has an empty list, and the number of statements does not grow with the number of folders.</p>
 
@@ -293,8 +298,8 @@ ${navHtml('tutorials')}
   <h2><span class="hno">✓</span>You built it</h2>
   <p>You went from an empty project to a running, tested API: two entities, a relationship read in both directions, five routes and a repository. From here:</p>
   <div class="refs">
-    <a href="/docs/relationships">Relationships</a>
     <a href="/docs/projections">Projections</a>
+    <a href="/docs/relationships">Relationships</a>
     <a href="/docs/repositories">Repositories</a>
     <a href="/docs/ktor-integration">Ktor integration</a>
     <a href="/docs/testing">Testing</a>

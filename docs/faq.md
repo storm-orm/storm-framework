@@ -453,12 +453,12 @@ To read parents together with their children, declare a projection with a list. 
 data class UserWithOrders(val id: Int, val name: String, val orders: List<OrderView>) : Projection<Int>
 
 @ProjectionOf(Order::class)
-data class OrderView(val id: Int, val status: String) : Projection<Int>
+data class OrderView(val id: Int, val status: String, val user: Ref<User>) : Projection<Int>
 
 val users = orm.projection(UserWithOrders::class).findAll()
 ```
 
-See [Projection with Lists](projections.md#projection-with-lists), and [One Projection per Entity](projections.md#one-projection-per-entity) for keeping the number of classes small.
+The user holds the orders as a list, and an order holds its user as a `Ref`. See [Designing Projections with Lists](projections.md#projections-or-entities-in-a-list) for the type to choose for each relationship, and [One Projection per Entity](projections.md#one-projection-per-entity) for keeping the number of classes small.
 
 ### Why doesn't Storm support lazy loading?
 

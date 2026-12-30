@@ -17,7 +17,7 @@ import TabItem from '@theme/TabItem';
 | See Storm work end to end, in five minutes | **[Quickstart](/quickstart)** |
 | Add Storm to a project you already have | [Set Up Your Project](getting-started.md) |
 | Work with a coding agent (Claude Code, Cursor, Copilot, Windsurf, Codex) | [Agentic Coding](ai.md): `npx @storm-orm/cli init` |
-| Understand the model before writing code | [Entities](entities.md), then [Queries](queries.md) |
+| Understand the model before writing code | [Your Model in Three Steps](#your-model-in-three-steps) |
 | Decide whether to adopt it | [Evaluating for Production](#evaluating-for-production) |
 
 The [Quickstart](/quickstart) is the fastest first experience: an empty project, two linked entities, and one type-safe query across the relation, with the generated SQL shown at every step. It takes about five minutes and needs no database server. The rest of this documentation assumes you have either done it or do not need it.
@@ -120,6 +120,18 @@ Three further properties shape day-to-day use:
 
 **Storm is ideal for** developers who want a database-first approach, where records mirror the schema. Custom mappings are supported when you need them, but the model works best when the two line up.
 
+## Your Model in Three Steps
+
+| Step | You write | It gives you |
+|---|---|---|
+| 1. [Entity](entities.md) | One immutable class per table. A foreign key is a field with the type it refers to | Every write, and most reads: a row together with the rows it refers to |
+| 2. [Projection](projections.md) | A read-only class that names an entity and the fields to read | A read in the shape a screen or an endpoint needs. It can also map a database view |
+| 3. [One-to-many and many-to-many](projections.md#projection-with-lists) | A `List` in a projection | The rows that refer to a row, such as the pets of an owner or the roles of a user |
+
+Most tables need step 1 alone. Add a projection where a read needs another shape, and a list where it needs the rows on the other side.
+
+**The model is checked before the first query runs.** At compile time, the [metamodel processor](metamodel.md#installation) checks each projection against its entity, and gives you typed paths for the queries. At startup, the Spring Boot starters and the Ktor plugin compare the entities and projections with the tables and views of the database. The exception is the SQL of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql). You write it yourself, and a table or column that does not exist shows when the query runs. See [Schema Validation](validation.md).
+
 ## Learning Paths
 
 Not sure where to begin? Pick the path that fits your situation.
@@ -133,10 +145,10 @@ Follow these guides in order to build a solid foundation:
 3. [First Entity](first-entity.md) -- define entities, insert and fetch records
 4. [First Query](first-query.md) -- filtering, repositories, and streaming
 5. [Entities](entities.md) -- annotations, nullability, naming conventions
-6. [Queries](queries.md) -- the full query DSL and builder reference
-7. [Repositories](repositories.md) -- the repository pattern and custom query methods
-8. [Relationships](relationships.md) -- foreign keys, entity graphs, one-to-many and many-to-many
-9. [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
+6. [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
+7. [Relationships](relationships.md) -- foreign keys, entity graphs, one-to-many and many-to-many
+8. [Queries](queries.md) -- the full query DSL and builder reference
+9. [Repositories](repositories.md) -- the repository pattern and custom query methods
 10. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref
 
 ### Migrating from JPA
@@ -146,8 +158,8 @@ If you are coming from JPA or Hibernate, these pages explain the key differences
 1. [Migration from JPA](migration-from-jpa.md) -- annotation mapping, concept translation, coexistence strategy
 2. [Storm vs Other Frameworks](comparison.md) -- feature comparison with JPA, jOOQ, MyBatis, and others
 3. [Entities](entities.md) -- how Storm entities differ from JPA entities
-4. [Relationships](relationships.md) -- what takes the place of `@OneToMany` and `@ManyToMany`
-5. [Projections](projections.md) -- DTOs, a few columns of an entity, and parents with lists of their children
+4. [Projections](projections.md) -- DTOs, a few columns of an entity, and parents with lists of their children
+5. [Relationships](relationships.md) -- what takes the place of `@OneToMany` and `@ManyToMany`
 6. [Repositories](repositories.md) -- Storm repositories vs. Spring Data repositories
 7. [Transactions](transactions.md) -- transaction management without an EntityManager
 8. [Spring Integration](spring-integration.md) -- Spring Boot Starter and auto-configuration

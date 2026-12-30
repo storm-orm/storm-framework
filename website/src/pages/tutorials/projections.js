@@ -143,7 +143,11 @@ const CODE_STORM_LIST = [
   P('    '), K('val '), P('pets: '), T('List'), P('<'), T('PetView'), P('>,\n'),
   P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   A('@ProjectionOf'), P('('), T('Pet'), P('::'), K('class'), P(')\n'),
-  K('data class '), T('PetView'), P('('), K('val '), P('id: '), T('Int'), P(', '), K('val '), P('name: '), T('String'), P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
+  K('data class '), T('PetView'), P('(\n'),
+  P('    '), K('val '), P('id: '), T('Int'), P(',\n'),
+  P('    '), K('val '), P('name: '), T('String'), P(',\n'),
+  P('    '), K('val '), P('owner: '), T('Ref'), P('<'), T('Owner'), P('>,   '), C('// the key of the owner, without a join\n'),
+  P(') : '), T('Projection'), P('<'), T('Int'), P('>\n\n'),
   K('val '), P('owners = orm.'), F('projection'), P('('), T('OwnerView'), P('::'), K('class'), P(').'), F('findAll'), P('()'),
 ].join('');
 
@@ -226,10 +230,10 @@ ${navHtml('tutorials')}
   ${editor({file: 'PetRow.kt', tag: 'Kotlin · Storm', code: CODE_STORM_ROW, sql: SQL_STORM_ROW,
     java: {file: 'PetRow.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'row') + '\n\n' + javaSnippet(JAVA, 'row-query')}})}
   <p>A path that leads nowhere, or to another type, is an error at compile time or at startup, so a renamed field is found before a query runs. See <a class="tlink" href="/docs/projections#columns-of-other-tables">Columns of Other Tables</a>.</p>
-  <p>A <code>List</code> holds the rows that refer to the projection, connected by the foreign key that <code>Pet</code> declares. A <code>Pet</code> holds its <code>Owner</code>, which a list of pets under their owner would read again for every pet. <code>PetView</code> leaves it out:</p>
+  <p>A <code>List</code> holds the rows that refer to the projection, connected by the foreign key that <code>Pet</code> declares. The owner holds the pets as a list, and a pet holds its owner as a <code>Ref</code>, so the owner is not read again for every pet:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_LIST, sql: SQL_STORM_LIST,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'list') + '\n\n' + javaSnippet(JAVA, 'list-use')}})}
-  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The same <code>PetView</code> serves a page about one pet. Where the element does not refer back, as the roles of a user, the list holds the entity: <code>List&lt;Role&gt;</code>. The <a class="tlink" href="/tutorials/mapped-collections">tutorial on collections</a> compares this with <code>@OneToMany</code>, and shows a many-to-many list.</p>
+  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The same <code>PetView</code> serves a page about one pet, which knows the owner by the <code>Ref</code>. Where the element does not refer back, as the roles of a user, the list holds the entity: <code>List&lt;Role&gt;</code>. The next tutorial, <a class="tlink" href="/tutorials/mapped-collections">one-to-many and many-to-many</a>, says which type to choose for each relationship, and compares this with <code>@OneToMany</code>.</p>
   <p>A few reusable classes go a long way: the entity for every write and most reads, and at most one projection per entity, such as <code>OwnerView</code>, with the lists that nearly every reader needs. Name another projection after what it adds, as in <code>PetWithOwner</code>, and add it only when a read shows the need. See <a class="tlink" href="/docs/projections#one-projection-per-entity">One Projection per Entity</a>.</p>
 
   <h2><span class="hno">06</span>SQL of your own</h2>

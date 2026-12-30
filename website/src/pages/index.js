@@ -477,8 +477,9 @@ const K = (x) => ({x, c: 'code-k'}),
   P = (x) => ({x, c: 'code-pl'});
 
 // The examples of "Storm at a glance", in the order a project meets them: the
-// model first, then what the model gives you, then the setup for a coding
-// agent and the principles behind all of it.
+// model first, in its three steps of entities, projections and one-to-many, then
+// what the model gives you, then the setup for a coding agent and the principles
+// behind all of it.
 const SCENES = [
   { name:'Entities', file:'Entities.kt',
     caption:"one immutable type per table, and nothing beside it",
@@ -511,20 +512,30 @@ const SCENES = [
       P("    "),A("@FK"),P(" "),T("City"),P(" city   "),C("// foreign entities are available in queries and results\n"),
       P(") "),K("implements "),T("Entity"),P("<"),T("Integer"),P("> {}") ] } },
 
-  { name:'Query', file:'OwnerService.kt',
-    caption:"one-line queries to get all the data you need · no N+1",
-    code:[ C("// Queries are type-safe, and load an entity with its relations in one statement.\n"),
-      K("val "),P("owner = owners."),F("getById"),P("("),N("1"),P(")\n"),
-      K("val "),P("cityName = owner.city.name"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
-      C("// Filter across the graph with the generated metamodel.\n"),
-      K("val "),P("sunnyvale = owners."),F("findAll"),P("(Owner_.city.name "),K("eq "),S('"Sunnyvale"'),P(")") ],
-    java:{ file:'OwnerService.java', code:[ C("// Queries are type-safe, and load an entity with its relations in one statement.\n"),
-      K("var "),P("owner = owners."),F("getById"),P("("),N("1"),P(");\n"),
-      K("var "),P("cityName = owner."),F("city"),P("()."),F("name"),P("();"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
-      C("// Filter across the graph with the generated metamodel.\n"),
-      K("var "),P("sunnyvale = owners."),F("findAll"),P("("),F("where"),P("(Owner_.city.name, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P("));") ] } },
+  { name:'Projections', file:'OwnerSummary.kt',
+    caption:"a read in the shape you need, checked against the entity",
+    code:[ C("// A projection reads an entity in another shape. Name the entity, and the fields to read.\n"),
+      A("@ProjectionOf"),P("("),T("Owner"),P("::"),K("class"),P(")\n"),
+      K("data class "),T("OwnerSummary"),P("(\n"),
+      P("    "),K("val "),P("id: "),T("Int"),P(",\n"),
+      P("    "),K("val "),P("lastName: "),T("String"),P(",\n"),
+      P("    "),A("@Projected"),P("("),S('"city.name"'),P(") "),K("val "),P("cityName: "),T("String"),P("   "),C("// a field of a related row, by its path\n"),
+      P(") : "),T("Projection"),P("<"),T("Int"),P(">\n\n"),
+      C("// A field or a path that Owner does not have is a compile error.\n"),
+      K("val "),P("summaries = orm."),F("projection"),P("("),T("OwnerSummary"),P("::"),K("class"),P(")\n"),
+      P("    ."),F("findAll"),P("(OwnerSummary_.cityName "),K("eq "),S('"Sunnyvale"'),P(")") ],
+    java:{ file:'OwnerSummary.java', code:[ C("// A projection reads an entity in another shape. Name the entity, and the fields to read.\n"),
+      A("@ProjectionOf"),P("("),T("Owner"),P("."),K("class"),P(")\n"),
+      K("record "),T("OwnerSummary"),P("(\n"),
+      P("    "),T("Integer"),P(" id,\n"),
+      P("    "),T("String"),P(" lastName,\n"),
+      P("    "),A("@Projected"),P("("),S('"city.name"'),P(") "),T("String"),P(" cityName   "),C("// a field of a related row, by its path\n"),
+      P(") "),K("implements "),T("Projection"),P("<"),T("Integer"),P("> {}\n\n"),
+      C("// A field or a path that Owner does not have is a compile error.\n"),
+      K("var "),P("summaries = orm."),F("projection"),P("("),T("OwnerSummary"),P("."),K("class"),P(")\n"),
+      P("    ."),F("findAll"),P("("),F("where"),P("(OwnerSummary_.cityName, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P("));") ] } },
 
-  { name:'Lists', file:'OwnerView.kt',
+  { name:'One-to-many', file:'OwnerView.kt',
     caption:"the types you read decide the number of statements, not the rows",
     code:[ C("// A Pet holds its Owner. OwnerView, a projection of Owner, holds the pets as a list.\n"),
       K("data class "),T("Pet"),P("("),A("@PK"),P(" "),K("val "),P("id: "),T("Int"),P(" = "),N("0"),P(", "),K("val "),P("name: "),T("String"),P(", "),A("@FK"),P(" "),K("val "),P("owner: "),T("Owner"),P(") : "),T("Entity"),P("<"),T("Int"),P(">\n\n"),
@@ -535,9 +546,9 @@ const SCENES = [
       P("    "),K("val "),P("city: "),T("City"),P(",\n"),
       P("    "),K("val "),P("pets: "),T("List"),P("<"),T("PetView"),P(">   "),C("// found by the foreign key of Pet\n"),
       P(") : "),T("Projection"),P("<"),T("Int"),P(">\n\n"),
-      C("// PetView leaves out the owner, which holds the list already.\n"),
+      C("// A pet holds its owner as a Ref: the key, without a join.\n"),
       A("@ProjectionOf"),P("("),T("Pet"),P("::"),K("class"),P(")\n"),
-      K("data class "),T("PetView"),P("("),K("val "),P("id: "),T("Int"),P(", "),K("val "),P("name: "),T("String"),P(") : "),T("Projection"),P("<"),T("Int"),P(">\n\n"),
+      K("data class "),T("PetView"),P("("),K("val "),P("id: "),T("Int"),P(", "),K("val "),P("name: "),T("String"),P(", "),K("val "),P("owner: "),T("Ref"),P("<"),T("Owner"),P(">) : "),T("Projection"),P("<"),T("Int"),P(">\n\n"),
       C("// One statement for the owners, and one for the pets of all of them.\n"),
       K("val "),P("ownersWithPets = orm."),F("projection"),P("("),T("OwnerView"),P("::"),K("class"),P(")\n"),
       P("    ."),F("findAll"),P("(OwnerView_.city.name "),K("eq "),S('"Sunnyvale"'),P(")") ],
@@ -550,12 +561,25 @@ const SCENES = [
       P("    "),T("City"),P(" city,\n"),
       P("    "),T("List"),P("<"),T("PetView"),P("> pets   "),C("// found by the foreign key of Pet\n"),
       P(") "),K("implements "),T("Projection"),P("<"),T("Integer"),P("> {}\n\n"),
-      C("// PetView leaves out the owner, which holds the list already.\n"),
+      C("// A pet holds its owner as a Ref: the key, without a join.\n"),
       A("@ProjectionOf"),P("("),T("Pet"),P("."),K("class"),P(")\n"),
-      K("record "),T("PetView"),P("("),T("Integer"),P(" id, "),T("String"),P(" name) "),K("implements "),T("Projection"),P("<"),T("Integer"),P("> {}\n\n"),
+      K("record "),T("PetView"),P("("),T("Integer"),P(" id, "),T("String"),P(" name, "),T("Ref"),P("<"),T("Owner"),P("> owner) "),K("implements "),T("Projection"),P("<"),T("Integer"),P("> {}\n\n"),
       C("// One statement for the owners, and one for the pets of all of them.\n"),
       K("var "),P("ownersWithPets = orm."),F("projection"),P("("),T("OwnerView"),P("."),K("class"),P(")\n"),
       P("    ."),F("findAll"),P("("),F("where"),P("(OwnerView_.city.name, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P("));") ] } },
+
+  { name:'Query', file:'OwnerService.kt',
+    caption:"one-line queries to get all the data you need · no N+1",
+    code:[ C("// Queries are type-safe, and load an entity with its relations in one statement.\n"),
+      K("val "),P("owner = owners."),F("getById"),P("("),N("1"),P(")\n"),
+      K("val "),P("cityName = owner.city.name"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
+      C("// Filter across the graph with the generated metamodel.\n"),
+      K("val "),P("sunnyvale = owners."),F("findAll"),P("(Owner_.city.name "),K("eq "),S('"Sunnyvale"'),P(")") ],
+    java:{ file:'OwnerService.java', code:[ C("// Queries are type-safe, and load an entity with its relations in one statement.\n"),
+      K("var "),P("owner = owners."),F("getById"),P("("),N("1"),P(");\n"),
+      K("var "),P("cityName = owner."),F("city"),P("()."),F("name"),P("();"),P("   "),C('// already loaded: no N+1, no lazy-init\n\n'),
+      C("// Filter across the graph with the generated metamodel.\n"),
+      K("var "),P("sunnyvale = owners."),F("findAll"),P("("),F("where"),P("(Owner_.city.name, "),T("EQUALS"),P(", "),S('"Sunnyvale"'),P("));") ] } },
 
   { name:'Repository', file:'OwnerRepository.kt',
     caption:"your own type-safe queries · CRUD inherited",
@@ -705,17 +729,16 @@ const OWNER_GRAPH =
 const SQL = [
   null, // entities: no query, so the SQL bar is hidden for this scene
 
-  '<span class="sqlc">-- getById(1): one statement loads the owner, its city and the city\'s country</span>\n'+
-  OWNER_GRAPH+
-  '<span class="sqlk">WHERE</span> o.id = <span class="sqlq">?</span>\n\n'+
-  '<span class="sqlc">-- findAll(Owner_.city.name eq "Sunnyvale")</span>\n'+
-  OWNER_GRAPH+
+  '<span class="sqlc">-- the named columns alone; the city is joined for its name</span>\n'+
+  '<span class="sqlk">SELECT</span> o.id, o.last_name, c.name\n'+
+  '<span class="sqlk">FROM</span> owner o\n'+
+  '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> o.city_id = c.id\n'+
   '<span class="sqlk">WHERE</span> c.name = <span class="sqlq">?</span>',
 
   '<span class="sqlc">-- the owners in Sunnyvale, with their city and its country</span>\n'+
-  '<span class="sqlk">SELECT</span> o.id, o.last_name, o.city_id, c.name, c.population, c.country_id, co.name\n'+
-  '<span class="sqlk">FROM</span> owner o\n'+
-  '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> o.city_id = c.id\n'+
+  '<span class="sqlk">SELECT</span> ov.id, ov.last_name, ov.city_id, c.name, c.population, c.country_id, co.name\n'+
+  '<span class="sqlk">FROM</span> owner ov\n'+
+  '<span class="sqlk">INNER JOIN</span> city c <span class="sqlk">ON</span> ov.city_id = c.id\n'+
   '<span class="sqlk">INNER JOIN</span> country co <span class="sqlk">ON</span> c.country_id = co.id\n'+
   '<span class="sqlk">WHERE</span> c.name = <span class="sqlq">?</span>\n\n'+
   '<span class="sqlc">-- the pets of all of them</span>\n'+
@@ -723,6 +746,13 @@ const SQL = [
   '<span class="sqlk">FROM</span> pet pv\n'+
   '<span class="sqlk">WHERE</span> pv.owner_id <span class="sqlk">IN</span> (<span class="sqlq">?</span>, <span class="sqlq">?</span>, <span class="sqlq">?</span>)\n'+
   '<span class="sqlk">ORDER BY</span> pv.id',
+
+  '<span class="sqlc">-- getById(1): one statement loads the owner, its city and the city\'s country</span>\n'+
+  OWNER_GRAPH+
+  '<span class="sqlk">WHERE</span> o.id = <span class="sqlq">?</span>\n\n'+
+  '<span class="sqlc">-- findAll(Owner_.city.name eq "Sunnyvale")</span>\n'+
+  OWNER_GRAPH+
+  '<span class="sqlk">WHERE</span> c.name = <span class="sqlq">?</span>',
 
   '<span class="sqlc">-- findByLastName(lastName)</span>\n'+
   OWNER_GRAPH+
