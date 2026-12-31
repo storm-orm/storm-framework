@@ -39,6 +39,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - **Breaking:** `selectFrom(A, B)` without a template selects the columns of `B`, as `select(B)` does. It filled `B` with the columns of `A` by position.
 - **Breaking:** `select(type)` and `selectFrom(from, type)` without a template take a `Data` type only. Another class needs a template that names its columns.
 - **Breaking:** in Kotlin, `Owner_.address` of a `@Json` component with a data class is compared as the stored text (#1100), as in Java and as a `@Json` list is. The paths into it, such as `Owner_.address.city`, are gone. They compiled, but a query with one failed, since the table has no such column.
+- **Breaking:** `Column.persistedType()` of `storm-core` is named `valueType()` (#1142), as it is the type of the value in Java. The new `Column.parameterType()` is the type in which that value is sent to the database. Only code that uses the model of `storm-core` itself, such as a dialect of your own, has to change.
 - A list, map or array of entities or projections is refused on an entity, on an inline record, and on a projection without `@ProjectionOf`, unless `@Json` maps it. Such a component could never be read.
 - A foreign key to a type without a primary key is a compile error that names the type to annotate.
 - A SQL template that selects a subtype from its Single-Table hierarchy names the table by its type and has its condition as a `where` element, which adds the discriminator. A template that could reach the rows of another subtype is refused.

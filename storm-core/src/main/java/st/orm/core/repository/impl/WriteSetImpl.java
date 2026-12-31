@@ -776,7 +776,7 @@ public final class WriteSetImpl implements WriteSet {
                         .filter(column -> column.name().equals(edgeColumn.name()))
                         .findFirst();
                 if (primaryKeyColumn.isPresent()) {
-                    boolean sameType = wrap(primaryKeyColumn.get().persistedType()).equals(wrap(edgeColumn.persistedType()));
+                    boolean sameType = wrap(primaryKeyColumn.get().valueType()).equals(wrap(edgeColumn.valueType()));
                     int[] carrier = sameType ? carrierByColumnName.get(edgeColumn.name()) : null;
                     edges.set(i, new FkEdge(edge.path, edge.name, edge.fieldPath, edge.ref, edge.targetType,
                             carrier != null || primaryKeyColumn.get().foreignKey(), carrier));
@@ -799,7 +799,7 @@ public final class WriteSetImpl implements WriteSet {
                 RecordField leafField = fieldAt(recordType, leafPaths.get(i));
                 // The leaf fields correspond to the primary key columns by declaration order; a type mismatch
                 // indicates the correspondence does not hold, in which case no carriers are resolved.
-                if (!wrap(leafField.type()).equals(wrap(column.persistedType()))) {
+                if (!wrap(leafField.type()).equals(wrap(column.valueType()))) {
                     return Map.of();
                 }
                 carrierByColumnName.put(column.name(), leafPaths.get(i));

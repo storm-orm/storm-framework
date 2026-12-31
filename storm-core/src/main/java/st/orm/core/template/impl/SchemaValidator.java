@@ -1045,7 +1045,7 @@ public final class SchemaValidator {
             return false;
         }
         DbColumn dbCol = dbColumn.get();
-        // Type compatibility check against the persisted type, so foreign key columns are validated
+        // Type compatibility check against the type of the value, so foreign key columns are validated
         // against the referenced key's terminal type rather than being skipped as unknown entity types.
         int typeCode = typeCode(reads.dialect, dbCol.dataType(), dbCol.typeName());
         String typeName = reads.dialect.jdbcTypeName(dbCol.typeName());
@@ -1061,7 +1061,7 @@ public final class SchemaValidator {
             validateByteLength(type, column, dbCol, typeCode, qualifiedTableName, errors);
         }
         if (compatibility != Compatibility.INCOMPATIBLE
-                && TIMESTAMP_JAVA_TYPES.contains(column.persistedType()) && dbCol.typeName().endsWith(" TIME ZONE")) {
+                && TIMESTAMP_JAVA_TYPES.contains(column.valueType()) && dbCol.typeName().endsWith(" TIME ZONE")) {
             shiftingTimeZone(reads).ifPresent(timeZone ->
                     errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
                             "Column '%s' in table '%s': a value is written in UTC, and SQL type '%s' takes it to be in the time zone of the session, '%s', which stores another point in time. Run the application at UTC, or use a column type without a time zone."
@@ -1090,13 +1090,13 @@ public final class SchemaValidator {
             List<SchemaValidationError> errors
     ) {
         int size = dbColumn.columnSize();
-        if (column.persistedType() == UUID.class && size < UUID_LENGTH) {
+        if (column.valueType() == UUID.class && size < UUID_LENGTH) {
             errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
                     "Column '%s' in table '%s': SQL type '%s' holds %d characters, and a UUID takes %d."
                             .formatted(column.name(), qualifiedTableName, dbColumn.typeName(), size, UUID_LENGTH)));
         }
         if (storesEnumName(column) && isWritten(type, column)) {
-            var constants = column.persistedType().getEnumConstants();
+            var constants = column.valueType().getEnumConstants();
             var names = Stream.of(constants)
                     .map(constant -> ((Enum<?>) constant).name())
                     .filter(name -> name.codePointCount(0, name.length()) > size)
@@ -1107,7 +1107,7 @@ public final class SchemaValidator {
                 errors.add(new SchemaValidationError(type, kind,
                         "Column '%s' in table '%s': SQL type '%s' holds %d characters, which is too short for %s of enum '%s'."
                                 .formatted(column.name(), qualifiedTableName, dbColumn.typeName(), size,
-                                        String.join(", ", names), column.persistedType().getSimpleName())));
+                                        String.join(", ", names), column.valueType().getSimpleName())));
             }
         }
     }
@@ -1189,7 +1189,7 @@ public final class SchemaValidator {
         if (storesUuid(column, String.class)) {
             return checkUuidText(check, typeCode, typeName);
         }
-        return check.check(storesEnumName(column) ? column.persistedType() : column.parameterType(), typeCode, typeName);
+        return check.check(storesEnumName(column) ? column.valueType() : column.parameterType(), typeCode, typeName);
     }
 
     /** Checks whether a column holds a UUID as a text, which the type that the database has for a UUID does not. */
@@ -1202,23 +1202,23 @@ public final class SchemaValidator {
 
     /** Returns whether a column holds a UUID that is bound as the given type. */
     private static boolean storesUuid(Column column, Class<?> parameterType) {
-        return column.persistedType() == UUID.class && column.parameterType() == parameterType;
+        return column.valueType() == UUID.class && column.parameterType() == parameterType;
     }
 
     private static boolean storesEnumName(Column column) {
-        return column.persistedType().isEnum() && column.parameterType() == String.class;
+        return column.valueType().isEnum() && column.parameterType() == String.class;
     }
 
     /** Returns the type of a column as a message names it, with the form in which an enum or a UUID is stored. */
     private static String describeType(Column column) {
-        String name = "'%s'".formatted(column.persistedType().getSimpleName());
+        String name = "'%s'".formatted(column.valueType().getSimpleName());
         if (storesUuid(column, String.class)) {
             return "%s (stored as text)".formatted(name);
         }
         if (storesUuid(column, ByteBuffer.class)) {
             return "%s (stored as 16 bytes)".formatted(name);
         }
-        if (!column.persistedType().isEnum()) {
+        if (!column.valueType().isEnum()) {
             return name;
         }
         return "%s (stored by its %s)".formatted(name, storesEnumName(column) ? "name" : "ordinal");
@@ -1226,14 +1226,14 @@ public final class SchemaValidator {
 
     /** Returns what to change where the column holds the value in another form, and an empty text for any other. */
     private String formHint(Column column, int typeCode, String typeName) {
-        return column.persistedType().isEnum()
+        return column.valueType().isEnum()
                 ? enumHint(column, typeCode, typeName)
                 : uuidHint(column, typeCode, typeName);
     }
 
     /** Returns which form of a UUID fits the column, and an empty text if none does or the field is no UUID. */
     private String uuidHint(Column column, int typeCode, String typeName) {
-        if (column.persistedType() != UUID.class) {
+        if (column.valueType() != UUID.class) {
             return "";
         }
         UuidType form;
@@ -1254,7 +1254,7 @@ public final class SchemaValidator {
     /** Returns what to change for an enum that the column holds in its other form. */
     private String enumHint(Column column, int typeCode, String typeName) {
         boolean byName = storesEnumName(column);
-        Class<?> otherType = byName ? Integer.class : column.persistedType();
+        Class<?> otherType = byName ? Integer.class : column.valueType();
         if (typeCompatibility.check(otherType, typeCode, typeName) != Compatibility.COMPATIBLE) {
             return "";
         }

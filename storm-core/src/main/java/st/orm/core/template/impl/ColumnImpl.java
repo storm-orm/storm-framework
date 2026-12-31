@@ -28,9 +28,9 @@ import st.orm.core.template.SqlDialect;
  *
  * @param columnName the name of the column.
  * @param index the 1-based index of the column.
- * @param type the type of the column.
- * @param persistedType the type of the value the column holds, after following the keys it refers to.
- * @param parameterType the type a value of the column is bound as.
+ * @param type the type of the field, which is the type it refers to for a foreign key.
+ * @param valueType the type of the value in Java, which is the type of the key it refers to for a foreign key.
+ * @param parameterType the type in which the value is sent to the database, such as the name of an enum.
  * @param primaryKey whether the column is a primary key.
  * @param generation the generation strategy.
  * @param sequence the sequence name.
@@ -52,7 +52,7 @@ public record ColumnImpl(
         Name columnName,
         int index,
         Class<?> type,
-        Class<?> persistedType,
+        Class<?> valueType,
         Class<?> parameterType,
         boolean primaryKey,
         GenerationStrategy generation,
@@ -72,7 +72,7 @@ public record ColumnImpl(
 
     /** Returns this column, written by an insert and an update as given. */
     ColumnImpl written(boolean insertable, boolean updatable) {
-        return new ColumnImpl(columnName, index, type, persistedType, parameterType, primaryKey, generation, sequence, foreignKey,
+        return new ColumnImpl(columnName, index, type, valueType, parameterType, primaryKey, generation, sequence, foreignKey,
                 foreignKeyGeneration, keyIndex, nullable, insertable, updatable, version, ref, function, metamodel,
                 secondaryMetamodel);
     }
