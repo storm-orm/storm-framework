@@ -63,9 +63,10 @@ public final class SchemaValidation {
     }
 
     /**
-     * Validates every discovered entity type and throws when the schema does not match the entity model.
+     * Validates every discovered entity type and throws when the schema does not match the entity model. A mismatch
+     * that is a warning, such as a missing foreign key constraint, is logged; {@link #validate()} returns it as well.
      *
-     * @throws st.orm.PersistenceException when the schema does not match, with every mismatch in the message.
+     * @throws st.orm.PersistenceException when the schema does not match, with every error in the message.
      */
     public void validateOrThrow() {
         validator.validateOrThrow();

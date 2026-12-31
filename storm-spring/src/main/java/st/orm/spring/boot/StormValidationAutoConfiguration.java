@@ -37,6 +37,9 @@ import st.orm.core.template.impl.SchemaValidator;
  * uses for advice and optimization; validation loads it as well. Any other value fails startup, so a typo cannot
  * silently disable validation.</p>
  *
+ * <p>In {@code fail} mode a warning is logged and the application starts, unless {@code storm.validation.strict} makes
+ * every warning an error.</p>
+ *
  * @since 1.13
  */
 @AutoConfiguration
@@ -69,7 +72,7 @@ public class StormValidationAutoConfiguration {
                 return;
             }
             if ("fail".equalsIgnoreCase(schemaMode)) {
-                validator.validateOrThrow();
+                validator.validateOrThrow(Boolean.TRUE.equals(properties.getValidation().getStrict()));
                 LOGGER.info("Storm schema validation passed (mode=fail).");
             } else {
                 validator.validateOrWarn();

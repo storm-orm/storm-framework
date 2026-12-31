@@ -350,7 +350,7 @@ The `schema-mode` values:
 
 | Value | Behavior |
 |-------|----------|
-| `fail` | Mismatches cause startup to fail with a `PersistenceException` (default). |
+| `fail` | Errors cause startup to fail with a `PersistenceException` (default). Warnings are logged, unless `strict` is on. |
 | `warn` | Mismatches are logged at WARN level; startup continues. |
 | `load` | The schema is loaded without being validated, which Storm uses for advice and optimization. See [Loading the schema](advice.md#loading-the-schema). |
 | `none` | Schema validation is skipped, and the schema is not loaded: `validate` refuses to run, and a constraint resolves to no field. |

@@ -1026,6 +1026,27 @@ class SchemaValidatorTest {
     }
 
     @Test
+    void testValidateOrThrowPassesForAWarning() throws SQLException {
+        execute("CREATE TABLE valid_city (id INTEGER NOT NULL, name VARCHAR(255) NOT NULL)");
+
+        SchemaValidator validator = SchemaValidator.of(dataSource);
+        assertEquals(List.of(ErrorKind.PRIMARY_KEY_MISSING),
+                validator.validate(List.of(ValidCity.class)).stream().map(SchemaValidationError::kind).toList());
+        validator.validateOrThrow(List.of(ValidCity.class));
+    }
+
+    @Test
+    void testValidateOrThrowLeavesOutTheWarnings() throws SQLException {
+        execute("CREATE TABLE valid_city (id INTEGER NOT NULL, name INTEGER NOT NULL)");
+
+        SchemaValidator validator = SchemaValidator.of(dataSource);
+        var exception = assertThrows(SchemaValidationException.class,
+                () -> validator.validateOrThrow(List.of(ValidCity.class)));
+        assertEquals(List.of(ErrorKind.TYPE_INCOMPATIBLE),
+                exception.getErrors().stream().map(SchemaValidationError::kind).toList());
+    }
+
+    @Test
     void testSchemaValidationExceptionErrors() {
         List<SchemaValidationError> errors = List.of(
                 new SchemaValidationError(ValidCity.class, ErrorKind.TABLE_NOT_FOUND, "Table not found."),
