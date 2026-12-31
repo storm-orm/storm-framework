@@ -130,8 +130,7 @@ final class ParameterCheck {
     /** Returns whether the database compares each of the columns with a value of its type. */
     private boolean compares(String table, List<Column> columns) {
         String conditions = columns.stream()
-                .map(column -> "%s = %s".formatted(column.qualifiedName(dialect),
-                        column.function() == null ? "?" : column.function() + "(?)"))
+                .map(this::comparison)
                 .collect(joining(" OR "));
         String state = findRefusal("SELECT 1 FROM %s WHERE 1 = 0 AND (%s)".formatted(table, conditions),
                 IntStream.range(0, columns.size())
@@ -142,6 +141,14 @@ final class ParameterCheck {
             return columns.stream().allMatch(column -> column.parameterType() == String.class);
         }
         return !state.startsWith(STATEMENT_REFUSED);
+    }
+
+    private String comparison(Column column) {
+        String name = column.qualifiedName(dialect);
+        if (ColumnComparison.storesJson(column)) {
+            return dialect.jsonEquals(name, "?");
+        }
+        return "%s = %s".formatted(name, column.function() == null ? "?" : column.function() + "(?)");
     }
 
     /** Returns whether a column can be read at all. A column that cannot says nothing about its type. */

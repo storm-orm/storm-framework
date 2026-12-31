@@ -37,7 +37,7 @@ public class H2SchemaValidatorConformanceTest extends AbstractSchemaValidatorCon
 
     @Override
     protected List<String> jsonColumnTypes() {
-        return List.of("CLOB", "VARCHAR(200)");
+        return List.of("CLOB", "VARCHAR(60000)");
     }
 
     @Override

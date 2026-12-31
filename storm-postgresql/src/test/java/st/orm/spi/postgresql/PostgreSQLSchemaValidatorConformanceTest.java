@@ -12,7 +12,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -72,9 +71,8 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
     }
 
     @Override
-    protected Map<String, Set<String>> uncheckedTypes() {
-        // PostgreSQL stores a json value but does not compare it, which it does for jsonb.
-        return Map.of("json", Set.of("Document"));
+    protected boolean comparesJson() {
+        return true;
     }
 
     @Override

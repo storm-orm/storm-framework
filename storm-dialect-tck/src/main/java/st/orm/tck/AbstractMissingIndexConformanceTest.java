@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import st.orm.DbTable;
 import st.orm.Entity;
+import st.orm.Json;
 import st.orm.Match;
 import st.orm.Metamodel;
 import st.orm.PK;
@@ -72,11 +74,17 @@ public abstract class AbstractMissingIndexConformanceTest {
     public record AdviceNote(@PK(generation = NONE) Integer id, int petId, String title, String body)
             implements Entity<Integer> {}
 
+    /** The same table, with a column that holds JSON. */
+    @DbTable("advice_note")
+    public record AdviceDocument(@PK(generation = NONE) Integer id, @Json Map<String, String> title)
+            implements Entity<Integer> {}
+
     private static final Metamodel<AdvicePet, Integer> TYPE_ID = Metamodel.of(AdvicePet.class, "typeId");
     private static final Metamodel<AdvicePet, String> NAME = Metamodel.of(AdvicePet.class, "name");
     private static final Metamodel<AdviceNote, Integer> PET_ID = Metamodel.of(AdviceNote.class, "petId");
     private static final Metamodel<AdviceNote, String> TITLE = Metamodel.of(AdviceNote.class, "title");
     private static final Metamodel<AdviceNote, String> BODY = Metamodel.of(AdviceNote.class, "body");
+    private static final Metamodel<AdviceDocument, String> DOCUMENT = Metamodel.of(AdviceDocument.class, "title");
 
     /**
      * The rows of the table, and the distinct types among them: each type selects five rows, spread over the table,
@@ -263,6 +271,17 @@ public abstract class AbstractMissingIndexConformanceTest {
     public void theIndexAdvisedForALimitedOrderIsTheOneTheDatabaseUses() throws SQLException {
         assertAdvisedIndexIsUsed(() -> orm.entity(AdvicePet.class).select().where(TYPE_ID, EQUALS, 7)
                 .orderBy(NAME).limit(20).getResultList());
+    }
+
+    @Test
+    public void aConditionOnJsonIsNotAdvisedAnIndex() {
+        var note = missingIndexAdvice(() -> orm.entity(AdviceNote.class).select().where(TITLE, EQUALS, "{}").getResultList());
+        assertTrue(note.contains("title"), note);
+        var advice = slowLines(() -> orm.entity(AdviceDocument.class).select().where(DOCUMENT, EQUALS, "{}").getResultList())
+                .stream()
+                .flatMap(line -> line.advice().stream())
+                .toList();
+        assertEquals(List.of(), advice);
     }
 
     /** Returns the missing-index advice the statement draws. */

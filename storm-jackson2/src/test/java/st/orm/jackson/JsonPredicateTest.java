@@ -24,6 +24,7 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.EQUALS_IGNORE_CASE;
 import static st.orm.Operator.IN;
 import static st.orm.Operator.LIKE;
+import static st.orm.Operator.NOT_EQUALS;
 import static st.orm.Operator.NOT_EQUALS_IGNORE_CASE;
 import static st.orm.Operator.STARTS_WITH;
 
@@ -40,6 +41,8 @@ import st.orm.Metamodel;
 import st.orm.Operator;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.SqlFunction;
+import st.orm.UK;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.SqlInterceptor;
 import st.orm.core.template.SqlTemplate.PositionalParameter;
@@ -55,6 +58,10 @@ public class JsonPredicateTest {
     @DbTable("user_setting")
     public record UserSetting(@PK(generation = NONE) Integer id, @Json Map<String, String> preferences,
                               @Json String theme) implements Entity<Integer> {}
+
+    @DbTable("user_setting")
+    public record UniqueSetting(@PK(generation = NONE) Integer id, @UK @Json Map<String, String> preferences)
+            implements Entity<Integer> {}
 
     private static final UserSetting DARK = new UserSetting(1, Map.of("theme", "dark"), "dark blue");
     private static final UserSetting LIGHT = new UserSetting(2, Map.of("theme", "light"), "light grey");
@@ -108,6 +115,55 @@ public class JsonPredicateTest {
                 () -> find("preferences", CONTAINS, Map.of("theme", "dark")));
         assertTrue(exception.getMessage().contains("CONTAINS compares preferences against text, but was given Map"),
                 exception.getMessage());
+    }
+
+    @Test
+    public void eachValueOfAListHasAConditionOfItsOwn() {
+        assertEquals("SELECT us.id, us.preferences, us.theme FROM user_setting us WHERE (us.preferences = ? OR us.preferences = ?)",
+                statementOf(() -> findIn("{}", "[]")));
+        assertEquals("SELECT us.id, us.preferences, us.theme FROM user_setting us WHERE us.preferences = ?",
+                statementOf(() -> findIn("{}")));
+        assertEquals("SELECT us.id, us.preferences, us.theme FROM user_setting us WHERE NOT (us.preferences = ?)",
+                statementOf(() -> find("preferences", NOT_EQUALS, "{}")));
+        assertEquals("SELECT us.id, us.preferences, us.theme FROM user_setting us WHERE us.preferences LIKE ?",
+                statementOf(() -> find("preferences", LIKE, "{}")));
+    }
+
+    @Test
+    public void aFieldOfTextIsComparedWithEachValueOfAList() {
+        assertEquals(List.of(1), orm.entity(UserSetting.class).select()
+                .where(Metamodel.<UserSetting, String>of(UserSetting.class, "theme"), IN, List.of("dark blue", "red"))
+                .getResultList().stream()
+                .map(UserSetting::id)
+                .toList());
+    }
+
+    @Test
+    public void aFunctionCallOnAFieldComparesTheTextThatItReturns() {
+        var lower = SqlFunction.<String>of("lower").apply(Metamodel.<UserSetting, String>of(UserSetting.class, "theme"));
+        assertEquals("SELECT us.id, us.preferences, us.theme FROM user_setting us WHERE lower(us.theme) IN (lower(?), lower(?))",
+                statementOf(() -> assertEquals(List.of(1), orm.entity(UserSetting.class).select()
+                        .where(lower, IN, List.of("DARK BLUE", "RED"))
+                        .getResultList().stream()
+                        .map(UserSetting::id)
+                        .toList())));
+    }
+
+    @Test
+    public void aUniqueKeyOfJsonIsFoundByTheValueOfTheField() {
+        var settings = orm.entity(UniqueSetting.class);
+        var key = Metamodel.key(Metamodel.<UniqueSetting, Object>of(UniqueSetting.class, "preferences"));
+        for (int i = 0; i < 3; i++) {
+            assertEquals(1, settings.findBy(key, Map.of("theme", "dark")).orElseThrow().id());
+            assertEquals(2, settings.findBy(key, Map.of("theme", "light")).orElseThrow().id());
+        }
+    }
+
+    private static String statementOf(Runnable action) {
+        var statements = new ArrayList<String>();
+        SqlInterceptor.observe(sql -> statements.add(sql.statement().replaceAll("\\s+", " ")), action::run);
+        assertEquals(1, statements.size());
+        return statements.getFirst();
     }
 
     private List<Integer> find(String field, Operator.Comparison operator, Object value) {

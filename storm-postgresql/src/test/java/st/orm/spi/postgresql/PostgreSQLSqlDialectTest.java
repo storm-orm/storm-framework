@@ -46,6 +46,11 @@ class PostgreSQLSqlDialectTest {
         assertFalse(dialect.acceptsJson("text"));
     }
 
+    @Test
+    void jsonEqualsShouldCompareBothSidesAsJsonb() {
+        assertEquals("CAST(preferences AS jsonb) = CAST(? AS jsonb)", dialect.jsonEquals("preferences", "?"));
+    }
+
     // Search: the trigram index serves a match anywhere and at a word start
 
     @Test

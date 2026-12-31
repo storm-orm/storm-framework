@@ -43,6 +43,11 @@ public class PostgreSQLEntityRepositoryConformanceTest extends AbstractEntityRep
     }
 
     @Override
+    protected String longValueColumns() {
+        return "note TEXT, content BYTEA";
+    }
+
+    @Override
     protected List<String> schemaDdl() {
         return List.of(
                 "DROP TABLE IF EXISTS seq_entity",

@@ -539,4 +539,14 @@ public class MySQLSqlDialect extends DefaultSqlDialect {
     public String jdbcTypeName(String typeName) {
         return typeName.startsWith("YEAR") ? "SMALLINT" : typeName;
     }
+
+    /**
+     * MySQL compares a {@code JSON} column with a text as an object with a string, which are never equal.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jsonEquals(String column, String other) {
+        return "CAST(%s AS JSON) = CAST(%s AS JSON)".formatted(column, other);
+    }
 }

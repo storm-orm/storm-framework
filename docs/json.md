@@ -151,20 +151,29 @@ A collection inside the JSON, such as the inner lists of a `List<List<String>>` 
 
 ### JSON Columns in the Metamodel
 
-A JSON column is stored as text while the record holds a map, a list, or a structured object. The metamodel keeps both: it addresses the column by its stored type, so a predicate compares against the stored JSON, while value extraction returns what the record holds.
+A JSON column is stored as text while the record holds a map, a list, or a structured object. The metamodel keeps both: it addresses the column by its stored type, so a condition takes the JSON as a text, while value extraction returns what the record holds.
 
 ```java
 // Generated for @Json Map<String, String> preferences:
 AbstractMetamodel<User, String, Map<String, String>> preferences
 
 orm.entity(User.class).select()
-    .where(User_.preferences, EQUALS, "{\"theme\":\"dark\"}")   // compares the stored text
+    .where(User_.preferences, EQUALS, "{\"theme\":\"dark\"}")   // takes the JSON as a text
     .getResultList();
 
 Map<String, String> value = User_.preferences.getValue(user);   // returns the record's value
 ```
 
 The column is a single column, not the fields of the object it holds, so a path does not navigate into it: use `User_.preferences`, not `User_.preferences.theme`.
+
+`EQUALS`, `NOT_EQUALS`, `IN` and `NOT_IN` compare the whole value:
+
+- **PostgreSQL, MySQL and Oracle** compare the two sides as JSON, for every column type that can hold a `@Json` field. Spaces and the order of the properties do not count.
+- **The other databases** compare the texts, so the JSON has to be written as Storm stores it.
+
+An operator that takes a part of a text, such as `CONTAINS`, or that ignores case, such as `EQUALS_IGNORE_CASE`, compares the text that is stored, so use it on a text column.
+
+On PostgreSQL an index on a `JSONB` column serves such a condition. On the other databases it usually reads every row that the other conditions leave. Store a property that you often search by in a column of its own.
 
 ## Complex Types
 

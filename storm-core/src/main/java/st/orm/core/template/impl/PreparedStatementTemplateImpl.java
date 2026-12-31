@@ -622,13 +622,13 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
                         case Double d          -> preparedStatement.setDouble(idx, d);
                         case Byte b            -> preparedStatement.setByte(idx, b);
                         case Boolean b         -> preparedStatement.setBoolean(idx, b);
-                        case String s          -> preparedStatement.setString(idx, s);
+                        case String s          -> dialect.setParameter(preparedStatement, idx, s);
                         case JsonString js     -> dialect.setParameter(preparedStatement, idx, js);
                         case BigDecimal bd     -> preparedStatement.setBigDecimal(idx, bd);
                         case ByteBuffer buf -> {
                             byte[] bytes = new byte[buf.remaining()];
                             buf.duplicate().get(bytes);
-                            preparedStatement.setBytes(idx, bytes);
+                            dialect.setParameter(preparedStatement, idx, bytes);
                         }
                         case java.sql.Date d   -> preparedStatement.setDate(idx, d);
                         case Time t            -> preparedStatement.setTime(idx, t);

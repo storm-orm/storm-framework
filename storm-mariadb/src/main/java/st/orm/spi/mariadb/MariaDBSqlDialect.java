@@ -236,4 +236,14 @@ public class MariaDBSqlDialect extends MySQLSqlDialect {
     public SqlFailureClassifier sqlFailureClassifier() {
         return SQL_FAILURE_CLASSIFIER;
     }
+
+    /**
+     * MariaDB stores JSON as a text, and has no type to cast it to.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jsonEquals(String column, String other) {
+        return "%s = %s".formatted(column, other);
+    }
 }

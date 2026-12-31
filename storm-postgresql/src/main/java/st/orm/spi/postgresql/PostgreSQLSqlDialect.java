@@ -497,6 +497,17 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     }
 
     /**
+     * PostgreSQL has an operator for {@code jsonb} but none for {@code json}. An index on a {@code jsonb} column serves
+     * the condition, as the cast changes nothing there.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jsonEquals(String column, String other) {
+        return "CAST(%s AS jsonb) = CAST(%s AS jsonb)".formatted(column, other);
+    }
+
+    /**
      * The driver reports a text that ignores case as a type of the database's own.
      *
      * @since 1.18

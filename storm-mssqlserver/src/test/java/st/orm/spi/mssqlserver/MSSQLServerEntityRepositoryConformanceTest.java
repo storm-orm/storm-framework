@@ -49,6 +49,11 @@ public class MSSQLServerEntityRepositoryConformanceTest extends AbstractEntityRe
     }
 
     @Override
+    protected String longValueColumns() {
+        return "note NVARCHAR(MAX), content VARBINARY(MAX)";
+    }
+
+    @Override
     protected List<String> schemaDdl() {
         return List.of(
                 "DROP TABLE IF EXISTS seq_entity",

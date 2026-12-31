@@ -690,6 +690,38 @@ public interface SqlDialect {
     String forUpdateLockHint();
 
     /**
+     * Sets a text parameter on the given prepared statement.
+     *
+     * <p>The default implementation uses {@link PreparedStatement#setString(int, String)}. Dialects whose JDBC driver
+     * binds a long text in a way that not every statement accepts override this method.</p>
+     *
+     * @param preparedStatement the prepared statement.
+     * @param index the parameter index.
+     * @param text the text.
+     * @throws SQLException if a database access error occurs.
+     * @since 1.18
+     */
+    default void setParameter(PreparedStatement preparedStatement, int index, String text) throws SQLException {
+        preparedStatement.setString(index, text);
+    }
+
+    /**
+     * Sets a binary parameter on the given prepared statement.
+     *
+     * <p>The default implementation uses {@link PreparedStatement#setBytes(int, byte[])}. Dialects whose JDBC driver
+     * binds a long value in a way that not every statement accepts override this method.</p>
+     *
+     * @param preparedStatement the prepared statement.
+     * @param index the parameter index.
+     * @param bytes the bytes.
+     * @throws SQLException if a database access error occurs.
+     * @since 1.18
+     */
+    default void setParameter(PreparedStatement preparedStatement, int index, byte[] bytes) throws SQLException {
+        preparedStatement.setBytes(index, bytes);
+    }
+
+    /**
      * Sets a UUID parameter on the given prepared statement.
      *
      * <p>The default implementation sets the UUID as a string, which is compatible with databases that store UUIDs as
@@ -747,7 +779,7 @@ public interface SqlDialect {
     /**
      * Sets a serialized JSON parameter on the given prepared statement.
      *
-     * <p>The default implementation sets the JSON as a string, which is compatible with databases that store JSON
+     * <p>The default implementation sets the JSON as a text, which is compatible with databases that store JSON
      * in character types or have implicit string-to-JSON conversion. Dialects with strictly typed native JSON
      * columns override this method, for example to bind the value as an untyped parameter so the server casts it to
      * its native JSON type.</p>
@@ -760,7 +792,7 @@ public interface SqlDialect {
      */
     default void setParameter(PreparedStatement preparedStatement, int index,
                               JsonString json) throws SQLException {
-        preparedStatement.setString(index, json.value());
+        setParameter(preparedStatement, index, json.value());
     }
 
     /**
@@ -822,6 +854,22 @@ public interface SqlDialect {
      */
     default boolean acceptsJson(String typeName) {
         return false;
+    }
+
+    /**
+     * Returns the condition that a column holds the same JSON as another expression.
+     *
+     * <p>The default compares the texts. A database that has a type for JSON does not take a text for the same value as
+     * a column of that type, so the dialect of such a database compares both sides as JSON, whether the column has that
+     * type or holds a text.</p>
+     *
+     * @param column the column, as the statement names it.
+     * @param other the parameter, the literal or the other column.
+     * @return the condition, which holds each side once and in the order given.
+     * @since 1.18
+     */
+    default String jsonEquals(String column, String other) {
+        return "%s = %s".formatted(column, other);
     }
 
     /**

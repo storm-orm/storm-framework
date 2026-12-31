@@ -269,4 +269,9 @@ class MariaDBSqlDialectTest {
     void escapeShouldHandleEmptyName() {
         assertEquals("``", dialect.escape(""));
     }
+
+    @Test
+    void jsonEqualsShouldCompareTheTexts() {
+        assertEquals("preferences = ?", dialect.jsonEquals("preferences", "?"));
+    }
 }

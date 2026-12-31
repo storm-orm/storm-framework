@@ -32,11 +32,13 @@ import static st.orm.core.template.impl.RecordReflection.isJoinedEntity;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -406,43 +408,52 @@ final class QueryModelImpl implements QueryModel {
                                          Operator operator,
                                          Metamodel<?, ?> other,
                                          TemplateCompiler compiler) throws SqlTemplateException {
-        var columns = qualifiedColumns(path, compiler);
-        var otherColumns = qualifiedColumns(other, compiler);
+        Set<String> jsonColumns = new HashSet<>();
+        var columns = qualifiedColumns(path, jsonColumns, compiler);
+        var otherColumns = qualifiedColumns(other, jsonColumns, compiler);
         if (columns.size() != otherColumns.size()) {
             throw new SqlTemplateException("Cannot compare %s with %s: %s resolves to %d column(s), %s to %d. Compare a key with a key of the same table, or a column with a column.".formatted(
                     path, other, path, columns.size(), other, otherColumns.size()));
         }
-        if (columns.size() == 1) {
-            return operator.format(columns.getFirst(), otherColumns.getFirst());
-        }
         SequencedMap<String, Object> pairs = new LinkedHashMap<>();
         for (int i = 0; i < columns.size(); i++) {
             pairs.put(columns.get(i), otherColumns.get(i));
+            if (jsonColumns.contains(otherColumns.get(i))) {
+                jsonColumns.add(columns.get(i));
+            }
         }
-        return template.dialect().multiColumnExpression(operator, List.of(pairs), String.class::cast);
+        return ColumnComparison.render(operator, null, List.of(), List.of(pairs), jsonColumns, String.class::cast,
+                template.dialect());
     }
 
     /**
      * Returns the qualified columns of the path, resolved at the occurrence the path reaches: in this query, or, for
      * a path named through {@link Metamodel#outer(Navigable)}, in the nearest enclosing query that holds its
-     * table. A {@code SqlFunction} call renders around the single column it is applied to.
+     * table. A {@code SqlFunction} call renders around the single column it is applied to. The columns that hold JSON
+     * are added to {@code jsonColumns}.
      */
-    private List<String> qualifiedColumns(Metamodel<?, ?> metamodel, TemplateCompiler compiler)
+    private List<String> qualifiedColumns(Metamodel<?, ?> metamodel, Set<String> jsonColumns, TemplateCompiler compiler)
             throws SqlTemplateException {
         var path = OuterPaths.strip(metamodel);
         var field = FunctionCalls.column(path);
         var resolved = MetamodelFactory.canonical(field);
         List<String> columns = new ArrayList<>();
+        BiConsumer<Column, String> collector = (column, name) -> {
+            columns.add(name);
+            if (path == field && ColumnComparison.storesJson(column)) {
+                jsonColumns.add(name);
+            }
+        };
         if (OuterPaths.isOuter(metamodel)) {
             String prefix = ColumnProcessor.aliasPrefix(resolved, OUTER, compiler);
             for (var column : ColumnsProcessor.resolve(resolved, compiler)) {
-                columns.add(prefix + column.qualifiedName(template.dialect()));
+                collector.accept(column, prefix + column.qualifiedName(template.dialect()));
             }
         } else {
             var model = getModel(resolved);
             Metamodel<?, ?> navigated = isOwnModel(resolved) ? null : resolved;
             for (var column : model.getColumns(field)) {
-                columns.add(toFullyQualifiedColumn(column, navigated));
+                collector.accept(column, toFullyQualifiedColumn(column, navigated));
             }
         }
         if (path != field) {
@@ -576,8 +587,14 @@ final class QueryModelImpl implements QueryModel {
         Metamodel<?, ?> navigated = isOwnModel(resolved) ? null : resolved;
         // The values of a list name the same columns, so each column is resolved once however long the list is.
         var qualifiedColumns = new IdentityHashMap<Column, String>();
-        Function<Column, String> qualified =
-                it -> qualifiedColumns.computeIfAbsent(it, k -> toFullyQualifiedColumn(k, navigated));
+        Set<String> jsonColumns = new HashSet<>();
+        Function<Column, String> qualified = it -> qualifiedColumns.computeIfAbsent(it, k -> {
+            String name = toFullyQualifiedColumn(k, navigated);
+            if (ColumnComparison.storesJson(k)) {
+                jsonColumns.add(name);
+            }
+            return name;
+        });
         List<SequencedMap<String, Object>> multiValues = new ArrayList<>();
         List<Object> values = new ArrayList<>();
         String column = null;
@@ -644,10 +661,12 @@ final class QueryModelImpl implements QueryModel {
             }
             column = FunctionCalls.render(path, column);
         } else if (indexable) {
-            // A comparison on the bare column is one an index on it can serve; one on a function call is not.
+            // A comparison on the bare column is one an index on it can serve; one on a function call or of JSON is not.
             var kind = IndexUsage.kindOf(operator);
             if (kind != null) {
-                ColumnUsage.record(model.getColumns(metamodel), kind, compiler);
+                ColumnUsage.record(model.getColumns(metamodel).stream()
+                        .filter(it -> !ColumnComparison.storesJson(it))
+                        .toList(), kind, compiler);
             }
         }
         try {
@@ -661,7 +680,8 @@ final class QueryModelImpl implements QueryModel {
                 } else if (!values.isEmpty()) {
                     var shape = InListShape.shape(inListMode, values,
                             model.getColumns(metamodel).getFirst().valueType(),
-                            path != metamodel || !valueFunction.isEmpty(), compiler.dialect());
+                            path != metamodel || !valueFunction.isEmpty() || jsonColumns.contains(column),
+                            compiler.dialect());
                     if (shape.array() != null) {
                         return compiler.dialect().arrayMembership(column, compiler.mapParameter(shape.array()),
                                 operator == Operator.NOT_IN);
@@ -677,7 +697,8 @@ final class QueryModelImpl implements QueryModel {
             for (var value : values) {
                 placeholders.add(valueExpression(path, valueFunction, compiler.mapParameter(value)));
             }
-            return ColumnComparison.render(operator, column, placeholders, multiValues, compiler::mapParameter, compiler.dialect());
+            return ColumnComparison.render(operator, column, placeholders, multiValues, jsonColumns,
+                    compiler::mapParameter, compiler.dialect());
         } catch (IllegalArgumentException e) {
             throw new SqlTemplateException(e);
         }
@@ -887,7 +908,8 @@ final class QueryModelImpl implements QueryModel {
         }
         if (shaped && !singleValues.isEmpty()) {
             var shape = InListShape.shape(inListMode, singleValues, values.firstColumn.valueType(),
-                    path != metamodel || valueFunction, template.dialect());
+                    path != metamodel || valueFunction || ColumnComparison.storesJson(values.firstColumn),
+                    template.dialect());
             if (shape.array() != null) {
                 binder.bindParameter(shape.array());
                 return;
