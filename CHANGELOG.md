@@ -100,6 +100,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - Schema validation refused correct mappings on three databases (#1137), and with the default `schema-mode: fail` the application did not start. On SQLite these were a `DATE`, a `TIMESTAMP`, a `DATETIME` and a `BLOB` column. On Oracle they were a `LocalDate` on a `DATE`, a `Boolean` on a `NUMBER`, a `TIMESTAMP WITH TIME ZONE` and a `BINARY_DOUBLE`, and on SQL Server a `DATETIMEOFFSET`.
 - On SQLite, a date that a query computes, such as `MIN(visit_date)`, could not be read as a `LocalDate` where the column stores it as text (#1137).
 - A warning of schema validation, such as a missing foreign key constraint, stopped a Spring Boot application from starting. It is logged now, as in Ktor, and stops the application only with `storm.validation.strict`.
+- H2 stored another point in time than an `Instant` holds in a `TIMESTAMP WITH TIME ZONE` column, unless the JVM ran at UTC: H2 takes the UTC time that Storm writes to be in the time zone of the session. Schema validation refuses such a column now. Use a `TIMESTAMP` column, or run the JVM with `-Duser.timezone=UTC`.
 
 ## [1.17.0] - 2026-12-27
 

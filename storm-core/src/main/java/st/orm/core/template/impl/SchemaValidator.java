@@ -25,9 +25,20 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Savepoint;
+import java.sql.Statement;
+import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collection;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -90,6 +101,11 @@ import st.orm.mapping.RecordField;
 public final class SchemaValidator {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("st.orm.validation");
+
+    /** The Java types whose values are written as a date and time in UTC. */
+    private static final Set<Class<?>> TIMESTAMP_JAVA_TYPES = Set.of(
+            Instant.class, OffsetDateTime.class, ZonedDateTime.class, LocalDateTime.class,
+            Timestamp.class, Date.class, Calendar.class);
 
     private final DataSource dataSource;
     private final ModelBuilder modelBuilder;
@@ -243,6 +259,8 @@ public final class SchemaValidator {
         private final SortedMap<String, DatabaseSchema> schemaCache = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         /** The schemas read, per schema as the models name it ({@code ""} for the default schema). */
         private final SortedMap<String, DatabaseSchema> byModelSchema = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        /** The time zone of the session, once a column asked for it. */
+        private @Nullable String sessionTimeZone;
 
         SchemaReads(Connection connection) throws SQLException {
             this.connection = connection;
@@ -291,6 +309,33 @@ public final class SchemaValidator {
                     connection.rollback(savepoint);
                 }
                 throw e;
+            }
+        }
+
+        /**
+         * Returns the time zone of the session where it shifts a point in time that is written to a column with a time
+         * zone, and empty where such a value stays the same.
+         */
+        Optional<String> shiftingTimeZone() throws SQLException {
+            String query = dialect.sessionTimeZoneQuery();
+            if (query == null) {
+                return Optional.empty();
+            }
+            if (sessionTimeZone == null) {
+                try (Statement statement = connection.createStatement();
+                     ResultSet resultSet = statement.executeQuery(query)) {
+                    resultSet.next();
+                    sessionTimeZone = resultSet.getString(1);
+                }
+            }
+            return Optional.of(sessionTimeZone).filter(timeZone -> !isUtc(timeZone));
+        }
+
+        private static boolean isUtc(String timeZone) {
+            try {
+                return ZoneId.of(timeZone).getRules().equals(ZoneOffset.UTC.getRules());
+            } catch (DateTimeException e) {
+                return false;  // A zone that Java does not know by this name is not UTC.
             }
         }
 
@@ -634,12 +679,12 @@ public final class SchemaValidator {
             if (isIgnored(column, ignoredComponents)) {
                 continue;
             }
-            validateColumn(type, column, schema, tableName, qualifiedTableName, errors);
+            validateColumn(type, column, reads, schema, tableName, qualifiedTableName, errors);
         }
         // A query column is checked as a declared column is. It stays out of the mapped set: every insert leaves it
         // out, so the unmapped column check (step 9) covers it as it covers a column no field maps.
         for (Column column : model.queryColumns()) {
-            validateColumn(type, column, schema, tableName, qualifiedTableName, errors);
+            validateColumn(type, column, reads, schema, tableName, qualifiedTableName, errors);
         }
         // 5. Primary key match. Skipped when this table's primary key could not be read: an empty result would
         // otherwise read as "the table has no primary key".
@@ -999,6 +1044,14 @@ public final class SchemaValidator {
         }
     }
 
+    private static Optional<String> shiftingTimeZone(SchemaReads reads) {
+        try {
+            return reads.shiftingTimeZone();
+        } catch (SQLException e) {
+            throw new st.orm.PersistenceException("Failed to read the time zone of the session for validation.", e);
+        }
+    }
+
     /**
      * Checks that a column exists in the table with a compatible type and nullability, and returns the database
      * column, or {@code null} when the table has none by that name.
@@ -1006,6 +1059,7 @@ public final class SchemaValidator {
     private @Nullable DbColumn validateColumn(
             Class<? extends Data> type,
             Column column,
+            SchemaReads reads,
             DatabaseSchema schema,
             String tableName,
             String qualifiedTableName,
@@ -1021,6 +1075,12 @@ public final class SchemaValidator {
         DbColumn dbCol = dbColumn.get();
         validateColumnType(type, column, dbCol.dataType(), dbCol.typeName(),
                 "table '%s'".formatted(qualifiedTableName), errors);
+        if (TIMESTAMP_JAVA_TYPES.contains(column.persistedType()) && dbCol.typeName().endsWith(" TIME ZONE")) {
+            shiftingTimeZone(reads).ifPresent(timeZone ->
+                    errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
+                            "Column '%s' in table '%s': a value is written in UTC, and SQL type '%s' takes it to be in the time zone of the session, '%s', which stores another point in time. Run the application at UTC, or use a column type without a time zone."
+                                    .formatted(columnName, qualifiedTableName, dbCol.typeName(), timeZone))));
+        }
         // Nullability check: entity field is non-nullable but database column allows NULL.
         // We only flag the case where the entity says non-null but the DB says nullable,
         // since the reverse (entity nullable, DB not null) is safe. A view's columns read as nullable

@@ -85,6 +85,7 @@ Schema validation compares your entity and projection definitions against the ac
 | Each mapped column exists in the table, or in the result of the query of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql) | `COLUMN_NOT_FOUND` | Error |
 | The database accepts the query of a `@ProjectionQuery` | `QUERY_INVALID` | Error |
 | Kotlin/Java type is compatible with the SQL column type | `TYPE_INCOMPATIBLE` | Error |
+| A column with a time zone [keeps the point in time](hydration.md) that Storm writes to it | `TYPE_INCOMPATIBLE` | Error |
 | Entity primary key columns match the database primary key | `PRIMARY_KEY_MISMATCH` | Error |
 | `@FK` constraint references the correct target table | `FOREIGN_KEY_MISMATCH` | Error |
 | Sequences referenced by `@PK(generation = SEQUENCE)` exist | `SEQUENCE_NOT_FOUND` | Error |

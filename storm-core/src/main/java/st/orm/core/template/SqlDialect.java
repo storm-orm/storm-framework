@@ -875,6 +875,23 @@ public interface SqlDialect {
     }
 
     /**
+     * Returns a query that reads the time zone of the session, or {@code null} where a value keeps its point in time in
+     * a column with a time zone, whatever the time zone of the session.
+     *
+     * <p>Storm binds a point in time as its date and time in UTC. A database that takes a timestamp parameter to be in
+     * the time zone of the session stores another point in time in a column with a time zone, unless the session is at
+     * UTC. Such a dialect supplies the query, and schema validation refuses the column where the values shift.</p>
+     *
+     * <p>The query returns one row with one column: a zone id that {@link java.time.ZoneId#of(String)} accepts.</p>
+     *
+     * @return the query, or {@code null} where the time zone of the session does not matter.
+     * @since 1.18
+     */
+    default @Nullable String sessionTimeZoneQuery() {
+        return null;
+    }
+
+    /**
      * Returns the strategy for discovering sequences in the database schema.
      *
      * <p>The default strategy queries {@code INFORMATION_SCHEMA.SEQUENCES}. Database dialects that use a different
