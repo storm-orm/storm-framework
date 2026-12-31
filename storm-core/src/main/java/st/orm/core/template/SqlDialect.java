@@ -809,6 +809,23 @@ public interface SqlDialect {
     }
 
     /**
+     * Returns whether a column of the given type holds the JSON that
+     * {@link #setParameter(PreparedStatement, int, JsonString)} binds, for a type that neither its code nor its name
+     * tells to hold a text.
+     *
+     * <p>The default is {@code false}: a JSON value is stored in a text column. A dialect that binds a JSON value for a
+     * type of the database's own returns {@code true} for that type, and schema validation then accepts a JSON field on
+     * a column of it.</p>
+     *
+     * @param typeName the type name that the driver reports.
+     * @return {@code true} if a column of the type holds the JSON that the dialect binds.
+     * @since 1.18
+     */
+    default boolean isJsonType(String typeName) {
+        return false;
+    }
+
+    /**
      * Returns whether the database takes the type of a parameter into account, and refuses to compare a column with a
      * parameter of a type that it has no operator for, such as a number with a boolean.
      *

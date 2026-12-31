@@ -10,6 +10,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -19,6 +20,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import st.orm.Data;
 import st.orm.DbTable;
 import st.orm.Entity;
+import st.orm.Json;
 import st.orm.Metamodel;
 import st.orm.Operator;
 import st.orm.PK;
@@ -185,6 +187,39 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
                 statement.execute("DROP TABLE contact");
                 statement.execute("DROP DOMAIN phone_number");
                 statement.execute("DROP EXTENSION citext");
+            }
+        }
+    }
+
+    @DbTable("json_probe")
+    public record JsonProbe(@PK(generation = NONE) Integer id, @Json Map<String, String> document,
+                            @Json Map<String, String> source, @Json Map<String, String> note) implements Entity<Integer> {}
+
+    /** The same table, with a text for the columns that hold JSON. */
+    @DbTable("json_probe")
+    public record JsonProbeText(@PK(generation = NONE) Integer id, String document, String source, String note)
+            implements Entity<Integer> {}
+
+    @Test
+    public void testAJsonFieldFitsAJsonColumn() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE json_probe (id INTEGER NOT NULL PRIMARY KEY, document JSONB NOT NULL, source JSON NOT NULL, note TEXT NOT NULL)");
+            try {
+                assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(JsonProbe.class)));
+                var probes = ORMTemplate.of(dataSource).entity(JsonProbe.class);
+                var probe = new JsonProbe(1, Map.of("city", "Madison"), Map.of("city", "Monona"), Map.of("city", "Waunakee"));
+                probes.insert(probe);
+                assertEquals(probe, probes.getById(1));
+                assertEquals(List.of(probe), probes.select()
+                        .where(Metamodel.<JsonProbe, Map<String, String>>of(JsonProbe.class, "document"), Operator.EQUALS, probe.document())
+                        .getResultList());
+                // The database takes no text for a JSON type.
+                assertEquals(List.of("document", "source"), SchemaValidator.of(dataSource).validate(List.of(JsonProbeText.class)).stream()
+                        .filter(error -> error.kind() == ErrorKind.TYPE_INCOMPATIBLE)
+                        .map(error -> error.message().substring("Column '".length(), error.message().indexOf("' in")))
+                        .toList());
+            } finally {
+                statement.execute("DROP TABLE json_probe");
             }
         }
     }

@@ -20,7 +20,9 @@ import st.orm.Data;
 import st.orm.DbEnum;
 import st.orm.DbUuid;
 import st.orm.GenerationStrategy;
+import st.orm.Json;
 import st.orm.Metamodel;
+import st.orm.core.spi.JsonString;
 
 /**
  * Represents a column in a database table.
@@ -78,7 +80,8 @@ public interface Column {
      *
      * <p>This differs from {@link #valueType()} where a value has more than one form: an enum is sent as its name or its
      * ordinal, as {@link DbEnum} declares, and a UUID as itself, as text or as bytes, as {@link DbUuid}
-     * declares. For any other column both are the same.</p>
+     * declares. The text of a {@link Json} field is sent as a {@link JsonString}. For any other column both are the
+     * same.</p>
      *
      * @return the type of the parameter that holds the value.
      * @since 1.18

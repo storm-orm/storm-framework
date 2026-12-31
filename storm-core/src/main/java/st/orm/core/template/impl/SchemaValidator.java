@@ -41,6 +41,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
@@ -67,6 +68,7 @@ import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.UK;
 import st.orm.UuidType;
+import st.orm.core.spi.JsonString;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Column;
@@ -109,6 +111,10 @@ public final class SchemaValidator {
     /** The SQL types of a text whose column has a length. */
     private static final Set<Integer> SIZED_TEXT_TYPES = Set.of(
             Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR, Types.NCHAR, Types.NVARCHAR, Types.LONGNVARCHAR);
+
+    /** The type codes of JDBC by the name of their type. */
+    private static final Map<String, Integer> JDBC_TYPE_CODES = Stream.of(JDBCType.values())
+            .collect(Collectors.toUnmodifiableMap(JDBCType::getName, JDBCType::getVendorTypeNumber));
 
     /** The number of characters of a UUID as a text. */
     private static final int UUID_LENGTH = 36;
@@ -1049,7 +1055,9 @@ public final class SchemaValidator {
         // against the referenced key's terminal type rather than being skipped as unknown entity types.
         int typeCode = typeCode(reads.dialect, dbCol.dataType(), dbCol.typeName());
         String typeName = reads.dialect.jdbcTypeName(dbCol.typeName());
-        Compatibility compatibility = check(typeCompatibility::check, column, typeCode, typeName);
+        Compatibility compatibility = storesJson(column) && reads.dialect.isJsonType(dbCol.typeName())
+                ? Compatibility.COMPATIBLE
+                : check(typeCompatibility::check, column, typeCode, typeName);
         reportType(type, column, compatibility, dbCol.dataType(), dbCol.typeName(),
                 "table '%s'".formatted(qualifiedTableName), formHint(column, typeCode, typeName), errors);
         if (compatibility != Compatibility.INCOMPATIBLE && reads.dialect.enforcesColumnSizes()
@@ -1167,14 +1175,14 @@ public final class SchemaValidator {
 
     /**
      * Returns the type code of a column. Where the code of the driver does not tell the type, it is the code of the
-     * type that the dialect names. A database that types the values rather than the columns holds what the code of the
-     * driver says as well.
+     * type that the dialect names, if JDBC has a type by that name. A database that types the values rather than the
+     * columns holds what the code of the driver says as well.
      */
     private static int typeCode(SqlDialect dialect, int dataType, String typeName) {
         String jdbcTypeName = dialect.jdbcTypeName(typeName);
         return jdbcTypeName.equals(typeName) || !dialect.reportsExpressionTypes()
                 ? dataType
-                : JDBCType.valueOf(jdbcTypeName).getVendorTypeNumber();
+                : JDBC_TYPE_CODES.getOrDefault(jdbcTypeName, dataType);
     }
 
     /** Checks a type of a field with that of a column, or of a column of a result. */
@@ -1188,6 +1196,10 @@ public final class SchemaValidator {
     private static Compatibility check(TypeCheck check, Column column, int typeCode, String typeName) {
         if (storesUuid(column, String.class)) {
             return checkUuidText(check, typeCode, typeName);
+        }
+        if (storesJson(column)) {
+            // JSON is a text, for a column that the dialect does not name as a type for JSON.
+            return check.check(String.class, typeCode, typeName);
         }
         return check.check(storesEnumName(column) ? column.valueType() : column.parameterType(), typeCode, typeName);
     }
@@ -1203,6 +1215,11 @@ public final class SchemaValidator {
     /** Returns whether a column holds a UUID that is bound as the given type. */
     private static boolean storesUuid(Column column, Class<?> parameterType) {
         return column.valueType() == UUID.class && column.parameterType() == parameterType;
+    }
+
+    /** Returns whether a column holds the JSON of its field. */
+    private static boolean storesJson(Column column) {
+        return column.parameterType() == JsonString.class;
     }
 
     private static boolean storesEnumName(Column column) {

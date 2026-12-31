@@ -53,6 +53,7 @@ import st.orm.Entity;
 import st.orm.EnumType;
 import st.orm.FK;
 import st.orm.GenerationStrategy;
+import st.orm.Json;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Polymorphic;
@@ -61,6 +62,7 @@ import st.orm.QueryColumn;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.Version;
+import st.orm.core.spi.JsonString;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
@@ -258,7 +260,8 @@ final class RecordReflection {
 
     /**
      * Returns the type a value of the given field is bound as. An enum is stored as its name or as its ordinal, as
-     * {@link DbEnum} declares, a UUID in the form {@link DbUuid} declares, and any other value as it is.
+     * {@link DbEnum} declares, a UUID in the form {@link DbUuid} declares, the text of a {@link Json} field as a
+     * {@link JsonString}, and any other value as it is.
      */
     static Class<?> getParameterType(RecordField field) {
         return getParameterType(field.type(), field);
@@ -268,6 +271,9 @@ final class RecordReflection {
      * Returns the type a value of the given type is bound as, for a column that the given field maps.
      */
     static Class<?> getParameterType(Class<?> type, RecordField field) {
+        if (type == String.class && field.isAnnotationPresent(Json.class)) {
+            return JsonString.class;
+        }
         if (type == UUID.class) {
             DbUuid dbUuid = field.getAnnotation(DbUuid.class);
             return dbUuid == null ? UUID.class : switch (dbUuid.value()) {
