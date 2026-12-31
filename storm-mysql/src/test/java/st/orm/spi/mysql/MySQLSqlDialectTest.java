@@ -425,4 +425,9 @@ class MySQLSqlDialectTest {
     void toStringLiteralShouldDoubleQuotesAndBackslashes() {
         assertEquals("'it''s a\\\\b'", dialect.toStringLiteral("it's a\\b"));
     }
+
+    @Test
+    void jsonEqualsShouldCompareBothSidesAsJson() {
+        assertEquals("CAST(preferences AS JSON) = CAST(? AS JSON)", dialect.jsonEquals("preferences", "?"));
+    }
 }

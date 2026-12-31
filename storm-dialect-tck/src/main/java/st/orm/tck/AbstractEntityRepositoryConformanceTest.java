@@ -1,5 +1,6 @@
 package st.orm.tck;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Arrays.stream;
 import static java.util.Collections.nCopies;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,6 +14,7 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 import static st.orm.core.template.SqlInterceptor.observe;
 
+import java.nio.ByteBuffer;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -28,8 +30,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.EntityCallback;
 import st.orm.FK;
@@ -211,6 +215,49 @@ public abstract class AbstractEntityRepositoryConformanceTest {
      * statement assertions one constant at a time. Statements gated off by a missing capability are exempt, since the
      * dialect never generates them.
      */
+    /** The columns of a table for {@link LongValue}: a {@code note} of text and a binary {@code content}. */
+    protected String longValueColumns() {
+        return "note TEXT, content BLOB";
+    }
+
+    @DbTable("long_value")
+    public record LongValue(@PK(generation = GenerationStrategy.NONE) Integer id, @Nullable String note,
+                            @Nullable ByteBuffer content) implements Entity<Integer> {}
+
+    @Test
+    public void testALongValueIsWrittenByEveryStatement() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE long_value (id INTEGER NOT NULL PRIMARY KEY, %s)".formatted(longValueColumns()));
+            try {
+                var values = ORMTemplate.of(dataSource).entity(LongValue.class);
+                var inserted = longValue(1, "x", 50_000);
+                values.insert(inserted);
+                assertEquals(inserted, values.getById(1));
+                var updated = longValue(1, "y", 50_001);
+                values.update(updated);
+                assertEquals(updated, values.getById(1));
+                var upserted = longValue(1, "z", 50_002);
+                values.upsert(upserted);
+                assertEquals(upserted, values.getById(1));
+                // A character of three bytes, just within and just over the 32 KB that a driver can treat in another way.
+                var batch = List.of(new LongValue(1, "short", ByteBuffer.wrap(new byte[3])),
+                        longValue(2, "\u20ac", 32_766 / 3), longValue(3, "\u20ac", 32_766 / 3 + 1),
+                        new LongValue(4, null, null), longValue(5, "x", 32_766), longValue(6, "x", 32_767));
+                values.upsert(batch);
+                assertEquals(batch, values.select().getResultList().stream()
+                        .sorted(Comparator.comparing(LongValue::id))
+                        .toList());
+            } finally {
+                statement.execute("DROP TABLE long_value");
+            }
+        }
+    }
+
+    private static LongValue longValue(int id, String character, int length) {
+        String note = character.repeat(length);
+        return new LongValue(id, note, ByteBuffer.wrap(note.getBytes(UTF_8)).asReadOnlyBuffer());
+    }
+
     @Test
     public void everyPinnedStatementHasAnExpectation() {
         var missing = stream(Statement.values())

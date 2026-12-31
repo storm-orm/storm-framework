@@ -7,6 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static st.orm.GenerationStrategy.NONE;
 import static st.orm.GenerationStrategy.SEQUENCE;
+import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IN;
+import static st.orm.Operator.NOT_EQUALS;
+import static st.orm.Operator.NOT_IN;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
@@ -22,12 +26,14 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,7 +42,11 @@ import org.slf4j.LoggerFactory;
 import st.orm.DbColumn;
 import st.orm.DbTable;
 import st.orm.Entity;
+import st.orm.Inline;
 import st.orm.Json;
+import st.orm.Metamodel;
+import st.orm.Operator.Comparison;
+import st.orm.Operator.Membership;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Projection;
@@ -46,6 +56,7 @@ import st.orm.StormConfig;
 import st.orm.UK;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
 import st.orm.core.template.impl.DatabaseSchema;
 import st.orm.core.template.impl.DatabaseSchema.ConstraintKind;
 import st.orm.core.template.impl.DatabaseSchema.DbIndex;
@@ -116,6 +127,11 @@ public abstract class AbstractSchemaValidatorConformanceTest {
     /** The column types that the documentation names for a {@link Json} field. */
     protected abstract List<String> jsonColumnTypes();
 
+    /** Whether the database compares a {@link Json} field as JSON, where neither the spaces nor the order of the properties count. */
+    protected boolean comparesJson() {
+        return false;
+    }
+
     /** The statements that create the types of {@link #columnTypes()} that the database does not have by itself. */
     protected List<String> columnTypeDdl() {
         return List.of();
@@ -145,6 +161,12 @@ public abstract class AbstractSchemaValidatorConformanceTest {
 
     @ProjectionQuery("SELECT id, content FROM json_probe")
     public record JsonProbeQuery(@PK Integer id, @Json Map<String, String> content) implements Projection<Integer> {}
+
+    public record Labeled(String label, @Json Map<String, String> content) {}
+
+    @DbTable("json_condition")
+    public record JsonCondition(@PK(generation = NONE) Integer id, @Inline Labeled labeled,
+                                @Json @Nullable Map<String, String> original) implements Entity<Integer> {}
 
     /** {@code generated_probe} with its generated column declared as a query column. */
     @QueryColumn(field = "nameFolded", type = String.class)
@@ -367,6 +389,10 @@ public abstract class AbstractSchemaValidatorConformanceTest {
                     probes.insert(new JsonProbe(1, Map.of("city", "Madison")));
                     probes.upsert(List.of(new JsonProbe(1, Map.of("city", "Monona")), new JsonProbe(2, Map.of())));
                     probes.update(new JsonProbe(2, Map.of("city", "Windsor")));
+                    // A long text can take a binding of its own.
+                    var story = Map.of("story", "x".repeat(50_000));
+                    probes.upsert(List.of(new JsonProbe(1, Map.of("city", "Monona")), new JsonProbe(3, story)));
+                    assertEquals(story, probes.getById(3).content(), columnType);
                     assertEquals(Map.of("city", "Monona"), probes.getById(1).content(), columnType);
                     assertEquals(new JsonProbeQuery(2, Map.of("city", "Windsor")),
                             orm.projection(JsonProbeQuery.class).getById(2), columnType);
@@ -375,6 +401,74 @@ public abstract class AbstractSchemaValidatorConformanceTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void testAJsonFieldIsFoundInTheColumnTypesForJson() throws SQLException {
+        var madison = Map.of("city", "Madison");
+        var monona = Map.of("city", "Monona");
+        var windsor = Map.of("city", "Windsor");
+        var story = Map.of("story", "x".repeat(50_000));
+        for (var columnType : jsonColumnTypes()) {
+            try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE json_condition (id INTEGER NOT NULL PRIMARY KEY, label VARCHAR(20) NOT NULL, content %s NOT NULL, original %s)"
+                        .formatted(columnType, columnType));
+                try {
+                    ORMTemplate.of(dataSource).entity(JsonCondition.class).insert(List.of(
+                            new JsonCondition(1, new Labeled("home", madison), madison),
+                            new JsonCondition(2, new Labeled("work", monona), madison),
+                            new JsonCondition(3, new Labeled("home", windsor), null)));
+                    // By the value of the field, by the text of the JSON, and by each value of a list.
+                    assertEquals(List.of(1), findJson("labeled.content", EQUALS, madison), columnType);
+                    assertEquals(List.of(1), findJson("labeled.content", EQUALS, "{\"city\":\"Madison\"}"), columnType);
+                    assertEquals(List.of(2, 3), findJson("labeled.content", NOT_EQUALS, madison), columnType);
+                    assertEquals(List.of(1, 3), findJson("labeled.content", IN, madison, windsor, story), columnType);
+                    assertEquals(List.of(2), findJson("labeled.content", NOT_IN, madison, windsor, story), columnType);
+                    assertEquals(List.of(), findJson("labeled.content", IN), columnType);
+                    // A null equals nothing, and does not differ from anything either.
+                    assertEquals(List.of(1, 2), findJson("original", NOT_EQUALS, windsor), columnType);
+                    assertEquals(List.of(1, 2), findJson("original", IN, madison, null), columnType);
+                    assertEquals(List.of(), findJson("original", NOT_IN, windsor, null), columnType);
+                    // Together with another column.
+                    assertEquals(List.of(1), findJson("labeled", EQUALS, new Labeled("home", madison)), columnType);
+                    assertEquals(List.of(2, 3), findJson("labeled", NOT_EQUALS, new Labeled("home", madison)), columnType);
+                    assertEquals(List.of(2, 3), findJson("labeled", IN, new Labeled("work", monona),
+                            new Labeled("home", windsor), new Labeled("work", madison)), columnType);
+                    assertEquals(List.of(1), findJson("labeled", NOT_IN, new Labeled("work", monona),
+                            new Labeled("home", windsor)), columnType);
+                    // With another column in place of the value.
+                    assertEquals(List.of(1), findJsonLikeOriginal(EQUALS), columnType);
+                    assertEquals(List.of(2), findJsonLikeOriginal(NOT_EQUALS), columnType);
+                    // Written in another way.
+                    statement.execute("UPDATE json_condition SET content = '{\"b\": \"2\", \"a\": \"1\"}' WHERE id = 1");
+                    assertEquals(comparesJson() ? List.of(1) : List.of(),
+                            findJson("labeled.content", EQUALS, "{\"a\":\"1\",\"b\":\"2\"}"), columnType);
+                } finally {
+                    statement.execute("DROP TABLE json_condition");
+                }
+            }
+        }
+    }
+
+    private List<Integer> findJson(String path, Comparison operator, Object value) {
+        return idsOf(select -> select.where(Metamodel.<JsonCondition, Object>of(JsonCondition.class, path), operator, value));
+    }
+
+    private List<Integer> findJson(String path, Membership operator, Object... values) {
+        return idsOf(select -> select.where(Metamodel.<JsonCondition, Object>of(JsonCondition.class, path), operator,
+                Arrays.asList(values)));
+    }
+
+    private List<Integer> findJsonLikeOriginal(Comparison operator) {
+        return idsOf(select -> select.where(Metamodel.<JsonCondition, String>of(JsonCondition.class, "labeled.content"),
+                operator, Metamodel.<JsonCondition, String>of(JsonCondition.class, "original")));
+    }
+
+    private List<Integer> idsOf(UnaryOperator<QueryBuilder<JsonCondition, JsonCondition, Integer>> condition) {
+        return condition.apply(ORMTemplate.of(dataSource).entity(JsonCondition.class).select()).getResultList().stream()
+                .map(JsonCondition::id)
+                .sorted()
+                .toList();
     }
 
     @Test

@@ -15,12 +15,17 @@
  */
 package st.orm.spi.oracle;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static st.orm.Operator.BETWEEN;
 import static st.orm.Operator.GREATER_THAN;
 import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 import static st.orm.Operator.LESS_THAN;
 import static st.orm.Operator.LESS_THAN_OR_EQUAL;
 
+import java.io.ByteArrayInputStream;
+import java.io.StringReader;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +43,9 @@ import st.orm.core.template.SqlFailureClassifier;
 public class OracleSqlDialect extends DefaultSqlDialect {
 
     private static final SqlFailureClassifier SQL_FAILURE_CLASSIFIER = new OracleSqlFailureClassifier();
+
+    /** The most bytes that the driver binds as a value of a statement; it binds more as a stream. */
+    private static final int MAX_INLINE_BYTES = 32_766;
 
     public OracleSqlDialect() {
     }
@@ -442,6 +450,46 @@ public class OracleSqlDialect extends DefaultSqlDialect {
             case "BINARY_DOUBLE" -> "DOUBLE";
             default -> typeName;
         };
+    }
+
+    /**
+     * Oracle has a condition for JSON, as an operator does not compare a {@code JSON} or a {@code CLOB} column.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jsonEquals(String column, String other) {
+        return "JSON_EQUAL(%s, %s)".formatted(column, other);
+    }
+
+    /**
+     * Binds a long text as a {@code CLOB}. The driver binds one of more than 32,766 bytes as a stream, which Oracle takes
+     * for a column that is written, but not in a merge or a condition.
+     *
+     * @since 1.18
+     */
+    @Override
+    public void setParameter(PreparedStatement preparedStatement, int index, String text) throws SQLException {
+        // A character takes three bytes at most, so the bytes of a short text need no counting.
+        if (text.length() <= MAX_INLINE_BYTES / 3 || text.getBytes(UTF_8).length <= MAX_INLINE_BYTES) {
+            preparedStatement.setString(index, text);
+        } else {
+            preparedStatement.setClob(index, new StringReader(text), text.length());
+        }
+    }
+
+    /**
+     * Binds a long binary value as a {@code BLOB}, for the reason that a long text is bound as a {@code CLOB}.
+     *
+     * @since 1.18
+     */
+    @Override
+    public void setParameter(PreparedStatement preparedStatement, int index, byte[] bytes) throws SQLException {
+        if (bytes.length <= MAX_INLINE_BYTES) {
+            preparedStatement.setBytes(index, bytes);
+        } else {
+            preparedStatement.setBlob(index, new ByteArrayInputStream(bytes), bytes.length);
+        }
     }
 
     /**

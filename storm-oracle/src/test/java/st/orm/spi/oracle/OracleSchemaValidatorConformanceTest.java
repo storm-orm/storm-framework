@@ -61,15 +61,21 @@ public class OracleSchemaValidatorConformanceTest extends AbstractSchemaValidato
     }
 
     @Override
+    protected boolean comparesJson() {
+        return true;
+    }
+
+    @Override
     protected List<String> jsonColumnTypes() {
         return List.of("JSON", "CLOB");
     }
 
     @Override
     protected Map<String, Set<String>> uncheckedTypes() {
-        // Oracle does not compare large objects, and compares a CHAR with the blanks that fill it up.
-        return Map.of("BLOB", Set.of("Bytes", "CodeBytes"), "CLOB", Set.of("Text", "Named", "Document"),
-                "NCLOB", Set.of("Text", "Named", "Document"), "CHAR(4)", Set.of("Document"),
+        // Oracle does not compare large objects, compares a CHAR with the blanks that fill it up, and has no JSON
+        // condition for one.
+        return Map.of("BLOB", Set.of("Bytes", "CodeBytes"), "CLOB", Set.of("Text", "Named"),
+                "NCLOB", Set.of("Text", "Named"), "CHAR(4)", Set.of("Document"),
                 "CHAR(36)", Set.of("Named", "Document"));
     }
 

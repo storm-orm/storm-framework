@@ -18,9 +18,11 @@ package st.orm.core.template.impl;
 import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.impl.ElementRouter.getElementProcessor;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
@@ -226,10 +228,16 @@ final class WhereProcessor implements ElementProcessor<Where> {
             // placeholder values are markers; the renderer reads only the column names and the parameter function,
             // which emits "?". EQUALS lists the columns in map order, matching the extractors' column-order binding.
             SequencedMap<String, Object> row = new LinkedHashMap<>();
+            Set<String> jsonColumns = new HashSet<>();
             for (var column : columns) {
-                row.put(queryModel.toColumnExpression(column).toSql(), PLACEHOLDER);
+                String name = queryModel.toColumnExpression(column).toSql();
+                row.put(name, PLACEHOLDER);
+                if (ColumnComparison.storesJson(column)) {
+                    jsonColumns.add(name);
+                }
             }
-            String sql = ColumnComparison.render(EQUALS, null, List.of(), List.of(row), value -> "?", compiler.dialect());
+            String sql = ColumnComparison.render(EQUALS, null, List.of(), List.of(row), jsonColumns, value -> "?",
+                    compiler.dialect());
             return new CompiledElement(sql, new WhereBindHint(columns));
         }
         throw new SqlTemplateException("Unsupported BindVars type in WHERE clause. Expected a standard BindVars implementation.");

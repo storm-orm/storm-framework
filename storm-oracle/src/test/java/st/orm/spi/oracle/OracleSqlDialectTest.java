@@ -397,4 +397,9 @@ class OracleSqlDialectTest {
             assertEquals(literal, matcher.group());
         }
     }
+
+    @Test
+    void jsonEqualsShouldUseTheConditionForJson() {
+        assertEquals("JSON_EQUAL(preferences, ?)", dialect.jsonEquals("preferences", "?"));
+    }
 }

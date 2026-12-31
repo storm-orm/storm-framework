@@ -43,6 +43,11 @@ public class OracleEntityRepositoryConformanceTest extends AbstractEntityReposit
     }
 
     @Override
+    protected String longValueColumns() {
+        return "note CLOB, content BLOB";
+    }
+
+    @Override
     protected List<String> schemaDdl() {
         return List.of(
                 "DROP TABLE seq_entity",
