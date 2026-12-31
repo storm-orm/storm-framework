@@ -20,6 +20,7 @@ import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
@@ -835,8 +836,13 @@ internal class ProjectionSources(
     private fun KSPropertyDeclaration.isColumn(): Boolean = has(JSON) ||
         annotated().any { it.annotation(CONVERT)?.argument("disableConversion") == false }
 
-    /** Returns the form in which a UUID is stored, as `@DbUuid` declares. */
-    private fun KSPropertyDeclaration.uuidForm(): String = annotated().firstNotNullOfOrNull { it.annotation(DB_UUID) }?.argument("value")?.toString() ?: "NATIVE"
+    /** Returns the form in which a UUID is stored, as `@DbUuid` declares: the name of the constant. */
+    private fun KSPropertyDeclaration.uuidForm(): String {
+        val form = annotated().firstNotNullOfOrNull { it.annotation(DB_UUID) }?.argument("value")
+        // The value is the type of the constant in KSP 1, and its declaration in KSP 2.
+        val constant = (form as? KSType)?.declaration ?: form as? KSDeclaration
+        return constant?.simpleName?.asString() ?: "NATIVE"
+    }
 
     /** Returns whether a property declares another form for the UUID of its source than that one has. */
     private fun storesUuidDifferently(property: KSPropertyDeclaration, source: KSPropertyDeclaration): Boolean = property.declares(DB_UUID) &&

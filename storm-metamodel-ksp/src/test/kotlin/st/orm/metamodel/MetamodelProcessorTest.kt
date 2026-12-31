@@ -1761,14 +1761,17 @@ class MetamodelProcessorTest {
 
             data class Clinic(
                 @PK(generation = GenerationStrategy.NONE) @DbUuid(UuidType.BINARY) val id: java.util.UUID,
-                @DbUuid val code: java.util.UUID, @DbUuid(UuidType.TEXT) val token: java.util.UUID,
+                @DbUuid val code: java.util.UUID, @DbUuid(UuidType.TEXT) val token: java.util.UUID, val badge: java.util.UUID,
             ) : Entity<java.util.UUID>
             @ProjectionOf(Clinic::class) data class ClinicView(
-                @PK val id: java.util.UUID, val code: java.util.UUID, val token: java.util.UUID,
+                @PK val id: java.util.UUID, val code: java.util.UUID, val token: java.util.UUID, val badge: java.util.UUID,
             ) : Projection<java.util.UUID>
             @ProjectionOf(Clinic::class) data class ClinicForms(
                 @PK @DbUuid(UuidType.BINARY) val id: java.util.UUID, @DbUuid(UuidType.NATIVE) val code: java.util.UUID,
-                @DbUuid(UuidType.TEXT) val token: java.util.UUID,
+                @DbUuid(UuidType.TEXT) val token: java.util.UUID, @DbUuid val badge: java.util.UUID,
+            ) : Projection<java.util.UUID>
+            @ProjectionOf(Clinic::class) data class ClinicBadge(
+                @PK val id: java.util.UUID, @DbUuid(UuidType.NATIVE) val badge: java.util.UUID,
             ) : Projection<java.util.UUID>
             """.trimIndent(),
         )

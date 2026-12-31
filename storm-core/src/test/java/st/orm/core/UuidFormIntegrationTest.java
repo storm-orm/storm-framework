@@ -15,6 +15,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.h2.Driver;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,7 +89,7 @@ class UuidFormIntegrationTest {
     @DbTable("legacy")
     record Legacy(@PK(generation = NONE) Integer id, @DbUuid(TEXT) UUID code, @DbUuid(BINARY) UUID content) implements Entity<Integer> {}
 
-    private final SimpleDriverDataSource dataSource = new SimpleDriverDataSource(new org.h2.Driver(),
+    private final SimpleDriverDataSource dataSource = new SimpleDriverDataSource(new Driver(),
             "jdbc:h2:mem:%s;DB_CLOSE_DELAY=-1".formatted(UUID.randomUUID()));
     private final ORMTemplate orm = ORMTemplate.of(dataSource);
 

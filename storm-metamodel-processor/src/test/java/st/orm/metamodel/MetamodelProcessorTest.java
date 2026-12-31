@@ -1705,12 +1705,18 @@ class MetamodelProcessorTest {
     void uuidInTheFormOfItsSourceIsAccepted() throws Exception {
         Compilation compilation = compile("Clinic.java", CLINIC + """
                 record Clinic(@PK(generation = GenerationStrategy.NONE) @DbUuid(UuidType.BINARY) java.util.UUID id,
-                              @DbUuid java.util.UUID code, @DbUuid(UuidType.TEXT) java.util.UUID token) implements Entity<java.util.UUID> {}
+                              @DbUuid java.util.UUID code, @DbUuid(UuidType.TEXT) java.util.UUID token,
+                              java.util.UUID badge) implements Entity<java.util.UUID> {}
                 @ProjectionOf(Clinic.class)
-                record ClinicView(@PK java.util.UUID id, java.util.UUID code, java.util.UUID token) implements Projection<java.util.UUID> {}
+                record ClinicView(@PK java.util.UUID id, java.util.UUID code, java.util.UUID token,
+                                  java.util.UUID badge) implements Projection<java.util.UUID> {}
                 @ProjectionOf(Clinic.class)
                 record ClinicForms(@PK @DbUuid(UuidType.BINARY) java.util.UUID id, @DbUuid(UuidType.NATIVE) java.util.UUID code,
-                                   @DbUuid(UuidType.TEXT) java.util.UUID token) implements Projection<java.util.UUID> {}
+                                   @DbUuid(UuidType.TEXT) java.util.UUID token,
+                                   @DbUuid java.util.UUID badge) implements Projection<java.util.UUID> {}
+                @ProjectionOf(Clinic.class)
+                record ClinicBadge(@PK java.util.UUID id,
+                                   @DbUuid(UuidType.NATIVE) java.util.UUID badge) implements Projection<java.util.UUID> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
     }
