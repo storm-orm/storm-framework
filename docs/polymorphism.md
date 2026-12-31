@@ -98,6 +98,7 @@ The following rules are enforced. Some apply universally, while others are speci
 |------|-----------|
 | All permitted subclasses must be data classes (Kotlin) or records (Java) | All strategies |
 | All subtypes must have the same `@PK` field type and generation strategy | All strategies |
+| Subtypes must store a `UUID` field that they share in the same form ([`@DbUuid`](entities.md#uuids)). For a Polymorphic FK this holds for the `@PK` | All strategies |
 | Discriminator values must be unique across all subtypes | All strategies |
 | `@Discriminator` on subtypes must not specify a `column` attribute | All strategies |
 | The sealed interface must be annotated with `@Discriminator` | Single-Table |
@@ -106,6 +107,7 @@ The following rules are enforced. Some apply universally, while others are speci
 | Subtypes must not have `@DynamicUpdate`; it goes on the sealed interface | Single-Table, Joined Table |
 | Must have at least one common field across all subtypes | Joined Table |
 | All subtypes must independently implement `Entity` | Polymorphic FK |
+| The `@PK` of each subtype must be one column | Polymorphic FK |
 | The sealed interface must not have `@Discriminator` | Polymorphic FK |
 | The sealed interface must not have `@Polymorphic` | Polymorphic FK |
 

@@ -20,6 +20,7 @@ import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
@@ -329,6 +330,8 @@ internal class ProjectionSources(
             return
         } else if (columnNames(property).let { it.isNotEmpty() && it != columnNames(sourceProperty) }) {
             logger.error("$path takes its column from $sourcePath. Remove the column name.", property)
+        } else if (storesUuidDifferently(property, sourceProperty)) {
+            logger.error("$path stores its UUID in another form than $sourcePath. Remove @DbUuid.", property)
         } else if (sourceProperty.has(FK)) {
             checkForeignKey(property, sourceProperty, sourcePath)
         } else if (isOtherType(property.type.resolve(), sourceProperty.type.resolve())) {
@@ -833,6 +836,20 @@ internal class ProjectionSources(
     private fun KSPropertyDeclaration.isColumn(): Boolean = has(JSON) ||
         annotated().any { it.annotation(CONVERT)?.argument("disableConversion") == false }
 
+    /** Returns the form in which a UUID is stored, as `@DbUuid` declares: the name of the constant. */
+    private fun KSPropertyDeclaration.uuidForm(): String {
+        val form = annotated().firstNotNullOfOrNull { it.annotation(DB_UUID) }?.argument("value")
+        // The value is the type of the constant in KSP 1, and its declaration in KSP 2.
+        val constant = (form as? KSType)?.declaration ?: form as? KSDeclaration
+        return constant?.simpleName?.asString() ?: "NATIVE"
+    }
+
+    /** Returns whether a property declares another form for the UUID of its source than that one has. */
+    private fun storesUuidDifferently(property: KSPropertyDeclaration, source: KSPropertyDeclaration): Boolean = property.declares(DB_UUID) &&
+        !source.isColumn() &&
+        declaration(source.type.resolve())?.qualified() == "java.util.UUID" &&
+        property.uuidForm() != source.uuidForm()
+
     /** Returns whether a property declares how its value is read, rather than taking that from its source. */
     private fun KSPropertyDeclaration.declaresValueMapping(): Boolean = VALUE_MAPPINGS.any { has(it) }
 
@@ -859,6 +876,7 @@ internal class ProjectionSources(
         const val DB_COLUMN = "st.orm.DbColumn"
         const val DB_COLUMNS = "st.orm.DbColumns"
         const val DB_ENUM = "st.orm.DbEnum"
+        const val DB_UUID = "st.orm.DbUuid"
         const val JSON = "st.orm.Json"
         const val CONVERT = "st.orm.Convert"
         const val PROJECTED = "st.orm.Projected"
@@ -875,10 +893,10 @@ internal class ProjectionSources(
 
         /** The id types of a projection without an id. */
         val NO_ID = setOf("java.lang.Void", "kotlin.Nothing")
-        val VALUE_MAPPINGS = listOf(CONVERT, JSON, DB_ENUM)
+        val VALUE_MAPPINGS = listOf(CONVERT, JSON, DB_ENUM, DB_UUID)
         val KEYS = setOf(PK, FK, UK)
         const val PROJECTION_QUERY = "st.orm.ProjectionQuery"
         val TABLE_ANNOTATIONS = listOf("st.orm.DbTable", PROJECTION_QUERY)
-        val COLUMN_ANNOTATIONS = listOf(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM, UK, "st.orm.Version", "st.orm.Persist")
+        val COLUMN_ANNOTATIONS = listOf(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM, DB_UUID, UK, "st.orm.Version", "st.orm.Persist")
     }
 }

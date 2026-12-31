@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import static java.util.Objects.requireNonNull;
+import static st.orm.core.template.TemplateString.raw;
 import static st.orm.core.template.TemplateString.wrap;
 import static st.orm.core.template.Templates.alias;
 import static st.orm.core.template.Templates.from;
@@ -319,8 +320,9 @@ public class UpdateBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
                 continue;
             }
             for (int i = 0; i < assignment.columns().size(); i++) {
-                parts.add(TemplateString.combine(prefix, TemplateString.of(assignment.columns().get(i).qualifiedName(dialect) + " = "),
-                        wrap(param(assignment.values().get(i)))));
+                var column = assignment.columns().get(i);
+                parts.add(TemplateString.combine(prefix, TemplateString.of(column.qualifiedName(dialect) + " = "),
+                        raw(dialect.writeExpression("\0", column.parameterType()), param(assignment.values().get(i)))));
             }
         }
         for (var column : modelSupplier.get().declaredColumns()) {

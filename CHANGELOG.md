@@ -28,6 +28,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - A compound key can hold references, as in `UserRolePk(@FK val user: Ref<User>, @FK val role: Ref<Role>)`. They are read as ids: to `fetch` the row with the query, declare the foreign key on the entity as well.
 - A column that the primary key has as well is written by the key alone, so the foreign keys of a coupling table need no `@Persist(insertable = false, updatable = false)` (#1080). A foreign key that shares only some of its columns with the key writes the others itself.
 - Schema validation checks the SQL of a `@ProjectionQuery` (#1137), so the whole model is checked before the first query runs. The database has to accept the query, and the query has to return a column for each field, of a type that can be read into it. A mismatch stops the startup with the default `schema-mode: fail`, and `@DbIgnore` on the projection leaves it out. Two things to know when you upgrade: SQL that only the production database accepts fails in a test on H2, so run that test on the production database (`@DataStormTest(database = TestDatabase.POSTGRESQL)`) or with `storm.validation.schema-mode=warn`. And on SQL Server, a column written as a plain `NULL` needs a type, as in `CAST(NULL AS DATE)`.
+- `@DbUuid` states how a `UUID` is stored (#1142): `NATIVE`, the default and what Storm did before, `TEXT` for 36 characters, or `BINARY` for 16 bytes. It works on a primary key as well, and foreign keys, refs, conditions and projections use the form of the key they refer to. Schema validation names the form that fits a column.
 
 ### Changed
 
@@ -38,6 +39,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - **Breaking:** `selectFrom(A, B)` without a template selects the columns of `B`, as `select(B)` does. It filled `B` with the columns of `A` by position.
 - **Breaking:** `select(type)` and `selectFrom(from, type)` without a template take a `Data` type only. Another class needs a template that names its columns.
 - **Breaking:** in Kotlin, `Owner_.address` of a `@Json` component with a data class is compared as the stored text (#1100), as in Java and as a `@Json` list is. The paths into it, such as `Owner_.address.city`, are gone. They compiled, but a query with one failed, since the table has no such column.
+- **Breaking:** `Column.persistedType()` of `storm-core` is named `valueType()` (#1142), as it is the type of the value in Java. The new `Column.parameterType()` is the type in which that value is sent to the database. Only code that uses the model of `storm-core` itself, such as a dialect of your own, has to change.
 - A list, map or array of entities or projections is refused on an entity, on an inline record, and on a projection without `@ProjectionOf`, unless `@Json` maps it. Such a component could never be read.
 - A foreign key to a type without a primary key is a compile error that names the type to annotate.
 - A SQL template that selects a subtype from its Single-Table hierarchy names the table by its type and has its condition as a `where` element, which adds the discriminator. A template that could reach the rows of another subtype is refused.
@@ -98,16 +100,20 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - On Java 24 and up, a Spring application did not start with `@Transactional` on a repository interface where Spring proxies classes, which is the default of Spring Boot (#1089). The class Storm writes for the interface is now named with `$Storm` instead of `$$Storm`, which Spring reserves for its own classes.
 - The class Storm writes for a repository on Java 24 and up declares the exceptions of the interface (#1089). The docs say when a Kotlin method needs `@Throws` for its caller to catch a checked exception.
 - Schema validation refused correct mappings (#1137), and with the default `schema-mode: fail` the application did not start. On SQLite these were a `DATE`, a `TIMESTAMP`, a `DATETIME` and a `BLOB` column, and a computed column of a view. On Oracle they were a `LocalDate` on a `DATE`, a `Boolean` on a `NUMBER`, a `TIMESTAMP WITH TIME ZONE` and a `BINARY_DOUBLE`, on SQL Server a `DATETIMEOFFSET`, on PostgreSQL a domain and a `CITEXT`, on MySQL a `YEAR`, and on H2 an `ENUM`. On every database it was an enum on a large text or a large number. A `Long` on a `SMALLINT` no longer gives a warning.
-- Schema validation accepted a `UUID` on a binary column, which Storm cannot read (#1137). It is refused now. Use a text column, the `UUID` type of the database, or a converter.
+- Schema validation accepted a `UUID` on a binary column, which Storm cannot read (#1137). It is refused now, unless the field declares `@DbUuid(BINARY)`.
 - Schema validation accepted fields that Storm cannot write, read or find in their column. They are refused now, so with the default `schema-mode: fail` an application with such a field no longer starts. The finding names the column and, for an enum, the `@DbEnum` that fits:
   - an enum by name on a number column, and an enum by ordinal on a text column
   - an enum or a `UUID` on a text column that is too short for it, or on a `JSON` column. If only some constants of the enum are too long, it is a warning
   - a `UUID` on a type of the database that is not for a `UUID`, and a `LocalDate` on a MySQL `YEAR`
-  - on PostgreSQL, a field that the database does not compare with its column, such as a `Boolean` on an `integer`, a `UUID` on a `varchar`, or an enum on an enum type of the database. If the column is only read, it is a warning. An enum type works with `stringtype=unspecified` in the JDBC URL
+  - on PostgreSQL, a field that the database does not compare with its column, such as a `Boolean` on an `integer`, a `UUID` on a `varchar` without `@DbUuid(TEXT)`, or an enum on an enum type of the database. If the column is only read, it is a warning. An enum type works with `stringtype=unspecified` in the JDBC URL
 - Schema validation accepts a `UUID` on a `TEXT` column of MySQL and MariaDB.
 - A `BigInteger` field could be written but not read.
 - A foreign key to a key with `@DbEnum(ORDINAL)` was written and compared as the name of the enum, which a number column does not hold. A `Ref` that was read for a key that is an enum had the text or the number as its id, instead of the constant.
+- A foreign key that declares another number of column names than its key has columns was accepted, and failed later in a join or a write. It is refused now, with the field and both numbers in the message.
+- A foreign key to a sealed type whose subtypes have a compound key kept only one column of that key, so it could refer to the wrong row. Such a type is refused at startup now, as the foreign key stores the type of the row and one key column.
 - An enum could not be read from a `CHAR` column that is longer than its name, and an enum by ordinal not from a column with decimals.
+- A null in a binary column could not be written on SQL Server.
+- The SQL log wrote the Java name of a `ByteBuffer` as its value. It writes the bytes as a literal of the database.
 - A condition on a `LocalTime` failed on SQL Server, unless the driver was set to `sendTimeAsDatetime=false`.
 - `@DbIgnore` on a field of an inline record had no effect on schema validation (#1137).
 - On SQLite, a date that a query computes, such as `MIN(visit_date)`, could not be read as a `LocalDate` where the column stores it as text (#1137).

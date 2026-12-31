@@ -28,9 +28,11 @@ import static st.orm.core.template.impl.RecordReflection.getColumnName;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumn;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumnJavaType;
 import static st.orm.core.template.impl.RecordReflection.getFkLeaves;
+import static st.orm.core.template.impl.RecordReflection.getFkTargetType;
 import static st.orm.core.template.impl.RecordReflection.getForeignKeys;
 import static st.orm.core.template.impl.RecordReflection.getGenerationStrategy;
 import static st.orm.core.template.impl.RecordReflection.getParameterType;
+import static st.orm.core.template.impl.RecordReflection.getPolymorphicKeyField;
 import static st.orm.core.template.impl.RecordReflection.getQueryColumnField;
 import static st.orm.core.template.impl.RecordReflection.getQueryColumns;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
@@ -224,7 +226,7 @@ final class ModelFactory {
                 if (ci.primaryKey()) {
                     // PK: override generation to NONE (PK is provided from base INSERT).
                     adjusted.add(new ColumnImpl(
-                            ci.columnName(), ci.index(), ci.type(), ci.persistedType(), ci.parameterType(), true,
+                            ci.columnName(), ci.index(), ci.type(), ci.valueType(), ci.parameterType(), true,
                             GenerationStrategy.NONE, "",
                             ci.foreignKey(), ci.foreignKeyGeneration(), ci.keyIndex(), ci.nullable(),
                             ci.insertable(), ci.updatable(), ci.version(), ci.ref(), ci.function(),
@@ -480,11 +482,26 @@ final class ModelFactory {
                     secondaryMetamodel = ctx.metamodel(childPath(path, pkField.name()));
                 }
                 var leaves = getFkLeaves(field);
+                // A polymorphic foreign key has the discriminator of the row it refers to, and then its key.
+                int keyColumnCount = leaves == null ? 2 : leaves.size();
+                if (fkNames.size() != keyColumnCount) {
+                    throw new SqlTemplateException("%s.%s declares %d column name(s), but its foreign key has %d column(s). Declare one name for each column."
+                            .formatted(field.declaringType().getSimpleName(), field.name(), fkNames.size(), keyColumnCount));
+                }
                 List<Class<?>> types = nCopies(fkNames.size(), spec.dataType());
-                boolean resolved = leaves != null && leaves.size() == fkNames.size();
+                List<Class<?>> valueTypes;
+                List<Class<?>> parameterTypes;
+                if (leaves == null) {
+                    var keyField = getPolymorphicKeyField(getFkTargetType(field));
+                    var discriminatorType = getDiscriminatorColumnJavaType(getFkTargetType(field));
+                    valueTypes = List.of(discriminatorType, keyField.type());
+                    parameterTypes = List.of(discriminatorType, getParameterType(keyField));
+                } else {
+                    valueTypes = leaves.stream().<Class<?>>map(leaf -> leaf.field().type()).toList();
+                    parameterTypes = leaves.stream().<Class<?>>map(leaf -> getParameterType(leaf.field())).toList();
+                }
                 emitColumns(ctx, field, ownMetamodel, secondaryMetamodel, spec, keyScope, fkNames, types,
-                        resolved ? leaves.stream().<Class<?>>map(leaf -> leaf.field().type()).toList() : types,
-                        resolved ? leaves.stream().<Class<?>>map(leaf -> getParameterType(leaf.field())).toList() : types);
+                        valueTypes, parameterTypes);
                 if (!spec.ref()) {
                     expandForeignRelation(ctx, path, field, spec.nullable(), field.type());
                 } else if (ctx.fetchPlan().fetches(path)) {
@@ -648,9 +665,9 @@ final class ModelFactory {
                                     KeyScope keyScope,
                                     List<? extends Name> names,
                                     List<Class<?>> types,
-                                    List<Class<?>> persistedTypes,
+                                    List<Class<?>> valueTypes,
                                     List<Class<?>> parameterTypes) throws SqlTemplateException {
-        if (names.size() != types.size() || names.size() != persistedTypes.size()) {
+        if (names.size() != types.size()) {
             throw new SqlTemplateException("Column count does not match type count.");
         }
         for (int i = 0; i < names.size(); i++) {
@@ -659,7 +676,7 @@ final class ModelFactory {
                     names.get(i),
                     ctx.index().getAndIncrement(),
                     types.get(i),
-                    persistedTypes.get(i),
+                    valueTypes.get(i),
                     parameterTypes.get(i),
                     spec.primaryKey(),
                     spec.generation(),

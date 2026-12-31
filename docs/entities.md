@@ -513,6 +513,57 @@ record Role(@PK Integer id,
 
 ---
 
+## UUIDs {#uuids}
+
+A `UUID` is stored in the type the database has for it, or as text on a database without one. If your column has another type, declare it with `@DbUuid`. The field stays a `UUID` in your code.
+
+| Annotation | Stored as | Column |
+|------------|-----------|--------|
+| none, or `@DbUuid(NATIVE)` | The `UUID` type of the database, or text where it has none | `UUID`, `UNIQUEIDENTIFIER`, or `CHAR(36)` on MySQL, Oracle and SQLite |
+| `@DbUuid(TEXT)` | Text of 36 characters | `CHAR(36)`, `VARCHAR(36)` |
+| `@DbUuid(BINARY)` | 16 bytes, the most significant byte first | `BINARY(16)`, `RAW(16)`, `BYTEA`, `BLOB` |
+
+On a key, 16 bytes save space in every foreign key and index that repeats it:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class User(
+    @PK(generation = NONE) @DbUuid(BINARY) val id: UUID = UUID.randomUUID(),
+    val name: String
+) : Entity<UUID>
+
+data class Order(
+    @PK val id: Int = 0,
+    @FK val user: User  // user_id holds 16 bytes as well
+) : Entity<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record User(@PK(generation = NONE) @DbUuid(BINARY) UUID id,
+            String name
+) implements Entity<UUID> {}
+
+record Order(@PK Integer id,
+             @FK User user  // user_id holds 16 bytes as well
+) implements Entity<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+Declare it once, on the key. A foreign key, a `Ref`, a condition and a [projection](projections.md) use the form of the key they refer to, and Storm refuses another one at startup. A compound key can declare it on each of its components.
+
+If the column does not fit, [schema validation](validation.md#column-types) reports it at startup and names the form that does. On MySQL, `BINARY` is what `UUID_TO_BIN(id)` writes. For its variant with swapped bytes, use a [converter](converters.md), which works for a field that is not a key.
+
+A `UUID` that you put in the text of a [SQL template](sql-templates.md) has no field that tells its form, so it is bound in the default one. Use a condition on the field instead, such as `User_.id eq id`.
+
+---
+
 ## Converters
 
 When an entity field uses a type that is not directly supported by the JDBC driver, use `@Convert` to specify a converter that transforms between your domain type and a JDBC-compatible column type. Storm also supports auto-apply converters via `@DefaultConverter`, which automatically apply to all matching field types without requiring explicit annotations.

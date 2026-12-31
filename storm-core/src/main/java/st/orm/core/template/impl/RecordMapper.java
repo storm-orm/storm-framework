@@ -25,7 +25,7 @@ import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedPa
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumnJavaType;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorType;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorValue;
-import static st.orm.core.template.impl.RecordReflection.getParameterType;
+import static st.orm.core.template.impl.RecordReflection.getReadType;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.getRefPkType;
@@ -809,11 +809,11 @@ final class RecordMapper {
                     if (isRecord(keyField.type())) {
                         addAll(expandedTypes, expandParameterTypes(getRecordType(keyField.type()), refFactory, FetchPlan.NONE));
                     } else {
-                        expandedTypes.add(getParameterType(keyField));
+                        expandedTypes.add(getReadType(keyField.type(), keyField));
                     }
                 }
             } else {
-                expandedTypes.add(getParameterType(parameterTypes[i], field));
+                expandedTypes.add(getReadType(parameterTypes[i], field));
             }
         }
         return expandedTypes.toArray(new Class<?>[0]);

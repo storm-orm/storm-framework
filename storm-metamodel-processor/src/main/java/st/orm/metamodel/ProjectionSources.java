@@ -72,6 +72,7 @@ final class ProjectionSources {
     private static final String DB_COLUMN = "st.orm.DbColumn";
     private static final String DB_COLUMNS = "st.orm.DbColumns";
     private static final String DB_ENUM = "st.orm.DbEnum";
+    private static final String DB_UUID = "st.orm.DbUuid";
     private static final String JSON = "st.orm.Json";
     private static final String CONVERT = "st.orm.Convert";
     private static final String PROJECTED = "st.orm.Projected";
@@ -79,8 +80,8 @@ final class ProjectionSources {
     private static final String PROJECTION_QUERY = "st.orm.ProjectionQuery";
     private static final Set<String> TABLE_ANNOTATIONS = Set.of("st.orm.DbTable", PROJECTION_QUERY);
     private static final Set<String> COLUMN_ANNOTATIONS = Set.of(PK, FK, INLINE, DB_COLUMN, DB_COLUMNS, DB_ENUM,
-            "st.orm.UK", "st.orm.Version", "st.orm.Persist");
-    private static final Set<String> VALUE_MAPPINGS = Set.of(CONVERT, JSON, DB_ENUM);
+            DB_UUID, "st.orm.UK", "st.orm.Version", "st.orm.Persist");
+    private static final Set<String> VALUE_MAPPINGS = Set.of(CONVERT, JSON, DB_ENUM, DB_UUID);
 
     /** The annotations that say whether a component of a Java record is nullable. */
     private static final Set<String> NULLABLE = Set.of("org.jspecify.annotations.Nullable",
@@ -111,6 +112,16 @@ final class ProjectionSources {
         boolean isColumn() {
             return has(JSON) || annotations.stream().anyMatch(mirror -> isAnnotation(mirror, CONVERT)
                     && !Boolean.TRUE.equals(attribute(mirror, "disableConversion")));
+        }
+
+        /** Returns the form in which a UUID is stored, as {@code @DbUuid} declares. */
+        String uuidForm() {
+            return annotations.stream()
+                    .filter(annotation -> isAnnotation(annotation, DB_UUID))
+                    .map(annotation -> attribute(annotation, "value"))
+                    .filter(Objects::nonNull)
+                    .map(Object::toString)
+                    .findFirst().orElse("NATIVE");
         }
 
         /** Returns whether the component declares how its value is read, rather than taking that from its source. */
@@ -537,6 +548,8 @@ final class ProjectionSources {
             return;
         } else if (!component.columnNames().isEmpty() && !component.columnNames().equals(sourceComponent.columnNames())) {
             error(component, "%s takes its column from %s. Remove the column name.".formatted(component, sourcePath));
+        } else if (storesUuidDifferently(component, sourceComponent)) {
+            error(component, "%s stores its UUID in another form than %s. Remove @DbUuid.".formatted(component, sourcePath));
         } else if (sourceComponent.has(FK)) {
             checkForeignKey(component, sourceComponent, sourcePath);
         } else if (!isSameType(component.fieldType(), sourceComponent.fieldType())) {
@@ -1156,6 +1169,12 @@ final class ProjectionSources {
 
     private static boolean isAnnotation(AnnotationMirror annotation, String name) {
         return hasName((TypeElement) annotation.getAnnotationType().asElement(), name);
+    }
+
+    /** Returns whether a component declares another form for the UUID of its source than that one has. */
+    private static boolean storesUuidDifferently(Component component, Component source) {
+        return component.has(DB_UUID) && !source.isColumn() && hasName(asTypeElement(source.fieldType()), "java.util.UUID")
+                && !component.uuidForm().equals(source.uuidForm());
     }
 
     /** Returns the value an annotation is given for an attribute, or {@code null} when it leaves out the attribute. */

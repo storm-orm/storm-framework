@@ -23,6 +23,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -34,6 +35,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Stream;
@@ -43,6 +45,7 @@ import st.orm.DbColumn;
 import st.orm.DbColumns;
 import st.orm.DbEnum;
 import st.orm.DbTable;
+import st.orm.DbUuid;
 import st.orm.Discriminator;
 import st.orm.Discriminator.DiscriminatorType;
 import st.orm.DynamicUpdate;
@@ -246,22 +249,55 @@ final class RecordReflection {
     }
 
     /**
-     * Returns the type a value of the given field is bound as and read as. An enum is stored as its name or as its
-     * ordinal, as {@link DbEnum} declares, and any other value as it is.
+     * Returns the field that holds the key of the rows a polymorphic foreign key refers to. Every type it can refer to
+     * has a key of one column, of the same type and stored in the same form.
+     */
+    static RecordField getPolymorphicKeyField(Class<?> sealedType) throws SqlTemplateException {
+        return getPkLeaves(sealedType.getPermittedSubclasses()[0]).getFirst().field();
+    }
+
+    /**
+     * Returns the type a value of the given field is bound as. An enum is stored as its name or as its ordinal, as
+     * {@link DbEnum} declares, a UUID in the form {@link DbUuid} declares, and any other value as it is.
      */
     static Class<?> getParameterType(RecordField field) {
         return getParameterType(field.type(), field);
     }
 
     /**
-     * Returns the type a value of the given type is bound as and read as, for a column that the given field maps.
+     * Returns the type a value of the given type is bound as, for a column that the given field maps.
      */
     static Class<?> getParameterType(Class<?> type, RecordField field) {
+        if (type == UUID.class) {
+            DbUuid dbUuid = field.getAnnotation(DbUuid.class);
+            return dbUuid == null ? UUID.class : switch (dbUuid.value()) {
+                case NATIVE -> UUID.class;
+                case TEXT -> String.class;
+                case BINARY -> ByteBuffer.class;
+            };
+        }
         if (!type.isEnum()) {
             return type;
         }
         DbEnum dbEnum = field.getAnnotation(DbEnum.class);
         return dbEnum != null && dbEnum.value() == EnumType.ORDINAL ? Integer.class : String.class;
+    }
+
+    /**
+     * Returns the type a value of the given type is read as, for a column that the given field maps. A UUID is read as
+     * a UUID from every form it is stored in, so a key is the same value wherever a row holds it. Any other value is
+     * read as it is bound.
+     */
+    static Class<?> getReadType(Class<?> type, RecordField field) {
+        return type == UUID.class ? type : getParameterType(type, field);
+    }
+
+    /**
+     * Returns whether both fields are a UUID, and {@link DbUuid} declares another form for the one than for the other.
+     */
+    static boolean storesUuidDifferently(RecordField field, RecordField other) {
+        return field.type() == UUID.class && other.type() == UUID.class
+                && getParameterType(field) != getParameterType(other);
     }
 
     /**
@@ -1625,6 +1661,11 @@ final class RecordReflection {
                                                 sealedType.getSimpleName())
                                         + "Fields shared across subtypes must have the same type.";
                             }
+                            if (field1.name().equals(field2.name()) && storesUuidDifferently(field1, field2)) {
+                                return "Field '%s' stores its UUID in different forms in subtypes %s and %s of sealed type %s. Declare the same @DbUuid on both."
+                                        .formatted(field1.name(), permitted[i].getSimpleName(),
+                                                permitted[j].getSimpleName(), sealedType.getSimpleName());
+                            }
                         }
                     }
                 }
@@ -1648,6 +1689,7 @@ final class RecordReflection {
                         + "@Polymorphic is only used on sealed Entity interfaces.";
             }
             // All subtypes must implement Entity.
+            RecordField firstPkField = null;
             Class<?> firstPkType = null;
             GenerationStrategy firstGenStrategy = null;
             for (Class<?> sub : permitted) {
@@ -1660,15 +1702,28 @@ final class RecordReflection {
                     return "Permitted subclass %s of polymorphic data type %s must have a @PK field."
                             .formatted(sub.getSimpleName(), sealedType.getSimpleName());
                 }
+                try {
+                    if (getPkLeaves(sub).size() > 1) {
+                        return "Permitted subclass %s of polymorphic data type %s must have a @PK of one column. A foreign key to %s stores the type of the row and one key column."
+                                .formatted(sub.getSimpleName(), sealedType.getSimpleName(), sealedType.getSimpleName());
+                    }
+                } catch (SqlTemplateException e) {
+                    return e.getMessage();
+                }
                 Class<?> pkType = pkField.get().type();
                 GenerationStrategy genStrategy = getGenerationStrategy(pkField.get());
                 if (firstPkType == null) {
+                    firstPkField = pkField.get();
                     firstPkType = pkType;
                     firstGenStrategy = genStrategy;
                 } else {
                     if (!firstPkType.equals(pkType)) {
                         return "All permitted subclasses of polymorphic data type %s must have the same @PK column type. Found %s and %s."
                                 .formatted(sealedType.getSimpleName(), firstPkType.getSimpleName(), pkType.getSimpleName());
+                    }
+                    if (storesUuidDifferently(firstPkField, pkField.get())) {
+                        return "All permitted subclasses of polymorphic data type %s must store the @PK in the same form. Declare the same @DbUuid on each."
+                                .formatted(sealedType.getSimpleName());
                     }
                     if (firstGenStrategy != genStrategy) {
                         return "All permitted subclasses of polymorphic data type %s must have the same @PK generation strategy. Found %s and %s."

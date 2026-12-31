@@ -184,7 +184,7 @@ final class ValuesProcessor implements ElementProcessor<Values> {
             }
             // The discriminator of a single-table subtype leads the row; its parameter precedes the columns' too.
             String lead = discriminator == null ? null : compiler.mapParameter(discriminator.value());
-            renderRow(sql, lead, rendered, i -> compiler.mapParameter(row[i]));
+            renderRow(sql, lead, rendered, i -> writeExpression(columns.get(i), compiler.mapParameter(row[i]), compiler));
         }
         return new CompiledElement(sql.toString(), new ValuesBindHint(columns));
     }
@@ -203,10 +203,14 @@ final class ValuesProcessor implements ElementProcessor<Values> {
             compiler.mapBindVars((int) rendered.stream().filter(RenderedColumn::bound).count()
                     + (discriminator ? 1 : 0));
             var sql = new StringBuilder();
-            renderRow(sql, discriminator ? "?" : null, rendered, i -> "?");
+            renderRow(sql, discriminator ? "?" : null, rendered, i -> writeExpression(columns.get(i), "?", compiler));
             return new CompiledElement(sql.toString(), new ValuesBindHint(columns));
         }
         throw new SqlTemplateException("Unsupported BindVars type in VALUES clause. Expected a standard BindVars implementation.");
+    }
+
+    private static String writeExpression(Column column, String parameter, TemplateCompiler compiler) {
+        return compiler.dialect().writeExpression(parameter, column.parameterType());
     }
 
     private static List<Column> insertableColumns(Model<Data, ?> model) {

@@ -21,6 +21,7 @@ import static st.orm.GenerationStrategy.SEQUENCE;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -78,6 +79,7 @@ public class H2EntityRepositoryImpl<E extends Entity<ID>, ID> extends MergeEntit
             Map.entry(BigDecimal.class, "DECFLOAT"),
             Map.entry(BigInteger.class, "DECFLOAT"),
             Map.entry(byte[].class, "VARBINARY"),
+            Map.entry(ByteBuffer.class, "VARBINARY"),
             Map.entry(UUID.class, "UUID"),
             Map.entry(LocalDate.class, "DATE"),
             Map.entry(LocalTime.class, "TIME"),
@@ -104,13 +106,10 @@ public class H2EntityRepositoryImpl<E extends Entity<ID>, ID> extends MergeEntit
     @Nullable
     @Override
     protected String castType(Column column) {
-        Class<?> type = column.persistedType();
+        Class<?> type = column.parameterType();
         String mapped = CAST_TYPES.get(type);
         if (mapped != null) {
             return mapped;
-        }
-        if (type.isEnum()) {
-            return "VARCHAR";   // Enums are bound by name.
         }
         if (Date.class.isAssignableFrom(type) || Calendar.class.isAssignableFrom(type)) {
             return "TIMESTAMP";

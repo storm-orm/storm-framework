@@ -21,6 +21,7 @@ import static st.orm.Operator.GREATER_THAN_OR_EQUAL;
 import static st.orm.Operator.LESS_THAN;
 import static st.orm.Operator.LESS_THAN_OR_EQUAL;
 
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -441,5 +442,17 @@ public class OracleSqlDialect extends DefaultSqlDialect {
             case "BINARY_DOUBLE" -> "DOUBLE";
             default -> typeName;
         };
+    }
+
+    /**
+     * Returns the literal that the database reads as the given bytes.
+     *
+     * @param bytes the bytes.
+     * @return the binary literal.
+     * @since 1.18
+     */
+    @Override
+    public String toBinaryLiteral(byte[] bytes) {
+        return "HEXTORAW('%s')".formatted(HexFormat.of().formatHex(bytes));
     }
 }

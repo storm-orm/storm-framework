@@ -17,6 +17,7 @@ package st.orm.core.template.impl;
 
 import static st.orm.core.template.impl.SqlParser.rewriteStatementText;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -64,6 +65,11 @@ final class SqlLiterals {
             case java.sql.Time t -> "'%s'".formatted(t);
             case java.sql.Timestamp t -> "'%s'".formatted(t);
             case Enum<?> e -> dialect.toStringLiteral(e.name());
+            case ByteBuffer b -> {
+                byte[] bytes = new byte[b.remaining()];
+                b.duplicate().get(bytes);
+                yield dialect.toBinaryLiteral(bytes);
+            }
             // An array literal, {1,2,3}, which the database reads as the array the parameter bound.
             case SqlArray a -> dialect.toStringLiteral(a.toString());
             default -> dialect.toStringLiteral(dbValue.toString());

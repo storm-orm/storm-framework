@@ -63,7 +63,7 @@ public class OracleSchemaValidatorConformanceTest extends AbstractSchemaValidato
     @Override
     protected Map<String, Set<String>> uncheckedTypes() {
         // Oracle does not compare large objects, and compares a CHAR with the blanks that fill it up.
-        return Map.of("BLOB", Set.of("Bytes"), "CLOB", Set.of("Text", "Named"), "NCLOB", Set.of("Text", "Named"),
+        return Map.of("BLOB", Set.of("Bytes", "CodeBytes"), "CLOB", Set.of("Text", "Named"), "NCLOB", Set.of("Text", "Named"),
                 "CHAR(36)", Set.of("Named"));
     }
 

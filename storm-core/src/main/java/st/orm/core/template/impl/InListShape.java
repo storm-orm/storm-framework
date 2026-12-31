@@ -111,7 +111,7 @@ final class InListShape {
      *
      * @param mode the configured mode.
      * @param values the values of the list, in order.
-     * @param columnType the type the column declares for the values it persists.
+     * @param columnType the type of the values in the column.
      * @param functionApplied whether the column is compared through a SQL function call, which is applied to each
      *                        value, so the values cannot bind as one array.
      * @param dialect the dialect of the database.

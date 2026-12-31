@@ -17,6 +17,8 @@ package st.orm.core.template;
 
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
+import st.orm.DbEnum;
+import st.orm.DbUuid;
 import st.orm.GenerationStrategy;
 import st.orm.Metamodel;
 
@@ -48,35 +50,37 @@ public interface Column {
     String qualifiedName(SqlDialect dialect);
 
     /**
-     * Gets the type of the column.
+     * Gets the type of the field that the column belongs to.
      *
-     * <p>This is the declared field type: for foreign key columns the referenced entity type, for
-     * converter-backed columns the converted field type's parameter type, and the field type otherwise.</p>
+     * <p>For a foreign key, this is the type it refers to, such as {@code User}. For a field with a converter, it is
+     * the type the converter converts to.</p>
      *
-     * @return the type of the column.
+     * @return the type of the field.
+     * @see #valueType()
+     * @see #parameterType()
      */
     Class<?> type();
 
     /**
-     * Gets the Java type of the value as it is persisted to this column.
+     * Gets the type of the value in the column, as Java holds it.
      *
-     * <p>Unlike {@link #type()}, this is the terminal type after following key chains: for a foreign key
-     * column it is the type of the referenced key's terminal field (following foreign keys that are
-     * themselves primary keys, and record key components), letting callers reason about the physical column
-     * without knowledge of key structure. For all other columns it equals {@link #type()}.</p>
+     * <p>For a foreign key, this is the type of the key it refers to, such as the {@code UUID} that identifies a
+     * {@code User}, also where that key is a foreign key itself. A key of several columns has a type for each of them.
+     * For any other column it is {@link #type()}.</p>
      *
-     * @return the Java type persisted to this column.
-     * @since 1.12
+     * @return the type of the value.
+     * @since 1.18
      */
-    Class<?> persistedType();
+    Class<?> valueType();
 
     /**
-     * Gets the type of the parameter that a value of this column is bound as.
+     * Gets the type in which the value is sent to the database.
      *
-     * <p>An enum is bound as its name or as its ordinal, as its field declares. For every other column this is
-     * {@link #persistedType()}.</p>
+     * <p>This differs from {@link #valueType()} where a value has more than one form: an enum is sent as its name or its
+     * ordinal, as {@link DbEnum} declares, and a UUID as itself, as text or as bytes, as {@link DbUuid}
+     * declares. For any other column both are the same.</p>
      *
-     * @return the type a value of this column is bound as.
+     * @return the type of the parameter that holds the value.
      * @since 1.18
      */
     Class<?> parameterType();

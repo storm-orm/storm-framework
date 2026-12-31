@@ -660,7 +660,7 @@ final class QueryModelImpl implements QueryModel {
                             compiler.dialect());
                 } else if (!values.isEmpty()) {
                     var shape = InListShape.shape(inListMode, values,
-                            model.getColumns(metamodel).getFirst().persistedType(),
+                            model.getColumns(metamodel).getFirst().valueType(),
                             path != metamodel || !valueFunction.isEmpty(), compiler.dialect());
                     if (shape.array() != null) {
                         return compiler.dialect().arrayMembership(column, compiler.mapParameter(shape.array()),
@@ -886,7 +886,7 @@ final class QueryModelImpl implements QueryModel {
             return;
         }
         if (shaped && !singleValues.isEmpty()) {
-            var shape = InListShape.shape(inListMode, singleValues, values.firstColumn.persistedType(),
+            var shape = InListShape.shape(inListMode, singleValues, values.firstColumn.valueType(),
                     path != metamodel || valueFunction, template.dialect());
             if (shape.array() != null) {
                 binder.bindParameter(shape.array());

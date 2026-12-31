@@ -27,6 +27,7 @@ import st.orm.Data;
 import st.orm.DbColumn;
 import st.orm.DbColumns;
 import st.orm.DbEnum;
+import st.orm.DbUuid;
 import st.orm.FK;
 import st.orm.Inline;
 import st.orm.Json;
@@ -47,9 +48,9 @@ import st.orm.mapping.RecordType;
  * <p>A component has the annotations it declares, and those of the source component it reads that make it a key or say
  * how its value is read. A component that names one by a path of more than one name is a foreign key where that
  * one is, and no primary or unique key, as the path can lead to another row. Every part of Storm that reads a key or a
- * value mapping reads it from the record field, so a primary key, a foreign key, a converter, a JSON module or an enum
- * mapping applies to the projection as it applies to the source, whether or not the projection repeats the
- * annotation.</p>
+ * value mapping reads it from the record field, so a primary key, a foreign key, a converter, a JSON module, an enum
+ * mapping or the form of a UUID applies to the projection as it applies to the source, whether or not the projection
+ * repeats the annotation.</p>
  *
  * @since 1.18
  */
@@ -57,7 +58,7 @@ final class ProjectionReflection implements ORMReflection {
 
     /** The annotations that select a value mapping. A component that declares one has a value mapping of its own. */
     private static final Set<Class<? extends Annotation>> VALUE_MAPPINGS =
-            Set.of(Convert.class, Json.class, DbEnum.class);
+            Set.of(Convert.class, Json.class, DbEnum.class, DbUuid.class);
 
     /** The annotations that make a component a key, which it is in every projection of its source. */
     private static final Set<Class<? extends Annotation>> KEYS = Set.of(PK.class, FK.class, UK.class);

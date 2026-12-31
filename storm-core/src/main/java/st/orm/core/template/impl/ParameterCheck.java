@@ -118,8 +118,8 @@ final class ParameterCheck {
 
     /** Returns the value to compare a column with, or {@code null} for a column of a type that is not checked. */
     private static @Nullable Object sample(Column column) {
-        if (column.persistedType().isEnum() && column.parameterType() == String.class) {
-            var constants = (Enum<?>[]) column.persistedType().getEnumConstants();
+        if (column.valueType().isEnum() && column.parameterType() == String.class) {
+            var constants = (Enum<?>[]) column.valueType().getEnumConstants();
             return constants.length == 0 ? null : constants[0].name();
         }
         return SAMPLES.get(MethodType.methodType(column.parameterType()).wrap().returnType());
