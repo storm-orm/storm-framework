@@ -96,6 +96,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - `@AcceptAdvice` on a repository interface had no effect on its built-in methods on Java 24 and up (#1089).
 - On Java 24 and up, a Spring application did not start with `@Transactional` on a repository interface where Spring proxies classes, which is the default of Spring Boot (#1089). The class Storm writes for the interface is now named with `$Storm` instead of `$$Storm`, which Spring reserves for its own classes.
 - The class Storm writes for a repository on Java 24 and up declares the exceptions of the interface (#1089). The docs say when a Kotlin method needs `@Throws` for its caller to catch a checked exception.
+- A warning of schema validation, such as a missing foreign key constraint, stopped a Spring Boot application from starting. It is logged now, as in Ktor, and stops the application only with `storm.validation.strict`.
 
 ## [1.17.0] - 2026-12-27
 
