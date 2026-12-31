@@ -264,6 +264,10 @@ public abstract class AbstractSchemaValidatorConformanceTest {
             """)
     public record OwnerWithPets(@PK Integer id, boolean hasPets) implements Projection<Integer> {}
 
+    /** A query with a column that is null in every row. The cast gives it a type, which a database can need to report one. */
+    @ProjectionQuery("SELECT id, CAST(NULL AS DATE) AS last_visit FROM owner")
+    public record OwnerWithoutVisit(@PK Integer id, @Nullable LocalDate lastVisit) implements Projection<Integer> {}
+
     /** A query that names a column its table does not have. */
     @ProjectionQuery("SELECT id, frist_name AS first_name FROM owner")
     public record InvalidQuery(@PK Integer id, @Nullable String firstName) implements Projection<Integer> {}
@@ -355,6 +359,15 @@ public abstract class AbstractSchemaValidatorConformanceTest {
         assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
         assertTrue(ORMTemplate.of(dataSource).projection(OwnerWithPets.class).select().getResultList().stream()
                 .anyMatch(OwnerWithPets::hasPets));
+    }
+
+    @Test
+    public void testAProjectionQueryWithATypedNullPasses() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(OwnerWithoutVisit.class));
+        assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+        var owners = ORMTemplate.of(dataSource).projection(OwnerWithoutVisit.class).select().getResultList();
+        assertFalse(owners.isEmpty());
+        assertTrue(owners.stream().allMatch(owner -> owner.lastVisit() == null));
     }
 
     @Test

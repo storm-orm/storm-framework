@@ -75,8 +75,9 @@ import st.orm.mapping.RecordField;
  * database's {@link java.sql.DatabaseMetaData}. It detects mismatches such as missing tables, missing columns,
  * type incompatibilities, nullability mismatches, primary key mismatches, and missing sequences.</p>
  *
- * <p>The query of a {@link ProjectionQuery} is checked by the database itself, without reading rows: it has to be valid,
- * and to return the columns of its projection with types that fit.</p>
+ * <p>The query of a {@link ProjectionQuery} is checked by the database itself: it has to be valid, and to return the
+ * columns of its projection with types that fit. The check returns no rows, but some databases compute an aggregate
+ * without {@code GROUP BY} for it. {@link DbIgnore} on the projection leaves the query out.</p>
  *
  * <p>Usage example:</p>
  * <pre>{@code
@@ -266,7 +267,9 @@ public final class SchemaValidator {
 
         /**
          * Returns the columns a query returns, as the database describes them. The database checks the query in the
-         * place a read of its projection gives it, and the condition holds for no row, so it reads none.
+         * place a read of its projection gives it, and the condition holds for no row, so it returns none. A database
+         * can still compute a part of the query that always has one row, such as an aggregate without
+         * {@code GROUP BY}, while it plans the statement.
          *
          * @throws SQLException if the database does not accept the query.
          */
@@ -713,7 +716,8 @@ public final class SchemaValidator {
                 errors.add(new SchemaValidationError(type, ErrorKind.QUERY_INVALID,
                         "The query returns %d columns named '%s'.".formatted(matches.size(), column.name())));
             } else if (reads.reportsExpressionTypes() && matches.getFirst().dataType() != Types.NULL) {
-                // A column that is NULL in every row, NULL AS remark, has no type to check.
+                // A column that is NULL in every row, NULL AS remark, has no type to check. A database that gives such
+                // a column a type of its own needs a cast in the query, as nothing in the result tells the two apart.
                 validateColumnType(type, column, matches.getFirst().dataType(), matches.getFirst().typeName(),
                         "the result of the query", errors);
             }

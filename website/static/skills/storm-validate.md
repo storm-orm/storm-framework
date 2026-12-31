@@ -31,7 +31,9 @@ Respect suppression annotations:
 - `@FK(constraint = false)` suppresses the missing FK constraint warning
 - Polymorphic FKs (sealed interface targets) cannot have standard DB FK constraints; skip FK validation for these
 
-**For a `@ProjectionQuery`, check the query instead of a table.** Its SQL must be valid, and must return a column for every field, of a type that fits. Do not report nullability or constraints for it. `validateSchema()` has the database check this without reading rows.
+**For a `@ProjectionQuery`, check the query instead of a table.** Its SQL must be valid, and must return a column for every field, of a type that fits. Do not report nullability or constraints for it. `validateSchema()` has the database check this without returning rows.
+- Give a column that is always null a type: `CAST(NULL AS DATE) AS last_visit`, not `NULL AS last_visit`
+- Some databases compute an aggregate without `GROUP BY` during the check. If that makes startup slow, put `@DbIgnore` on the projection and cover its query with a test
 
 **Do not flag extra DB columns for projections, only for entities.** Projections intentionally map a subset of columns.
 
