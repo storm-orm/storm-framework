@@ -836,25 +836,25 @@ const SQL = [
 // are coming from; the rest are one click away. Nothing here changes on a timer.
 const VS = {
   hibernate: {
-    speed: ['10 of 13', 'workloads faster than Hibernate', 'Level on the selected columns, the dynamic query and the create-then-amend; Storm is behind on none of the thirteen, and leads by up to 1.9x.'],
+    speed: ['9 of 13', 'workloads faster than Hibernate', 'Level on the selected columns, the dynamic query, the ten-row join and the create-then-amend; Storm is behind on none of the thirteen, and leads by up to 1.9x.'],
   },
   jooq: {
-    speed: ['8 of 13', 'workloads faster than jOOQ', 'Level on four others, keyset pagination among them; jOOQ is 3% ahead on the hundred-row join. Storm leads by up to 1.3x.'],
+    speed: ['9 of 13', 'workloads faster than jOOQ', 'Level on the dynamic query, keyset pagination and the ten-row and hundred-row joins; Storm is behind on none of the thirteen, and leads by up to 1.3x.'],
   },
   exposed: {
-    speed: ['10 of 13', 'workloads faster than Exposed', 'Level on three writes: the graph insert, the update and the create-then-amend. Storm is behind on none of the thirteen, and leads by up to 1.9x.'],
+    speed: ['11 of 13', 'workloads faster than Exposed', 'Level on the update and the create-then-amend; Storm is behind on none of the thirteen, and leads by up to 1.9x.'],
   },
   exposedDao: {
-    speed: ['13 of 13', 'workloads faster than Exposed DAO', 'Faster on all thirteen workloads, from 6% to more than 2x ahead.'],
+    speed: ['13 of 13', 'workloads faster than Exposed DAO', 'Faster on all thirteen workloads, from 5% to more than 2x ahead.'],
   },
   ktorm: {
-    speed: ['10 of 13', 'workloads faster than Ktorm', 'Level on the dynamic query and both inserts; Storm is behind on none of the thirteen, and leads by up to 2.4x.'],
+    speed: ['9 of 13', 'workloads faster than Ktorm', 'Level on the dynamic query, both inserts and the create-then-amend; Storm is behind on none of the thirteen, and leads by up to 2.4x.'],
   },
   jimmer: {
-    speed: ['9 of 13', 'workloads faster than Jimmer', 'Level on the selected columns, the dynamic query and the ten-row join; Jimmer is 4% ahead on the hundred-row join. Storm leads by up to 2x.'],
+    speed: ['9 of 13', 'workloads faster than Jimmer', 'Level on the selected columns, the dynamic query and the ten-row and hundred-row joins; Storm is behind on none of the thirteen, and leads by up to 2x.'],
   },
   jdbc: {
-    speed: ['9%', 'behind hand-written JDBC', 'on average across the thirteen workloads, and 18% on its most expensive one; the next-closest framework averages 19%, and its most expensive workload costs 44%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
+    speed: ['7%', 'behind hand-written JDBC', 'on average across the thirteen workloads, and 16% on its most expensive one; the next-closest framework averages 18%, and its most expensive workload costs 43%. The trade: typed entities and compile-checked queries instead of strings and hand-mapped rows.'],
   },
 };
 const BENCH = 'https://github.com/storm-orm/storm-benchmarks';
