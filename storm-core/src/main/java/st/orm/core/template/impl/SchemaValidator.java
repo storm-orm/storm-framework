@@ -1153,7 +1153,8 @@ public final class SchemaValidator {
     ) {
         // A column for JSON takes the value, also where the database has no operator that compares it.
         List<Column> checked = columns.stream()
-                .filter(column -> !isJsonColumn(column, schema.getColumn(model.name(), column.name()).orElseThrow(), reads.dialect))
+                .filter(column -> !storesJson(column)
+                        || !isJsonColumn(column, schema.getColumn(model.name(), column.name()).orElseThrow(), reads.dialect))
                 .toList();
         for (Column column : reads.parameterCheck.findRefused(model.qualifiedName(reads.dialect), checked)) {
             boolean required = isWritten(type, column) || model.queryColumns().contains(column);

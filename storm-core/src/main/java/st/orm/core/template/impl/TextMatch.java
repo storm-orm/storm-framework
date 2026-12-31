@@ -76,8 +76,10 @@ final class TextMatch {
     }
 
     /**
-     * Returns the value to bind for a comparison with a field. An operator that takes text finds it in the JSON that a
-     * column holds, so there the text is bound as it is given, and not as a JSON value.
+     * Returns the value to bind for a comparison with a field. A column that holds JSON is compared as the text of that
+     * JSON. An operator that matches a part of a text finds it in that text, so it binds the text as it is given. An
+     * operator that compares the whole text ignoring case binds the JSON of the value, which is the text that
+     * {@code EQUALS} compares the column with.
      *
      * @param operator the operator of the comparison.
      * @param given the value the comparison was given.
@@ -92,7 +94,10 @@ final class TextMatch {
                                       @Nullable Object value,
                                       Metamodel<?, ?> path,
                                       SqlDialect dialect) throws SqlTemplateException {
-        return bindValue(operator, comparesText(operator) && value instanceof JsonString ? given : value, path, dialect);
+        if (comparesText(operator) && value instanceof JsonString json) {
+            return bindValue(operator, isTextMatch(operator) ? given : json.value(), path, dialect);
+        }
+        return bindValue(operator, value, path, dialect);
     }
 
     /**

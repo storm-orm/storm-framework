@@ -24,6 +24,7 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.EQUALS_IGNORE_CASE;
 import static st.orm.Operator.IN;
 import static st.orm.Operator.LIKE;
+import static st.orm.Operator.NOT_EQUALS_IGNORE_CASE;
 import static st.orm.Operator.STARTS_WITH;
 
 import java.util.ArrayList;
@@ -78,9 +79,16 @@ public class JsonPredicateTest {
     public void aTextOperatorComparesTheTextAsItIsGiven() {
         assertEquals(List.of(1), find("preferences", CONTAINS, "dark"));
         assertEquals(List.of(1, 2), find("preferences", STARTS_WITH, "{\"theme\""));
-        assertEquals(List.of(2), find("preferences", EQUALS_IGNORE_CASE, "{\"THEME\":\"Light\"}"));
         assertEquals(List.of(2), find("preferences", LIKE, "%light%"));
         assertEquals(List.of(1), find("theme", CONTAINS, "dark"));
+    }
+
+    @Test
+    public void anOperatorThatIgnoresCaseComparesTheTextThatEqualsCompares() {
+        assertEquals(List.of(2), find("preferences", EQUALS_IGNORE_CASE, "{\"THEME\":\"Light\"}"));
+        assertEquals(List.of(2), find("preferences", EQUALS_IGNORE_CASE, Map.of("theme", "LIGHT")));
+        assertEquals(List.of(1), find("theme", EQUALS_IGNORE_CASE, "Dark Blue"));
+        assertEquals(List.of(2), find("theme", NOT_EQUALS_IGNORE_CASE, "Dark Blue"));
     }
 
     @Test
