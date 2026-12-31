@@ -413,4 +413,33 @@ public class OracleSqlDialect extends DefaultSqlDialect {
     public SqlFailureClassifier sqlFailureClassifier() {
         return SQL_FAILURE_CLASSIFIER;
     }
+
+    /**
+     * Oracle takes the point in time that is written to a column with a time zone to be in the time zone of the
+     * session.
+     *
+     * @return the query that reads the time zone of the session.
+     * @since 1.18
+     */
+    @Override
+    public String sessionTimeZoneQuery() {
+        return "SELECT SESSIONTIMEZONE FROM DUAL";
+    }
+
+    /**
+     * The driver has codes of its own for a timestamp with a time zone and for the binary floating-point types.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jdbcTypeName(String typeName) {
+        if (typeName.startsWith("TIMESTAMP") && typeName.endsWith(" TIME ZONE")) {
+            return "TIMESTAMP_WITH_TIMEZONE";
+        }
+        return switch (typeName) {
+            case "BINARY_FLOAT" -> "REAL";
+            case "BINARY_DOUBLE" -> "DOUBLE";
+            default -> typeName;
+        };
+    }
 }

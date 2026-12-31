@@ -31,7 +31,7 @@ Storm natively supports many field types beyond the basic JDBC ones:
 
 Neither depends on the JVM's default time zone, so an application reads the same values wherever it runs. `LocalTime` keeps its fraction of a second to the millisecond.
 
-One combination does depend on it. H2 takes the UTC time that Storm writes to a `TIMESTAMP WITH TIME ZONE` column to be in the time zone of the session, which is that of the JVM. Use a `TIMESTAMP` column there, or run the JVM with `-Duser.timezone=UTC`. [Schema validation](validation.md#schema-validation) refuses the column where the time zone of the session shifts its values.
+One combination does depend on it. H2 and Oracle take the UTC time that Storm writes to a `TIMESTAMP WITH TIME ZONE` column to be in the time zone of the session, which is that of the JVM unless you set another. Use a `TIMESTAMP` column there, or run the JVM with `-Duser.timezone=UTC`. [Schema validation](validation.md#schema-validation) refuses the column where the time zone of the session shifts its values.
 
 For types not in this list, use a [custom converter](#custom-type-converters).
 

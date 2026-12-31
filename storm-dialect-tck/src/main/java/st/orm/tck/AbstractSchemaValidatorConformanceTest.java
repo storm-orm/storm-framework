@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import st.orm.DbColumn;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.PK;
@@ -280,9 +281,20 @@ public abstract class AbstractSchemaValidatorConformanceTest {
             @Nullable String telephone
     ) implements Projection<Integer> {}
 
-    /** A query that returns a text where the field is a date. */
+    /** A query that returns a text where the field is a date, which is read where the text has the form of one. */
     @ProjectionQuery("SELECT id, first_name FROM owner")
-    public record QueryTypeMismatch(@PK Integer id, @Nullable LocalDate firstName) implements Projection<Integer> {}
+    public record QueryTypeConverted(@PK Integer id, @Nullable LocalDate firstName) implements Projection<Integer> {}
+
+    /** A query that returns a date where the field is a number. */
+    @ProjectionQuery("SELECT id, birth_date FROM pet")
+    public record QueryTypeMismatch(@PK Integer id, @Nullable Integer birthDate) implements Projection<Integer> {}
+
+    /** A query that names a column with a capital. */
+    @ProjectionQuery("SELECT id, first_name AS \"firstName\" FROM owner")
+    public record QuotedColumn(
+            @PK Integer id,
+            @DbColumn(name = "firstName", escape = true) String firstName
+    ) implements Projection<Integer> {}
 
     @Test
     public void testValidEntitiesPass() {
@@ -297,6 +309,16 @@ public abstract class AbstractSchemaValidatorConformanceTest {
             try {
                 var errors = SchemaValidator.of(dataSource).validate(List.of(TypeProbe.class, TypeProbeQuery.class));
                 assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+                // What passes can be written and read.
+                var orm = ORMTemplate.of(dataSource);
+                var probe = new TypeProbe(1, LocalDate.of(2024, 5, 17), Instant.parse("2024-05-17T10:15:30Z"),
+                        LocalDateTime.of(2024, 5, 17, 10, 15, 30), true, new BigDecimal("12.25"), 0.5,
+                        ByteBuffer.wrap(new byte[]{1, 2, 3}), UUID.fromString("7b1f4f0e-3c55-4f0a-9d0e-2f1f6c0d9a11"));
+                orm.entity(TypeProbe.class).insert(probe);
+                assertEquals(probe, orm.entity(TypeProbe.class).getById(1));
+                assertEquals(new TypeProbeQuery(1, probe.birthDate(), probe.createdAt(), probe.openedAt(), true,
+                        probe.amount(), probe.ratio(), probe.content(), probe.code()),
+                        orm.projection(TypeProbeQuery.class).select().getSingleResult());
             } finally {
                 statement.execute("DROP TABLE type_probe");
             }
@@ -395,10 +417,20 @@ public abstract class AbstractSchemaValidatorConformanceTest {
         try (var connection = dataSource.getConnection()) {
             assumeTrue(Providers.getSqlDialect(connection, StormConfig.defaults()).reportsExpressionTypes());
         }
-        var errors = SchemaValidator.of(dataSource).validate(List.of(QueryTypeMismatch.class));
-        assertEquals(1, errors.size(), errors::toString);
-        assertEquals(ErrorKind.TYPE_INCOMPATIBLE, errors.getFirst().kind());
-        assertTrue(errors.getFirst().message().contains("first_name"), errors::toString);
+        var errors = SchemaValidator.of(dataSource).validate(List.of(QueryTypeMismatch.class, QueryTypeConverted.class));
+        assertEquals(List.of(ErrorKind.TYPE_INCOMPATIBLE, ErrorKind.TYPE_NARROWING),
+                errors.stream().map(SchemaValidationError::kind).toList(), errors::toString);
+        assertTrue(errors.getFirst().message().contains("birth_date"), errors::toString);
+        assertTrue(errors.getLast().message().contains("first_name"), errors::toString);
+        var query = ORMTemplate.of(dataSource).projection(QueryTypeMismatch.class).select();
+        assertThrows(PersistenceException.class, query::getResultList);
+    }
+
+    @Test
+    public void testAColumnIsFoundWhereAReadFindsIt() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(QuotedColumn.class));
+        assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+        assertFalse(ORMTemplate.of(dataSource).projection(QuotedColumn.class).select().getResultList().isEmpty());
     }
 
     @Test

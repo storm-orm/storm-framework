@@ -1,8 +1,19 @@
 package st.orm.spi.mysql;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static st.orm.GenerationStrategy.NONE;
+
+import java.sql.SQLException;
+import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.MySQLContainer;
+import st.orm.DbTable;
+import st.orm.Entity;
+import st.orm.PK;
+import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.impl.SchemaValidator;
 import st.orm.tck.AbstractSchemaValidatorConformanceTest;
 import st.orm.tck.ContainerDataSource;
 import st.orm.test.StormTest;
@@ -34,7 +45,7 @@ public class MySQLSchemaValidatorConformanceTest extends AbstractSchemaValidator
     @Override
     protected String typeProbeDdl() {
         return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at TIMESTAMP(6) NOT NULL, opened_at DATETIME(6) NOT NULL, "
-                + "active BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, ratio DOUBLE NOT NULL, content BLOB NOT NULL, code BINARY(16) NOT NULL)";
+                + "active BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, ratio DOUBLE NOT NULL, content BLOB NOT NULL, code CHAR(36) NOT NULL)";
     }
 
     @Override
@@ -55,5 +66,24 @@ public class MySQLSchemaValidatorConformanceTest extends AbstractSchemaValidator
     @Override
     protected String generatedColumnProbeDdl() {
         return "CREATE TABLE generated_probe (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(50) NOT NULL, name_folded VARCHAR(50) AS (LOWER(name)) STORED NOT NULL)";
+    }
+
+    /** A table with a year, which the driver reports as a date. */
+    @DbTable("year_probe")
+    public record YearProbe(@PK(generation = NONE) Integer id, int built) implements Entity<Integer> {}
+
+    @Test
+    public void testAYearIsANumber() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE year_probe (id INTEGER NOT NULL PRIMARY KEY, built YEAR NOT NULL)");
+            try {
+                assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(YearProbe.class)));
+                var probes = ORMTemplate.of(dataSource).entity(YearProbe.class);
+                probes.insert(new YearProbe(1, 1987));
+                assertEquals(1987, probes.getById(1).built());
+            } finally {
+                statement.execute("DROP TABLE year_probe");
+            }
+        }
     }
 }

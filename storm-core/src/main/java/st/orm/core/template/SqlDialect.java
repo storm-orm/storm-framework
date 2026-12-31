@@ -738,13 +738,28 @@ public interface SqlDialect {
      *
      * <p>The default is {@code true}. A dialect whose database types the values rather than the columns returns
      * {@code false}: schema validation then checks that the query of a {@link st.orm.ProjectionQuery} returns the
-     * columns of its projection, and leaves out their types.</p>
+     * columns of its projection, and leaves out their types. A {@code LocalDate} is then read directly from every
+     * column where {@link #readsDateAsLocalDate()} is {@code true}, as the metadata does not tell a date.</p>
      *
      * @return {@code true} if the metadata of a result holds the type of a computed column.
      * @since 1.18
      */
     default boolean reportsExpressionTypes() {
         return true;
+    }
+
+    /**
+     * Returns the name that {@link java.sql.JDBCType} has for a column type, for a type that the code of the JDBC
+     * driver does not tell: one that has a code of the database's own, or a general code such as
+     * {@link java.sql.Types#OTHER}. Schema validation checks a field against the type with that name as well as against
+     * the code that the driver reports.
+     *
+     * @param typeName the type name that the driver reports.
+     * @return the name of the {@code JDBCType} the type stands for, or the given name where there is none to add.
+     * @since 1.18
+     */
+    default String jdbcTypeName(String typeName) {
+        return typeName;
     }
 
     /**

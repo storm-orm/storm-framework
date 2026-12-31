@@ -473,4 +473,14 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     public boolean readsDateAsLocalDate() {
         return true;
     }
+
+    /**
+     * The driver reports a text that ignores case as a type of the database's own.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jdbcTypeName(String typeName) {
+        return typeName.equals("citext") ? "VARCHAR" : typeName;
+    }
 }

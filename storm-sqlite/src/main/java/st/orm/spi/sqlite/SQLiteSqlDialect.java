@@ -349,4 +349,14 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     public boolean reportsExpressionTypes() {
         return false;
     }
+
+    /**
+     * The driver reports a column that is declared as a {@code DATETIME} as a text.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jdbcTypeName(String typeName) {
+        return typeName.equalsIgnoreCase("DATETIME") ? "TIMESTAMP" : typeName;
+    }
 }

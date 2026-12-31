@@ -20,11 +20,8 @@ import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
-import java.sql.Savepoint;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -50,6 +47,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -75,6 +73,8 @@ import st.orm.core.template.impl.DatabaseSchema.DbColumn;
 import st.orm.core.template.impl.DatabaseSchema.DbForeignKey;
 import st.orm.core.template.impl.DatabaseSchema.DbIndex;
 import st.orm.core.template.impl.DatabaseSchema.DbUniqueKey;
+import st.orm.core.template.impl.QueryDescriber.ColumnDescription;
+import st.orm.core.template.impl.QueryDescriber.QueryDescription;
 import st.orm.core.template.impl.SchemaValidationError.ErrorKind;
 import st.orm.core.template.impl.TypeCompatibility.Compatibility;
 import st.orm.mapping.RecordField;
@@ -259,11 +259,15 @@ public final class SchemaValidator {
         private final SortedMap<String, DatabaseSchema> schemaCache = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         /** The schemas read, per schema as the models name it ({@code ""} for the default schema). */
         private final SortedMap<String, DatabaseSchema> byModelSchema = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        private final QueryDescriber queryDescriber;
+        /** The queries that are reported because the database does not accept them. */
+        private final Set<String> refusedQueries = new HashSet<>();
         /** The time zone of the session, once a column asked for it. */
         private @Nullable String sessionTimeZone;
 
         SchemaReads(Connection connection) throws SQLException {
             this.connection = connection;
+            this.queryDescriber = new QueryDescriber(connection);
             this.defaultCatalog = connection.getCatalog();
             this.defaultSchema = connection.getSchema();
             // The strategies a dialect reads constraints and sequences with are vendor-specific, so a dialect that
@@ -281,35 +285,6 @@ public final class SchemaValidator {
             var schema = resolveSchema(connection, dialect, defaultCatalog, defaultSchema, entitySchema, schemaCache);
             byModelSchema.put(entitySchema, schema);
             return schema;
-        }
-
-        /**
-         * Returns the columns a query returns, as the database describes them. The database checks the query in the
-         * place a read of its projection gives it, and the condition holds for no row, so it returns none. A database
-         * can still compute a part of the query that always has one row, such as an aggregate without
-         * {@code GROUP BY}, while it plans the statement.
-         *
-         * @throws SQLException if the database does not accept the query.
-         */
-        List<ResultColumn> describe(String query) throws SQLException {
-            // Where a transaction is open, a statement that fails can end it, and with it the reads that follow.
-            Savepoint savepoint = connection.getAutoCommit() ? null : connection.setSavepoint();
-            try (PreparedStatement statement = connection.prepareStatement(
-                         "SELECT * FROM (%s) q WHERE 1 = 0".formatted(query));
-                 ResultSet resultSet = statement.executeQuery()) {
-                ResultSetMetaData metaData = resultSet.getMetaData();
-                List<ResultColumn> columns = new ArrayList<>();
-                for (int index = 1; index <= metaData.getColumnCount(); index++) {
-                    columns.add(new ResultColumn(metaData.getColumnLabel(index), metaData.getColumnType(index),
-                            metaData.getColumnTypeName(index)));
-                }
-                return columns;
-            } catch (SQLException e) {
-                if (savepoint != null) {
-                    connection.rollback(savepoint);
-                }
-                throw e;
-            }
         }
 
         /**
@@ -340,13 +315,6 @@ public final class SchemaValidator {
         }
 
         /**
-         * Returns whether the types of the columns {@link #describe(String)} returns can be relied on.
-         */
-        boolean reportsExpressionTypes() {
-            return dialect.reportsExpressionTypes();
-        }
-
-        /**
          * Publishes the schemas read for the data source, and their indexes, for what needs them after startup.
          */
         void publish() {
@@ -356,15 +324,6 @@ public final class SchemaValidator {
             }
         }
     }
-
-    /**
-     * A column of the result of a query.
-     *
-     * @param name     the name the query gives the column.
-     * @param dataType the SQL type from {@link Types}.
-     * @param typeName the database-specific type name.
-     */
-    private record ResultColumn(String name, int dataType, String typeName) {}
 
     /**
      * Returns the model of a type to check against the database, or {@code null} for a type that has nothing to check:
@@ -662,8 +621,6 @@ public final class SchemaValidator {
         String qualifiedTableName = entitySchema.isEmpty()
                 ? tableName
                 : entitySchema + "." + tableName;
-        // Collect field names annotated with @DbIgnore.
-        Set<String> ignoredComponents = getIgnoredFields(model);
         // 1. Table existence.
         if (!schema.tableExists(tableName)) {
             errors.add(new SchemaValidationError(type, ErrorKind.TABLE_NOT_FOUND,
@@ -676,7 +633,7 @@ public final class SchemaValidator {
         Set<String> mappedColumns = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (Column column : columns) {
             mappedColumns.add(column.name());
-            if (isIgnored(column, ignoredComponents)) {
+            if (isIgnored(type, column)) {
                 continue;
             }
             validateColumn(type, column, reads, schema, tableName, qualifiedTableName, errors);
@@ -720,7 +677,7 @@ public final class SchemaValidator {
         // enumerate sequences leaves them unknown, and unknown must not be reported as missing.
         if (schema.sequencesDiscovered()) {
             for (Column column : columns) {
-                if (isIgnored(column, ignoredComponents)) {
+                if (isIgnored(type, column)) {
                     continue;
                 }
                 if (column.generation() == GenerationStrategy.SEQUENCE) {
@@ -734,10 +691,10 @@ public final class SchemaValidator {
             }
         }
         // 7. Unique key validation.
-        validateUniqueKeys(type, model, columns, schema, tableName, qualifiedTableName, ignoredComponents, errors);
+        validateUniqueKeys(type, model, columns, schema, tableName, qualifiedTableName, errors);
         // 8. Foreign key validation.
         if (requirePrimaryKey) {
-            validateForeignKeys(type, model, columns, schema, tableName, qualifiedTableName, ignoredComponents, errors);
+            validateForeignKeys(type, model, columns, schema, tableName, qualifiedTableName, errors);
         }
         // 9. Unmapped column check: detect NOT NULL columns without a default that are not mapped in the entity.
         // Only applies to Entity types (projections intentionally select a subset of columns).
@@ -748,7 +705,7 @@ public final class SchemaValidator {
 
     /**
      * Validates a type that reads the rows of a {@link ProjectionQuery}: the database accepts the query, and the query
-     * returns each column of the type once, with a compatible type.
+     * returns each column of the type, with a type that can be read. A query that several types read is reported once.
      *
      * <p>Nullability is left out, as it is for a view: a driver reports a column of a query as the column of the table
      * it comes from, also where an outer join makes it null, or reports every column as nullable.</p>
@@ -760,34 +717,30 @@ public final class SchemaValidator {
             SchemaReads reads,
             List<SchemaValidationError> errors
     ) {
-        List<ResultColumn> resultColumns;
-        try {
-            resultColumns = reads.describe(query);
-        } catch (SQLException e) {
-            errors.add(new SchemaValidationError(type, ErrorKind.QUERY_INVALID,
-                    "The database does not accept the query: %s".formatted(e.getMessage())));
-            return;  // No point checking columns of a query that returns none.
-        }
-        Set<String> ignoredComponents = getIgnoredFields(model);
-        List<Column> columns = new ArrayList<>(model.declaredColumns());
-        columns.addAll(model.queryColumns());
-        for (Column column : columns) {
-            if (isIgnored(column, ignoredComponents)) {
-                continue;
+        SqlDialect dialect = reads.dialect;
+        List<Column> columns = Stream.concat(model.declaredColumns().stream(), model.queryColumns().stream())
+                .filter(column -> !isIgnored(type, column))
+                .toList();
+        QueryDescription description = reads.queryDescriber.describe(query,
+                columns.stream().map(column -> column.qualifiedName(dialect)).toList());
+        if (description.refusal() != null) {
+            if (reads.refusedQueries.add(query)) {
+                errors.add(new SchemaValidationError(ProjectionSource.sourceOf(type), ErrorKind.QUERY_INVALID,
+                        "The database does not accept the query: %s".formatted(description.refusal())));
             }
-            List<ResultColumn> matches = resultColumns.stream()
-                    .filter(resultColumn -> resultColumn.name().equalsIgnoreCase(column.name()))
-                    .toList();
-            if (matches.isEmpty()) {
+            return;
+        }
+        for (Column column : columns) {
+            ColumnDescription result = description.columns().get(column.qualifiedName(dialect));
+            if (result.refusal() != null) {
                 errors.add(new SchemaValidationError(type, ErrorKind.COLUMN_NOT_FOUND,
-                        "Column '%s' not found in the result of the query.".formatted(column.name())));
-            } else if (matches.size() > 1) {
-                errors.add(new SchemaValidationError(type, ErrorKind.QUERY_INVALID,
-                        "The query returns %d columns named '%s'.".formatted(matches.size(), column.name())));
-            } else if (reads.reportsExpressionTypes() && matches.getFirst().dataType() != Types.NULL) {
+                        "Column '%s' cannot be selected from the query: %s".formatted(column.name(), result.refusal())));
+            } else if (dialect.reportsExpressionTypes() && result.dataType() != Types.NULL) {
                 // A column that is NULL in every row, NULL AS remark, has no type to check. A database that gives such
                 // a column a type of its own needs a cast in the query, as nothing in the result tells the two apart.
-                validateColumnType(type, column, matches.getFirst().dataType(), matches.getFirst().typeName(),
+                Compatibility compatibility = typeCompatibility.checkResult(column.persistedType(), result.dataType(),
+                        dialect.jdbcTypeName(result.typeName()));
+                reportType(type, column, compatibility, result.dataType(), result.typeName(),
                         "the result of the query", errors);
             }
         }
@@ -845,7 +798,6 @@ public final class SchemaValidator {
             DatabaseSchema schema,
             String tableName,
             String qualifiedTableName,
-            Set<String> ignoredComponents,
             List<SchemaValidationError> errors
     ) {
         if (!schema.isDiscovered(tableName, ConstraintKind.UNIQUE_KEY)) {
@@ -884,7 +836,6 @@ public final class SchemaValidator {
             if (field.isAnnotationPresent(DbIgnore.class)) continue;
             if (!field.isAnnotationPresent(UK.class)) continue;
             if (field.isAnnotationPresent(PK.class)) continue;
-            if (ignoredComponents.contains(field.name())) continue;
             UK ukAnnotation = field.getAnnotation(UK.class);
             if (ukAnnotation == null) continue;
             if (!ukAnnotation.constraint()) continue;
@@ -919,7 +870,6 @@ public final class SchemaValidator {
             DatabaseSchema schema,
             String tableName,
             String qualifiedTableName,
-            Set<String> ignoredComponents,
             List<SchemaValidationError> errors
     ) {
         if (!schema.isDiscovered(tableName, ConstraintKind.FOREIGN_KEY)) {
@@ -932,9 +882,6 @@ public final class SchemaValidator {
                 continue;
             }
             if (!field.isAnnotationPresent(FK.class)) {
-                continue;
-            }
-            if (ignoredComponents.contains(field.name())) {
                 continue;
             }
             // Determine the target entity type.
@@ -1073,9 +1020,14 @@ public final class SchemaValidator {
             return null;
         }
         DbColumn dbCol = dbColumn.get();
-        validateColumnType(type, column, dbCol.dataType(), dbCol.typeName(),
+        // Type compatibility check against the persisted type, so foreign key columns are validated
+        // against the referenced key's terminal type rather than being skipped as unknown entity types.
+        Compatibility compatibility = typeCompatibility.check(column.persistedType(), dbCol.dataType(),
+                reads.dialect.jdbcTypeName(dbCol.typeName()));
+        reportType(type, column, compatibility, dbCol.dataType(), dbCol.typeName(),
                 "table '%s'".formatted(qualifiedTableName), errors);
-        if (TIMESTAMP_JAVA_TYPES.contains(column.persistedType()) && dbCol.typeName().endsWith(" TIME ZONE")) {
+        if (compatibility != Compatibility.INCOMPATIBLE
+                && TIMESTAMP_JAVA_TYPES.contains(column.persistedType()) && dbCol.typeName().endsWith(" TIME ZONE")) {
             shiftingTimeZone(reads).ifPresent(timeZone ->
                     errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
                             "Column '%s' in table '%s': a value is written in UTC, and SQL type '%s' takes it to be in the time zone of the session, '%s', which stores another point in time. Run the application at UTC, or use a column type without a time zone."
@@ -1094,61 +1046,50 @@ public final class SchemaValidator {
     }
 
     /**
-     * Checks that the type of a field can hold the values of its column. The check is against the persisted type, so
-     * that the column of a foreign key is checked against the type of the key it refers to.
+     * Reports a type of a field that does not fit the type of its column.
      *
      * @param location where the column is, as the message names it.
      */
-    private void validateColumnType(
+    private static void reportType(
             Class<? extends Data> type,
             Column column,
+            Compatibility compatibility,
             int dataType,
             String typeName,
             String location,
             List<SchemaValidationError> errors
     ) {
-        Compatibility compatibility = typeCompatibility.check(column.persistedType(), dataType, typeName);
-        if (compatibility == Compatibility.NARROWING) {
-            errors.add(new SchemaValidationError(type, ErrorKind.TYPE_NARROWING,
+        String javaType = column.persistedType().getSimpleName();
+        switch (compatibility) {
+            case COMPATIBLE -> { }
+            case NARROWING -> errors.add(new SchemaValidationError(type, ErrorKind.TYPE_NARROWING,
                     "Column '%s' in %s: Java type '%s' mapped to SQL type '%s' (%d) may involve precision or range loss."
-                            .formatted(column.name(), location, column.persistedType().getSimpleName(), typeName,
-                                    dataType)));
-        } else if (compatibility == Compatibility.INCOMPATIBLE) {
-            errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
+                            .formatted(column.name(), location, javaType, typeName, dataType)));
+            case CONVERTED -> errors.add(new SchemaValidationError(type, ErrorKind.TYPE_NARROWING,
+                    "Column '%s' in %s: Java type '%s' is read from SQL type '%s' (%d), which fails for a value that the driver cannot convert. A cast in the query avoids this."
+                            .formatted(column.name(), location, javaType, typeName, dataType)));
+            case INCOMPATIBLE -> errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
                     "Column '%s' in %s: Java type '%s' is not compatible with SQL type '%s' (%d)."
-                            .formatted(column.name(), location, column.persistedType().getSimpleName(), typeName,
-                                    dataType)));
+                            .formatted(column.name(), location, javaType, typeName, dataType)));
         }
     }
 
     /**
-     * Returns the names of fields annotated with {@link DbIgnore}.
+     * Returns whether a column is left out of the check: the field that maps it, or a field that holds that one, such as
+     * an inline record, is annotated with {@link DbIgnore}.
      */
-    private static Set<String> getIgnoredFields(Model<?, ?> model) {
-        Set<String> ignored = new HashSet<>();
-        for (RecordField field : model.recordType().fields()) {
-            if (field.isAnnotationPresent(DbIgnore.class)) {
-                ignored.add(field.name());
-            }
-        }
-        return ignored;
-    }
-
-    /**
-     * Returns whether the given column should be skipped because its source record component is annotated with
-     * {@link DbIgnore}.
-     *
-     * <p>For direct columns, the metamodel's field path matches the component name. For inline records, the field
-     * path starts with the component name (e.g., "address.street" for the "address" component).</p>
-     */
-    private static boolean isIgnored(Column column, Set<String> ignoredComponents) {
-        if (ignoredComponents.isEmpty()) {
-            return false;
-        }
+    private static boolean isIgnored(Class<? extends Data> type, Column column) {
         String fieldPath = column.metamodel().fieldPath();
-        for (String component : ignoredComponents) {
-            if (fieldPath.equals(component) || fieldPath.startsWith(component + ".")) {
-                return true;
+        int end = 0;
+        while (end < fieldPath.length()) {
+            int separator = fieldPath.indexOf('.', end + 1);
+            end = separator == -1 ? fieldPath.length() : separator;
+            try {
+                if (RecordReflection.getRecordField(type, fieldPath.substring(0, end)).isAnnotationPresent(DbIgnore.class)) {
+                    return true;
+                }
+            } catch (SqlTemplateException e) {
+                return false;  // A column that no field of the type maps has no annotation.
             }
         }
         return false;

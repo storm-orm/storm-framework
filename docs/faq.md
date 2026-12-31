@@ -701,7 +701,7 @@ At startup, Storm compares your entities and projections with the database, and 
 
 ```
 Schema validation failed with 1 error(s):
-  - OwnerSummary [TYPE_INCOMPATIBLE]: Column 'last_visit' in the result of the query: Java type 'LocalDate' is not compatible with SQL type 'text' (12).
+  - OwnerSummary [TYPE_INCOMPATIBLE]: Column 'last_visit' in the result of the query: Java type 'LocalDate' is not compatible with SQL type 'int' (4).
 If intentional, use @DbIgnore to exclude specific types or fields from validation.
 ```
 
@@ -709,21 +709,21 @@ Look up the error kind, here `TYPE_INCOMPATIBLE`, in [Resolving Findings](valida
 
 If the column of a `@ProjectionQuery` is written as `NULL AS last_visit`, [give it a type with a cast](validation.md#a-column-that-is-always-null).
 
-### Schema validation reports type narrowing warnings for my Integer columns
+### Schema validation warns about type narrowing
 
-Some databases (notably Oracle) use a single numeric type for all integer columns. For example, Oracle's `NUMBER` maps to `java.sql.Types.NUMERIC`, which Storm considers a "narrowing" conversion for `Integer` fields. These are logged as warnings because the mapping works at runtime but may involve precision differences.
+A `TYPE_NARROWING` warning means that a value can lose something, or can fail, on its way from the column to the field. A Kotlin `Int` on a `DOUBLE PRECISION` column loses the fraction, for example. In a `@ProjectionQuery`, it also means that the driver converts the value, as with a text that is read as a `LocalDate`. The application starts, because the mapping works for the values that fit.
 
-If the warnings are expected, you can suppress them per field with `@DbIgnore`:
+To resolve it, give the field the type of the column, or cast the column in the SQL of the `@ProjectionQuery`. If every value fits, leave the field out of the check:
 
 ```kotlin
 data class User(
     @PK val id: Int = 0,
-    @DbIgnore("Oracle NUMBER maps to NUMERIC")
+    @DbIgnore("Holds whole numbers only")
     val score: Int
 ) : Entity<Int>
 ```
 
-Alternatively, enable strict mode to treat these warnings as errors if you want zero tolerance:
+To treat these warnings as errors, enable strict mode:
 
 ```yaml
 storm:
