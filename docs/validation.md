@@ -119,7 +119,7 @@ A type fits a column if a value can be written to it, read back, and found with 
 - **A `@Json` field** is stored as a text, so it needs a text column, or the [column type for JSON](json.md#database-support) of a database that takes that text for it, such as `JSONB` on PostgreSQL.
 - **PostgreSQL** compares a column with a value only if it has an operator for both types. It has none for a number and a `Boolean`, for a `VARCHAR` and a `UUID` (declare `@DbUuid(TEXT)`), or for a type of `CREATE TYPE ... AS ENUM` and a text. The JDBC driver has settings that change this, so Storm asks the database: one statement per table, with a condition that no row meets.
 
-A type of a database that says nothing about its values, such as one that JDBC does not define, is not reported. Neither is a long text or a large object that the database can store but not compare, such as a `CLOB` on Oracle.
+A type of a database that says nothing about its values, such as one that JDBC does not define, is not reported. Neither is a type that the database can store but not compare, such as a `CLOB` on Oracle or a `JSON` column on PostgreSQL, where `JSONB` can be compared.
 
 #### Constraint Validation
 

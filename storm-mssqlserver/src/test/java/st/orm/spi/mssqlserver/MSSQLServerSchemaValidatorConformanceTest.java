@@ -45,11 +45,16 @@ public class MSSQLServerSchemaValidatorConformanceTest extends AbstractSchemaVal
     }
 
     @Override
+    protected List<String> jsonColumnTypes() {
+        return List.of("NVARCHAR(MAX)");
+    }
+
+    @Override
     protected Map<String, Set<String>> uncheckedTypes() {
         // SQL Server does not compare these long types, and returns a unique identifier in capitals.
-        return Map.of("IMAGE", Set.of("Bytes", "CodeBytes"), "TEXT", Set.of("Text", "Named", "Code", "CodeText"),
-                "NTEXT", Set.of("Text", "Named", "Code", "CodeText"), "XML", Set.of("Text", "Named", "Code", "CodeText"),
-                "UNIQUEIDENTIFIER", Set.of("Text", "Named"));
+        var longText = Set.of("Text", "Named", "Code", "CodeText", "Document");
+        return Map.of("IMAGE", Set.of("Bytes", "CodeBytes"), "TEXT", longText, "NTEXT", longText, "XML", longText,
+                "UNIQUEIDENTIFIER", Set.of("Text", "Named", "Document"));
     }
 
     @Override

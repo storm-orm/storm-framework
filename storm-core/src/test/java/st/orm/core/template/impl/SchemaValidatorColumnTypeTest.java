@@ -90,19 +90,6 @@ class SchemaValidatorColumnTypeTest {
         }
     }
 
-    /** The default dialect, which names the type {@code DATE} by a name that JDBC does not have. */
-    private static final class NamingDialect extends DefaultSqlDialect {
-
-        NamingDialect() {
-            super(StormConfig.defaults());
-        }
-
-        @Override
-        public String jdbcTypeName(String typeName) {
-            return typeName.equals("DATE") ? "DAY" : typeName;
-        }
-    }
-
     @DbTable("visit")
     record VisitYear(@PK Integer id, Integer level) implements Entity<Integer> {}
 
@@ -201,14 +188,6 @@ class SchemaValidatorColumnTypeTest {
         // A database that types the values holds both.
         assertEquals(List.of(), validate(VisitYear.class, new YearDialect(false)));
         assertEquals(List.of(), validate(VisitDay.class, new YearDialect(false)));
-    }
-
-    @Test
-    void aNameThatJdbcDoesNotHaveLeavesTheTypeOfTheDriver() throws SQLException {
-        createVisit("DATE");
-        assertEquals(List.of(), validate(VisitDay.class, new NamingDialect()));
-        assertEquals(List.of("TYPE_INCOMPATIBLE Column 'level' in table 'visit': Java type 'Integer' is not compatible with SQL type 'DATE' (91)."),
-                validate(VisitYear.class, new NamingDialect()));
     }
 
     @Test

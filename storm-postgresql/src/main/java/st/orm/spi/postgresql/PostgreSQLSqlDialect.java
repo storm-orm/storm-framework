@@ -492,7 +492,7 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
      * @since 1.18
      */
     @Override
-    public boolean isJsonType(String typeName) {
+    public boolean acceptsJson(String typeName) {
         return typeName.equals("json") || typeName.equals("jsonb");
     }
 

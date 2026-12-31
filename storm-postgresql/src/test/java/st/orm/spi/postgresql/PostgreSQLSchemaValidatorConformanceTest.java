@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -68,6 +69,17 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
                 "money", "char(4)", "char(36)", "varchar(40)", "text", "citext", "person_name", "price",
                 "order_status", "json", "jsonb", "xml", "uuid", "date", "time", "timetz", "timestamp",
                 "timestamptz", "interval", "bytea", "bit(1)", "inet");
+    }
+
+    @Override
+    protected Map<String, Set<String>> uncheckedTypes() {
+        // PostgreSQL stores a json value but does not compare it, which it does for jsonb.
+        return Map.of("json", Set.of("Document"));
+    }
+
+    @Override
+    protected List<String> jsonColumnTypes() {
+        return List.of("jsonb", "json", "text");
     }
 
     @Override

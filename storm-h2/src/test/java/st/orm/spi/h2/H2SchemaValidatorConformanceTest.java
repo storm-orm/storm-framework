@@ -5,6 +5,8 @@ import static st.orm.GenerationStrategy.NONE;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import st.orm.DbTable;
 import st.orm.Entity;
@@ -25,6 +27,17 @@ public class H2SchemaValidatorConformanceTest extends AbstractSchemaValidatorCon
                 "VARCHAR_IGNORECASE(40)", "CLOB", "ENUM('OPEN','CLOSED')", "JSON", "UUID", "DATE", "TIME",
                 "TIME WITH TIME ZONE", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "BINARY(16)", "VARBINARY(20)",
                 "BLOB");
+    }
+
+    @Override
+    protected Map<String, Set<String>> uncheckedTypes() {
+        // An enum type is a text to validation, whatever its constants are.
+        return Map.of("ENUM('OPEN','CLOSED')", Set.of("Document"));
+    }
+
+    @Override
+    protected List<String> jsonColumnTypes() {
+        return List.of("CLOB", "VARCHAR(200)");
     }
 
     @Override

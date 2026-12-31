@@ -31,6 +31,7 @@ import st.orm.DbEnum;
 import st.orm.DbTable;
 import st.orm.DbUuid;
 import st.orm.Entity;
+import st.orm.Json;
 import st.orm.Metamodel;
 import st.orm.Operator;
 import st.orm.PK;
@@ -41,7 +42,7 @@ import st.orm.core.template.impl.SchemaValidator;
 
 /**
  * Checks every type a field can have against the column types of a database: what schema validation accepts can be
- * written, read back and found.
+ * written, read back, found and merged.
  */
 final class ColumnTypeMatrix {
 
@@ -118,6 +119,10 @@ final class ColumnTypeMatrix {
     @DbTable("column_probe")
     public record Bytes(@PK(generation = NONE) Integer id, ByteBuffer content) implements Probe<ByteBuffer> {}
 
+    @DbTable("column_probe")
+    public record Document(@PK(generation = NONE) Integer id, @Json Map<String, String> content)
+            implements Probe<Map<String, String>> {}
+
     private static final Instant INSTANT = Instant.parse("2024-07-09T10:05:00Z");
     private static final String UUID_TEXT = "7b1f4f0e-3c55-4f0a-9d0e-2f1f6c0d9a11";
 
@@ -148,7 +153,8 @@ final class ColumnTypeMatrix {
             Map.entry(Moment.class, List.of(new Moment(1, INSTANT))),
             Map.entry(Offset.class, List.of(new Offset(1, INSTANT.atOffset(ZoneOffset.UTC)))),
             Map.entry(Zoned.class, List.of(new Zoned(1, INSTANT.atZone(ZoneOffset.UTC)))),
-            Map.entry(Bytes.class, List.of(new Bytes(1, bytes(3)), new Bytes(1, bytes(16)))));
+            Map.entry(Bytes.class, List.of(new Bytes(1, bytes(3)), new Bytes(1, bytes(16)))),
+            Map.entry(Document.class, List.of(new Document(1, Map.of()))));
 
     private static ByteBuffer bytes(int length) {
         return ByteBuffer.wrap(new byte[length]).asReadOnlyBuffer();
@@ -233,9 +239,12 @@ final class ColumnTypeMatrix {
             }
             step = "found";
             var path = Metamodel.of((Class<? extends Data>) probe.getClass(), "content");
-            return probes.select().where(path, Operator.EQUALS, probe.content()).getResultList().size() == 1
-                    ? null
-                    : "%s is not found".formatted(probe.content());
+            if (probes.select().where(path, Operator.EQUALS, probe.content()).getResultList().size() != 1) {
+                return "%s is not found".formatted(probe.content());
+            }
+            step = "merged";
+            probes.upsert(probe);
+            return null;
         } catch (PersistenceException e) {
             Throwable cause = e;
             while (cause.getCause() != null) {

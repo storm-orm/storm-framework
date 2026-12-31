@@ -108,7 +108,9 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
   - a `UUID` on a type of the database that is not for a `UUID`, and a `LocalDate` on a MySQL `YEAR`
   - on PostgreSQL, a field that the database does not compare with its column, such as a `Boolean` on an `integer`, a `UUID` on a `varchar` without `@DbUuid(TEXT)`, or an enum on an enum type of the database. If the column is only read, it is a warning. An enum type works with `stringtype=unspecified` in the JDBC URL
 - Schema validation accepts a `UUID` on a `TEXT` column of MySQL and MariaDB.
-- Schema validation refused a `@Json` field on a `json` or `jsonb` column of PostgreSQL, although it is written and read, and with the default `schema-mode: fail` the application did not start. A dialect of your own names the types that take its JSON value with `SqlDialect.isJsonType`.
+- Schema validation refused a `@Json` field on a `json` or `jsonb` column of PostgreSQL, although it is written and read, and with the default `schema-mode: fail` the application did not start. A dialect of your own names the types that take its JSON value with `SqlDialect.acceptsJson`.
+- On a `json` or `jsonb` column of PostgreSQL, a condition or a `set` with the text of the JSON failed, as in `where(User_.preferences, EQUALS, "{\"theme\":\"dark\"}")`. PostgreSQL has no comparison for `json`, so a condition needs `jsonb`.
+- A text operator such as `CONTAINS` was refused on a `@Json String` field.
 - A `BigInteger` field could be written but not read.
 - A foreign key to a key with `@DbEnum(ORDINAL)` was written and compared as the name of the enum, which a number column does not hold. A `Ref` that was read for a key that is an enum had the text or the number as its id, instead of the constant.
 - A foreign key that declares another number of column names than its key has columns was accepted, and failed later in a join or a write. It is refused now, with the field and both numbers in the message.

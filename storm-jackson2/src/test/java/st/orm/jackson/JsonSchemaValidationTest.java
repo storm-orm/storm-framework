@@ -54,7 +54,7 @@ public class JsonSchemaValidationTest {
         }
 
         @Override
-        public boolean isJsonType(String typeName) {
+        public boolean acceptsJson(String typeName) {
             return typeName.equals("JSON");
         }
 

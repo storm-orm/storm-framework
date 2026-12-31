@@ -202,7 +202,7 @@ class JsonConverterSupportTest {
         assertEquals("\"Circle[radius=1.0]\"", ((JsonString) written.getFirst()).value());
         assertEquals(List.of(new Circle(1)), shape.written);
         // The JSON text a predicate compares the column with is the stored value.
-        assertEquals(List.of("{\"radius\":1.0}"), shape.toDatabaseValue("{\"radius\":1.0}"));
+        assertEquals(List.of(new JsonString("{\"radius\":1.0}")), shape.toDatabaseValue("{\"radius\":1.0}"));
         assertEquals(List.of(new Circle(1)), shape.written, "the text is not written again");
         var plain = new StubConverter(field(Sample.class, "plain"));
         assertEquals("\"text\"", ((JsonString) plain.toDatabaseValue("text").getFirst()).value());

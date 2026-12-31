@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 import st.orm.Metamodel;
 import st.orm.Operator;
 import st.orm.SqlTemplateException;
+import st.orm.core.spi.JsonString;
 import st.orm.core.template.SqlDialect;
 
 /**
@@ -72,6 +73,26 @@ final class TextMatch {
      */
     static boolean comparesText(Operator operator) {
         return isTextMatch(operator) || operator == EQUALS_IGNORE_CASE || operator == NOT_EQUALS_IGNORE_CASE;
+    }
+
+    /**
+     * Returns the value to bind for a comparison with a field. An operator that takes text finds it in the JSON that a
+     * column holds, so there the text is bound as it is given, and not as a JSON value.
+     *
+     * @param operator the operator of the comparison.
+     * @param given the value the comparison was given.
+     * @param value the same value, as the column holds it.
+     * @param path the path of the compared column, named when the value is not text.
+     * @param dialect the dialect that escapes the text.
+     * @return the value to bind.
+     * @throws SqlTemplateException if an operator that takes text is given a value that is not text.
+     */
+    static @Nullable Object bindValue(Operator operator,
+                                      @Nullable Object given,
+                                      @Nullable Object value,
+                                      Metamodel<?, ?> path,
+                                      SqlDialect dialect) throws SqlTemplateException {
+        return bindValue(operator, comparesText(operator) && value instanceof JsonString ? given : value, path, dialect);
     }
 
     /**
