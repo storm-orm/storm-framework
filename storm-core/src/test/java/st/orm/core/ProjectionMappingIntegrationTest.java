@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.GenerationStrategy.NONE;
 import static st.orm.core.template.SqlInterceptor.observe;
 
+import java.nio.ByteBuffer;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -977,11 +978,11 @@ public class ProjectionMappingIntegrationTest {
     /** A record that is filled by its caller, such as from a grouped result. */
     private record GroupedPets(@FK Owner owner, List<Pet> pets) implements Data {}
 
-    private record Values(@PK Integer id, Set<String> tags, Map<String, Integer> counts, byte[] image)
+    private record Values(@PK Integer id, Set<String> tags, Map<String, Integer> counts, ByteBuffer image)
             implements Entity<Integer> {}
 
     @ProjectionOf(Values.class)
-    private record WithValues(@PK Integer id, Set<String> tags, Map<String, Integer> counts, byte[] image) implements Data {}
+    private record WithValues(@PK Integer id, Set<String> tags, Map<String, Integer> counts, ByteBuffer image) implements Data {}
 
     @Test
     void listThatIsAColumnOrIsFilledByTheCallerIsLeftAlone() {

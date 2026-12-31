@@ -15,7 +15,6 @@
  */
 package st.orm.core;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,6 +24,7 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
 
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -103,7 +103,7 @@ public class ProjectionOfIntegrationTest {
                        LocalDate published,
                        LocalDateTime printed,
                        Instant updated,
-                       byte[] cover,
+                       ByteBuffer cover,
                        @Nullable String subtitle) implements Entity<UUID> {}
 
     @ProjectionOf(Author.class)
@@ -111,12 +111,12 @@ public class ProjectionOfIntegrationTest {
 
     @ProjectionOf(Book.class)
     public record BookView(@PK UUID id, String title, @FK AuthorName author, Money price, Genre genre,
-                           LocalDate published, LocalDateTime printed, Instant updated, byte[] cover,
+                           LocalDate published, LocalDateTime printed, Instant updated, ByteBuffer cover,
                            @Nullable String subtitle) implements Projection<UUID> {}
 
     /** Every value of a book, in another order and without its key and its foreign key. */
     @ProjectionOf(Book.class)
-    public record BookValues(@Nullable String subtitle, byte[] cover, Instant updated, LocalDateTime printed,
+    public record BookValues(@Nullable String subtitle, ByteBuffer cover, Instant updated, LocalDateTime printed,
                              LocalDate published, Genre genre, Money price, String title) implements Projection<UUID> {}
 
     @ProjectionOf(Author.class)
@@ -150,10 +150,10 @@ public class ProjectionOfIntegrationTest {
         orm.entity(Book.class).insert(List.of(
                 new Book(SECOND, "Second", Ref.of(Author.class, 1), new Money(new BigDecimal("0.1000")), Genre.SCIENCE,
                         LocalDate.of(1969, 3, 1), LocalDateTime.of(1969, 3, 1, 23, 59, 59, 123456789),
-                        Instant.parse("1969-12-31T23:59:59.999999999Z"), new byte[] {0, -1}, null),
+                        Instant.parse("1969-12-31T23:59:59.999999999Z"), ByteBuffer.wrap(new byte[] {0, -1}), null),
                 new Book(FIRST, "First", Ref.of(Author.class, 1), new Money(new BigDecimal("12345678.1234")),
                         Genre.FICTION, LocalDate.of(2024, 2, 29), LocalDateTime.of(2024, 3, 31, 2, 30),
-                        Instant.parse("2024-03-31T01:30:00.000000001Z"), new byte[0], "Sub")));
+                        Instant.parse("2024-03-31T01:30:00.000000001Z"), ByteBuffer.wrap(new byte[0]), "Sub")));
     }
 
     private void execute(String script) throws SQLException {
@@ -172,7 +172,7 @@ public class ProjectionOfIntegrationTest {
         assertEquals(book.genre(), view.genre());
         assertEquals(book.printed(), view.printed());
         assertEquals(book.updated(), view.updated());
-        assertArrayEquals(book.cover(), view.cover());
+        assertEquals(book.cover(), view.cover());
         assertEquals(1, orm.projection(BookView.class).select()
                 .where(ProjectionOfIntegrationTest_.BookView_.title, EQUALS, "First").getResultList().size());
     }
@@ -194,7 +194,7 @@ public class ProjectionOfIntegrationTest {
             assertEquals(book.published(), value.published());
             assertEquals(book.printed(), value.printed());
             assertEquals(book.updated(), value.updated());
-            assertArrayEquals(book.cover(), value.cover());
+            assertEquals(book.cover(), value.cover());
             assertEquals(book.subtitle(), value.subtitle());
         }
     }

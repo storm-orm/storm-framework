@@ -233,6 +233,10 @@ final class RecordValidation {
         if (valueClasses.isPresent()) {
             return valueClasses.get();
         }
+        var byteArrays = validateByteArrays(type);
+        if (byteArrays.isPresent()) {
+            return byteArrays.get();
+        }
         try {
             String mapping = ProjectionMapping.validate(dataType, type);
             if (!mapping.isEmpty()) {
@@ -689,6 +693,34 @@ final class RecordValidation {
             }
             if (isRecord(field.type()) && !field.isAnnotationPresent(FK.class) && getORMConverter(field).isEmpty()) {
                 var embedded = validateValueClasses(getRecordType(field.type()));
+                if (embedded.isPresent()) {
+                    return embedded;
+                }
+            }
+        }
+        return empty();
+    }
+
+    /**
+     * Validates that no component is a byte array, neither of the record nor of the records it embeds. An array can be
+     * changed in place, while a component that is the same instance as the one that was read counts as unchanged, and a
+     * record compares an array by reference. What a converted value holds is up to its converter, and the record a
+     * foreign key refers to is validated by itself.
+     *
+     * @param recordType the record class to validate, which has no cycles.
+     * @return an empty optional if the components are valid, otherwise an optional containing an error message.
+     */
+    private static Optional<String> validateByteArrays(RecordType recordType) {
+        for (RecordField field : recordType.fields()) {
+            if (getORMConverter(field).isPresent()) {
+                continue;
+            }
+            if (field.type() == byte[].class) {
+                return Optional.of("%s.%s has type byte[], which can be changed in place. Declare it as a ByteBuffer, which ByteBuffer.wrap(bytes) returns for an array."
+                        .formatted(recordType.type().getSimpleName(), field.name()));
+            }
+            if (isRecord(field.type()) && !field.isAnnotationPresent(FK.class)) {
+                var embedded = validateByteArrays(getRecordType(field.type()));
                 if (embedded.isPresent()) {
                     return embedded;
                 }

@@ -406,6 +406,8 @@ An embedded component may be generic, such as a `Range` with a `low` and a `high
 
 A Kotlin value class (`@JvmInline value class`) cannot be the type of a field. Declare the field with the type that the value class wraps. A value class inside a `@Json` value, such as the elements of a `List<Tag>`, is supported.
 
+Binary data is a `ByteBuffer`. A field of type `byte[]` (`ByteArray` in Kotlin) is refused: an array can be changed in place, and an [update](dirty-checking.md) takes a field that is the same instance to be unchanged, so the change would not be written. Create the value with `ByteBuffer.wrap(bytes)`. The buffer that Storm reads is read-only. Read it through `duplicate()` or with an absolute `get`, because a relative `get` moves the position of the buffer, and Storm writes and compares the bytes from that position on.
+
 In Java, a private nested record or enum cannot be the type of a component. The generated code names that type, so the processor refuses it. Make the type package-private.
 
 ### `@Persist` Propagation on Embedded Components
