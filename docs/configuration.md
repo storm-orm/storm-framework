@@ -661,7 +661,7 @@ Controls whether schema validation runs at startup (Spring Boot and Ktor; for pr
 | `none` | Schema validation is skipped, and the schema is not loaded. |
 | `load` | The schema is loaded without being validated, which Storm uses for advice and optimization. See [Loading the schema](advice.md#loading-the-schema). |
 | `warn` | Mismatches are logged at WARN level; startup continues. |
-| `fail` | Mismatches cause startup to fail with a `PersistenceException` (default). |
+| `fail` | Errors cause startup to fail with a `PersistenceException` (default). Warnings are logged, unless `strict` is on. |
 
 `warn` and `fail` load the schema as they validate it, so `load` is for an application that wants the schema known without validating it.
 

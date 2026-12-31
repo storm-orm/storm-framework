@@ -99,6 +99,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - The class Storm writes for a repository on Java 24 and up declares the exceptions of the interface (#1089). The docs say when a Kotlin method needs `@Throws` for its caller to catch a checked exception.
 - Schema validation refused correct mappings on three databases (#1137), and with the default `schema-mode: fail` the application did not start. On SQLite these were a `DATE`, a `TIMESTAMP`, a `DATETIME` and a `BLOB` column. On Oracle they were a `LocalDate` on a `DATE`, a `Boolean` on a `NUMBER`, a `TIMESTAMP WITH TIME ZONE` and a `BINARY_DOUBLE`, and on SQL Server a `DATETIMEOFFSET`.
 - On SQLite, a date that a query computes, such as `MIN(visit_date)`, could not be read as a `LocalDate` where the column stores it as text (#1137).
+- A warning of schema validation, such as a missing foreign key constraint, stopped a Spring Boot application from starting. It is logged now, as in Ktor, and stops the application only with `storm.validation.strict`.
 
 ## [1.17.0] - 2026-12-27
 

@@ -350,13 +350,27 @@ public final class SchemaValidator {
     }
 
     /**
-     * Validates all discovered types and throws if any errors are found.
+     * Validates all discovered types and throws if any errors are found. Warnings are logged.
      *
      * @throws SchemaValidationException if one or more validation errors are detected.
      */
     public void validateOrThrow() throws SchemaValidationException {
+        validateOrThrow(false);
+    }
+
+    /**
+     * Validates all discovered types and throws if any errors are found.
+     *
+     * <p>In strict mode, all findings (including warnings like type narrowing and nullability mismatches) are treated
+     * as errors. In non-strict mode, warnings are logged at WARN level.</p>
+     *
+     * @param strict whether to treat warnings as errors.
+     * @throws SchemaValidationException if one or more validation errors are detected.
+     * @since 1.18
+     */
+    public void validateOrThrow(boolean strict) throws SchemaValidationException {
         List<Class<? extends Data>> types = ExposedDataTypes.get();
-        List<SchemaValidationError> errors = validate(types);
+        List<SchemaValidationError> errors = errorsOf(validate(types), strict);
         if (!errors.isEmpty()) {
             throw new SchemaValidationException(errors);
         }
@@ -364,13 +378,13 @@ public final class SchemaValidator {
     }
 
     /**
-     * Validates the specified types and throws if any errors are found.
+     * Validates the specified types and throws if any errors are found. Warnings are logged.
      *
      * @param types the types to validate.
      * @throws SchemaValidationException if one or more validation errors are detected.
      */
     public void validateOrThrow(Iterable<Class<? extends Data>> types) throws SchemaValidationException {
-        List<SchemaValidationError> errors = validate(types);
+        List<SchemaValidationError> errors = errorsOf(validate(types), false);
         if (!errors.isEmpty()) {
             throw new SchemaValidationException(errors);
         }
@@ -474,22 +488,32 @@ public final class SchemaValidator {
             logSuccess("Successfully validated {} Data types for schema compatibility.", typeCount);
             return List.of();
         }
-        // In strict mode, all findings are treated as errors.
-        // In non-strict mode, warnings are logged separately and excluded from the returned list.
-        List<String> errors = new ArrayList<>();
-        for (SchemaValidationError validationError : validationErrors) {
-            String message = validationError.toString();
-            if (!strict && validationError.kind().warning()) {
-                LOGGER.warn(message);
-            } else {
-                LOGGER.error(message);
-                errors.add(message);
-            }
-        }
+        List<String> errors = errorsOf(validationErrors, strict).stream()
+                .map(SchemaValidationError::toString)
+                .toList();
+        errors.forEach(LOGGER::error);
         if (errors.isEmpty()) {
             LOGGER.info("Successfully validated {} Data types for schema compatibility (with warnings).", typeCount);
         } else {
             LOGGER.warn("Schema validation found {} issue(s).", errors.size());
+        }
+        return errors;
+    }
+
+    /**
+     * Returns the findings that are errors, and logs the others. In strict mode, every finding is an error.
+     */
+    private static List<SchemaValidationError> errorsOf(List<SchemaValidationError> findings, boolean strict) {
+        if (strict) {
+            return findings;
+        }
+        List<SchemaValidationError> errors = new ArrayList<>();
+        for (SchemaValidationError finding : findings) {
+            if (finding.kind().warning()) {
+                LOGGER.warn(finding.toString());
+            } else {
+                errors.add(finding);
+            }
         }
         return errors;
     }
