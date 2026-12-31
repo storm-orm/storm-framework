@@ -695,6 +695,20 @@ has no applicable candidate at all: the extension is out of scope, and no `selec
 a template lambda and three type arguments. Replacing the placeholders with explicit type arguments turns the crash
 back into a readable error on 2.0.x, which is a quick way to find the cause without upgrading.
 
+### My application does not start because schema validation fails
+
+At startup, Storm compares your entities and projections with the database, and stops when they do not match:
+
+```
+Schema validation failed with 1 error(s):
+  - OwnerSummary [TYPE_INCOMPATIBLE]: Column 'last_visit' in the result of the query: Java type 'LocalDate' is not compatible with SQL type 'text' (12).
+If intentional, use @DbIgnore to exclude specific types or fields from validation.
+```
+
+Look up the error kind, here `TYPE_INCOMPATIBLE`, in [Resolving Findings](validation.md#resolving-findings). It gives the fix for each kind, and the annotation to use when the mismatch is intended.
+
+If the column of a `@ProjectionQuery` is written as `NULL AS last_visit`, [give it a type with a cast](validation.md#a-column-that-is-always-null).
+
 ### Schema validation reports type narrowing warnings for my Integer columns
 
 Some databases (notably Oracle) use a single numeric type for all integer columns. For example, Oracle's `NUMBER` maps to `java.sql.Types.NUMERIC`, which Storm considers a "narrowing" conversion for `Integer` fields. These are logged as warnings because the mapping works at runtime but may involve precision differences.
