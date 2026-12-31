@@ -18,8 +18,6 @@ package st.orm.core.template.impl;
 import static java.lang.System.arraycopy;
 import static java.util.Collections.addAll;
 import static java.util.Optional.empty;
-import static java.util.Optional.ofNullable;
-import static st.orm.EnumType.NAME;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.ObjectMapperFactory.nullableHint;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
@@ -27,6 +25,7 @@ import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedPa
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumnJavaType;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorType;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorValue;
+import static st.orm.core.template.impl.RecordReflection.getParameterType;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.getRefPkType;
@@ -48,13 +47,10 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
-import st.orm.DbEnum;
 import st.orm.Discriminator;
 import st.orm.Entity;
-import st.orm.EnumType;
 import st.orm.FK;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
@@ -813,19 +809,15 @@ final class RecordMapper {
                     if (isRecord(keyField.type())) {
                         addAll(expandedTypes, expandParameterTypes(getRecordType(keyField.type()), refFactory, FetchPlan.NONE));
                     } else {
-                        expandedTypes.add(keyField.type());
+                        expandedTypes.add(getParameterType(keyField));
                     }
                 }
             } else {
-                // Non-record type, add directly.
-                expandedTypes.add(parameterTypes[i]);
+                expandedTypes.add(getParameterType(parameterTypes[i], field));
             }
         }
         return expandedTypes.toArray(new Class<?>[0]);
     }
-
-    /** Pattern for validating ordinal enum values. */
-    private static final Pattern INT_PATTERN = Pattern.compile("\\d+");
 
     /**
      * A single step in the argument adaptation process, responsible for processing one constructor parameter.
@@ -1028,24 +1020,12 @@ final class RecordMapper {
     }
 
     /**
-     * Step that maps a column value to an enum constant.
-     *
-     * <p>Supports two mapping strategies via {@link DbEnum} annotation:</p>
-     * <ul>
-     *   <li>{@link EnumType#NAME}: Maps string values to enum constants by name (default)</li>
-     *   <li>{@link EnumType#ORDINAL}: Maps integer values to enum constants by ordinal</li>
-     * </ul>
+     * Step that maps the name or the ordinal of an enum constant to the constant.
      */
     private static final class EnumStep implements Step {
-        private final EnumType mapping;
-        private final String ownerSimpleName;
-        private final String fieldName;
         private final ObjectMapper<?> enumMapper;
 
-        private EnumStep(Class<?> enumType, EnumType mapping, String ownerSimpleName, String fieldName) {
-            this.mapping = mapping;
-            this.ownerSimpleName = ownerSimpleName;
-            this.fieldName = fieldName;
+        private EnumStep(Class<?> enumType) {
             // Resolved once at plan compilation; the factory lookup is too costly to repeat per row.
             this.enumMapper = EnumMapper.getFactory(1, enumType).orElseThrow();
         }
@@ -1057,23 +1037,7 @@ final class RecordMapper {
                             RefFactory refFactory,
                             WeakInterner interner,
                             @Nullable QueryEntityCaches caches) throws SqlTemplateException {
-            Object raw = flatArgs[offset.i++];
-            Object v = switch (mapping) {
-                case NAME -> raw;
-                case ORDINAL -> {
-                    if (raw == null) {
-                        yield null;
-                    }
-                    if (raw instanceof String s && INT_PATTERN.matcher(s).matches()) {
-                        yield Integer.parseInt(s);
-                    }
-                    throw new SqlTemplateException(
-                            "Cannot map value '%s' to ordinal enum field '%s.%s'. Expected a numeric string representing the enum ordinal."
-                                    .formatted(raw, ownerSimpleName, fieldName)
-                    );
-                }
-            };
-            return enumMapper.newInstance(new Object[]{v});
+            return enumMapper.newInstance(new Object[]{flatArgs[offset.i++]});
         }
     }
 
@@ -1363,8 +1327,7 @@ final class RecordMapper {
             if (isRecord(p)) {
                 steps[i] = recordStep(field, getRecordType(p), fetchPlan.descend(field.name()));
             } else if (p.isEnum()) {
-                EnumType enumType = ofNullable(field.getAnnotation(DbEnum.class)).map(DbEnum::value).orElse(NAME);
-                steps[i] = new EnumStep(p, enumType, type.type().getSimpleName(), field.name());
+                steps[i] = new EnumStep(p);
             } else if (Ref.class.isAssignableFrom(p)) {
                 Class<? extends Data> refDataType = getRefDataType(field);
                 if (fetchPlan.fetches(field.name())) {
@@ -1576,8 +1539,10 @@ final class RecordMapper {
      * @param offset the offset of the key columns, relative to the start of the record.
      * @param columnCount the number of columns the key spans.
      * @param plan the plan that builds a compound key, or {@code null} for a single-column key.
+     * @param enumMapper the mapper of a key that is an enum, or {@code null} for another key.
      */
-    private record KeyReader(int offset, int columnCount, @Nullable ArgumentPlan plan) {
+    private record KeyReader(int offset, int columnCount, @Nullable ArgumentPlan plan,
+                             @Nullable ObjectMapper<?> enumMapper) {
 
         /**
          * Returns the reader of a key.
@@ -1588,10 +1553,12 @@ final class RecordMapper {
          */
         static KeyReader of(Class<?> target, RecordField keyField, int offset) throws SqlTemplateException {
             if (!isRecord(keyField.type())) {
-                return new KeyReader(offset, 1, null);
+                return new KeyReader(offset, 1, null,
+                        keyField.type().isEnum() ? EnumMapper.getFactory(1, keyField.type()).orElseThrow() : null);
             }
             var keyType = getRecordType(keyField.type());
-            return new KeyReader(offset, getParameterCount(keyType, FetchPlan.NONE), compilePlan(keyType, FetchPlan.NONE));
+            return new KeyReader(offset, getParameterCount(keyType, FetchPlan.NONE), compilePlan(keyType, FetchPlan.NONE),
+                    null);
         }
 
         /** Returns the key, or {@code null} if one of its columns is null, as a foreign key then refers to no row. */
@@ -1601,6 +1568,9 @@ final class RecordMapper {
                     RefFactory refFactory,
                     WeakInterner interner,
                     @Nullable QueryEntityCaches caches) throws SqlTemplateException {
+            if (enumMapper != null) {
+                return enumMapper.newInstance(new Object[]{flatArgs[start + offset]});
+            }
             if (plan == null) {
                 return flatArgs[start + offset];
             }

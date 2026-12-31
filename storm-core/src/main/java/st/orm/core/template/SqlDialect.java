@@ -28,7 +28,9 @@ import static st.orm.Operator.LESS_THAN_OR_EQUAL;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Time;
 import java.sql.Timestamp;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -699,6 +701,23 @@ public interface SqlDialect {
     }
 
     /**
+     * Sets a time parameter on the given prepared statement, with the milliseconds of the time.
+     *
+     * <p>The default implementation uses {@link PreparedStatement#setTime(int, Time)}. Dialects whose JDBC driver binds
+     * such a value as a type that does not compare with a time column override this method.</p>
+     *
+     * @param preparedStatement the prepared statement.
+     * @param index the parameter index.
+     * @param time the time value.
+     * @throws SQLException if a database access error occurs.
+     * @since 1.18
+     */
+    default void setParameter(PreparedStatement preparedStatement, int index, LocalTime time) throws SQLException {
+        // Time.valueOf keeps whole seconds only, so the milliseconds are added to it.
+        preparedStatement.setTime(index, new Time(Time.valueOf(time).getTime() + time.getNano() / 1_000_000));
+    }
+
+    /**
      * Sets a serialized JSON parameter on the given prepared statement.
      *
      * <p>The default implementation sets the JSON as a string, which is compatible with databases that store JSON
@@ -751,8 +770,8 @@ public interface SqlDialect {
     /**
      * Returns the name that {@link java.sql.JDBCType} has for a column type, for a type that the code of the JDBC
      * driver does not tell: one that has a code of the database's own, or a general code such as
-     * {@link java.sql.Types#OTHER}. Schema validation checks a field against the type with that name as well as against
-     * the code that the driver reports.
+     * {@link java.sql.Types#OTHER}. Schema validation checks a field against the type with that name, in place of the
+     * code that the driver reports. Where {@link #reportsExpressionTypes()} is {@code false}, it accepts what fits either.
      *
      * @param typeName the type name that the driver reports.
      * @return the name of the {@code JDBCType} the type stands for, or the given name where there is none to add.
@@ -760,6 +779,21 @@ public interface SqlDialect {
      */
     default String jdbcTypeName(String typeName) {
         return typeName;
+    }
+
+    /**
+     * Returns whether the database takes the type of a parameter into account, and refuses to compare a column with a
+     * parameter of a type that it has no operator for, such as a number with a boolean.
+     *
+     * <p>The default is {@code false}: the database converts the value to the type of the column. Where a dialect
+     * returns {@code true}, schema validation asks the database whether each column can be compared with a value of its
+     * field.</p>
+     *
+     * @return {@code true} if the database checks the types of parameters.
+     * @since 1.18
+     */
+    default boolean checksParameterTypes() {
+        return false;
     }
 
     /**

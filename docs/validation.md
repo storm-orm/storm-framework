@@ -84,7 +84,7 @@ Schema validation compares your entity and projection definitions against the ac
 | Table exists in the database | `TABLE_NOT_FOUND` | Error |
 | Each mapped column exists in the table, or can be selected from the query of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql) | `COLUMN_NOT_FOUND` | Error |
 | The database accepts the query of a `@ProjectionQuery` | `QUERY_INVALID` | Error |
-| Kotlin/Java type is compatible with the SQL column type | `TYPE_INCOMPATIBLE` | Error |
+| A value of the field [can be written, read and found](#column-types) in the column | `TYPE_INCOMPATIBLE` | Error |
 | A column with a time zone [keeps the point in time](hydration.md) that Storm writes to it | `TYPE_INCOMPATIBLE` | Error |
 | Entity primary key columns match the database primary key | `PRIMARY_KEY_MISMATCH` | Error |
 | `@FK` constraint references the correct target table | `FOREIGN_KEY_MISMATCH` | Error |
@@ -92,6 +92,8 @@ Schema validation compares your entity and projection definitions against the ac
 | | | |
 | A number fits its column in precision and range, which `Integer` on a `DOUBLE PRECISION` does not | `TYPE_NARROWING` | Warning |
 | A column of a `@ProjectionQuery` has the type of its field, rather than one the driver converts, such as a text that is read as a date | `TYPE_NARROWING` | Warning |
+| A column of a projection, or one that no insert or update writes, can be compared with a value of its field | `TYPE_NARROWING` | Warning |
+| A text column is long enough for every constant of an enum | `TYPE_NARROWING` | Warning |
 | Non-nullable entity field mapped to a nullable database column | `NULLABILITY_MISMATCH` | Warning |
 | Entity declares `@PK` but the database has no primary key constraint | `PRIMARY_KEY_MISSING` | Warning |
 | `@UK` field has a matching unique constraint or unique index in the database | `UNIQUE_KEY_MISSING` | Warning |
@@ -100,13 +102,23 @@ Schema validation compares your entity and projection definitions against the ac
 
 **Errors** indicate mismatches that make a read or a write fail, or store another value, such as missing tables or columns.
 
-**Warnings** indicate situations where the mapping works at runtime but may involve subtle differences, such as the fraction that is lost when a Kotlin `Int` reads a `DOUBLE PRECISION` column. Warnings are logged but do not cause validation to fail (unless strict mode is enabled).
+**Warnings** indicate situations where the mapping works at runtime but may involve subtle differences, such as the fraction that is lost when a Kotlin `Int` reads a `DOUBLE PRECISION` column, or fails for some values only, such as an enum constant that is longer than its column. Warnings are logged but do not cause validation to fail (unless strict mode is enabled).
 
 **The SQL of a `@ProjectionQuery` is checked by the database.** Storm selects the columns of the projection from the query, as a read does, with a condition that no row meets. The database checks every table and column in it and returns no rows. The query has to be valid, and it has to return a column for each field, of a type that can be read into the field. More types fit here than for the column of a table, because the column is only read: a `LocalDate` can be read from a timestamp, and a `String` from every type. Two things are left out, because a database does not report them reliably for a query: [whether a column can be null](#a-column-that-can-be-null), and, on SQLite, the types. Whether the query returns the rows you mean is for a test to show. For a query that is refused or that slows down the startup, see [Resolving Findings](#resolving-findings).
 
 **What is not checked.** A type or field with [`@DbIgnore`](#suppressing-validation-with-dbignore) is left out, and a private type is checked only when you pass it. The [SQL templates](sql-templates.md) in your code are not part of the model: the compiler checks [their quotes, parentheses and comments](string-templates.md#what-the-compiler-checks), and a test that runs the query checks the rest.
 
 An entity can map to any relation the database reports, whatever type name its driver gives it: a table, a view, a materialized view, a partitioned table or a foreign table. System objects, sequences, indexes, types and temporary tables are not looked up. A view declares no column `NOT NULL`, so a non-nullable field on a view column is not reported as a nullability mismatch.
+
+#### Column Types {#column-types}
+
+A type fits a column if a value can be written to it, read back, and found with a condition. For most fields the two types tell. For these it depends on more:
+
+- **An enum** is checked in the form in which it is stored: its name needs a text column, and its ordinal a number. If the column holds the other form, the finding says which [`@DbEnum`](entities.md#enumerations) to declare. A foreign key to a key that is an enum has the form of that key.
+- **A `UUID`** needs the `UUID` type of the database, or a text column of at least 36 characters.
+- **PostgreSQL** compares a column with a value only if it has an operator for both types. It has none for a number and a `Boolean`, for a `VARCHAR` and a `UUID`, or for a type of `CREATE TYPE ... AS ENUM` and a text. The JDBC driver has settings that change this, so Storm asks the database: one statement per table, with a condition that no row meets.
+
+A type of a database that says nothing about its values, such as one that JDBC does not define, is not reported. Neither is a long text or a large object that the database can store but not compare, such as a `CLOB` on Oracle.
 
 #### Constraint Validation
 
@@ -180,11 +192,11 @@ Look up the error kind for the change to make. The last column is for a mismatch
 | `TABLE_NOT_FOUND` | Run the migration that creates the table, or name the table with `@DbTable`. | `@DbIgnore` on the type |
 | `COLUMN_NOT_FOUND` | Name the column with `@DbColumn`, or with `@FK("...")` for a foreign key. In a `@ProjectionQuery`, give the column the name of the field with `AS`, and give no other column that name. | `@DbIgnore` on the field |
 | `QUERY_INVALID` | Correct the SQL. The finding holds the message of the database. For SQL that only your production database accepts, run the test on [that database](testing.md#testing-against-the-database-you-deploy-on). | `@DbIgnore` on the projection |
-| `TYPE_INCOMPATIBLE` | Give the field a type that fits the column, or apply a [converter](converters.md). In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
+| `TYPE_INCOMPATIBLE` | Give the field a type that fits the column, or apply a [converter](converters.md). For an enum, declare the [`@DbEnum`](entities.md#enumerations) that the finding names. In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
 | `PRIMARY_KEY_MISMATCH` | Declare the columns of the database key in `@PK`. | `@DbIgnore` on the type |
 | `FOREIGN_KEY_MISMATCH` | Refer to the entity of the table that the constraint names, or correct the constraint. | `@DbIgnore` on the field |
 | `SEQUENCE_NOT_FOUND` | Create the sequence, or correct its name in `@PK`. | `@DbIgnore` on the field |
-| `TYPE_NARROWING` | Give the field the type of the column, such as `Double` for a `DOUBLE PRECISION`. In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
+| `TYPE_NARROWING` | Give the field the type of the column, such as `Double` for a `DOUBLE PRECISION`, or make a text column longer. In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
 | `NULLABILITY_MISMATCH` | Make the field nullable, or the column `NOT NULL`. | `@DbIgnore` on the field |
 | `PRIMARY_KEY_MISSING` | Add the constraint. | `@PK(constraint = false)` |
 | `UNIQUE_KEY_MISSING` | Add the constraint, or a unique index. | `@UK(constraint = false)` |
@@ -192,6 +204,16 @@ Look up the error kind for the change to make. The last column is for a mismatch
 | `UNMAPPED_COLUMN` | Add a field for the column, or give the column a default. | `@DbIgnore` on the type |
 
 `@DbIgnore` on a type leaves out every check of that type, so prefer it on a field where the table allows it. See [Suppressing Validation with @DbIgnore](#suppressing-validation-with-dbignore) and [Suppressing Constraint Warnings](#suppressing-constraint-warnings).
+
+#### An Enum Type on PostgreSQL
+
+Storm writes an enum as a text, and PostgreSQL does not accept a text for a type that is created with `CREATE TYPE ... AS ENUM`. Add `stringtype=unspecified` to the JDBC URL, and the driver leaves the type of a text to the database:
+
+```
+jdbc:postgresql://localhost:5432/shop?stringtype=unspecified
+```
+
+The setting counts for every text that the application sends. A `VARCHAR` column, with a check constraint for the values, works without it.
 
 #### A Column That Is Always Null
 

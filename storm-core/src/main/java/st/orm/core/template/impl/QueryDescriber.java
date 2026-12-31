@@ -16,12 +16,8 @@
 package st.orm.core.template.impl;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
-import java.sql.SQLTransientException;
-import java.sql.Savepoint;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,15 +38,6 @@ final class QueryDescriber {
 
     private static final String FAILURE = "Failed to check the query of a projection.";
 
-    /** The seconds the connection has to answer after a failure. */
-    private static final int VALIDITY_TIMEOUT = 5;
-
-    /**
-     * The start of the SQL states that report on the connection, the transaction or the server: a lost connection, a
-     * rollback, a lack of resources, an object in use, an intervention of the operator, a system error and a timeout.
-     */
-    private static final List<String> ENVIRONMENT_STATES = List.of("08", "40", "53", "55", "57", "58", "HYT");
-
     /**
      * What the database reports for a query.
      *
@@ -68,18 +55,11 @@ final class QueryDescriber {
      */
     record ColumnDescription(@Nullable String refusal, int dataType, String typeName) {}
 
-    /** A transaction, which ends when it is closed. */
-    @FunctionalInterface
-    private interface Transaction extends AutoCloseable {
-        @Override
-        void close() throws SQLException;
-    }
-
-    private final Connection connection;
+    private final SchemaProbe probe;
     private final Map<String, QueryDescription> descriptions = new HashMap<>();
 
     QueryDescriber(Connection connection) {
-        this.connection = connection;
+        this.probe = new SchemaProbe(connection, FAILURE);
     }
 
     /**
@@ -97,7 +77,7 @@ final class QueryDescriber {
         if (description.refusal() != null || missing.isEmpty()) {
             return description;
         }
-        try (var ignore = beginTransaction()) {
+        try (var ignore = probe.beginTransaction()) {
             return describe(query, missing, description);
         } catch (SQLException e) {
             throw new PersistenceException(FAILURE, e);
@@ -147,10 +127,7 @@ final class QueryDescriber {
     private Map<String, ColumnDescription> select(String query, List<String> names) throws SQLException {
         String columns = names.isEmpty() ? "1" : names.stream().map("q."::concat).collect(Collectors.joining(", "));
         String sql = "SELECT %s FROM (%s) q WHERE 1 = 0".formatted(columns, query);
-        // A statement that fails can end the transaction, and with it the reads that follow.
-        Savepoint savepoint = setSavepoint();
-        try (PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet resultSet = statement.executeQuery()) {
+        return probe.select(sql, statement -> { }, resultSet -> {
             ResultSetMetaData metaData = resultSet.getMetaData();
             Map<String, ColumnDescription> descriptions = new LinkedHashMap<>();
             for (int index = 0; index < names.size(); index++) {
@@ -159,59 +136,7 @@ final class QueryDescriber {
                         typeName == null ? "" : typeName));
             }
             return descriptions;
-        } catch (SQLException e) {
-            if (!recover(savepoint, e) || !isRefusal(e)) {
-                throw new PersistenceException(FAILURE, e);
-            }
-            throw e;
-        }
-    }
-
-    /**
-     * Begins a transaction where none is open, so that there is one to set savepoints in. A connection can report that
-     * it commits every statement while it runs in a transaction that its data source keeps open, as in a test.
-     */
-    private Transaction beginTransaction() throws SQLException {
-        if (!connection.getAutoCommit() || !connection.getMetaData().supportsSavepoints()) {
-            return () -> { };
-        }
-        connection.setAutoCommit(false);
-        return () -> connection.setAutoCommit(true);
-    }
-
-    private @Nullable Savepoint setSavepoint() {
-        try {
-            return connection.getAutoCommit() || !connection.getMetaData().supportsSavepoints()
-                    ? null
-                    : connection.setSavepoint();
-        } catch (SQLException e) {
-            throw new PersistenceException(FAILURE, e);
-        }
-    }
-
-    /**
-     * Returns the transaction to where it was before the statement that failed, and returns whether that succeeded.
-     */
-    private boolean recover(@Nullable Savepoint savepoint, SQLException failure) {
-        try {
-            if (savepoint != null) {
-                connection.rollback(savepoint);
-            }
-            return connection.isValid(VALIDITY_TIMEOUT);
-        } catch (SQLException e) {
-            failure.addSuppressed(e);
-            return false;
-        }
-    }
-
-    /**
-     * Returns whether a failure is an answer about the statement, rather than one about the connection, the
-     * transaction or the server.
-     */
-    private static boolean isRefusal(SQLException failure) {
-        String state = failure.getSQLState();
-        return !(failure instanceof SQLTransientException)
-                && (state == null || ENVIRONMENT_STATES.stream().noneMatch(state::startsWith));
+        });
     }
 
     /** Returns the message of the database on one line, as a list of findings needs it. */

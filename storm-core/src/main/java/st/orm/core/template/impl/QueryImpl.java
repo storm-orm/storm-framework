@@ -25,6 +25,7 @@ import static st.orm.core.template.impl.ObjectMapperFactory.getObjectMapper;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -1663,6 +1664,10 @@ class QueryImpl implements Query, KeyedQuery {
             case Class<?> c when c == Byte.TYPE || c == Byte.class ->
                     (rs, i, cal) -> { byte v = rs.getByte(i); return rs.wasNull() ? null : v; };
             case Class<?> c when c == BigDecimal.class -> (rs, i, cal) -> rs.getBigDecimal(i);
+            case Class<?> c when c == BigInteger.class -> (rs, i, cal) -> {
+                BigDecimal v = rs.getBigDecimal(i);
+                return v != null ? v.toBigIntegerExact() : null;
+            };
             case Class<?> c when c == ByteBuffer.class -> (rs, i, cal) -> {
                 byte[] bytes = rs.getBytes(i);
                 return bytes != null ? ByteBuffer.wrap(bytes).asReadOnlyBuffer() : null;

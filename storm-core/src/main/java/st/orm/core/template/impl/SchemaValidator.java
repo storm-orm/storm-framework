@@ -20,6 +20,7 @@ import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.sql.Connection;
+import java.sql.JDBCType;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -45,6 +46,7 @@ import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -101,6 +103,13 @@ import st.orm.mapping.RecordField;
 public final class SchemaValidator {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("st.orm.validation");
+
+    /** The SQL types of a text whose column has a length. */
+    private static final Set<Integer> SIZED_TEXT_TYPES = Set.of(
+            Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR, Types.NCHAR, Types.NVARCHAR, Types.LONGNVARCHAR);
+
+    /** The number of characters of a UUID as a text. */
+    private static final int UUID_LENGTH = 36;
 
     /** The Java types whose values are written as a date and time in UTC. */
     private static final Set<Class<?>> TIMESTAMP_JAVA_TYPES = Set.of(
@@ -260,6 +269,7 @@ public final class SchemaValidator {
         /** The schemas read, per schema as the models name it ({@code ""} for the default schema). */
         private final SortedMap<String, DatabaseSchema> byModelSchema = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         private final QueryDescriber queryDescriber;
+        private final ParameterCheck parameterCheck;
         /** The queries that are reported because the database does not accept them. */
         private final Set<String> refusedQueries = new HashSet<>();
         /** The time zone of the session, once a column asked for it. */
@@ -276,6 +286,7 @@ public final class SchemaValidator {
             this.dialect = sqlDialect != null
                     ? sqlDialect
                     : Providers.getSqlDialect(connection, StormConfig.defaults());
+            this.parameterCheck = new ParameterCheck(connection, dialect);
         }
 
         /**
@@ -631,17 +642,25 @@ public final class SchemaValidator {
         // Track all column names (including @DbIgnore) for the unmapped column check (step 9).
         List<Column> columns = tableColumns(type, model);
         Set<String> mappedColumns = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        List<Column> fittingColumns = new ArrayList<>();
         for (Column column : columns) {
             mappedColumns.add(column.name());
             if (isIgnored(type, column)) {
                 continue;
             }
-            validateColumn(type, column, reads, schema, tableName, qualifiedTableName, errors);
+            if (validateColumn(type, column, reads, schema, tableName, qualifiedTableName, errors)) {
+                fittingColumns.add(column);
+            }
         }
         // A query column is checked as a declared column is. It stays out of the mapped set: every insert leaves it
         // out, so the unmapped column check (step 9) covers it as it covers a column no field maps.
         for (Column column : model.queryColumns()) {
-            validateColumn(type, column, reads, schema, tableName, qualifiedTableName, errors);
+            if (validateColumn(type, column, reads, schema, tableName, qualifiedTableName, errors)) {
+                fittingColumns.add(column);
+            }
+        }
+        if (reads.dialect.checksParameterTypes()) {
+            validateParameters(type, model, fittingColumns, reads, schema, qualifiedTableName, errors);
         }
         // 5. Primary key match. Skipped when this table's primary key could not be read: an empty result would
         // otherwise read as "the table has no primary key".
@@ -738,10 +757,11 @@ public final class SchemaValidator {
             } else if (dialect.reportsExpressionTypes() && result.dataType() != Types.NULL) {
                 // A column that is NULL in every row, NULL AS remark, has no type to check. A database that gives such
                 // a column a type of its own needs a cast in the query, as nothing in the result tells the two apart.
-                Compatibility compatibility = typeCompatibility.checkResult(column.persistedType(), result.dataType(),
-                        dialect.jdbcTypeName(result.typeName()));
+                int typeCode = typeCode(dialect, result.dataType(), result.typeName());
+                String typeName = dialect.jdbcTypeName(result.typeName());
+                Compatibility compatibility = typeCompatibility.checkResult(checkedType(column), typeCode, typeName);
                 reportType(type, column, compatibility, result.dataType(), result.typeName(),
-                        "the result of the query", errors);
+                        "the result of the query", enumHint(column, typeCode, typeName), errors);
             }
         }
     }
@@ -1000,10 +1020,10 @@ public final class SchemaValidator {
     }
 
     /**
-     * Checks that a column exists in the table with a compatible type and nullability, and returns the database
-     * column, or {@code null} when the table has none by that name.
+     * Checks that a column exists in the table with a compatible type and nullability, and returns whether the type of
+     * the field fits that of the column.
      */
-    private @Nullable DbColumn validateColumn(
+    private boolean validateColumn(
             Class<? extends Data> type,
             Column column,
             SchemaReads reads,
@@ -1017,15 +1037,20 @@ public final class SchemaValidator {
         if (dbColumn.isEmpty()) {
             errors.add(new SchemaValidationError(type, ErrorKind.COLUMN_NOT_FOUND,
                     "Column '%s' not found in table '%s'.".formatted(columnName, qualifiedTableName)));
-            return null;
+            return false;
         }
         DbColumn dbCol = dbColumn.get();
         // Type compatibility check against the persisted type, so foreign key columns are validated
         // against the referenced key's terminal type rather than being skipped as unknown entity types.
-        Compatibility compatibility = typeCompatibility.check(column.persistedType(), dbCol.dataType(),
-                reads.dialect.jdbcTypeName(dbCol.typeName()));
+        int typeCode = typeCode(reads.dialect, dbCol.dataType(), dbCol.typeName());
+        String typeName = reads.dialect.jdbcTypeName(dbCol.typeName());
+        Compatibility compatibility = typeCompatibility.check(checkedType(column), typeCode, typeName);
         reportType(type, column, compatibility, dbCol.dataType(), dbCol.typeName(),
-                "table '%s'".formatted(qualifiedTableName), errors);
+                "table '%s'".formatted(qualifiedTableName), enumHint(column, typeCode, typeName), errors);
+        if (compatibility != Compatibility.INCOMPATIBLE && reads.dialect.enforcesColumnSizes()
+                && SIZED_TEXT_TYPES.contains(typeCode) && dbCol.columnSize() > 0) {
+            validateLength(type, column, dbCol, qualifiedTableName, errors);
+        }
         if (compatibility != Compatibility.INCOMPATIBLE
                 && TIMESTAMP_JAVA_TYPES.contains(column.persistedType()) && dbCol.typeName().endsWith(" TIME ZONE")) {
             shiftingTimeZone(reads).ifPresent(timeZone ->
@@ -1042,13 +1067,120 @@ public final class SchemaValidator {
                     "Column '%s' in table '%s': entity field is non-nullable but database column allows NULL."
                             .formatted(columnName, qualifiedTableName)));
         }
-        return dbCol;
+        return compatibility != Compatibility.INCOMPATIBLE;
+    }
+
+    /**
+     * Checks that a text column is long enough for the values whose length is known: a UUID and the names of an enum.
+     */
+    private static void validateLength(
+            Class<? extends Data> type,
+            Column column,
+            DbColumn dbColumn,
+            String qualifiedTableName,
+            List<SchemaValidationError> errors
+    ) {
+        int size = dbColumn.columnSize();
+        if (column.parameterType() == UUID.class && size < UUID_LENGTH) {
+            errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
+                    "Column '%s' in table '%s': SQL type '%s' holds %d characters, and a UUID takes %d."
+                            .formatted(column.name(), qualifiedTableName, dbColumn.typeName(), size, UUID_LENGTH)));
+        }
+        if (storesEnumName(column) && isWritten(type, column)) {
+            var constants = column.persistedType().getEnumConstants();
+            var names = Stream.of(constants)
+                    .map(constant -> ((Enum<?>) constant).name())
+                    .filter(name -> name.codePointCount(0, name.length()) > size)
+                    .toList();
+            if (!names.isEmpty()) {
+                // The other constants can be written.
+                ErrorKind kind = names.size() == constants.length ? ErrorKind.TYPE_INCOMPATIBLE : ErrorKind.TYPE_NARROWING;
+                errors.add(new SchemaValidationError(type, kind,
+                        "Column '%s' in table '%s': SQL type '%s' holds %d characters, which is too short for %s of enum '%s'."
+                                .formatted(column.name(), qualifiedTableName, dbColumn.typeName(), size,
+                                        String.join(", ", names), column.persistedType().getSimpleName())));
+            }
+        }
+    }
+
+    /**
+     * Reports the columns that the database does not compare with a value of their field. A column that is only read
+     * works as long as no query compares it.
+     */
+    private static void validateParameters(
+            Class<? extends Data> type,
+            Model<?, ?> model,
+            List<Column> columns,
+            SchemaReads reads,
+            DatabaseSchema schema,
+            String qualifiedTableName,
+            List<SchemaValidationError> errors
+    ) {
+        for (Column column : reads.parameterCheck.findRefused(model.qualifiedName(reads.dialect), columns)) {
+            boolean required = isWritten(type, column) || model.queryColumns().contains(column);
+            DbColumn dbColumn = schema.getColumn(model.name(), column.name()).orElseThrow();
+            errors.add(new SchemaValidationError(type, required ? ErrorKind.TYPE_INCOMPATIBLE : ErrorKind.TYPE_NARROWING,
+                    "Column '%s' in table '%s': the database does not compare SQL type '%s' (%d) with a value of Java type %s."
+                            .formatted(column.name(), qualifiedTableName, dbColumn.typeName(), dbColumn.dataType(),
+                                    describeType(column))));
+        }
+    }
+
+    /** Returns whether an insert or an update writes the column. */
+    private static boolean isWritten(Class<? extends Data> type, Column column) {
+        return Entity.class.isAssignableFrom(type)
+                && (column.primaryKey() || column.insertable() || column.updatable());
+    }
+
+    /**
+     * Returns the type code of a column. Where the code of the driver does not tell the type, it is the code of the
+     * type that the dialect names. A database that types the values rather than the columns holds what the code of the
+     * driver says as well.
+     */
+    private static int typeCode(SqlDialect dialect, int dataType, String typeName) {
+        String jdbcTypeName = dialect.jdbcTypeName(typeName);
+        return jdbcTypeName.equals(typeName) || !dialect.reportsExpressionTypes()
+                ? dataType
+                : JDBCType.valueOf(jdbcTypeName).getVendorTypeNumber();
+    }
+
+    /** Returns the type to check a column with: an enum for one that is stored by its name. */
+    private static Class<?> checkedType(Column column) {
+        return storesEnumName(column) ? column.persistedType() : column.parameterType();
+    }
+
+    private static boolean storesEnumName(Column column) {
+        return column.persistedType().isEnum() && column.parameterType() == String.class;
+    }
+
+    /** Returns the type of a column as a message names it, with the form in which an enum is stored. */
+    private static String describeType(Column column) {
+        String name = "'%s'".formatted(column.persistedType().getSimpleName());
+        if (!column.persistedType().isEnum()) {
+            return name;
+        }
+        return "%s (stored by its %s)".formatted(name, storesEnumName(column) ? "name" : "ordinal");
+    }
+
+    /** Returns what to change for an enum that the column holds in its other form, and an empty text for any other. */
+    private String enumHint(Column column, int typeCode, String typeName) {
+        if (!column.persistedType().isEnum()) {
+            return "";
+        }
+        boolean byName = storesEnumName(column);
+        Class<?> otherType = byName ? Integer.class : column.persistedType();
+        if (typeCompatibility.check(otherType, typeCode, typeName) != Compatibility.COMPATIBLE) {
+            return "";
+        }
+        return " Declare @DbEnum(%s) on %s to use its %s.".formatted(byName ? "ORDINAL" : "NAME",
+                column.foreignKey() ? "the key it refers to," : "the field", byName ? "ordinal" : "name");
     }
 
     /**
      * Reports a type of a field that does not fit the type of its column.
      *
      * @param location where the column is, as the message names it.
+     * @param hint what to change where the types are not compatible; empty where there is nothing to suggest.
      */
     private static void reportType(
             Class<? extends Data> type,
@@ -1057,20 +1189,21 @@ public final class SchemaValidator {
             int dataType,
             String typeName,
             String location,
+            String hint,
             List<SchemaValidationError> errors
     ) {
-        String javaType = column.persistedType().getSimpleName();
+        String javaType = describeType(column);
         switch (compatibility) {
             case COMPATIBLE -> { }
             case NARROWING -> errors.add(new SchemaValidationError(type, ErrorKind.TYPE_NARROWING,
-                    "Column '%s' in %s: Java type '%s' mapped to SQL type '%s' (%d) may involve precision or range loss."
+                    "Column '%s' in %s: Java type %s mapped to SQL type '%s' (%d) may involve precision or range loss."
                             .formatted(column.name(), location, javaType, typeName, dataType)));
             case CONVERTED -> errors.add(new SchemaValidationError(type, ErrorKind.TYPE_NARROWING,
-                    "Column '%s' in %s: Java type '%s' is read from SQL type '%s' (%d), which fails for a value that the driver cannot convert. A cast in the query avoids this."
+                    "Column '%s' in %s: Java type %s is read from SQL type '%s' (%d), which fails for a value that the driver cannot convert. A cast in the query avoids this."
                             .formatted(column.name(), location, javaType, typeName, dataType)));
             case INCOMPATIBLE -> errors.add(new SchemaValidationError(type, ErrorKind.TYPE_INCOMPATIBLE,
-                    "Column '%s' in %s: Java type '%s' is not compatible with SQL type '%s' (%d)."
-                            .formatted(column.name(), location, javaType, typeName, dataType)));
+                    "Column '%s' in %s: Java type %s is not compatible with SQL type '%s' (%d).%s"
+                            .formatted(column.name(), location, javaType, typeName, dataType, hint)));
         }
     }
 

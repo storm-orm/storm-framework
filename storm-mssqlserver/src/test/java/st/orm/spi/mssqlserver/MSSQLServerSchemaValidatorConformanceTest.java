@@ -1,5 +1,8 @@
 package st.orm.spi.mssqlserver;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.testcontainers.containers.MSSQLServerContainer;
@@ -30,6 +33,23 @@ public class MSSQLServerSchemaValidatorConformanceTest extends AbstractSchemaVal
             container.stop();
             container = null;
         }
+    }
+
+    @Override
+    protected List<String> columnTypes() {
+        return List.of("BIT", "TINYINT", "SMALLINT", "INT", "BIGINT", "REAL", "FLOAT", "DECIMAL(9,2)", "DECIMAL(9)",
+                "MONEY", "SMALLMONEY", "CHAR(4)", "CHAR(36)", "NCHAR(36)", "VARCHAR(40)", "NVARCHAR(40)",
+                "NVARCHAR(MAX)", "TEXT", "NTEXT", "XML", "UNIQUEIDENTIFIER", "DATE", "TIME", "DATETIME",
+                "SMALLDATETIME", "DATETIME2", "DATETIMEOFFSET", "BINARY(16)", "VARBINARY(20)", "VARBINARY(MAX)",
+                "IMAGE");
+    }
+
+    @Override
+    protected Map<String, Set<String>> uncheckedTypes() {
+        // SQL Server does not compare these long types, and returns a unique identifier in capitals.
+        return Map.of("IMAGE", Set.of("Bytes"), "TEXT", Set.of("Text", "Named", "Code"),
+                "NTEXT", Set.of("Text", "Named", "Code"), "XML", Set.of("Text", "Named", "Code"),
+                "UNIQUEIDENTIFIER", Set.of("Text", "Named"));
     }
 
     @Override

@@ -19,6 +19,15 @@ import st.orm.test.StormTest;
 @StormTest(scripts = "/data.sql")
 public class H2SchemaValidatorConformanceTest extends AbstractSchemaValidatorConformanceTest {
     @Override
+    protected List<String> columnTypes() {
+        return List.of("BOOLEAN", "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "REAL", "DOUBLE PRECISION",
+                "DECFLOAT", "DECIMAL(9,2)", "DECIMAL(9)", "CHAR(4)", "CHAR(36)", "VARCHAR(40)",
+                "VARCHAR_IGNORECASE(40)", "CLOB", "ENUM('OPEN','CLOSED')", "JSON", "UUID", "DATE", "TIME",
+                "TIME WITH TIME ZONE", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "BINARY(16)", "VARBINARY(20)",
+                "BLOB");
+    }
+
+    @Override
     protected String typeProbeDdl() {
         return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at TIMESTAMP NOT NULL, opened_at TIMESTAMP NOT NULL, "
                 + "active BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, ratio DOUBLE PRECISION NOT NULL, content BLOB NOT NULL, code UUID NOT NULL)";

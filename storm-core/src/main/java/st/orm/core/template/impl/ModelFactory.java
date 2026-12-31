@@ -30,6 +30,7 @@ import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumnJ
 import static st.orm.core.template.impl.RecordReflection.getFkLeaves;
 import static st.orm.core.template.impl.RecordReflection.getForeignKeys;
 import static st.orm.core.template.impl.RecordReflection.getGenerationStrategy;
+import static st.orm.core.template.impl.RecordReflection.getParameterType;
 import static st.orm.core.template.impl.RecordReflection.getQueryColumnField;
 import static st.orm.core.template.impl.RecordReflection.getQueryColumns;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
@@ -223,7 +224,7 @@ final class ModelFactory {
                 if (ci.primaryKey()) {
                     // PK: override generation to NONE (PK is provided from base INSERT).
                     adjusted.add(new ColumnImpl(
-                            ci.columnName(), ci.index(), ci.type(), ci.persistedType(), true,
+                            ci.columnName(), ci.index(), ci.type(), ci.persistedType(), ci.parameterType(), true,
                             GenerationStrategy.NONE, "",
                             ci.foreignKey(), ci.foreignKeyGeneration(), ci.keyIndex(), ci.nullable(),
                             ci.insertable(), ci.updatable(), ci.version(), ci.ref(), ci.function(),
@@ -290,6 +291,7 @@ final class ModelFactory {
         columns.add(new ColumnImpl(
                 new ColumnName(discriminatorColumnName, false),
                 index.getAndIncrement(),
+                getDiscriminatorColumnJavaType(sealedType),
                 getDiscriminatorColumnJavaType(sealedType),
                 getDiscriminatorColumnJavaType(sealedType),
                 false,  // not primary key
@@ -441,7 +443,8 @@ final class ModelFactory {
                     throw new SqlTemplateException("Column count does not match value count.");
                 }
                 ColumnSpec spec = buildSpec(field, effectivePrimaryKey, fkAnnotation, parentNullable, inheritedPersist, pkContext);
-                emitColumns(ctx, field, columnMetamodel, null, spec, keyScope, columnNames, columnTypes, columnTypes);
+                emitColumns(ctx, field, columnMetamodel, null, spec, keyScope, columnNames, columnTypes, columnTypes,
+                        columnTypes.stream().<Class<?>>map(columnType -> getParameterType(columnType, field)).toList());
                 return;
             }
             if (isRecord(field.type()) && !fkAnnotation) {
@@ -477,10 +480,11 @@ final class ModelFactory {
                     secondaryMetamodel = ctx.metamodel(childPath(path, pkField.name()));
                 }
                 var leaves = getFkLeaves(field);
-                List<Class<?>> persistedTypes = leaves != null && leaves.size() == fkNames.size()
-                        ? leaves.stream().<Class<?>>map(leaf -> leaf.field().type()).toList()
-                        : nCopies(fkNames.size(), spec.dataType());
-                emitColumns(ctx, field, ownMetamodel, secondaryMetamodel, spec, keyScope, fkNames, nCopies(fkNames.size(), spec.dataType()), persistedTypes);
+                List<Class<?>> types = nCopies(fkNames.size(), spec.dataType());
+                boolean resolved = leaves != null && leaves.size() == fkNames.size();
+                emitColumns(ctx, field, ownMetamodel, secondaryMetamodel, spec, keyScope, fkNames, types,
+                        resolved ? leaves.stream().<Class<?>>map(leaf -> leaf.field().type()).toList() : types,
+                        resolved ? leaves.stream().<Class<?>>map(leaf -> getParameterType(leaf.field())).toList() : types);
                 if (!spec.ref()) {
                     expandForeignRelation(ctx, path, field, spec.nullable(), field.type());
                 } else if (ctx.fetchPlan().fetches(path)) {
@@ -499,7 +503,8 @@ final class ModelFactory {
             // secondary metamodel so that per-component metamodels, as exposed by generated metamodel
             // classes and Key.flatten(), resolve to their individual column as well.
             Metamodel<Data, ?> componentMetamodel = columnMetamodel != ownMetamodel ? ownMetamodel : null;
-            emitColumns(ctx, field, columnMetamodel, componentMetamodel, spec, keyScope, columnNames, List.of(spec.dataType()), List.of(spec.dataType()));
+            emitColumns(ctx, field, columnMetamodel, componentMetamodel, spec, keyScope, columnNames, List.of(spec.dataType()), List.of(spec.dataType()),
+                    List.of(getParameterType(spec.dataType(), field)));
         } catch (SqlTemplateException e) {
             throw new UncheckedSqlTemplateException(e);
         }
@@ -584,6 +589,7 @@ final class ModelFactory {
                         0,
                         queryColumn.type(),
                         queryColumn.type(),
+                        queryColumn.type().isEnum() ? String.class : queryColumn.type(),
                         false,
                         GenerationStrategy.NONE,
                         "",
@@ -642,7 +648,8 @@ final class ModelFactory {
                                     KeyScope keyScope,
                                     List<? extends Name> names,
                                     List<Class<?>> types,
-                                    List<Class<?>> persistedTypes) throws SqlTemplateException {
+                                    List<Class<?>> persistedTypes,
+                                    List<Class<?>> parameterTypes) throws SqlTemplateException {
         if (names.size() != types.size() || names.size() != persistedTypes.size()) {
             throw new SqlTemplateException("Column count does not match type count.");
         }
@@ -653,6 +660,7 @@ final class ModelFactory {
                     ctx.index().getAndIncrement(),
                     types.get(i),
                     persistedTypes.get(i),
+                    parameterTypes.get(i),
                     spec.primaryKey(),
                     spec.generation(),
                     spec.sequence(),

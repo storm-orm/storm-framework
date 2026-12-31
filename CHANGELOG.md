@@ -99,6 +99,16 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - The class Storm writes for a repository on Java 24 and up declares the exceptions of the interface (#1089). The docs say when a Kotlin method needs `@Throws` for its caller to catch a checked exception.
 - Schema validation refused correct mappings (#1137), and with the default `schema-mode: fail` the application did not start. On SQLite these were a `DATE`, a `TIMESTAMP`, a `DATETIME` and a `BLOB` column, and a computed column of a view. On Oracle they were a `LocalDate` on a `DATE`, a `Boolean` on a `NUMBER`, a `TIMESTAMP WITH TIME ZONE` and a `BINARY_DOUBLE`, on SQL Server a `DATETIMEOFFSET`, on PostgreSQL a domain and a `CITEXT`, on MySQL a `YEAR`, and on H2 an `ENUM`. On every database it was an enum on a large text or a large number. A `Long` on a `SMALLINT` no longer gives a warning.
 - Schema validation accepted a `UUID` on a binary column, which Storm cannot read (#1137). It is refused now. Use a text column, the `UUID` type of the database, or a converter.
+- Schema validation accepted fields that Storm cannot write, read or find in their column. They are refused now, so with the default `schema-mode: fail` an application with such a field no longer starts. The finding names the column and, for an enum, the `@DbEnum` that fits:
+  - an enum by name on a number column, and an enum by ordinal on a text column
+  - an enum or a `UUID` on a text column that is too short for it, or on a `JSON` column. If only some constants of the enum are too long, it is a warning
+  - a `UUID` on a type of the database that is not for a `UUID`, and a `LocalDate` on a MySQL `YEAR`
+  - on PostgreSQL, a field that the database does not compare with its column, such as a `Boolean` on an `integer`, a `UUID` on a `varchar`, or an enum on an enum type of the database. If the column is only read, it is a warning. An enum type works with `stringtype=unspecified` in the JDBC URL
+- Schema validation accepts a `UUID` on a `TEXT` column of MySQL and MariaDB.
+- A `BigInteger` field could be written but not read.
+- A foreign key to a key with `@DbEnum(ORDINAL)` was written and compared as the name of the enum, which a number column does not hold. A `Ref` that was read for a key that is an enum had the text or the number as its id, instead of the constant.
+- An enum could not be read from a `CHAR` column that is longer than its name, and an enum by ordinal not from a column with decimals.
+- A condition on a `LocalTime` failed on SQL Server, unless the driver was set to `sendTimeAsDatetime=false`.
 - `@DbIgnore` on a field of an inline record had no effect on schema validation (#1137).
 - On SQLite, a date that a query computes, such as `MIN(visit_date)`, could not be read as a `LocalDate` where the column stores it as text (#1137).
 - A warning of schema validation, such as a missing foreign key constraint, stopped a Spring Boot application from starting. It is logged now, as in Ktor, and stops the application only with `storm.validation.strict`.

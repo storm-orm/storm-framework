@@ -43,8 +43,9 @@ public record SchemaValidationError(
         /** The Java type is not compatible with the SQL column type. */
         TYPE_INCOMPATIBLE,
         /**
-         * The Java type is numerically convertible but with potential precision or range differences, or is read from a
-         * type whose values the driver may not be able to convert, such as a date from a text.
+         * The Java type fits only some of the values: it is numerically convertible but with potential precision or
+         * range differences, it is read from a type whose values the driver may not be able to convert, such as a date
+         * from a text, or it can be read but not be compared with.
          */
         TYPE_NARROWING(true),
         /** The nullability of the entity field does not match the database column. */

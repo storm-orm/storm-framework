@@ -71,6 +71,17 @@ public interface Column {
     Class<?> persistedType();
 
     /**
+     * Gets the type of the parameter that a value of this column is bound as.
+     *
+     * <p>An enum is bound as its name or as its ordinal, as its field declares. For every other column this is
+     * {@link #persistedType()}.</p>
+     *
+     * @return the type a value of this column is bound as.
+     * @since 1.18
+     */
+    Class<?> parameterType();
+
+    /**
      * Determines if the column is a primary key.
      *
      * @return true if it is a primary key, false otherwise.

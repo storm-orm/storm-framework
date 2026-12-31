@@ -5,6 +5,8 @@ import static st.orm.GenerationStrategy.NONE;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,21 @@ public class MySQLSchemaValidatorConformanceTest extends AbstractSchemaValidator
             container.stop();
             container = null;
         }
+    }
+
+    @Override
+    protected List<String> columnTypes() {
+        return List.of("BOOLEAN", "BIT(1)", "BIT(8)", "TINYINT", "TINYINT UNSIGNED", "SMALLINT",
+                "SMALLINT UNSIGNED", "MEDIUMINT", "INT", "INT UNSIGNED", "BIGINT", "BIGINT UNSIGNED", "FLOAT",
+                "DOUBLE", "DECIMAL(9,2)", "DECIMAL(9)", "YEAR", "CHAR(4)", "CHAR(36)", "VARCHAR(40)", "TINYTEXT",
+                "TEXT", "LONGTEXT", "ENUM('OPEN','CLOSED')", "SET('OPEN','CLOSED')", "JSON", "DATE", "TIME",
+                "DATETIME", "TIMESTAMP NULL", "BINARY(16)", "VARBINARY(20)", "BLOB", "LONGBLOB");
+    }
+
+    @Override
+    protected Map<String, Set<String>> uncheckedTypes() {
+        // A text is written to a JSON column where it is a JSON document, and a year is no small number.
+        return Map.of("JSON", Set.of("Text"), "YEAR", Set.of("Tiny", "Numbered"));
     }
 
     @Override

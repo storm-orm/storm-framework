@@ -475,6 +475,17 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     }
 
     /**
+     * PostgreSQL resolves an operator by the types of both sides, and has none for a number and a boolean.
+     *
+     * @return {@code true}.
+     * @since 1.18
+     */
+    @Override
+    public boolean checksParameterTypes() {
+        return true;
+    }
+
+    /**
      * The driver reports a text that ignores case as a type of the database's own.
      *
      * @since 1.18

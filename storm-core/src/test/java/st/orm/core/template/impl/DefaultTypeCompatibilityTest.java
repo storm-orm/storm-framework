@@ -79,18 +79,12 @@ class DefaultTypeCompatibilityTest {
     }
 
     @Test
-    void testEnumWithTinyintIsCompatible() {
-        assertEquals(Compatibility.COMPATIBLE, compatibility.check(TestEnum.class, TINYINT, "TINYINT"));
-    }
-
-    @Test
-    void testEnumWithSmallintIsCompatible() {
-        assertEquals(Compatibility.COMPATIBLE, compatibility.check(TestEnum.class, SMALLINT, "SMALLINT"));
-    }
-
-    @Test
-    void testEnumWithIntegerIsCompatible() {
-        assertEquals(Compatibility.COMPATIBLE, compatibility.check(TestEnum.class, INTEGER, "INTEGER"));
+    void testAnEnumIsCheckedAsItsName() {
+        // An enum that is stored by its ordinal is checked as an Integer.
+        for (var sqlType : List.of(JDBCType.TINYINT, JDBCType.SMALLINT, JDBCType.INTEGER, JDBCType.BIGINT, JDBCType.DECIMAL)) {
+            assertEquals(Compatibility.INCOMPATIBLE,
+                    compatibility.check(TestEnum.class, sqlType.getVendorTypeNumber(), sqlType.getName()), sqlType::getName);
+        }
     }
 
     @Test
@@ -388,9 +382,21 @@ class DefaultTypeCompatibilityTest {
     }
 
     @Test
-    void testUuidWithOtherTypeNotUuidIsCompatible() {
-        // OTHER type with a non-uuid type name is still treated as compatible via the OTHER check.
-        assertEquals(Compatibility.COMPATIBLE, compatibility.check(UUID.class, OTHER, "json"));
+    void testUuidWithAnotherTypeOfTheDatabaseIsIncompatible() {
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(UUID.class, OTHER, "inet"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(UUID.class, OTHER, "json"));
+    }
+
+    @Test
+    void testUuidWithALongTextIsCompatible() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(UUID.class, LONGVARCHAR, "TEXT"));
+    }
+
+    @Test
+    void testAJsonColumnThatIsReportedAsATextTakesAText() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(String.class, LONGVARCHAR, "JSON"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(UUID.class, LONGVARCHAR, "JSON"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(TestEnum.class, LONGVARCHAR, "JSON"));
     }
 
     @Test
@@ -473,9 +479,8 @@ class DefaultTypeCompatibilityTest {
     }
 
     @Test
-    void testAnEnumFitsEveryTextAndEveryWholeNumber() {
-        for (var sqlType : List.of(JDBCType.LONGVARCHAR, JDBCType.LONGNVARCHAR, JDBCType.CLOB, JDBCType.NCLOB,
-                JDBCType.BIGINT, JDBCType.DECIMAL, JDBCType.NUMERIC)) {
+    void testAnEnumFitsEveryText() {
+        for (var sqlType : List.of(JDBCType.LONGVARCHAR, JDBCType.LONGNVARCHAR, JDBCType.CLOB, JDBCType.NCLOB)) {
             assertEquals(Compatibility.COMPATIBLE,
                     compatibility.check(TestEnum.class, sqlType.getVendorTypeNumber(), sqlType.getName()), sqlType::getName);
         }
@@ -489,6 +494,13 @@ class DefaultTypeCompatibilityTest {
         assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(LocalDate.class, DATE, "DATE"));
         assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(TestEnum.class, VARCHAR, "VARCHAR"));
         assertEquals(Compatibility.NARROWING, compatibility.checkResult(Integer.class, DOUBLE, "DOUBLE"));
+    }
+
+    @Test
+    void testTheNameOfAnEnumIsReadFromATextOnly() {
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(TestEnum.class, INTEGER, "INTEGER"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(TestEnum.class, DATE, "DATE"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(TestEnum.class, OTHER, "status"));
     }
 
     @Test

@@ -20,7 +20,6 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
 import static java.util.stream.Collectors.toSet;
-import static st.orm.EnumType.NAME;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.RecordReflection.findQueryColumn;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorValue;
@@ -52,7 +51,6 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
-import st.orm.DbEnum;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.GenerationStrategy;
@@ -1210,12 +1208,8 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             case Time it -> it;
             case Timestamp it -> it;
             case java.util.Date it -> new Timestamp(it.getTime());
-            case Enum<?> it -> switch (ofNullable(fields.get(column.index() - 1).getAnnotation(DbEnum.class))
-                    .map(DbEnum::value)
-                    .orElse(NAME)) {
-                case NAME -> it.name();
-                case ORDINAL -> it.ordinal();
-            };
+            case Enum<?> it when column.parameterType() == Integer.class -> it.ordinal();
+            case Enum<?> it -> it.name();
             case null, default -> value;
         };
     }
