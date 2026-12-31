@@ -15,6 +15,10 @@
  */
 package st.orm.spi.mssqlserver;
 
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -383,6 +387,17 @@ public class MSSQLServerSqlDialect extends DefaultSqlDialect {
     @Override
     public boolean readsDateAsLocalDate() {
         return true;
+    }
+
+    /**
+     * The driver sends a time as a {@code datetime} unless its {@code sendTimeAsDatetime} property is off, and SQL
+     * Server does not compare that with a {@code time}. A text is converted to the type of the column.
+     *
+     * @since 1.18
+     */
+    @Override
+    public void setParameter(PreparedStatement preparedStatement, int index, LocalTime time) throws SQLException {
+        preparedStatement.setString(index, time.truncatedTo(ChronoUnit.MILLIS).toString());
     }
 
     /**

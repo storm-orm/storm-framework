@@ -19,6 +19,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import st.orm.Data;
 import st.orm.DbTable;
 import st.orm.Entity;
+import st.orm.Metamodel;
+import st.orm.Operator;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Projection;
@@ -56,6 +58,22 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
             container.stop();
             container = null;
         }
+    }
+
+    @Override
+    protected List<String> columnTypes() {
+        return List.of("boolean", "smallint", "integer", "bigint", "real", "float8", "numeric(9,2)", "numeric(9)",
+                "money", "char(4)", "char(36)", "varchar(40)", "text", "citext", "person_name", "price",
+                "order_status", "json", "jsonb", "xml", "uuid", "date", "time", "timetz", "timestamp",
+                "timestamptz", "interval", "bytea", "bit(1)", "inet");
+    }
+
+    @Override
+    protected List<String> columnTypeDdl() {
+        return List.of("CREATE EXTENSION IF NOT EXISTS citext",
+                "CREATE DOMAIN person_name AS text",
+                "CREATE DOMAIN price AS numeric(9,2)",
+                "CREATE TYPE order_status AS ENUM ('OPEN', 'CLOSED')");
     }
 
     @Override
@@ -241,6 +259,55 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
                 statement.execute("DROP SERVER vet_files");
             }
         }
+    }
+
+    public enum OrderState { OPEN, CLOSED }
+
+    @DbTable("order_probe")
+    public record OrderProbe(@PK(generation = NONE) Integer id, OrderState state, boolean paid) implements Entity<Integer> {}
+
+    @DbTable("order_probe")
+    public record OrderStateView(@PK Integer id, OrderState state) implements Projection<Integer> {}
+
+    /**
+     * An enum of the database is not compared with a text, unless the driver leaves the type of a text to the database.
+     */
+    @Test
+    public void testAnEnumOfTheDatabaseTakesATextWithoutAType() throws SQLException {
+        var untyped = ContainerDataSource.of(container.getJdbcUrl() + "&stringtype=unspecified",
+                container.getUsername(), container.getPassword());
+        var typed = ContainerDataSource.of(container.getJdbcUrl(), container.getUsername(), container.getPassword());
+        try (var connection = typed.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TYPE order_state AS ENUM ('OPEN', 'CLOSED')");
+            statement.execute("CREATE TABLE order_probe (id INTEGER PRIMARY KEY, state order_state NOT NULL, paid SMALLINT NOT NULL)");
+            try {
+                assertEquals(List.of(
+                                "TYPE_INCOMPATIBLE Column 'state' in table 'order_probe': the database does not compare SQL type 'order_state' (12) with a value of Java type 'OrderState' (stored by its name).",
+                                "TYPE_INCOMPATIBLE Column 'paid' in table 'order_probe': the database does not compare SQL type 'int2' (5) with a value of Java type 'boolean'."),
+                        describe(typed, OrderProbe.class));
+                // The column can be read, and no insert or update writes it.
+                assertEquals(List.of("TYPE_NARROWING Column 'state' in table 'order_probe': the database does not compare SQL type 'order_state' (12) with a value of Java type 'OrderState' (stored by its name)."),
+                        describe(typed, OrderStateView.class));
+
+                statement.execute("ALTER TABLE order_probe ALTER COLUMN paid TYPE BOOLEAN USING paid <> 0");
+                assertEquals(List.of(), describe(untyped, OrderProbe.class));
+                var orders = ORMTemplate.of(untyped).entity(OrderProbe.class);
+                orders.insert(new OrderProbe(1, OrderState.CLOSED, true));
+                assertEquals(OrderState.CLOSED, orders.getById(1).state());
+                assertEquals(1, orders.select()
+                        .where(Metamodel.<OrderProbe, OrderState>of(OrderProbe.class, "state"), Operator.EQUALS, OrderState.CLOSED)
+                        .getResultList().size());
+            } finally {
+                statement.execute("DROP TABLE order_probe");
+                statement.execute("DROP TYPE order_state");
+            }
+        }
+    }
+
+    private static List<String> describe(DataSource dataSource, Class<? extends Data> type) {
+        return SchemaValidator.of(dataSource).validate(List.of(type)).stream()
+                .map(error -> error.kind() + " " + error.message())
+                .toList();
     }
 
     private static DatabaseSchema readSchema(Connection connection) throws SQLException {

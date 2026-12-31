@@ -21,8 +21,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -105,6 +108,28 @@ public abstract class AbstractSchemaValidatorConformanceTest {
      * of the type the database has for its values.
      */
     protected abstract String typeProbeDdl();
+
+    /** The column types of the database, as a statement declares them, to check every type of a field against. */
+    protected abstract List<String> columnTypes();
+
+    /** The statements that create the types of {@link #columnTypes()} that the database does not have by itself. */
+    protected List<String> columnTypeDdl() {
+        return List.of();
+    }
+
+    /**
+     * The types of {@link ColumnTypeMatrix} that validation accepts for a column type although a value cannot always be
+     * written or found, by the column type: the database compares no long text, or the column has a rule of its own for
+     * what it holds, which the type does not tell.
+     */
+    protected Map<String, Set<String>> uncheckedTypes() {
+        return Map.of();
+    }
+
+    /** The types of {@link ColumnTypeMatrix} that the database has no column type for. */
+    protected Set<String> typesWithoutColumn() {
+        return Set.of();
+    }
 
     /** Whether a query can select a condition, as in {@code COUNT(p.id) > 0 AS has_pets}. */
     protected boolean selectsConditions() {
@@ -300,6 +325,22 @@ public abstract class AbstractSchemaValidatorConformanceTest {
     public void testValidEntitiesPass() {
         var errors = SchemaValidator.of(dataSource).validate(List.of(Vet.class, Owner.class));
         assertTrue(errors.isEmpty(), () -> "Expected no errors but got: " + errors);
+    }
+
+    @Test
+    public void testWhatIsAcceptedCanBeWrittenReadAndFound() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            for (var sql : columnTypeDdl()) {
+                statement.execute(sql);
+            }
+        }
+        var matrix = new ColumnTypeMatrix(dataSource);
+        var failures = new ArrayList<String>();
+        for (var columnType : columnTypes()) {
+            failures.addAll(matrix.check(columnType, uncheckedTypes().getOrDefault(columnType, Set.of())));
+        }
+        assertEquals(List.of(), failures);
+        assertEquals(typesWithoutColumn(), matrix.notAccepted());
     }
 
     @Test

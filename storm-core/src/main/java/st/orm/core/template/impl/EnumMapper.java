@@ -16,9 +16,13 @@
 package st.orm.core.template.impl;
 
 import static java.util.Optional.empty;
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toUnmodifiableMap;
 
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import st.orm.PersistenceException;
 import st.orm.SqlTemplateException;
 
@@ -43,13 +47,15 @@ final class EnumMapper {
             throw new PersistenceException("Type must be an enum: %s.".formatted(type.getName()));
         }
         if (columnCount == 1) {
+            T[] constants = type.getEnumConstants();
+            Map<String, T> constantsByName = Stream.of(constants)
+                    .collect(toUnmodifiableMap(constant -> ((Enum<?>) constant).name(), identity()));
             return Optional.of(new ObjectMapper<>() {
                 @Override
                 public Class<?>[] getParameterTypes() {
                     return new Class<?>[] { type };
                 }
 
-                @SuppressWarnings("unchecked")
                 @Override
                 public T newInstance(Object[] args) throws SqlTemplateException {
                     Object arg = args[0];
@@ -57,10 +63,10 @@ final class EnumMapper {
                         return null;
                     }
                     if (arg instanceof String s) {
-                        return (T) getEnumFromName(type, s);
+                        return getEnumFromName(type, constantsByName, s);
                     }
                     if (arg instanceof Integer n) {
-                        return (T) getEnumFromOrdinal(type, n);
+                        return getEnumFromOrdinal(type, constants, n);
                     }
                     throw new SqlTemplateException("Invalid value '%s' for enum %s. Valid values are: %s.".formatted(arg, type.getName(), Arrays.toString(type.getEnumConstants())));
                 }
@@ -69,23 +75,24 @@ final class EnumMapper {
         return empty();
     }
 
-    private static Enum<?> getEnumFromName(Class<?> enumType, String name)
+    private static <T> T getEnumFromName(Class<T> enumType, Map<String, T> constantsByName, String name)
             throws SqlTemplateException {
-        try {
-            //noinspection unchecked,rawtypes
-            return Enum.valueOf((Class<? extends Enum>) enumType, name);
-        } catch (IllegalArgumentException e) {
-            throw new SqlTemplateException("No enum constant in %s matches the value '%s'. Valid constants are: %s.".formatted(enumType.getName(), name, Arrays.toString(enumType.getEnumConstants())), e);
+        T constant = constantsByName.get(name);
+        if (constant == null) {
+            // A column of a fixed length pads the name with blanks.
+            constant = constantsByName.get(name.stripTrailing());
         }
+        if (constant == null) {
+            throw new SqlTemplateException("No enum constant in %s matches the value '%s'. Valid constants are: %s.".formatted(enumType.getName(), name, Arrays.toString(enumType.getEnumConstants())));
+        }
+        return constant;
     }
 
-    private static Enum<?> getEnumFromOrdinal(Class<?> enumType, Integer ordinal)
+    private static <T> T getEnumFromOrdinal(Class<T> enumType, T[] constants, int ordinal)
             throws SqlTemplateException {
-        Enum<?>[] enumConstants = (Enum<?>[]) enumType.getEnumConstants();
-        if (ordinal >= 0 && ordinal < enumConstants.length) {
-            return enumConstants[ordinal];
-        } else {
-            throw new SqlTemplateException("Invalid ordinal %d for enum %s. Valid ordinals are 0 to %d.".formatted(ordinal, enumType.getName(), enumType.getEnumConstants().length - 1));
+        if (ordinal >= 0 && ordinal < constants.length) {
+            return constants[ordinal];
         }
+        throw new SqlTemplateException("Invalid ordinal %d for enum %s. Valid ordinals are 0 to %d.".formatted(ordinal, enumType.getName(), constants.length - 1));
     }
 }

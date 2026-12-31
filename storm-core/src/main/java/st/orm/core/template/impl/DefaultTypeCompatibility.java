@@ -121,10 +121,13 @@ final class DefaultTypeCompatibility implements TypeCompatibility {
             BINARY, VARBINARY, LONGVARBINARY, BLOB,
             ARRAY, STRUCT, REF, REF_CURSOR, ROWID, DATALINK, SQLXML, OTHER);
 
-    /** The known type codes by the name that JDBC gives them, and by {@code UUID}, for which JDBC has no code. */
+    /** The type of the database's own for a UUID, for which JDBC has no code. A driver reports it by its name alone. */
+    private static final int NATIVE_UUID = Integer.MIN_VALUE;
+
+    /** The known type codes by the name that JDBC gives them, and the type for a UUID. */
     private static final Map<String, Integer> SQL_TYPES_BY_NAME = Stream.concat(
                     KNOWN_SQL_TYPES.stream().map(type -> Map.entry(JDBCType.valueOf(type).getName(), type)),
-                    Stream.of(Map.entry("UUID", OTHER)))
+                    Stream.of(Map.entry("UUID", NATIVE_UUID)))
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
 
     static final DefaultTypeCompatibility INSTANCE = new DefaultTypeCompatibility();
@@ -180,8 +183,8 @@ final class DefaultTypeCompatibility implements TypeCompatibility {
         map.put(OffsetDateTime.class, Set.of(TIMESTAMP, TIMESTAMP_WITH_TIMEZONE));
         map.put(ZonedDateTime.class, Set.of(TIMESTAMP, TIMESTAMP_WITH_TIMEZONE));
 
-        // UUID type: stored as a text, or as a native UUID (OTHER).
-        map.put(UUID.class, Set.of(CHAR, VARCHAR, NCHAR, NVARCHAR, OTHER));
+        // UUID type: stored as a text, or in the type the database has for it.
+        map.put(UUID.class, Set.of(CHAR, VARCHAR, LONGVARCHAR, NCHAR, NVARCHAR, LONGNVARCHAR, NATIVE_UUID));
 
         // BigDecimal/BigInteger types.
         map.put(BigDecimal.class, Set.of(DECIMAL, NUMERIC, FLOAT, DOUBLE, REAL, INTEGER, BIGINT, TINYINT, SMALLINT));
@@ -200,6 +203,10 @@ final class DefaultTypeCompatibility implements TypeCompatibility {
      */
     @Override
     public Compatibility check(Class<?> javaType, int sqlType, String sqlTypeName) {
+        if (sqlTypeName.equalsIgnoreCase("JSON") && (javaType.isEnum() || javaType == UUID.class)) {
+            // A driver can report JSON as a text, but a bare name is not a JSON document.
+            return Compatibility.INCOMPATIBLE;
+        }
         return check(javaType, sqlType, sqlTypeName, this::checkColumn);
     }
 
@@ -228,14 +235,7 @@ final class DefaultTypeCompatibility implements TypeCompatibility {
      * Checks a column that is written as well as read.
      */
     private Compatibility checkColumn(Class<?> javaType, int sqlType) {
-        // Enum types can be stored as character or number columns.
-        if (javaType.isEnum()) {
-            return TEXT_SQL_TYPES.contains(sqlType)
-                    || Set.of(TINYINT, SMALLINT, INTEGER, BIGINT, DECIMAL, NUMERIC).contains(sqlType)
-                    ? Compatibility.COMPATIBLE
-                    : Compatibility.INCOMPATIBLE;
-        }
-        Set<Integer> compatibleTypes = compatibilityMap.get(javaType);
+        Set<Integer> compatibleTypes = javaType.isEnum() ? TEXT_SQL_TYPES : compatibilityMap.get(javaType);
         if (compatibleTypes == null) {
             // Unknown type: skip validation to avoid false positives (may use a converter).
             return Compatibility.COMPATIBLE;

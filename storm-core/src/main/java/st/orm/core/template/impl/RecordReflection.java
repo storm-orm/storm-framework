@@ -41,11 +41,13 @@ import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.DbColumn;
 import st.orm.DbColumns;
+import st.orm.DbEnum;
 import st.orm.DbTable;
 import st.orm.Discriminator;
 import st.orm.Discriminator.DiscriminatorType;
 import st.orm.DynamicUpdate;
 import st.orm.Entity;
+import st.orm.EnumType;
 import st.orm.FK;
 import st.orm.GenerationStrategy;
 import st.orm.PK;
@@ -241,6 +243,25 @@ final class RecordReflection {
             return null;
         }
         return getPkLeaves(target);
+    }
+
+    /**
+     * Returns the type a value of the given field is bound as and read as. An enum is stored as its name or as its
+     * ordinal, as {@link DbEnum} declares, and any other value as it is.
+     */
+    static Class<?> getParameterType(RecordField field) {
+        return getParameterType(field.type(), field);
+    }
+
+    /**
+     * Returns the type a value of the given type is bound as and read as, for a column that the given field maps.
+     */
+    static Class<?> getParameterType(Class<?> type, RecordField field) {
+        if (!type.isEnum()) {
+            return type;
+        }
+        DbEnum dbEnum = field.getAnnotation(DbEnum.class);
+        return dbEnum != null && dbEnum.value() == EnumType.ORDINAL ? Integer.class : String.class;
     }
 
     /**

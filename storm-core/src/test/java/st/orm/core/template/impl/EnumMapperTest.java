@@ -48,6 +48,12 @@ public class EnumMapperTest {
     }
 
     @Test
+    public void testMapperFromAPaddedString() throws SqlTemplateException {
+        var mapper = EnumMapper.getFactory(1, Color.class).orElseThrow();
+        assertEquals(Color.RED, mapper.newInstance(new Object[] { "RED       " }));
+    }
+
+    @Test
     public void testMapperFromOrdinal() throws SqlTemplateException {
         var mapper = EnumMapper.getFactory(1, Color.class).orElseThrow();
         Color result = mapper.newInstance(new Object[] { 2 });

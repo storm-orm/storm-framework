@@ -10,6 +10,8 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,26 @@ public class OracleSchemaValidatorConformanceTest extends AbstractSchemaValidato
             container.stop();
             container = null;
         }
+    }
+
+    @Override
+    protected List<String> columnTypes() {
+        return List.of("NUMBER(1)", "NUMBER(3)", "NUMBER(9)", "NUMBER(19)", "NUMBER", "NUMBER(9,2)", "INTEGER",
+                "FLOAT", "BINARY_FLOAT", "BINARY_DOUBLE", "BOOLEAN", "CHAR(4)", "CHAR(36)", "VARCHAR2(40)",
+                "NVARCHAR2(40)", "CLOB", "NCLOB", "DATE", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE",
+                "TIMESTAMP WITH LOCAL TIME ZONE", "RAW(16)", "RAW(20)", "BLOB");
+    }
+
+    @Override
+    protected Map<String, Set<String>> uncheckedTypes() {
+        // Oracle does not compare large objects, and compares a CHAR with the blanks that fill it up.
+        return Map.of("BLOB", Set.of("Bytes"), "CLOB", Set.of("Text", "Named"), "NCLOB", Set.of("Text", "Named"),
+                "CHAR(36)", Set.of("Named"));
+    }
+
+    @Override
+    protected Set<String> typesWithoutColumn() {
+        return Set.of("Clock");
     }
 
     @Override

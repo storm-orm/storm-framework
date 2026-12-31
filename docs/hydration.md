@@ -18,7 +18,7 @@ Storm uses that by mapping SELECT columns directly to constructor parameters by 
 Storm natively supports many field types beyond the basic JDBC ones:
 
 - **Primitives and wrappers**: `boolean`, `byte`, `short`, `int`, `long`, `float`, `double`
-- **Common types**: `String`, `BigDecimal`, `byte[]`, enums
+- **Common types**: `String`, `BigDecimal`, `BigInteger`, `UUID`, `ByteBuffer`, enums
 - **Legacy date/time**: `java.util.Date`, `Calendar`, `Timestamp`, `java.sql.Date`, `Time`
 - **java.time**: `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `OffsetDateTime`, `ZonedDateTime`
 

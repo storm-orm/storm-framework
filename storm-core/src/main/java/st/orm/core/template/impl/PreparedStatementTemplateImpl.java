@@ -597,9 +597,9 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
         };
     }
 
-    private static void setParameters(PreparedStatement preparedStatement,
-                                      List<? extends Parameter> parameters,
-                                      SqlDialect dialect) throws SQLException {
+    static void setParameters(PreparedStatement preparedStatement,
+                              List<? extends Parameter> parameters,
+                              SqlDialect dialect) throws SQLException {
         var calendarSupplier = lazy(() -> Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC)));
         setParameters(preparedStatement, parameters, calendarSupplier, dialect);
     }
@@ -639,8 +639,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
                                 preparedStatement.getConnection().createArrayOf(a.elementType(), a.toArray()));
                         // java.time using vendor-safe approach.
                         case LocalDate ld      -> preparedStatement.setDate(idx, java.sql.Date.valueOf(ld));
-                        // Time.valueOf keeps whole seconds only, so the milliseconds are added to it.
-                        case LocalTime lt      -> preparedStatement.setTime(idx, new Time(Time.valueOf(lt).getTime() + lt.getNano() / 1_000_000));
+                        case LocalTime lt      -> dialect.setParameter(preparedStatement, idx, lt);
                         // A local date-time has no zone: bound through the calendar's zone, the driver renders the
                         // fields it carries, whatever the JVM's default zone.
                         case LocalDateTime ldt -> dialect.setParameter(preparedStatement, idx, Timestamp.from(ldt.toInstant(ZoneOffset.UTC)), calendarSupplier.get());
