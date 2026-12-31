@@ -287,4 +287,14 @@ public class H2SqlDialect extends DefaultSqlDialect {
     public boolean readsDateAsLocalDate() {
         return true;
     }
+
+    /**
+     * The driver reports an enum as a type of the database's own, with its values in the name.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jdbcTypeName(String typeName) {
+        return typeName.startsWith("ENUM") ? "VARCHAR" : typeName;
+    }
 }

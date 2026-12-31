@@ -821,6 +821,8 @@ class VisitRepositoryTest(
 }
 ```
 
+Schema validation runs in the slice as it does in the application, so the embedded database has to accept the SQL of every [`@ProjectionQuery`](projections.md#projection-with-custom-sql). For SQL that only the production database accepts, run the slice on that database, or set `storm.validation.schema-mode` to `warn` for the test.
+
 To run the same slice on the database the application deploys on, name it with the `database` attribute. The slice starts a Testcontainers-managed container of that database once per JVM, shared by every test class that asks for it, gives each Spring context a fresh database inside the container, and points `spring.datasource.*` at it. Nothing else changes; the same `schema.sql`, `data.sql`, Flyway or Liquibase setup that initializes the embedded database initializes the container database:
 
 ```kotlin
@@ -915,7 +917,7 @@ class BillingRepositoryConfiguration {
 }
 ```
 
-The starter cooperates with this setup: with several `DataSource` beans and no `@Primary`, the auto-configured `ORMTemplate` and schema validation back off (there is no single candidate to bind to); mark one pool `@Primary` and they bind to that one. The auto-configured repository scanning backs off as soon as you define your own post-processors, and the Spring-aware `ConnectionProvider` and `TransactionTemplateProvider` beans remain available for injection into your own template definitions.
+The starter cooperates with this setup: with several `DataSource` beans and no `@Primary`, the auto-configured `ORMTemplate` and schema validation back off (there is no single candidate to bind to); mark one pool `@Primary` and they bind to that one. Schema validation then compares every entity and projection with that database, so put `@DbIgnore` on a type that belongs to another one, a `@ProjectionQuery` included. The auto-configured repository scanning backs off as soon as you define your own post-processors, and the Spring-aware `ConnectionProvider` and `TransactionTemplateProvider` beans remain available for injection into your own template definitions.
 
 Storm's programmatic transaction API needs no per-domain configuration: a `transaction` block binds to the template used inside it, so each domain's blocks run against that domain's pool and transaction manager.
 

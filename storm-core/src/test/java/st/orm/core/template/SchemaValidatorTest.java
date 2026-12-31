@@ -15,6 +15,7 @@
  */
 package st.orm.core.template;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import st.orm.Data;
+import st.orm.DbColumn;
 import st.orm.DbIgnore;
 import st.orm.DbTable;
 import st.orm.Entity;
@@ -44,6 +46,7 @@ import st.orm.GenerationStrategy;
 import st.orm.PK;
 import st.orm.Persist;
 import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.ProjectionQuery;
 import st.orm.QueryColumn;
 import st.orm.Ref;
@@ -1057,11 +1060,116 @@ class SchemaValidatorTest {
         assertTrue(exception.getMessage().contains("Schema validation failed"));
     }
 
+    @ProjectionQuery("SELECT id, name AS label, NULL AS remark FROM valid_city")
+    public record CityLabel(
+            @PK Integer id,
+            String label,
+            @Nullable Integer remark
+    ) implements Projection<Integer> {}
+
+    @ProjectionOf(CityLabel.class)
+    public record CityLabelOnly(Integer id, String label) implements Projection<Integer> {}
+
+    @ProjectionQuery("SELECT id, id * 1.5 AS weight, name AS population, id AS founded FROM valid_city")
+    public record CityFigures(
+            @PK Integer id,
+            short weight,
+            Integer population,
+            LocalDate founded,
+            @DbIgnore String remark
+    ) implements Projection<Integer> {}
+
+    @DbIgnore
+    @ProjectionQuery("SELECT id FROM nonexistent_table")
+    public record IgnoredQuery(@PK Integer id) implements Projection<Integer> {}
+
     @Test
-    void testProjectionQueryTypeSkippedDuringValidation() {
-        // ProjectionQuery types should be skipped, so no TABLE_NOT_FOUND even though no table exists.
-        SchemaValidator validator = SchemaValidator.of(dataSource);
-        List<SchemaValidationError> errors = validator.validate(List.of(ProjectionQueryType.class));
-        assertTrue(errors.isEmpty(), "Expected ProjectionQuery to be skipped, but got: " + errors);
+    void testProjectionQueryPasses() throws SQLException {
+        execute("CREATE TABLE valid_city (id INTEGER AUTO_INCREMENT, name VARCHAR(255), PRIMARY KEY (id))");
+        // The name can be null in the table, which says nothing about the result of the query.
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource)
+                .validate(List.of(ProjectionQueryType.class, CityLabel.class));
+        assertTrue(errors.isEmpty(), "Expected no errors, but got: " + errors);
+    }
+
+    @Test
+    void testInvalidProjectionQueryIsReported() {
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource).validate(List.of(ProjectionQueryType.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertEquals(ErrorKind.QUERY_INVALID, errors.getFirst().kind());
+        assertFalse(errors.getFirst().kind().warning());
+        assertTrue(errors.getFirst().message().toLowerCase().contains("valid_city"), errors::toString);
+    }
+
+    @Test
+    void testColumnsOfAProjectionQueryAreCheckedAsThoseOfATable() throws SQLException {
+        execute("CREATE TABLE valid_city (id INTEGER AUTO_INCREMENT, name VARCHAR(255), PRIMARY KEY (id))");
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource).validate(List.of(CityFigures.class));
+        assertEquals(List.of(ErrorKind.TYPE_NARROWING, ErrorKind.TYPE_INCOMPATIBLE),
+                errors.stream().map(SchemaValidationError::kind).toList(), errors::toString);
+        assertEquals("Column 'population' in the result of the query: Java type 'Integer' is read from SQL type 'CHARACTER VARYING' (12), which fails for a value that the driver cannot convert. A cast in the query avoids this.",
+                errors.getFirst().message());
+        assertEquals("Column 'founded' in the result of the query: Java type 'LocalDate' is not compatible with SQL type 'INTEGER' (4).",
+                errors.getLast().message());
+    }
+
+    @ProjectionQuery("SELECT id, name AS \"Order\" FROM valid_city")
+    public record QuotedLabel(@PK Integer id, @DbColumn(name = "Order", escape = true) String order) implements Projection<Integer> {}
+
+    @Test
+    void testAColumnIsFoundWhereAReadFindsIt() throws SQLException {
+        execute("CREATE TABLE valid_city (id INTEGER AUTO_INCREMENT, name VARCHAR(255), PRIMARY KEY (id))");
+        execute("INSERT INTO valid_city (name) VALUES ('Sunnyvale')");
+        assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(QuotedLabel.class)));
+        assertEquals("Sunnyvale", ORMTemplate.of(dataSource).projection(QuotedLabel.class).select().getSingleResult().order());
+    }
+
+    @ProjectionQuery("SELECT id, name FROM valid_city")
+    public record CityWithout(@PK Integer id, String label, @Nullable Integer population) implements Projection<Integer> {}
+
+    @Test
+    void testEachColumnThatTheQueryDoesNotReturnIsReported() throws SQLException {
+        execute("CREATE TABLE valid_city (id INTEGER AUTO_INCREMENT, name VARCHAR(255), PRIMARY KEY (id))");
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource).validate(List.of(CityWithout.class));
+        assertEquals(List.of(ErrorKind.COLUMN_NOT_FOUND, ErrorKind.COLUMN_NOT_FOUND),
+                errors.stream().map(SchemaValidationError::kind).toList(), errors::toString);
+        assertTrue(errors.getFirst().message().startsWith("Column 'label' cannot be selected from the query: "), errors::toString);
+        assertTrue(errors.getLast().message().startsWith("Column 'population' cannot be selected from the query: "), errors::toString);
+    }
+
+    public record Codes(String code, @DbIgnore LocalDate name) {}
+
+    public record InlineIgnoredEntity(@PK Integer id, Codes codes, @DbIgnore Codes others) implements Entity<Integer> {}
+
+    @Test
+    void testDbIgnoreOnAFieldOfAnInlineRecord() throws SQLException {
+        execute("CREATE TABLE inline_ignored_entity (id INTEGER AUTO_INCREMENT, code INTEGER NOT NULL, name VARCHAR(255) NOT NULL, PRIMARY KEY (id))");
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource).validate(List.of(InlineIgnoredEntity.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertTrue(errors.getFirst().message().startsWith("Column 'code' "), errors::toString);
+    }
+
+    @Test
+    void testAProjectionOfAProjectionQueryIsCheckedAgainstTheQuery() throws SQLException {
+        execute("CREATE TABLE valid_city (id INTEGER AUTO_INCREMENT, title VARCHAR(255), PRIMARY KEY (id))");
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource)
+                .validate(List.of(CityLabelOnly.class, CityLabel.class));
+        assertEquals(1, errors.size(), "One query, reported once, got: " + errors);
+        assertEquals(CityLabel.class, errors.getFirst().entityType());
+        assertEquals(ErrorKind.QUERY_INVALID, errors.getFirst().kind());
+        execute("ALTER TABLE valid_city ALTER COLUMN title RENAME TO name");
+        errors = SchemaValidator.of(dataSource).validate(List.of(CityLabelOnly.class));
+        assertTrue(errors.isEmpty(), "Expected no errors, but got: " + errors);
+    }
+
+    @Test
+    void testAnIgnoredProjectionQueryIsNotChecked() {
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource).validate(List.of(IgnoredQuery.class));
+        assertTrue(errors.isEmpty(), "Expected no errors, but got: " + errors);
+    }
+
+    @Test
+    void testLoadDoesNotCheckAProjectionQuery() {
+        assertDoesNotThrow(() -> SchemaValidator.of(dataSource).load(List.of(ProjectionQueryType.class)));
     }
 }

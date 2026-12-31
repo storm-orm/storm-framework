@@ -11,7 +11,7 @@ Compare Storm entities against the live database schema.
 4. Report mismatches:
    - Tables without entities (reverse direction: DB tables that have no corresponding entity class)
    - Entities without tables
-   - Column type mismatches (incompatible types are errors; narrowing like Long mapped to INTEGER is a warning)
+   - Column type mismatches (incompatible types are errors; narrowing like Integer mapped to DOUBLE PRECISION is a warning)
    - Missing columns (entity field has no matching DB column)
    - Extra columns that are NOT NULL without a default value and not generated, since these cause INSERT failures. A column declared with `@QueryColumn` on an entity counts, since every insert leaves it out: it must be generated, an identity column, have a default or be nullable
    - FK/`@FK` mismatches (FK referencing the wrong table is an error; a missing FK constraint is a warning)
@@ -22,7 +22,7 @@ Compare Storm entities against the live database schema.
    - Missing sequences for @PK(generation = SEQUENCE) fields
 
 Respect suppression annotations:
-- Skip types annotated with `@DbIgnore` or `@ProjectionQuery`
+- Skip types annotated with `@DbIgnore`
 - Skip fields annotated with `@DbIgnore`
 - If a type carries both `Data` and `@DbIgnore` and is only used as a query result shape (an aggregation DTO), suggest rewriting it as a plain data class/record without the `Data` marker. That removes it from validation scope instead of suppressing it
 - `@PK(constraint = false)` suppresses the missing PK constraint warning
@@ -30,6 +30,12 @@ Respect suppression annotations:
 - Composite (multi-column) DB unique constraints that the entity does not model produce no warning: modeling them requires structural changes that should be a deliberate choice
 - `@FK(constraint = false)` suppresses the missing FK constraint warning
 - Polymorphic FKs (sealed interface targets) cannot have standard DB FK constraints; skip FK validation for these
+
+**For a `@ProjectionQuery`, check the query instead of a table.** Its SQL must be valid, and must return a column for every field, of a type that can be read into it. Do not report nullability or constraints for it. `validateSchema()` has the database check this without returning rows.
+- Give a column that is always null a type: `CAST(NULL AS DATE) AS last_visit`, not `NULL AS last_visit`
+- Cast a computed column to the type of its field where the database returns a text, such as a formatted date
+- SQL that only the production database accepts fails on H2: run the test on that database (`@StormTest(database = ...)`)
+- Some databases compute an aggregate without `GROUP BY` during the check. If that makes startup slow, put `@DbIgnore` on the projection and cover its query with a test
 
 **Do not flag extra DB columns for projections, only for entities.** Projections intentionally map a subset of columns.
 

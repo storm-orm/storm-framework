@@ -695,21 +695,35 @@ has no applicable candidate at all: the extension is out of scope, and no `selec
 a template lambda and three type arguments. Replacing the placeholders with explicit type arguments turns the crash
 back into a readable error on 2.0.x, which is a quick way to find the cause without upgrading.
 
-### Schema validation reports type narrowing warnings for my Integer columns
+### My application does not start because schema validation fails
 
-Some databases (notably Oracle) use a single numeric type for all integer columns. For example, Oracle's `NUMBER` maps to `java.sql.Types.NUMERIC`, which Storm considers a "narrowing" conversion for `Integer` fields. These are logged as warnings because the mapping works at runtime but may involve precision differences.
+At startup, Storm compares your entities and projections with the database, and stops when they do not match:
 
-If the warnings are expected, you can suppress them per field with `@DbIgnore`:
+```
+Schema validation failed with 1 error(s):
+  - OwnerSummary [TYPE_INCOMPATIBLE]: Column 'last_visit' in the result of the query: Java type 'LocalDate' is not compatible with SQL type 'int' (4).
+If intentional, use @DbIgnore to exclude specific types or fields from validation.
+```
+
+Look up the error kind, here `TYPE_INCOMPATIBLE`, in [Resolving Findings](validation.md#resolving-findings). It gives the fix for each kind, and the annotation to use when the mismatch is intended.
+
+If the column of a `@ProjectionQuery` is written as `NULL AS last_visit`, [give it a type with a cast](validation.md#a-column-that-is-always-null).
+
+### Schema validation warns about type narrowing
+
+A `TYPE_NARROWING` warning means that a value can lose something, or can fail, on its way from the column to the field. A Kotlin `Int` on a `DOUBLE PRECISION` column loses the fraction, for example. In a `@ProjectionQuery`, it also means that the driver converts the value, as with a text that is read as a `LocalDate`. The application starts, because the mapping works for the values that fit.
+
+To resolve it, give the field the type of the column, or cast the column in the SQL of the `@ProjectionQuery`. If every value fits, leave the field out of the check:
 
 ```kotlin
 data class User(
     @PK val id: Int = 0,
-    @DbIgnore("Oracle NUMBER maps to NUMERIC")
+    @DbIgnore("Holds whole numbers only")
     val score: Int
 ) : Entity<Int>
 ```
 
-Alternatively, enable strict mode to treat these warnings as errors if you want zero tolerance:
+To treat these warnings as errors, enable strict mode:
 
 ```yaml
 storm:

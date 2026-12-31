@@ -24,6 +24,10 @@ import java.lang.annotation.Target;
 /**
  * Projection records marked with this annotation type can specify a SQL query that represents the projection.
  *
+ * <p>Schema validation has the database check the query: the query has to be valid, and to return a column for each
+ * component of the record, of a type that fits it. A column that is always null takes its type from a cast, as in
+ * {@code CAST(NULL AS DATE)}. {@link DbIgnore} on the record leaves the query out of the check.</p>
+ *
  * <p>Usage examples:
  *
  * <p>Define a projection record with a SQL query.

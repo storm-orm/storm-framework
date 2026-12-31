@@ -2,22 +2,33 @@ package st.orm.spi.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.GenerationStrategy.NONE;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
+import st.orm.Data;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.PK;
+import st.orm.PersistenceException;
+import st.orm.Projection;
+import st.orm.ProjectionQuery;
 import st.orm.StormConfig;
 import st.orm.core.spi.Providers;
+import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.impl.DatabaseSchema;
+import st.orm.core.template.impl.SchemaValidationError;
+import st.orm.core.template.impl.SchemaValidationError.ErrorKind;
 import st.orm.core.template.impl.SchemaValidator;
 import st.orm.tck.AbstractSchemaValidatorConformanceTest;
 import st.orm.tck.ContainerDataSource;
@@ -48,6 +59,12 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
     }
 
     @Override
+    protected String typeProbeDdl() {
+        return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at TIMESTAMPTZ NOT NULL, opened_at TIMESTAMP NOT NULL, "
+                + "active BOOLEAN NOT NULL, amount NUMERIC(10, 2) NOT NULL, ratio DOUBLE PRECISION NOT NULL, content BYTEA NOT NULL, code UUID NOT NULL)";
+    }
+
+    @Override
     protected String expressionIndexDdl() {
         return "CREATE UNIQUE INDEX index_probe_lower ON index_probe ((lower(a)))";
     }
@@ -66,6 +83,90 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
                 assertTrue(partial.getFirst().partial());
             } finally {
                 statement.execute("DROP TABLE index_partial");
+            }
+        }
+    }
+
+    /** The database accepts the query, but not a read of the {@code id} that it returns twice. */
+    @ProjectionQuery("SELECT o.id, p.id, p.name FROM owner o JOIN pet p ON p.owner_id = o.id")
+    public record OwnerPet(@PK Integer id, @Nullable String name) implements Projection<Integer> {}
+
+    @Test
+    public void testAColumnTheProjectionQueryReturnsTwiceIsReported() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(OwnerPet.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertEquals(ErrorKind.COLUMN_NOT_FOUND, errors.getFirst().kind());
+        assertTrue(errors.getFirst().message().startsWith("Column 'id' cannot be selected from the query: "), errors::toString);
+        assertTrue(errors.getFirst().message().contains("ambiguous"), errors::toString);
+        var query = ORMTemplate.of(dataSource).projection(OwnerPet.class).select();
+        assertThrows(PersistenceException.class, query::getResultList);
+    }
+
+    /** A query that returns two columns with one name, which no field maps. */
+    @ProjectionQuery("SELECT p.id, p.name, o.city AS spare, o.city AS spare FROM owner o JOIN pet p ON p.owner_id = o.id")
+    public record PetWithSpares(@PK Integer id, String name) implements Projection<Integer> {}
+
+    @Test
+    public void testAColumnThatNoFieldMapsMayBeReturnedTwice() {
+        assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(PetWithSpares.class)));
+        assertFalse(ORMTemplate.of(dataSource).projection(PetWithSpares.class).select().getResultList().isEmpty());
+    }
+
+    /** A query without a column {@code count}: the database takes the name for a function of the row. */
+    @ProjectionQuery("SELECT id, first_name FROM owner")
+    public record OwnerCount(@PK Integer id, long count) implements Projection<Integer> {}
+
+    @Test
+    public void testAColumnThatIsTakenForAFunctionIsReported() {
+        var errors = SchemaValidator.of(dataSource).validate(List.of(OwnerCount.class));
+        assertEquals(List.of(ErrorKind.QUERY_INVALID), errors.stream().map(SchemaValidationError::kind).toList(), errors::toString);
+        var query = ORMTemplate.of(dataSource).projection(OwnerCount.class).select();
+        assertThrows(PersistenceException.class, query::getResultList);
+    }
+
+    /** The month is a timestamp, as {@code DATE_TRUNC} returns one for a date as well. */
+    @ProjectionQuery("""
+            SELECT MIN(id) AS id, DATE_TRUNC('month', birth_date) AS month_start, COUNT(*) AS pet_count
+            FROM pet
+            GROUP BY DATE_TRUNC('month', birth_date)
+            """)
+    public record PetMonth(@PK Integer id, @Nullable LocalDate monthStart, long petCount) implements Projection<Integer> {}
+
+    @Test
+    public void testAMonthIsReadAsADate() {
+        assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(PetMonth.class)));
+        var months = ORMTemplate.of(dataSource).projection(PetMonth.class).select().getResultList();
+        assertFalse(months.isEmpty());
+        assertTrue(months.stream().map(PetMonth::monthStart).filter(Objects::nonNull)
+                .allMatch(month -> month.getDayOfMonth() == 1), months::toString);
+    }
+
+    /** A table with a text that ignores case, and with a domain. */
+    @DbTable("contact")
+    public record Contact(@PK(generation = NONE) Integer id, String email, String phone) implements Entity<Integer> {}
+
+    /** The same table, with a field that cannot hold a text. */
+    @DbTable("contact")
+    public record ContactMismatch(@PK(generation = NONE) Integer id, Integer email) implements Data {}
+
+    @Test
+    public void testATextThatIgnoresCaseAndADomainPass() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE EXTENSION citext");
+            statement.execute("CREATE DOMAIN phone_number AS VARCHAR(20) CHECK (VALUE ~ '^[0-9]+$')");
+            statement.execute("CREATE TABLE contact (id INTEGER NOT NULL PRIMARY KEY, email CITEXT NOT NULL, phone phone_number NOT NULL)");
+            try {
+                assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(Contact.class)));
+                assertTrue(SchemaValidator.of(dataSource).validate(List.of(ContactMismatch.class)).stream()
+                        .anyMatch(error -> error.kind() == ErrorKind.TYPE_INCOMPATIBLE));
+                var contacts = ORMTemplate.of(dataSource).entity(Contact.class);
+                contacts.insert(new Contact(1, "Betty@example.com", "6085551749"));
+                assertEquals("Betty@example.com", contacts.getById(1).email());
+                assertEquals("6085551749", contacts.getById(1).phone());
+            } finally {
+                statement.execute("DROP TABLE contact");
+                statement.execute("DROP DOMAIN phone_number");
+                statement.execute("DROP EXTENSION citext");
             }
         }
     }

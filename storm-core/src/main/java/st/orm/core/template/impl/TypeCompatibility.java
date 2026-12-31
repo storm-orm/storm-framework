@@ -34,6 +34,8 @@ public interface TypeCompatibility {
         COMPATIBLE,
         /** Types are numerically convertible but with potential precision or range differences. */
         NARROWING,
+        /** A value is converted when it is read, which can fail: a text that does not have the form of a date. */
+        CONVERTED,
         /** Types are not compatible. */
         INCOMPATIBLE
     }
@@ -43,10 +45,24 @@ public interface TypeCompatibility {
      *
      * @param javaType    the Java type of the entity field (after converter application).
      * @param sqlType     the SQL type code from {@link java.sql.Types}.
-     * @param sqlTypeName the database-specific type name (e.g., "uuid", "jsonb").
+     * @param sqlTypeName the type name, which counts where it is one that {@link java.sql.JDBCType} defines; empty
+     *                    where the type is not known.
      * @return the compatibility result.
      */
     Compatibility check(Class<?> javaType, int sqlType, String sqlTypeName);
+
+    /**
+     * Checks the compatibility between the given Java type and the type of a column in the result of a query, which is
+     * read and never written. A value can be read from more types than a field can map: a date from a timestamp, and a
+     * text from every type.
+     *
+     * @param javaType    the Java type of the field (after converter application).
+     * @param sqlType     the SQL type code from {@link java.sql.Types}.
+     * @param sqlTypeName the type name, as for {@link #check(Class, int, String)}.
+     * @return the compatibility result.
+     * @since 1.18
+     */
+    Compatibility checkResult(Class<?> javaType, int sqlType, String sqlTypeName);
 
     /**
      * Returns the default type compatibility implementation.

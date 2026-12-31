@@ -61,4 +61,17 @@ class SQLiteLocalDateTest {
         orm.query("INSERT INTO calendar_day (date) VALUES ('2024-02-29')").executeUpdate();
         assertEquals(DATE, orm.entity(CalendarDay.class).select().getSingleResult().date());
     }
+
+    @Test
+    void readsAComputedDate() {
+        var days = orm.entity(CalendarDay.class);
+        days.insert(new CalendarDay(null, DATE));
+        assertEquals(DATE, orm.query("SELECT MIN(date) FROM calendar_day").getSingleResult(LocalDate.class));
+    }
+
+    @Test
+    void readsAComputedDateStoredAsText() {
+        orm.query("INSERT INTO calendar_day (date) VALUES ('2024-02-29')").executeUpdate();
+        assertEquals(DATE, orm.query("SELECT MIN(date) FROM calendar_day").getSingleResult(LocalDate.class));
+    }
 }

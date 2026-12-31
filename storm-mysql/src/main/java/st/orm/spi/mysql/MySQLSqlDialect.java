@@ -529,4 +529,14 @@ public class MySQLSqlDialect extends DefaultSqlDialect {
     public boolean readsDateAsLocalDate() {
         return true;
     }
+
+    /**
+     * The driver reports a year as a date, while it is read and written as a number.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jdbcTypeName(String typeName) {
+        return typeName.startsWith("YEAR") ? "SMALLINT" : typeName;
+    }
 }

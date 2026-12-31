@@ -338,4 +338,25 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     public boolean readsDateAsLocalDate() {
         return true;
     }
+
+    /**
+     * SQLite types values, not columns, so the driver reports a computed column as {@code NUMERIC} whatever it holds.
+     *
+     * @return {@code false}.
+     * @since 1.18
+     */
+    @Override
+    public boolean reportsExpressionTypes() {
+        return false;
+    }
+
+    /**
+     * The driver reports a column that is declared as a {@code DATETIME} as a text.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jdbcTypeName(String typeName) {
+        return typeName.equalsIgnoreCase("DATETIME") ? "TIMESTAMP" : typeName;
+    }
 }

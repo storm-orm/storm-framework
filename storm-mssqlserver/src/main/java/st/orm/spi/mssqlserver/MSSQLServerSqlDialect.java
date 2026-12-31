@@ -384,4 +384,14 @@ public class MSSQLServerSqlDialect extends DefaultSqlDialect {
     public boolean readsDateAsLocalDate() {
         return true;
     }
+
+    /**
+     * The driver has a code of its own for a timestamp with a time zone.
+     *
+     * @since 1.18
+     */
+    @Override
+    public String jdbcTypeName(String typeName) {
+        return typeName.equalsIgnoreCase("datetimeoffset") ? "TIMESTAMP_WITH_TIMEZONE" : typeName;
+    }
 }

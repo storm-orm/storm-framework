@@ -9,6 +9,7 @@ import static java.sql.Types.CHAR;
 import static java.sql.Types.CLOB;
 import static java.sql.Types.DATE;
 import static java.sql.Types.DECIMAL;
+import static java.sql.Types.DISTINCT;
 import static java.sql.Types.DOUBLE;
 import static java.sql.Types.FLOAT;
 import static java.sql.Types.INTEGER;
@@ -32,12 +33,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.sql.JDBCType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import st.orm.core.template.impl.TypeCompatibility.Compatibility;
@@ -128,6 +131,13 @@ class DefaultTypeCompatibilityTest {
     @Test
     void testBooleanWithTinyintType() {
         assertEquals(Compatibility.COMPATIBLE, compatibility.check(boolean.class, TINYINT, "TINYINT"));
+    }
+
+    @Test
+    void testBooleanWithANumberThatHoldsAFlag() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(boolean.class, NUMERIC, "NUMBER"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(Boolean.class, DECIMAL, "NUMBER"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(boolean.class, BIGINT, "BIGINT"));
     }
 
     @Test
@@ -283,6 +293,39 @@ class DefaultTypeCompatibilityTest {
     }
 
     @Test
+    void testAColumnIsCheckedByTheNameItIsDeclaredWithAsWell() {
+        // A database whose DATE holds a time as well.
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDate.class, TIMESTAMP, "DATE"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDateTime.class, TIMESTAMP, "DATE"));
+        // A driver that reports every type it does not know as text.
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDate.class, VARCHAR, "date"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDateTime.class, VARCHAR, "TIMESTAMP"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(ByteBuffer.class, VARCHAR, "BLOB"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(LocalDate.class, VARCHAR, "TIMESTAMP"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(LocalDate.class, VARCHAR, "TEXT"));
+    }
+
+    @Test
+    void testATypeOfWhichOnlyTheNameTellsIsCheckedByItsName() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(double.class, 101, "DOUBLE"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(LocalDate.class, 101, "DOUBLE"));
+    }
+
+    @Test
+    void testATypeThatNothingTellsIsNotRefused() {
+        // A column of a view without a type.
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(LocalDate.class, VARCHAR, ""));
+        // A domain, whose type the driver does not report.
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(String.class, DISTINCT, "email"));
+    }
+
+    @Test
+    void testATypeJdbcDoesNotDefineIsNotRefused() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(Instant.class, -155, "datetimeoffset"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(double.class, 101, "BINARY_DOUBLE"));
+    }
+
+    @Test
     void testLocalDateWithTimestampIsIncompatible() {
         assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(LocalDate.class, TIMESTAMP, "TIMESTAMP"));
     }
@@ -325,8 +368,12 @@ class DefaultTypeCompatibilityTest {
     }
 
     @Test
-    void testUuidWithBinaryType() {
-        assertEquals(Compatibility.COMPATIBLE, compatibility.check(UUID.class, BINARY, "BINARY"));
+    void testUuidWithBinaryIsIncompatible() {
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(UUID.class, BINARY, "BINARY"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(UUID.class, VARBINARY, "VARBINARY"));
+        // A driver that reports a UUID as the bytes it is stored in, and returns it as a UUID.
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(UUID.class, BINARY, "UUID"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(Integer.class, BINARY, "UUID"));
     }
 
     @Test
@@ -410,5 +457,93 @@ class DefaultTypeCompatibilityTest {
     @Test
     void testByteBufferWithVarcharIsIncompatible() {
         assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(ByteBuffer.class, VARCHAR, "VARCHAR"));
+    }
+
+    // Whole numbers in a type that holds them exactly
+
+    @Test
+    void testASmallerWholeNumberIsNotNarrowed() {
+        for (Class<?> javaType : List.of(long.class, Long.class, BigInteger.class, float.class, double.class)) {
+            assertEquals(Compatibility.COMPATIBLE, compatibility.check(javaType, SMALLINT, "SMALLINT"), javaType::getName);
+            assertEquals(Compatibility.COMPATIBLE, compatibility.check(javaType, TINYINT, "TINYINT"), javaType::getName);
+        }
+        assertEquals(Compatibility.COMPATIBLE, compatibility.check(double.class, INTEGER, "INTEGER"));
+        assertEquals(Compatibility.NARROWING, compatibility.check(float.class, INTEGER, "INTEGER"));
+        assertEquals(Compatibility.NARROWING, compatibility.check(double.class, BIGINT, "BIGINT"));
+    }
+
+    @Test
+    void testAnEnumFitsEveryTextAndEveryWholeNumber() {
+        for (var sqlType : List.of(JDBCType.LONGVARCHAR, JDBCType.LONGNVARCHAR, JDBCType.CLOB, JDBCType.NCLOB,
+                JDBCType.BIGINT, JDBCType.DECIMAL, JDBCType.NUMERIC)) {
+            assertEquals(Compatibility.COMPATIBLE,
+                    compatibility.check(TestEnum.class, sqlType.getVendorTypeNumber(), sqlType.getName()), sqlType::getName);
+        }
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.check(TestEnum.class, DOUBLE, "DOUBLE"));
+    }
+
+    // The result of a query, which is only read
+
+    @Test
+    void testAResultFitsWhatAColumnFits() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(LocalDate.class, DATE, "DATE"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(TestEnum.class, VARCHAR, "VARCHAR"));
+        assertEquals(Compatibility.NARROWING, compatibility.checkResult(Integer.class, DOUBLE, "DOUBLE"));
+    }
+
+    @Test
+    void testEveryResultIsReadAsAString() {
+        for (var sqlType : List.of(JDBCType.INTEGER, JDBCType.DATE, JDBCType.BOOLEAN, JDBCType.ARRAY, JDBCType.OTHER)) {
+            assertEquals(Compatibility.COMPATIBLE,
+                    compatibility.checkResult(String.class, sqlType.getVendorTypeNumber(), sqlType.getName()), sqlType::getName);
+        }
+    }
+
+    @Test
+    void testADateAndATimestampAreReadAsEachOther() {
+        for (Class<?> javaType : List.of(LocalDate.class, LocalDateTime.class, Instant.class, OffsetDateTime.class,
+                ZonedDateTime.class)) {
+            for (var sqlType : List.of(JDBCType.DATE, JDBCType.TIMESTAMP, JDBCType.TIMESTAMP_WITH_TIMEZONE)) {
+                assertEquals(Compatibility.COMPATIBLE,
+                        compatibility.checkResult(javaType, sqlType.getVendorTypeNumber(), sqlType.getName()),
+                        () -> javaType.getSimpleName() + " from " + sqlType);
+            }
+        }
+        assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(LocalTime.class, TIMESTAMP, "TIMESTAMP"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(LocalTime.class, DATE, "DATE"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(LocalDate.class, TIME, "TIME"));
+    }
+
+    @Test
+    void testATextIsConvertedWhereItsValueAllowsIt() {
+        for (Class<?> javaType : List.of(Integer.class, BigDecimal.class, boolean.class, LocalDate.class, Instant.class,
+                LocalTime.class)) {
+            assertEquals(Compatibility.CONVERTED, compatibility.checkResult(javaType, VARCHAR, "VARCHAR"), javaType::getName);
+        }
+        assertEquals(Compatibility.CONVERTED, compatibility.checkResult(UUID.class, CLOB, "CLOB"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(ByteBuffer.class, VARCHAR, "VARCHAR"));
+    }
+
+    @Test
+    void testAFlagAndANumberAreConvertedWhereTheDriverDoes() {
+        assertEquals(Compatibility.CONVERTED, compatibility.checkResult(Integer.class, BIT, "BIT"));
+        assertEquals(Compatibility.CONVERTED, compatibility.checkResult(long.class, BOOLEAN, "BOOLEAN"));
+        assertEquals(Compatibility.CONVERTED, compatibility.checkResult(boolean.class, DOUBLE, "DOUBLE"));
+        assertEquals(Compatibility.CONVERTED, compatibility.checkResult(Boolean.class, REAL, "REAL"));
+    }
+
+    @Test
+    void testAResultThatCanNeverBeReadIsIncompatible() {
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(Integer.class, DATE, "DATE"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(LocalDate.class, INTEGER, "INTEGER"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(boolean.class, DATE, "DATE"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(UUID.class, VARBINARY, "VARBINARY"));
+        assertEquals(Compatibility.INCOMPATIBLE, compatibility.checkResult(TestEnum.class, DATE, "DATE"));
+    }
+
+    @Test
+    void testATypeOfTheDatabaseItselfIsNotRefusedInAResult() {
+        assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(LocalDate.class, OTHER, "variant"));
+        assertEquals(Compatibility.COMPATIBLE, compatibility.checkResult(Integer.class, -156, "sql_variant"));
     }
 }

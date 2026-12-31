@@ -237,7 +237,7 @@ ${navHtml('tutorials')}
   <p>A few reusable classes go a long way: the entity for every write and most reads, and at most one projection per entity, such as <code>OwnerView</code>, with the lists that nearly every reader needs. Name another projection after what it adds, as in <code>PetWithOwner</code>, and add it only when a read shows the need. See <a class="tlink" href="/docs/projections#one-projection-per-entity">One Projection per Entity</a>.</p>
 
   <h2><span class="hno">06</span>SQL of your own</h2>
-  <p><code>@ProjectionQuery</code> backs a projection with SQL of its own. Storm reads that SQL as a derived table, so a typed predicate applies to its columns, the aggregate included:</p>
+  <p><code>@ProjectionQuery</code> backs a projection with SQL of its own. Storm reads that SQL as a derived table, so a typed predicate applies to its columns, the aggregate included. At startup the database checks the SQL, and Storm checks that it returns a column for each field:</p>
   ${editor({file: 'OwnerWithPetCount.kt', tag: 'Kotlin · Storm', code: CODE_STORM_PQ, sql: SQL_STORM_PQ,
     java: {file: 'OwnerWithPetCount.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'projection-query') + '\n\n' + javaSnippet(JAVA, 'projection-query-use')}})}
   <div class="note">For a computed result that serves one query, a plain <span class="only-kotlin">data class</span><span class="only-java">record</span> is enough: see <a href="/tutorials/query-results">Typed query results</a> for mapping by position, and <a href="/tutorials/sql-templates">SQL templates</a> for shapes inside full SQL.</div>
@@ -250,7 +250,7 @@ ${navHtml('tutorials')}
     <tr><td>Subset of a table</td><td>An interface or class projection per repository method</td><td>A projection with <code>@ProjectionOf</code></td></tr>
     <tr><td>Columns of several tables in one row</td><td>A constructor expression in JPQL, or an interface projection</td><td><code>@Projected</code> with the path to the column</td></tr>
     <tr><td>A row with its children</td><td>The entity with its collection, or a DTO filled in code</td><td>A projection with a <code>List</code></td></tr>
-    <tr><td>A type backed by SQL</td><td>Hibernate's <code>@Subselect</code></td><td><code>@ProjectionQuery</code>, filtered as a derived table</td></tr>
+    <tr><td>A type backed by SQL</td><td>Hibernate's <code>@Subselect</code></td><td><code>@ProjectionQuery</code>, checked at startup and filtered as a derived table</td></tr>
     <tr><td>Instances</td><td>Managed entities, or projection proxies</td><td>Immutable <span class="only-kotlin">data classes</span><span class="only-java">records</span></td></tr>
   </table>
 

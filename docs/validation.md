@@ -82,25 +82,29 @@ Schema validation compares your entity and projection definitions against the ac
 | Check | Error Kind | Severity |
 |-------|-----------|----------|
 | Table exists in the database | `TABLE_NOT_FOUND` | Error |
-| Each mapped column exists in the table | `COLUMN_NOT_FOUND` | Error |
+| Each mapped column exists in the table, or can be selected from the query of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql) | `COLUMN_NOT_FOUND` | Error |
+| The database accepts the query of a `@ProjectionQuery` | `QUERY_INVALID` | Error |
 | Kotlin/Java type is compatible with the SQL column type | `TYPE_INCOMPATIBLE` | Error |
 | A column with a time zone [keeps the point in time](hydration.md) that Storm writes to it | `TYPE_INCOMPATIBLE` | Error |
 | Entity primary key columns match the database primary key | `PRIMARY_KEY_MISMATCH` | Error |
 | `@FK` constraint references the correct target table | `FOREIGN_KEY_MISMATCH` | Error |
 | Sequences referenced by `@PK(generation = SEQUENCE)` exist | `SEQUENCE_NOT_FOUND` | Error |
 | | | |
-| Numeric cross-category conversions (e.g., `Integer` mapped to `DECIMAL`) | `TYPE_NARROWING` | Warning |
+| A number fits its column in precision and range, which `Integer` on a `DOUBLE PRECISION` does not | `TYPE_NARROWING` | Warning |
+| A column of a `@ProjectionQuery` has the type of its field, rather than one the driver converts, such as a text that is read as a date | `TYPE_NARROWING` | Warning |
 | Non-nullable entity field mapped to a nullable database column | `NULLABILITY_MISMATCH` | Warning |
 | Entity declares `@PK` but the database has no primary key constraint | `PRIMARY_KEY_MISSING` | Warning |
 | `@UK` field has a matching unique constraint or unique index in the database | `UNIQUE_KEY_MISSING` | Warning |
 | `@FK` field has a matching foreign key constraint in the database | `FOREIGN_KEY_MISSING` | Warning |
 | A `NOT NULL` column without a default that no field maps, and that the database does not generate; a [query column](entities.md#query-columns) of an entity counts, since every insert leaves it out | `UNMAPPED_COLUMN` | Warning |
 
-**Errors** indicate definitive mismatches that will cause runtime failures, such as missing tables or columns.
+**Errors** indicate mismatches that make a read or a write fail, or store another value, such as missing tables or columns.
 
-**Warnings** indicate situations where the mapping works at runtime but may involve subtle differences, such as precision loss when mapping a Kotlin `Int` to an Oracle `NUMBER` column. Warnings are logged but do not cause validation to fail (unless strict mode is enabled).
+**Warnings** indicate situations where the mapping works at runtime but may involve subtle differences, such as the fraction that is lost when a Kotlin `Int` reads a `DOUBLE PRECISION` column. Warnings are logged but do not cause validation to fail (unless strict mode is enabled).
 
-**What is not checked.** The SQL of a [`@ProjectionQuery`](projections.md#projection-with-custom-sql) is your own, and Storm sends it as you wrote it. Storm checks the record, but not the tables and columns that the SQL names, so cover such a projection with a test. A type or field with [`@DbIgnore`](#suppressing-validation-with-dbignore) is left out as well, and a private type is checked only when you pass it.
+**The SQL of a `@ProjectionQuery` is checked by the database.** Storm selects the columns of the projection from the query, as a read does, with a condition that no row meets. The database checks every table and column in it and returns no rows. The query has to be valid, and it has to return a column for each field, of a type that can be read into the field. More types fit here than for the column of a table, because the column is only read: a `LocalDate` can be read from a timestamp, and a `String` from every type. Two things are left out, because a database does not report them reliably for a query: [whether a column can be null](#a-column-that-can-be-null), and, on SQLite, the types. Whether the query returns the rows you mean is for a test to show. For a query that is refused or that slows down the startup, see [Resolving Findings](#resolving-findings).
+
+**What is not checked.** A type or field with [`@DbIgnore`](#suppressing-validation-with-dbignore) is left out, and a private type is checked only when you pass it. The [SQL templates](sql-templates.md) in your code are not part of the model: the compiler checks [their quotes, parentheses and comments](string-templates.md#what-the-compiler-checks), and a test that runs the query checks the rest.
 
 An entity can map to any relation the database reports, whatever type name its driver gives it: a table, a view, a materialized view, a partitioned table or a foreign table. System objects, sequences, indexes, types and temporary tables are not looked up. A view declares no column `NOT NULL`, so a non-nullable field on a view column is not reported as a nullability mismatch.
 
@@ -160,6 +164,58 @@ record User(@PK Integer id,
 Setting `constraint = false` only suppresses the "missing" warning. If the database *does* have a constraint that contradicts the entity definition (a mismatch), it is always reported as a hard error regardless of this flag.
 
 In [strict mode](#strict-mode), missing constraint warnings are promoted to errors, causing validation to fail. The `constraint = false` flag takes precedence: fields marked with it are excluded from validation even in strict mode.
+
+### Resolving Findings {#resolving-findings}
+
+Each finding names the type and the error kind, and says what does not match:
+
+```
+OwnerSummary [TYPE_INCOMPATIBLE]: Column 'last_visit' in the result of the query: Java type 'LocalDate' is not compatible with SQL type 'int' (4).
+```
+
+Look up the error kind for the change to make. The last column is for a mismatch that is as you intend it.
+
+| Error Kind | Fix | Or, if it is intended |
+|------------|-----|-----------------------|
+| `TABLE_NOT_FOUND` | Run the migration that creates the table, or name the table with `@DbTable`. | `@DbIgnore` on the type |
+| `COLUMN_NOT_FOUND` | Name the column with `@DbColumn`, or with `@FK("...")` for a foreign key. In a `@ProjectionQuery`, give the column the name of the field with `AS`, and give no other column that name. | `@DbIgnore` on the field |
+| `QUERY_INVALID` | Correct the SQL. The finding holds the message of the database. For SQL that only your production database accepts, run the test on [that database](testing.md#testing-against-the-database-you-deploy-on). | `@DbIgnore` on the projection |
+| `TYPE_INCOMPATIBLE` | Give the field a type that fits the column, or apply a [converter](converters.md). In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
+| `PRIMARY_KEY_MISMATCH` | Declare the columns of the database key in `@PK`. | `@DbIgnore` on the type |
+| `FOREIGN_KEY_MISMATCH` | Refer to the entity of the table that the constraint names, or correct the constraint. | `@DbIgnore` on the field |
+| `SEQUENCE_NOT_FOUND` | Create the sequence, or correct its name in `@PK`. | `@DbIgnore` on the field |
+| `TYPE_NARROWING` | Give the field the type of the column, such as `Double` for a `DOUBLE PRECISION`. In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
+| `NULLABILITY_MISMATCH` | Make the field nullable, or the column `NOT NULL`. | `@DbIgnore` on the field |
+| `PRIMARY_KEY_MISSING` | Add the constraint. | `@PK(constraint = false)` |
+| `UNIQUE_KEY_MISSING` | Add the constraint, or a unique index. | `@UK(constraint = false)` |
+| `FOREIGN_KEY_MISSING` | Add the constraint. | `@FK(constraint = false)` |
+| `UNMAPPED_COLUMN` | Add a field for the column, or give the column a default. | `@DbIgnore` on the type |
+
+`@DbIgnore` on a type leaves out every check of that type, so prefer it on a field where the table allows it. See [Suppressing Validation with @DbIgnore](#suppressing-validation-with-dbignore) and [Suppressing Constraint Warnings](#suppressing-constraint-warnings).
+
+#### A Column That Is Always Null
+
+A query can return a column that is always null, for example because the projection has a field that this query does not fill. Give such a column a type:
+
+```sql
+SELECT o.id, CAST(NULL AS DATE) AS last_visit   -- not: NULL AS last_visit
+FROM owner o
+```
+
+Without the cast, SQL Server reports the column as a number, and a field that is not a number is refused with `TYPE_INCOMPATIBLE`, although the projection can be read. PostgreSQL and Oracle report the column as text, which gives the warning `TYPE_NARROWING`. To keep the SQL as it is, put `@DbIgnore` on the field.
+
+#### A Column That Can Be Null
+
+Schema validation does not check whether a column of a `@ProjectionQuery` can be null, so such a column shows when the projection is read: `Database returned NULL for non-nullable field`. Two kinds of columns are easy to miss:
+
+- **An aggregate without `GROUP BY`** returns one row, also when the table is empty. `COUNT(*)` is then 0, but `SUM`, `MIN`, `MAX` and `AVG` are null.
+- **A column of a `LEFT JOIN`** is null where no row matches, and so is an aggregate over it, such as `MIN(p.birth_date)` for an owner without pets.
+
+Give the column a value in the SQL, as in `COALESCE(SUM(i.price), 0) AS total_price`, or make the field nullable.
+
+#### A Query That Slows Down the Startup
+
+Most databases compute nothing when they check a `@ProjectionQuery`. MySQL and Oracle compute an aggregate without `GROUP BY`, such as `SELECT COUNT(*) FROM visit`, and MySQL can also compute a subquery that returns at most one row, such as one with `LIMIT 1`. If such a query is heavy, put `@DbIgnore` on the projection and cover the query with a test instead. On a field, `@DbIgnore` leaves out the column, but the query is still sent.
 
 ### Programmatic API
 

@@ -180,7 +180,7 @@ Database dialects: add the dialect module of the project's database as a runtime
 
 **Validation on startup:**
 - Storm validates the *structure* of all discovered entity types (PK/FK/inline consistency, cyclic references) when the `ORMTemplate` is created, and logs "Successfully validated N Data types for correctness".
-- Schema validation against the live database is on by default in the Spring Boot starters and the Ktor plugin. It runs after migrations (after all singletons in Spring, after the `migration { }` hook in Ktor), fails startup on mismatches, and logs "Successfully validated N Data types against the database schema".
+- Schema validation against the live database is on by default in the Spring Boot starters and the Ktor plugin. It runs after migrations (after all singletons in Spring, after the `migration { }` hook in Ktor), fails startup on mismatches, and logs "Successfully validated N Data types against the database schema". It includes the SQL of every `@ProjectionQuery`, which the database checks without returning rows.
 - Set `storm.validation.schema_mode` (Spring) or `storm.validation.schemaMode` (Ktor) to `warn` or `none` to relax or opt out, or to `load` to load the schema without validating it.
 - Validation loads the schema as it reads it. Storm keeps it for the data source and uses it for advice, such as naming the index a slow statement lacks.
 - Loading is optional. `orm.loadSchema()` loads it in code, and each call reads it anew.
