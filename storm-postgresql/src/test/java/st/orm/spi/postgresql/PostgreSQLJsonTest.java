@@ -18,6 +18,8 @@ package st.orm.spi.postgresql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static st.orm.GenerationStrategy.NONE;
+import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IN;
 import static st.orm.core.template.TemplateString.raw;
 
 import java.util.List;
@@ -141,6 +143,33 @@ public class PostgreSQLJsonTest {
         repo.upsert(documents.stream().map(d -> PostgreSQLJsonTest_.Document_.builder(d).payload(Map.of("state", "final")).build()).toList());
         assertEquals(Map.of("state", "final"), repo.getById("doc-1").payload());
         assertEquals(Map.of("state", "final"), repo.getById("doc-2").payload());
+    }
+
+    @Test
+    public void testAJsonbColumnIsComparedWithTheTextOfTheJson() {
+        // The metamodel has the type of the column, which is a text, next to the type of the field.
+        var documents = PreparedStatementTemplate.ORM(dataSource).entity(Document.class);
+        var document = new Document("theme", Map.of("theme", "dark"));
+        documents.insert(document);
+        documents.insert(new Document("other", Map.of("theme", "light")));
+        String text = "{\"theme\":\"dark\"}";
+        assertEquals(List.of(document), documents.select()
+                .where(PostgreSQLJsonTest_.Document_.payload, EQUALS, text)
+                .getResultList());
+        assertEquals(List.of(document), documents.select()
+                .where(PostgreSQLJsonTest_.Document_.payload, IN, List.of(text, "{}", "{\"theme\":\"blue\"}"))
+                .getResultList());
+    }
+
+    @Test
+    public void testAJsonbColumnIsSetToTheTextOfTheJson() {
+        var documents = PreparedStatementTemplate.ORM(dataSource).entity(Document.class);
+        documents.insert(new Document("theme", Map.of("theme", "dark")));
+        assertEquals(1, documents.update()
+                .set(PostgreSQLJsonTest_.Document_.payload, "{\"theme\":\"light\"}")
+                .where(PostgreSQLJsonTest_.Document_.key, EQUALS, "theme")
+                .executeUpdate());
+        assertEquals(Map.of("theme", "light"), documents.getById("theme").payload());
     }
 
     @Test

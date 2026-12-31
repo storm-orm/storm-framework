@@ -27,6 +27,11 @@ public class SQLiteSchemaValidatorConformanceTest extends AbstractSchemaValidato
     }
 
     @Override
+    protected List<String> jsonColumnTypes() {
+        return List.of("JSON", "TEXT");
+    }
+
+    @Override
     protected String typeProbeDdl() {
         return "CREATE TABLE type_probe (id INTEGER NOT NULL PRIMARY KEY, birth_date DATE NOT NULL, created_at TIMESTAMP NOT NULL, opened_at DATETIME NOT NULL, "
                 + "active BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, ratio DOUBLE NOT NULL, content BLOB NOT NULL, code VARCHAR(36) NOT NULL)";

@@ -75,7 +75,7 @@ Storm auto-detects the library at runtime. Just add the dependency. With kotlinx
 
 ### Column types
 
-**In migrations, use the database's JSON column type, or a text type holding JSON where it has none.**
+**In migrations, use the database's JSON column type, or a text type holding JSON where it has none.** If schema validation refuses the JSON type for a `@Json` field, the field cannot be read back from that type: use a text type there.
 
 ### JSON aggregation functions
 

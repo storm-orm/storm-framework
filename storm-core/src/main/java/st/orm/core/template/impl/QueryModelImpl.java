@@ -615,7 +615,7 @@ final class QueryModelImpl implements QueryModel {
                 if (column != null && !column.equals(k)) {
                     throw new SqlTemplateException("Multiple columns specified by WHERE clause argument: %s and %s.".formatted(column, k));
                 }
-                values.add(TextMatch.bindValue(operator, entry.getValue(), metamodel, compiler.dialect()));
+                values.add(TextMatch.bindValue(operator, o, entry.getValue(), metamodel, compiler.dialect()));
                 column = k;
             } else {
                 TextMatch.requireSingleColumn(operator, metamodel);
@@ -863,7 +863,7 @@ final class QueryModelImpl implements QueryModel {
                 }
             }
             if ((multiValues == null || multiValues.isEmpty()) && values.size == 1) {
-                singleValues.add(TextMatch.bindValue(operator, values.firstValue, metamodel, template.dialect()));
+                singleValues.add(TextMatch.bindValue(operator, o, values.firstValue, metamodel, template.dialect()));
             } else {
                 TextMatch.requireSingleColumn(operator, metamodel);
                 if (multiValues == null) {

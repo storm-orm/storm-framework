@@ -67,6 +67,7 @@ import st.orm.SqlTemplateException;
 import st.orm.StormConfig;
 import st.orm.UK;
 import st.orm.UuidType;
+import st.orm.core.spi.JsonString;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Column;
@@ -1049,7 +1050,9 @@ public final class SchemaValidator {
         // against the referenced key's terminal type rather than being skipped as unknown entity types.
         int typeCode = typeCode(reads.dialect, dbCol.dataType(), dbCol.typeName());
         String typeName = reads.dialect.jdbcTypeName(dbCol.typeName());
-        Compatibility compatibility = check(typeCompatibility::check, column, typeCode, typeName);
+        Compatibility compatibility = isJsonColumn(column, dbCol, reads.dialect)
+                ? Compatibility.COMPATIBLE
+                : check(typeCompatibility::check, column, typeCode, typeName);
         reportType(type, column, compatibility, dbCol.dataType(), dbCol.typeName(),
                 "table '%s'".formatted(qualifiedTableName), formHint(column, typeCode, typeName), errors);
         if (compatibility != Compatibility.INCOMPATIBLE && reads.dialect.enforcesColumnSizes()
@@ -1148,7 +1151,12 @@ public final class SchemaValidator {
             String qualifiedTableName,
             List<SchemaValidationError> errors
     ) {
-        for (Column column : reads.parameterCheck.findRefused(model.qualifiedName(reads.dialect), columns)) {
+        // A column for JSON takes the value, also where the database has no operator that compares it.
+        List<Column> checked = columns.stream()
+                .filter(column -> !storesJson(column)
+                        || !isJsonColumn(column, schema.getColumn(model.name(), column.name()).orElseThrow(), reads.dialect))
+                .toList();
+        for (Column column : reads.parameterCheck.findRefused(model.qualifiedName(reads.dialect), checked)) {
             boolean required = isWritten(type, column) || model.queryColumns().contains(column);
             DbColumn dbColumn = schema.getColumn(model.name(), column.name()).orElseThrow();
             errors.add(new SchemaValidationError(type, required ? ErrorKind.TYPE_INCOMPATIBLE : ErrorKind.TYPE_NARROWING,
@@ -1189,6 +1197,10 @@ public final class SchemaValidator {
         if (storesUuid(column, String.class)) {
             return checkUuidText(check, typeCode, typeName);
         }
+        if (storesJson(column)) {
+            // JSON is a text, for a column that has no type for it.
+            return check.check(String.class, typeCode, typeName);
+        }
         return check.check(storesEnumName(column) ? column.valueType() : column.parameterType(), typeCode, typeName);
     }
 
@@ -1203,6 +1215,16 @@ public final class SchemaValidator {
     /** Returns whether a column holds a UUID that is bound as the given type. */
     private static boolean storesUuid(Column column, Class<?> parameterType) {
         return column.valueType() == UUID.class && column.parameterType() == parameterType;
+    }
+
+    /** Returns whether a column holds the JSON of its field. */
+    private static boolean storesJson(Column column) {
+        return column.parameterType() == JsonString.class;
+    }
+
+    /** Returns whether a column holds the JSON of its field in a type that the dialect names for it. */
+    private static boolean isJsonColumn(Column column, DbColumn dbColumn, SqlDialect dialect) {
+        return storesJson(column) && dialect.acceptsJson(dbColumn.typeName());
     }
 
     private static boolean storesEnumName(Column column) {

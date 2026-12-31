@@ -116,9 +116,10 @@ A type fits a column if a value can be written to it, read back, and found with 
 
 - **An enum** is checked in the form in which it is stored: its name needs a text column, and its ordinal a number. If the column holds the other form, the finding says which [`@DbEnum`](entities.md#enumerations) to declare. A foreign key to a key that is an enum has the form of that key.
 - **A `UUID`** is checked in the form that [`@DbUuid`](entities.md#uuids) declares. Without it, the column has the `UUID` type of the database, or holds a text of at least 36 characters. For 16 bytes, declare `@DbUuid(BINARY)`. If the column holds another form, the finding says which one to declare.
+- **A `@Json` field** is stored as a text, so it needs a text column, or the [column type for JSON](json.md#database-support) of a database that takes that text for it, such as `JSONB` on PostgreSQL.
 - **PostgreSQL** compares a column with a value only if it has an operator for both types. It has none for a number and a `Boolean`, for a `VARCHAR` and a `UUID` (declare `@DbUuid(TEXT)`), or for a type of `CREATE TYPE ... AS ENUM` and a text. The JDBC driver has settings that change this, so Storm asks the database: one statement per table, with a condition that no row meets.
 
-A type of a database that says nothing about its values, such as one that JDBC does not define, is not reported. Neither is a long text or a large object that the database can store but not compare, such as a `CLOB` on Oracle.
+A type of a database that says nothing about its values, such as one that JDBC does not define, is not reported. Neither is a type that the database can store but not compare, such as a `CLOB` on Oracle or a `JSON` column on PostgreSQL, where `JSONB` can be compared.
 
 #### Constraint Validation
 

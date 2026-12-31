@@ -39,6 +39,13 @@ class PostgreSQLSqlDialectTest {
         assertNull(dialect.arrayElementType(Object.class));
     }
 
+    @Test
+    void theJsonTypesAcceptAJsonValue() {
+        assertTrue(dialect.acceptsJson("json"));
+        assertTrue(dialect.acceptsJson("jsonb"));
+        assertFalse(dialect.acceptsJson("text"));
+    }
+
     // Search: the trigram index serves a match anywhere and at a word start
 
     @Test

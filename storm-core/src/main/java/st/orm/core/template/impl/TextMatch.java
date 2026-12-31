@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 import st.orm.Metamodel;
 import st.orm.Operator;
 import st.orm.SqlTemplateException;
+import st.orm.core.spi.JsonString;
 import st.orm.core.template.SqlDialect;
 
 /**
@@ -72,6 +73,31 @@ final class TextMatch {
      */
     static boolean comparesText(Operator operator) {
         return isTextMatch(operator) || operator == EQUALS_IGNORE_CASE || operator == NOT_EQUALS_IGNORE_CASE;
+    }
+
+    /**
+     * Returns the value to bind for a comparison with a field. A column that holds JSON is compared as the text of that
+     * JSON. An operator that matches a part of a text finds it in that text, so it binds the text as it is given. An
+     * operator that compares the whole text ignoring case binds the JSON of the value, which is the text that
+     * {@code EQUALS} compares the column with.
+     *
+     * @param operator the operator of the comparison.
+     * @param given the value the comparison was given.
+     * @param value the same value, as the column holds it.
+     * @param path the path of the compared column, named when the value is not text.
+     * @param dialect the dialect that escapes the text.
+     * @return the value to bind.
+     * @throws SqlTemplateException if an operator that takes text is given a value that is not text.
+     */
+    static @Nullable Object bindValue(Operator operator,
+                                      @Nullable Object given,
+                                      @Nullable Object value,
+                                      Metamodel<?, ?> path,
+                                      SqlDialect dialect) throws SqlTemplateException {
+        if (comparesText(operator) && value instanceof JsonString json) {
+            return bindValue(operator, isTextMatch(operator) ? given : json.value(), path, dialect);
+        }
+        return bindValue(operator, value, path, dialect);
     }
 
     /**

@@ -54,9 +54,16 @@ public class MySQLSchemaValidatorConformanceTest extends AbstractSchemaValidator
     }
 
     @Override
+    protected List<String> jsonColumnTypes() {
+        return List.of("JSON", "LONGTEXT");
+    }
+
+    @Override
     protected Map<String, Set<String>> uncheckedTypes() {
-        // A text is written to a JSON column where it is a JSON document, and a year is no small number.
-        return Map.of("JSON", Set.of("Text"), "YEAR", Set.of("Tiny", "Numbered"));
+        // A text is written to a JSON column where it is a JSON document, and is never equal to one. An enum type is a
+        // text to validation, whatever its constants are, and a year is no small number.
+        return Map.of("JSON", Set.of("Text", "Document"), "YEAR", Set.of("Tiny", "Numbered"),
+                "ENUM('OPEN','CLOSED')", Set.of("Document"), "SET('OPEN','CLOSED')", Set.of("Document"));
     }
 
     @Override

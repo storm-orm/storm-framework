@@ -36,6 +36,7 @@ import org.slf4j.LoggerFactory;
 import st.orm.DbColumn;
 import st.orm.DbTable;
 import st.orm.Entity;
+import st.orm.Json;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Projection;
@@ -112,6 +113,9 @@ public abstract class AbstractSchemaValidatorConformanceTest {
     /** The column types of the database, as a statement declares them, to check every type of a field against. */
     protected abstract List<String> columnTypes();
 
+    /** The column types that the documentation names for a {@link Json} field. */
+    protected abstract List<String> jsonColumnTypes();
+
     /** The statements that create the types of {@link #columnTypes()} that the database does not have by itself. */
     protected List<String> columnTypeDdl() {
         return List.of();
@@ -135,6 +139,12 @@ public abstract class AbstractSchemaValidatorConformanceTest {
     protected boolean selectsConditions() {
         return true;
     }
+
+    @DbTable("json_probe")
+    public record JsonProbe(@PK(generation = NONE) Integer id, @Json Map<String, String> content) implements Entity<Integer> {}
+
+    @ProjectionQuery("SELECT id, content FROM json_probe")
+    public record JsonProbeQuery(@PK Integer id, @Json Map<String, String> content) implements Projection<Integer> {}
 
     /** {@code generated_probe} with its generated column declared as a query column. */
     @QueryColumn(field = "nameFolded", type = String.class)
@@ -341,6 +351,30 @@ public abstract class AbstractSchemaValidatorConformanceTest {
         }
         assertEquals(List.of(), failures);
         assertEquals(typesWithoutColumn(), matrix.notAccepted());
+    }
+
+    @Test
+    public void testAJsonFieldIsStoredInTheColumnTypesForJson() throws SQLException {
+        for (var columnType : jsonColumnTypes()) {
+            try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE json_probe (id INTEGER NOT NULL PRIMARY KEY, content %s NOT NULL)".formatted(columnType));
+                try {
+                    var errors = SchemaValidator.of(dataSource).validate(List.of(JsonProbe.class, JsonProbeQuery.class));
+                    assertTrue(errors.isEmpty(), () -> "Expected no errors on %s but got: %s".formatted(columnType, errors));
+                    // What passes can be written, merged and read.
+                    var orm = ORMTemplate.of(dataSource);
+                    var probes = orm.entity(JsonProbe.class);
+                    probes.insert(new JsonProbe(1, Map.of("city", "Madison")));
+                    probes.upsert(List.of(new JsonProbe(1, Map.of("city", "Monona")), new JsonProbe(2, Map.of())));
+                    probes.update(new JsonProbe(2, Map.of("city", "Windsor")));
+                    assertEquals(Map.of("city", "Monona"), probes.getById(1).content(), columnType);
+                    assertEquals(new JsonProbeQuery(2, Map.of("city", "Windsor")),
+                            orm.projection(JsonProbeQuery.class).getById(2), columnType);
+                } finally {
+                    statement.execute("DROP TABLE json_probe");
+                }
+            }
+        }
     }
 
     @Test

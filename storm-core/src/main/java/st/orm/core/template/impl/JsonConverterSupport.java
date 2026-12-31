@@ -140,12 +140,12 @@ public abstract class JsonConverterSupport implements ORMConverter {
 
     /**
      * Serializes a value of the field to JSON. A string given for a field of another type is the stored JSON text,
-     * which a predicate on a JSON column compares against, and passes through as it is.
+     * which a predicate on a JSON column compares against, and is not serialized again.
      */
     @Override
     public List<@Nullable Object> toDatabaseValue(@Nullable Object value) throws SqlTemplateException {
-        if (value instanceof String && field.type() != String.class) {
-            return singletonList(value);
+        if (value instanceof String json && field.type() != String.class) {
+            return singletonList(new JsonString(json));
         }
         return serialize(value);
     }

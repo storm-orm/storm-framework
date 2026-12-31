@@ -487,6 +487,16 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     }
 
     /**
+     * A JSON value is bound without a type, which the database takes for a {@code json} and a {@code jsonb} column.
+     *
+     * @since 1.18
+     */
+    @Override
+    public boolean acceptsJson(String typeName) {
+        return typeName.equals("json") || typeName.equals("jsonb");
+    }
+
+    /**
      * The driver reports a text that ignores case as a type of the database's own.
      *
      * @since 1.18

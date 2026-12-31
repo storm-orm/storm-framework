@@ -44,9 +44,16 @@ public class MariaDBSchemaValidatorConformanceTest extends AbstractSchemaValidat
     }
 
     @Override
+    protected List<String> jsonColumnTypes() {
+        return List.of("JSON", "LONGTEXT");
+    }
+
+    @Override
     protected Map<String, Set<String>> uncheckedTypes() {
-        // The driver reports JSON as a long text, and a year is no small number.
-        return Map.of("JSON", Set.of("Text", "Named", "Code", "CodeText"), "YEAR", Set.of("Tiny", "Numbered"));
+        // The driver reports JSON as a long text. An enum type is a text to validation, whatever its constants are, and a
+        // year is no small number.
+        return Map.of("JSON", Set.of("Text", "Named", "Code", "CodeText"), "YEAR", Set.of("Tiny", "Numbered"),
+                "ENUM('OPEN','CLOSED')", Set.of("Document"), "SET('OPEN','CLOSED')", Set.of("Document"));
     }
 
     @Override

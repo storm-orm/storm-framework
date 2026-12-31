@@ -809,6 +809,22 @@ public interface SqlDialect {
     }
 
     /**
+     * Returns whether a column of the given type accepts the JSON that
+     * {@link #setParameter(PreparedStatement, int, JsonString)} binds, although the driver does not report the type as a
+     * text.
+     *
+     * <p>Schema validation accepts a JSON field on a text column by itself, and on a column of a type for which this
+     * method returns {@code true}. The default is {@code false}.</p>
+     *
+     * @param typeName the type name that the driver reports.
+     * @return {@code true} if a column of the type accepts the JSON that the dialect binds.
+     * @since 1.18
+     */
+    default boolean acceptsJson(String typeName) {
+        return false;
+    }
+
+    /**
      * Returns whether the database takes the type of a parameter into account, and refuses to compare a column with a
      * parameter of a type that it has no operator for, such as a number with a boolean.
      *

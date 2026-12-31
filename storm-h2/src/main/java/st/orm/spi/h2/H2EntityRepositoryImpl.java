@@ -42,6 +42,7 @@ import st.orm.Entity;
 import st.orm.PersistenceException;
 import st.orm.core.repository.EntityRepository;
 import st.orm.core.repository.impl.MergeEntityRepositoryImpl;
+import st.orm.core.spi.JsonString;
 import st.orm.core.template.Column;
 import st.orm.core.template.Model;
 import st.orm.core.template.ORMTemplate;
@@ -60,6 +61,7 @@ public class H2EntityRepositoryImpl<E extends Entity<ID>, ID> extends MergeEntit
      */
     private static final Map<Class<?>, String> CAST_TYPES = Map.ofEntries(
             Map.entry(String.class, "VARCHAR"),
+            Map.entry(JsonString.class, "VARCHAR"),
             Map.entry(char.class, "CHAR"),
             Map.entry(Character.class, "CHAR"),
             Map.entry(boolean.class, "BOOLEAN"),

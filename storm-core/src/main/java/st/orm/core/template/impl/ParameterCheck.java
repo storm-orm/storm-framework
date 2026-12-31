@@ -37,6 +37,7 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import st.orm.PersistenceException;
+import st.orm.core.spi.JsonString;
 import st.orm.core.template.Column;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate.PositionalParameter;
@@ -74,6 +75,7 @@ final class ParameterCheck {
             Map.entry(BigDecimal.class, BigDecimal.ZERO),
             Map.entry(BigInteger.class, BigInteger.ZERO),
             Map.entry(String.class, ""),
+            Map.entry(JsonString.class, new JsonString("{}")),
             Map.entry(UUID.class, new UUID(0, 0)),
             Map.entry(LocalDate.class, LocalDate.EPOCH),
             Map.entry(LocalTime.class, LocalTime.MIDNIGHT),

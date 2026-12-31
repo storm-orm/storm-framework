@@ -296,6 +296,8 @@ JSON storage works differently across databases:
 | MS SQL Server | `NVARCHAR(MAX)` | Stored as text |
 | H2 | `CLOB` | Stored as text |
 
+A text column works on every database, and [schema validation](validation.md#column-types) accepts a `@Json` field on it and on the types above. The `JSON` type of H2 is refused: it stores the text as one JSON string, which cannot be read back into the field.
+
 ## Use Cases
 
 JSON columns are most valuable when relational normalization would add complexity without proportional benefit. The following patterns illustrate the two main scenarios where JSON storage is the right choice.
