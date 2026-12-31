@@ -215,7 +215,7 @@ Give the column a value in the SQL, as in `COALESCE(SUM(i.price), 0) AS total_pr
 
 #### A Query That Slows Down the Startup
 
-Most databases compute nothing when they check a `@ProjectionQuery`. MySQL and Oracle compute an aggregate without `GROUP BY`, such as `SELECT COUNT(*) FROM visit`, and MySQL also computes a subquery with `LIMIT 1` that the query joins. If such a query is heavy, put `@DbIgnore` on the projection and cover the query with a test instead. On a field, `@DbIgnore` leaves out the column, but the query is still sent.
+Most databases compute nothing when they check a `@ProjectionQuery`. MySQL and Oracle compute an aggregate without `GROUP BY`, such as `SELECT COUNT(*) FROM visit`, and MySQL can also compute a subquery that returns at most one row, such as one with `LIMIT 1`. If such a query is heavy, put `@DbIgnore` on the projection and cover the query with a test instead. On a field, `@DbIgnore` leaves out the column, but the query is still sent.
 
 ### Programmatic API
 
