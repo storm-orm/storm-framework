@@ -482,16 +482,21 @@ final class ModelFactory {
                     secondaryMetamodel = ctx.metamodel(childPath(path, pkField.name()));
                 }
                 var leaves = getFkLeaves(field);
+                // A polymorphic foreign key has the discriminator of the row it refers to, and then its key.
+                int keyColumnCount = leaves == null ? 2 : leaves.size();
+                if (fkNames.size() != keyColumnCount) {
+                    throw new SqlTemplateException("%s.%s declares %d column name(s), but its foreign key has %d column(s). Declare one name for each column."
+                            .formatted(field.declaringType().getSimpleName(), field.name(), fkNames.size(), keyColumnCount));
+                }
                 List<Class<?>> types = nCopies(fkNames.size(), spec.dataType());
-                List<Class<?>> valueTypes = types;
-                List<Class<?>> parameterTypes = types;
+                List<Class<?>> valueTypes;
+                List<Class<?>> parameterTypes;
                 if (leaves == null) {
-                    // A polymorphic foreign key has the discriminator of the row it refers to, and then its key.
                     var keyField = getPolymorphicKeyField(getFkTargetType(field));
                     var discriminatorType = getDiscriminatorColumnJavaType(getFkTargetType(field));
                     valueTypes = List.of(discriminatorType, keyField.type());
                     parameterTypes = List.of(discriminatorType, getParameterType(keyField));
-                } else if (leaves.size() == fkNames.size()) {
+                } else {
                     valueTypes = leaves.stream().<Class<?>>map(leaf -> leaf.field().type()).toList();
                     parameterTypes = leaves.stream().<Class<?>>map(leaf -> getParameterType(leaf.field())).toList();
                 }
@@ -662,7 +667,7 @@ final class ModelFactory {
                                     List<Class<?>> types,
                                     List<Class<?>> valueTypes,
                                     List<Class<?>> parameterTypes) throws SqlTemplateException {
-        if (names.size() != types.size() || names.size() != valueTypes.size()) {
+        if (names.size() != types.size()) {
             throw new SqlTemplateException("Column count does not match type count.");
         }
         for (int i = 0; i < names.size(); i++) {

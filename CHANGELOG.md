@@ -109,6 +109,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - Schema validation accepts a `UUID` on a `TEXT` column of MySQL and MariaDB.
 - A `BigInteger` field could be written but not read.
 - A foreign key to a key with `@DbEnum(ORDINAL)` was written and compared as the name of the enum, which a number column does not hold. A `Ref` that was read for a key that is an enum had the text or the number as its id, instead of the constant.
+- A foreign key that declares another number of column names than its key has columns was accepted, and failed later in a join or a write. It is refused now, with the field and both numbers in the message.
 - A foreign key to a sealed type whose subtypes have a compound key kept only one column of that key, so it could refer to the wrong row. Such a type is refused at startup now, as the foreign key stores the type of the row and one key column.
 - An enum could not be read from a `CHAR` column that is longer than its name, and an enum by ordinal not from a column with decimals.
 - A null in a binary column could not be written on SQL Server.
