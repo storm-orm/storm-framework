@@ -26,6 +26,7 @@ import st.orm.Entity;
 import st.orm.Metamodel;
 import st.orm.ProjectionOf;
 import st.orm.SqlTemplateException;
+import st.orm.core.spi.JsonString;
 import st.orm.mapping.RecordType;
 
 /**
@@ -33,7 +34,7 @@ import st.orm.mapping.RecordType;
  *
  * <p>A model describes the structural mapping between a record type and its database representation.
  * It exposes metadata such as schema, table/view name, and columns, and provides mechanisms to extract
- * JDBC-ready values from entity or projection instances.</p>
+ * the values that Storm binds from entity or projection instances.</p>
  *
  * @param <E> the type of the entity or projection.
  * @param <ID> the type of the primary key, or {@code Void} for projections without a primary key.
@@ -209,7 +210,9 @@ public interface Model<E extends Data, ID> {
     /**
      * Iterates over the values of the given columns for the supplied record.
      *
-     * <p>Values are JDBC-ready. Conversions have already been applied.</p>
+     * <p>Each value is in the form in which Storm binds it, with every conversion applied: an enum is its name or
+     * its ordinal, an {@code Instant} is a {@code Timestamp}, and the JSON of a field is a {@link JsonString}. A JDBC
+     * driver does not take every such value as it is, so pass a value on as a parameter of a template.</p>
      *
      * <p><strong>Ordering requirement:</strong> {@code columns} must be ordered according to the model's
      * column order (usually {@link #columns()} or {@link #declaredColumns()}).</p>
@@ -305,6 +308,8 @@ public interface Model<E extends Data, ID> {
      *
      * <p>If the resolved value is {@code null} and the metamodel resolves to multiple columns, each column is
      * emitted with {@code null}.</p>
+     *
+     * <p>Each value is in the form in which Storm binds it, as for {@link #forEachValue(List, Data, BiConsumer)}.</p>
      *
      * @param metamodel the metamodel identifying the column(s).
      * @param object the value holder or entity instance.

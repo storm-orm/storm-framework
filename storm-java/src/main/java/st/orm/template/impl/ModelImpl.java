@@ -160,7 +160,9 @@ public class ModelImpl<E extends Data, ID> implements Model<E, ID> {
     /**
      * Iterates over the values of the given columns for the supplied record.
      *
-     * <p>Values are JDBC-ready. Conversions have already been applied.</p>
+     * <p>Each value is in the form in which Storm binds it, with every conversion applied: an enum is its name or
+     * its ordinal, an {@code Instant} is a {@code Timestamp}, and the JSON of a field is a {@code JsonString}. A JDBC
+     * driver does not take every such value as it is, so pass a value on as a parameter of a template.</p>
      *
      * <p><strong>Ordering requirement:</strong> {@code columns} must be ordered according to the model's
      * column order (usually {@link #columns()} or {@link #declaredColumns()}).</p>

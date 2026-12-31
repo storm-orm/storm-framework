@@ -140,7 +140,9 @@ public interface Model<E : Data, ID : Any> {
     /**
      * Iterates over the values of the given columns for the supplied record.
      *
-     * Values are JDBC-ready. Conversions have already been applied.
+     * Each value is in the form in which Storm binds it, with every conversion applied: an enum is its name or its
+     * ordinal, an `Instant` is a `Timestamp`, and the JSON of a field is a `JsonString`. A JDBC driver does not take
+     * every such value as it is, so pass a value on as a parameter of a template.
      *
      * **Ordering requirement:** `columns` must be ordered according to the model's column order
      * (usually [columns] or [declaredColumns]).
