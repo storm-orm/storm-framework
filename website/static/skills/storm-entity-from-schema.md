@@ -84,8 +84,8 @@ Naming convention detection:
 - Use `@DbTable`/`@DbColumn` only for tables and columns that deviate from the global convention. The goal is clean entities with minimal annotations.
 
 SQL type mapping:
-- Kotlin: INTEGER->Int, BIGINT->Long, VARCHAR/TEXT->String, BOOLEAN->Boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID
-- Java: INTEGER->Integer(PK)/int, BIGINT->Long(PK)/long, VARCHAR/TEXT->String, BOOLEAN->Boolean/boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID
+- Kotlin: INTEGER->Int, BIGINT->Long, VARCHAR/TEXT->String, BOOLEAN->Boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID, BINARY(16) that holds a UUID->UUID with `@DbUuid(BINARY)`
+- Java: INTEGER->Integer(PK)/int, BIGINT->Long(PK)/long, VARCHAR/TEXT->String, BOOLEAN->Boolean/boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID, BINARY(16) that holds a UUID->UUID with `@DbUuid(BINARY)`
 
 **Always give NUMERIC and DECIMAL columns a precision and scale in migrations generated for `@StormTest`** (e.g., `NUMERIC(4, 1)`, not `NUMERIC`). The in-memory test database defaults NUMERIC to scale 0, which silently truncates decimals: 8.7 becomes 9. Warn the user if the source schema uses NUMERIC without precision. Alternatively, verify against the source database itself: `@StormTest(database = ..., ...)`, with the constant for the project's database, runs the test in a Testcontainers-managed container of that database, so its DDL runs as written (see /storm-setup).
 

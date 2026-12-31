@@ -46,6 +46,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import st.orm.Data;
+import st.orm.DbUuid;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.GenerationStrategy;
@@ -240,6 +241,10 @@ final class RecordValidation {
         } catch (SqlTemplateException e) {
             return e.getMessage();
         }
+        String uuidForms = validateUuidForms(dataType.getSimpleName(), type);
+        if (!uuidForms.isEmpty()) {
+            return uuidForms;
+        }
         for (var field : type.fields()) {
             var elementType = ProjectionLists.elementType(field);
             if (elementType != null) {
@@ -384,6 +389,43 @@ final class RecordValidation {
             }
         }
         return validateProjectionQuery(dataType);
+    }
+
+    /**
+     * Validates that each {@link DbUuid} is on a UUID that Storm stores itself, also in the records that are part of the
+     * row: a compound key and an inline record.
+     *
+     * @param path the path of the type.
+     * @param type the type to validate.
+     * @return an empty string if every annotation applies, otherwise an error message.
+     */
+    private static String validateUuidForms(String path, RecordType type) {
+        for (var field : type.fields()) {
+            String fieldPath = "%s.%s".formatted(path, field.name());
+            boolean foreignKey = field.isAnnotationPresent(FK.class);
+            boolean converted = getORMConverter(field).isPresent();
+            if (field.isAnnotationPresent(DbUuid.class)) {
+                if (foreignKey) {
+                    return "%s is a foreign key, which takes the form of its UUID from the key it refers to. Remove @DbUuid."
+                            .formatted(fieldPath);
+                }
+                if (field.type() != UUID.class) {
+                    return "%s is marked as @DbUuid, but has type %s. Remove @DbUuid."
+                            .formatted(fieldPath, field.type().getSimpleName());
+                }
+                if (converted) {
+                    return "%s has a converter, which decides how its value is stored. Remove @DbUuid, or declare @Convert(disableConversion = true) when it is a default converter."
+                            .formatted(fieldPath);
+                }
+            }
+            if (!foreignKey && !converted && isRecord(field.type())) {
+                String message = validateUuidForms(fieldPath, getRecordType(field.type()));
+                if (!message.isEmpty()) {
+                    return message;
+                }
+            }
+        }
+        return "";
     }
 
     /**

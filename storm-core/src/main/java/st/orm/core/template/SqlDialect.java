@@ -33,6 +33,7 @@ import java.sql.Timestamp;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -227,6 +228,32 @@ public interface SqlDialect {
      */
     default String toStringLiteral(String text) {
         return "'%s'".formatted(text.replace("'", "''"));
+    }
+
+    /**
+     * Returns the expression with which a statement writes a parameter to a column.
+     *
+     * <p>A {@code null} is bound without a type, and a database can refuse one for a column of some types. A dialect for
+     * such a database casts the parameter to the type of the column.</p>
+     *
+     * @param parameter the parameter, as the statement names it.
+     * @param type the type of the values that are bound for the column.
+     * @return the parameter, or an expression that holds it once.
+     * @since 1.18
+     */
+    default String writeExpression(String parameter, Class<?> type) {
+        return parameter;
+    }
+
+    /**
+     * Returns the literal that the database reads as the given bytes.
+     *
+     * @param bytes the bytes.
+     * @return the binary literal.
+     * @since 1.18
+     */
+    default String toBinaryLiteral(byte[] bytes) {
+        return "X'%s'".formatted(HexFormat.of().formatHex(bytes));
     }
 
     /**

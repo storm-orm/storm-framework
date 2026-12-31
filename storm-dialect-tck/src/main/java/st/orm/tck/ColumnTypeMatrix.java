@@ -2,6 +2,8 @@ package st.orm.tck;
 
 import static st.orm.EnumType.ORDINAL;
 import static st.orm.GenerationStrategy.NONE;
+import static st.orm.UuidType.BINARY;
+import static st.orm.UuidType.TEXT;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -27,6 +29,7 @@ import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.DbEnum;
 import st.orm.DbTable;
+import st.orm.DbUuid;
 import st.orm.Entity;
 import st.orm.Metamodel;
 import st.orm.Operator;
@@ -89,6 +92,12 @@ final class ColumnTypeMatrix {
     public record Code(@PK(generation = NONE) Integer id, UUID content) implements Probe<UUID> {}
 
     @DbTable("column_probe")
+    public record CodeText(@PK(generation = NONE) Integer id, @DbUuid(TEXT) UUID content) implements Probe<UUID> {}
+
+    @DbTable("column_probe")
+    public record CodeBytes(@PK(generation = NONE) Integer id, @DbUuid(BINARY) UUID content) implements Probe<UUID> {}
+
+    @DbTable("column_probe")
     public record Day(@PK(generation = NONE) Integer id, LocalDate content) implements Probe<LocalDate> {}
 
     @DbTable("column_probe")
@@ -131,6 +140,8 @@ final class ColumnTypeMatrix {
             Map.entry(Named.class, List.of(new Named(1, Status.CLOSED))),
             Map.entry(Numbered.class, List.of(new Numbered(1, Status.CLOSED))),
             Map.entry(Code.class, List.of(new Code(1, UUID.fromString(UUID_TEXT)))),
+            Map.entry(CodeText.class, List.of(new CodeText(1, UUID.fromString(UUID_TEXT)))),
+            Map.entry(CodeBytes.class, List.of(new CodeBytes(1, UUID.fromString(UUID_TEXT)))),
             Map.entry(Day.class, List.of(new Day(1, LocalDate.of(2024, 7, 9)))),
             Map.entry(Clock.class, List.of(new Clock(1, LocalTime.of(10, 5)))),
             Map.entry(Local.class, List.of(new Local(1, LocalDateTime.of(2024, 7, 9, 10, 5)))),

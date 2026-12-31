@@ -211,7 +211,7 @@ Storm handles the following types natively without any converter:
 | **Date/Time** | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `OffsetDateTime`, `ZonedDateTime` |
 | **Binary** | `ByteBuffer` (read-only) |
 | **Enums** | `Enum` types (by name or ordinal via `@DbEnum`) |
-| **Other** | `UUID` |
+| **Other** | `UUID` (in the type of the database, as text or as 16 bytes via `@DbUuid`) |
 
 If your entity field is one of these types, you do not need a converter. Custom converters are only needed for types not in this list.
 

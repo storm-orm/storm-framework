@@ -33,6 +33,7 @@ import static st.orm.core.template.impl.RecordReflection.isRecord;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.RecordReflection.isSealedEntity;
 
+import java.nio.ByteBuffer;
 import java.sql.Date;
 import java.sql.Time;
 import java.sql.Timestamp;
@@ -48,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
@@ -1210,6 +1212,11 @@ public final class ModelImpl<E extends Data, ID> implements Model<E, ID> {
             case java.util.Date it -> new Timestamp(it.getTime());
             case Enum<?> it when column.parameterType() == Integer.class -> it.ordinal();
             case Enum<?> it -> it.name();
+            case UUID it when column.parameterType() == String.class -> it.toString();
+            case UUID it when column.parameterType() == ByteBuffer.class -> ByteBuffer.allocate(2 * Long.BYTES)
+                    .putLong(it.getMostSignificantBits())
+                    .putLong(it.getLeastSignificantBits())
+                    .flip();
             case null, default -> value;
         };
     }

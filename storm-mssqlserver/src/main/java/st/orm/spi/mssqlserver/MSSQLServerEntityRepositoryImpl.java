@@ -93,7 +93,7 @@ public class MSSQLServerEntityRepositoryImpl<E extends Entity<ID>, ID>
                                     value = null;   // Always pass NULL to force a mismatch.
                                 }
                             }
-                            return wrap(value);
+                            return writeExpression(wrap(value), column);
                         })
                         .reduce((left, right) -> combine(left, TemplateString.of(", "), right))
                         .map(t -> combine(TemplateString.of("("), t, TemplateString.of(")")))

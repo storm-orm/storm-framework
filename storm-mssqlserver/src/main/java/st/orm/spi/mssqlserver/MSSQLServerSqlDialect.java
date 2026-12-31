@@ -15,10 +15,12 @@
  */
 package st.orm.spi.mssqlserver;
 
+import java.nio.ByteBuffer;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -408,5 +410,31 @@ public class MSSQLServerSqlDialect extends DefaultSqlDialect {
     @Override
     public String jdbcTypeName(String typeName) {
         return typeName.equalsIgnoreCase("datetimeoffset") ? "TIMESTAMP_WITH_TIMEZONE" : typeName;
+    }
+
+    /**
+     * Returns the expression with which a statement writes a parameter to a column. The driver binds a {@code null}
+     * without a type as a text, which SQL Server does not convert to a binary type by itself.
+     *
+     * @param parameter the parameter, as the statement names it.
+     * @param type the type of the values that are bound for the column.
+     * @return the parameter, or an expression that holds it once.
+     * @since 1.18
+     */
+    @Override
+    public String writeExpression(String parameter, Class<?> type) {
+        return type == ByteBuffer.class ? "CAST(%s AS VARBINARY(MAX))".formatted(parameter) : parameter;
+    }
+
+    /**
+     * Returns the literal that the database reads as the given bytes.
+     *
+     * @param bytes the bytes.
+     * @return the binary literal.
+     * @since 1.18
+     */
+    @Override
+    public String toBinaryLiteral(byte[] bytes) {
+        return "0x%s".formatted(HexFormat.of().formatHex(bytes));
     }
 }

@@ -162,9 +162,16 @@ public abstract class MergeEntityRepositoryImpl<E extends Entity<ID>, ID> extend
         String alias = column.qualifiedName(ormTemplate.dialect());
         String castType = castType(column);
         if (castType == null) {
-            return combine(parameter, TemplateString.of(" AS %s".formatted(alias)));
+            return combine(writeExpression(parameter, column), TemplateString.of(" AS %s".formatted(alias)));
         }
         return combine(TemplateString.of("CAST("), parameter, TemplateString.of(" AS %s) AS %s".formatted(castType, alias)));
+    }
+
+    /**
+     * Returns the expression with which the MERGE source holds a parameter for the given column.
+     */
+    protected final TemplateString writeExpression(TemplateString parameter, Column column) {
+        return raw(ormTemplate.dialect().writeExpression("\0", column.parameterType()), parameter);
     }
 
     /**

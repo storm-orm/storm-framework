@@ -46,7 +46,7 @@ public class MariaDBSchemaValidatorConformanceTest extends AbstractSchemaValidat
     @Override
     protected Map<String, Set<String>> uncheckedTypes() {
         // The driver reports JSON as a long text, and a year is no small number.
-        return Map.of("JSON", Set.of("Text", "Named", "Code"), "YEAR", Set.of("Tiny", "Numbered"));
+        return Map.of("JSON", Set.of("Text", "Named", "Code", "CodeText"), "YEAR", Set.of("Tiny", "Numbered"));
     }
 
     @Override

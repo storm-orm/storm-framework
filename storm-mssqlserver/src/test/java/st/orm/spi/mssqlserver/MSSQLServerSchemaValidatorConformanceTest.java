@@ -47,8 +47,8 @@ public class MSSQLServerSchemaValidatorConformanceTest extends AbstractSchemaVal
     @Override
     protected Map<String, Set<String>> uncheckedTypes() {
         // SQL Server does not compare these long types, and returns a unique identifier in capitals.
-        return Map.of("IMAGE", Set.of("Bytes"), "TEXT", Set.of("Text", "Named", "Code"),
-                "NTEXT", Set.of("Text", "Named", "Code"), "XML", Set.of("Text", "Named", "Code"),
+        return Map.of("IMAGE", Set.of("Bytes", "CodeBytes"), "TEXT", Set.of("Text", "Named", "Code", "CodeText"),
+                "NTEXT", Set.of("Text", "Named", "Code", "CodeText"), "XML", Set.of("Text", "Named", "Code", "CodeText"),
                 "UNIQUEIDENTIFIER", Set.of("Text", "Named"));
     }
 

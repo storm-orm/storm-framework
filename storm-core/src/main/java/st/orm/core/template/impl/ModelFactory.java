@@ -28,9 +28,11 @@ import static st.orm.core.template.impl.RecordReflection.getColumnName;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumn;
 import static st.orm.core.template.impl.RecordReflection.getDiscriminatorColumnJavaType;
 import static st.orm.core.template.impl.RecordReflection.getFkLeaves;
+import static st.orm.core.template.impl.RecordReflection.getFkTargetType;
 import static st.orm.core.template.impl.RecordReflection.getForeignKeys;
 import static st.orm.core.template.impl.RecordReflection.getGenerationStrategy;
 import static st.orm.core.template.impl.RecordReflection.getParameterType;
+import static st.orm.core.template.impl.RecordReflection.getPolymorphicKeyField;
 import static st.orm.core.template.impl.RecordReflection.getQueryColumnField;
 import static st.orm.core.template.impl.RecordReflection.getQueryColumns;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
@@ -481,10 +483,20 @@ final class ModelFactory {
                 }
                 var leaves = getFkLeaves(field);
                 List<Class<?>> types = nCopies(fkNames.size(), spec.dataType());
-                boolean resolved = leaves != null && leaves.size() == fkNames.size();
+                List<Class<?>> persistedTypes = types;
+                List<Class<?>> parameterTypes = types;
+                if (leaves == null) {
+                    // A polymorphic foreign key has the discriminator of the row it refers to, and then its key.
+                    var keyField = getPolymorphicKeyField(getFkTargetType(field));
+                    var discriminatorType = getDiscriminatorColumnJavaType(getFkTargetType(field));
+                    persistedTypes = List.of(discriminatorType, keyField.type());
+                    parameterTypes = List.of(discriminatorType, getParameterType(keyField));
+                } else if (leaves.size() == fkNames.size()) {
+                    persistedTypes = leaves.stream().<Class<?>>map(leaf -> leaf.field().type()).toList();
+                    parameterTypes = leaves.stream().<Class<?>>map(leaf -> getParameterType(leaf.field())).toList();
+                }
                 emitColumns(ctx, field, ownMetamodel, secondaryMetamodel, spec, keyScope, fkNames, types,
-                        resolved ? leaves.stream().<Class<?>>map(leaf -> leaf.field().type()).toList() : types,
-                        resolved ? leaves.stream().<Class<?>>map(leaf -> getParameterType(leaf.field())).toList() : types);
+                        persistedTypes, parameterTypes);
                 if (!spec.ref()) {
                     expandForeignRelation(ctx, path, field, spec.nullable(), field.type());
                 } else if (ctx.fetchPlan().fetches(path)) {

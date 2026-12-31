@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -493,5 +494,17 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     @Override
     public String jdbcTypeName(String typeName) {
         return typeName.equals("citext") ? "VARCHAR" : typeName;
+    }
+
+    /**
+     * Returns the literal that the database reads as the given bytes.
+     *
+     * @param bytes the bytes.
+     * @return the binary literal.
+     * @since 1.18
+     */
+    @Override
+    public String toBinaryLiteral(byte[] bytes) {
+        return "'\\x%s'".formatted(HexFormat.of().formatHex(bytes));
     }
 }

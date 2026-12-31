@@ -221,7 +221,8 @@ final class SetProcessor implements ElementProcessor<Set> {
                 compiler.setVersionAware();
                 assignments.add(compileVersion(column.qualifiedName(dialect), column.type(), alias, dialect));
             } else {
-                assignments.add("%s%s = %s".formatted(prefix, column.qualifiedName(dialect), parameterSql.apply(column)));
+                assignments.add("%s%s = %s".formatted(prefix, column.qualifiedName(dialect),
+                        dialect.writeExpression(parameterSql.apply(column), column.parameterType())));
             }
         }
         return new CompiledElement(String.join(", ", assignments),

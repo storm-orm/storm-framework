@@ -13,7 +13,7 @@ Compare Storm entities against the live database schema.
    - Entities without tables
    - Column type mismatches (incompatible types are errors; narrowing like Integer mapped to DOUBLE PRECISION is a warning)
    - An enum is stored by its name, which needs a text column that is long enough for every constant. A number column needs `@DbEnum(ORDINAL)`. A foreign key follows the key it refers to
-   - A `UUID` needs the database's `UUID` type or a text column of at least 36 characters
+   - A `UUID` needs the database's `UUID` type or a text column of at least 36 characters. A column of 16 bytes needs `@DbUuid(BINARY)`, and a text column of a database with a `UUID` type needs `@DbUuid(TEXT)`. The finding names the one that fits
    - Some databases have no comparison for certain pairs of types, such as a number column and a `Boolean`. `validateSchema()` asks the database, so prefer its findings over a judgement from the type names
    - Missing columns (entity field has no matching DB column)
    - Extra columns that are NOT NULL without a default value and not generated, since these cause INSERT failures. A column declared with `@QueryColumn` on an entity counts, since every insert leaves it out: it must be generated, an identity column, have a default or be nullable

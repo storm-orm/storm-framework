@@ -1731,6 +1731,50 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    fun `a UUID in another form than its source is rejected`() {
+        assertClinicError(
+            """
+            data class Clinic(
+                @PK(generation = GenerationStrategy.NONE) @DbUuid(UuidType.BINARY) val id: java.util.UUID,
+                val code: java.util.UUID, @DbUuid(UuidType.TEXT) val token: java.util.UUID,
+            ) : Entity<java.util.UUID>
+            data class Room(@PK val id: Int, @FK val clinic: Clinic) : Entity<Int>
+            @ProjectionOf(Clinic::class) data class ClinicView(
+                @PK @DbUuid(UuidType.TEXT) val id: java.util.UUID, @DbUuid(UuidType.BINARY) val code: java.util.UUID,
+                @DbUuid val token: java.util.UUID,
+            ) : Projection<java.util.UUID>
+            @ProjectionOf(Room::class) data class RoomView(
+                @PK val id: Int, @DbUuid @Projected("clinic.id") val clinicId: java.util.UUID,
+            ) : Projection<Int>
+            """.trimIndent(),
+            "ClinicView.id stores its UUID in another form than Clinic.id. Remove @DbUuid.",
+            "ClinicView.code stores its UUID in another form than Clinic.code. Remove @DbUuid.",
+            "ClinicView.token stores its UUID in another form than Clinic.token. Remove @DbUuid.",
+            "RoomView.clinicId stores its UUID in another form than Room.clinic.id. Remove @DbUuid.",
+        )
+    }
+
+    @Test
+    fun `a UUID in the form of its source is accepted`() {
+        compile(
+            clinic + """
+
+            data class Clinic(
+                @PK(generation = GenerationStrategy.NONE) @DbUuid(UuidType.BINARY) val id: java.util.UUID,
+                @DbUuid val code: java.util.UUID, @DbUuid(UuidType.TEXT) val token: java.util.UUID,
+            ) : Entity<java.util.UUID>
+            @ProjectionOf(Clinic::class) data class ClinicView(
+                @PK val id: java.util.UUID, val code: java.util.UUID, val token: java.util.UUID,
+            ) : Projection<java.util.UUID>
+            @ProjectionOf(Clinic::class) data class ClinicForms(
+                @PK @DbUuid(UuidType.BINARY) val id: java.util.UUID, @DbUuid(UuidType.NATIVE) val code: java.util.UUID,
+                @DbUuid(UuidType.TEXT) val token: java.util.UUID,
+            ) : Projection<java.util.UUID>
+            """.trimIndent(),
+        )
+    }
+
+    @Test
     fun `a list through another type has no path`() {
         val compilation = compile(
             clinic + """

@@ -27,6 +27,7 @@ import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.sql.Blob;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -1639,6 +1640,17 @@ class QueryImpl implements Query, KeyedQuery {
     }
 
     /**
+     * Returns the UUID that the given bytes hold, the most significant byte first.
+     */
+    private static UUID toUuid(byte[] bytes) throws SQLException {
+        if (bytes.length != 2 * Long.BYTES) {
+            throw new SQLException("A UUID takes 16 bytes, and the column holds %d.".formatted(bytes.length));
+        }
+        var buffer = ByteBuffer.wrap(bytes);
+        return new UUID(buffer.getLong(), buffer.getLong());
+    }
+
+    /**
      * Builds the column reader for the given target type. Primitive-returning JDBC getters honour
      * {@link ResultSet#wasNull()} so that a SQL NULL maps to {@code null} rather than the getter's zero value;
      * reference-returning getters already yield {@code null} for SQL NULL, so no {@code wasNull} probe is needed.
@@ -1673,8 +1685,14 @@ class QueryImpl implements Query, KeyedQuery {
                 return bytes != null ? ByteBuffer.wrap(bytes).asReadOnlyBuffer() : null;
             };
             case Class<?> c when c == UUID.class -> (rs, i, cal) -> {
-                Object obj = rs.getObject(i);
-                return obj instanceof UUID u ? u : obj != null ? UUID.fromString(obj.toString()) : null;
+                return switch (rs.getObject(i)) {
+                    case null -> null;
+                    case UUID uuid -> uuid;
+                    case byte[] bytes -> toUuid(bytes);
+                    case Blob ignore -> toUuid(rs.getBytes(i));
+                    // A column of a fixed length pads a text with blanks.
+                    case Object text -> UUID.fromString(text.toString().stripTrailing());
+                };
             };
             case Class<?> c when c.isEnum() -> (rs, i, cal) -> rs.getString(i); // Enum handled by mapper.
             case Class<?> c when c == java.util.Date.class -> (rs, i, cal) -> {

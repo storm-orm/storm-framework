@@ -1684,6 +1684,38 @@ class MetamodelProcessorTest {
     }
 
     @Test
+    void uuidInAnotherFormThanItsSourceIsRejected() throws Exception {
+        assertClinicError("""
+                record Clinic(@PK(generation = GenerationStrategy.NONE) @DbUuid(UuidType.BINARY) java.util.UUID id,
+                              java.util.UUID code, @DbUuid(UuidType.TEXT) java.util.UUID token) implements Entity<java.util.UUID> {}
+                record Room(@PK Integer id, @FK Clinic clinic) implements Entity<Integer> {}
+                @ProjectionOf(Clinic.class)
+                record ClinicView(@PK @DbUuid(UuidType.TEXT) java.util.UUID id, @DbUuid(UuidType.BINARY) java.util.UUID code,
+                                  @DbUuid java.util.UUID token) implements Projection<java.util.UUID> {}
+                @ProjectionOf(Room.class)
+                record RoomView(@PK Integer id, @DbUuid @Projected("clinic.id") java.util.UUID clinicId) implements Projection<Integer> {}
+                """,
+                "ClinicView.id stores its UUID in another form than Clinic.id. Remove @DbUuid.",
+                "ClinicView.code stores its UUID in another form than Clinic.code. Remove @DbUuid.",
+                "ClinicView.token stores its UUID in another form than Clinic.token. Remove @DbUuid.",
+                "RoomView.clinicId stores its UUID in another form than Room.clinic.id. Remove @DbUuid.");
+    }
+
+    @Test
+    void uuidInTheFormOfItsSourceIsAccepted() throws Exception {
+        Compilation compilation = compile("Clinic.java", CLINIC + """
+                record Clinic(@PK(generation = GenerationStrategy.NONE) @DbUuid(UuidType.BINARY) java.util.UUID id,
+                              @DbUuid java.util.UUID code, @DbUuid(UuidType.TEXT) java.util.UUID token) implements Entity<java.util.UUID> {}
+                @ProjectionOf(Clinic.class)
+                record ClinicView(@PK java.util.UUID id, java.util.UUID code, java.util.UUID token) implements Projection<java.util.UUID> {}
+                @ProjectionOf(Clinic.class)
+                record ClinicForms(@PK @DbUuid(UuidType.BINARY) java.util.UUID id, @DbUuid(UuidType.NATIVE) java.util.UUID code,
+                                   @DbUuid(UuidType.TEXT) java.util.UUID token) implements Projection<java.util.UUID> {}
+                """);
+        assertTrue(compilation.success(), compilation.errors());
+    }
+
+    @Test
     void componentThatFitsItsEntityIsAccepted() throws Exception {
         Compilation compilation = compile("Clinic.java", CLINIC + """
                 enum Size { SMALL, LARGE }

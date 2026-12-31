@@ -22,6 +22,7 @@ import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.getRecordFields;
 import static st.orm.core.template.impl.RecordReflection.getReferredType;
 import static st.orm.core.template.impl.RecordReflection.isRecord;
+import static st.orm.core.template.impl.RecordReflection.storesUuidDifferently;
 import static st.orm.core.template.impl.RecordValidation.boxed;
 import static st.orm.core.template.impl.RecordValidation.rowIdentityType;
 
@@ -35,6 +36,7 @@ import st.orm.DbColumn;
 import st.orm.DbColumns;
 import st.orm.DbEnum;
 import st.orm.DbTable;
+import st.orm.DbUuid;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Inline;
@@ -65,7 +67,7 @@ final class ProjectionMapping {
 
     /** The annotations that map a component to a column, which a list does not have. */
     private static final List<Class<? extends Annotation>> COLUMN_ANNOTATIONS = List.of(PK.class, FK.class, UK.class,
-            DbColumn.class, DbColumns.class, DbEnum.class, Version.class, Persist.class, Inline.class);
+            DbColumn.class, DbColumns.class, DbEnum.class, DbUuid.class, Version.class, Persist.class, Inline.class);
 
     private ProjectionMapping() {
     }
@@ -298,6 +300,10 @@ final class ProjectionMapping {
         }
         if (namesOtherColumn(field, sourceField)) {
             return "%s takes its column from %s. Remove the column name.".formatted(path, sourcePath);
+        }
+        if (field.isAnnotationPresent(DbUuid.class) && getORMConverter(sourceField).isEmpty()
+                && storesUuidDifferently(field, sourceField)) {
+            return "%s stores its UUID in another form than %s. Remove @DbUuid.".formatted(path, sourcePath);
         }
         if (sourceField.isAnnotationPresent(FK.class)) {
             return validateForeignKey(field, sourceField, path, sourcePath);

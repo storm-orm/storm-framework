@@ -875,6 +875,21 @@ class RecordReflectionTest {
         assertTrue(result.contains("same @PK type"));
     }
 
+    private sealed interface CompoundKeyTarget extends Data permits CompoundKeyPost {}
+    private record CompoundKey(Integer number, String code) {}
+    private record CompoundKeyPost(@PK(generation = GenerationStrategy.NONE) CompoundKey id) implements CompoundKeyTarget, Entity<CompoundKey> {}
+
+    private sealed interface KeylessTarget extends Data permits KeylessPost {}
+    private record Keyless(String name) implements Data {}
+    private record KeylessPost(@PK(generation = GenerationStrategy.NONE) @FK Keyless id) implements KeylessTarget, Entity<Keyless> {}
+
+    @Test
+    void testValidateSealedHierarchyKeyOfOneColumn() {
+        assertEquals("Permitted subclass CompoundKeyPost of polymorphic data type CompoundKeyTarget must have a @PK of one column. A foreign key to CompoundKeyTarget stores the type of the row and one key column.",
+                RecordReflection.validateSealedHierarchy(CompoundKeyTarget.class));
+        assertTrue(RecordReflection.validateSealedHierarchy(KeylessTarget.class).contains("Keyless"));
+    }
+
     // validateSealedHierarchy: mismatched PK generation strategy (L1070-1072)
 
     @Discriminator

@@ -115,8 +115,8 @@ An entity can map to any relation the database reports, whatever type name its d
 A type fits a column if a value can be written to it, read back, and found with a condition. For most fields the two types tell. For these it depends on more:
 
 - **An enum** is checked in the form in which it is stored: its name needs a text column, and its ordinal a number. If the column holds the other form, the finding says which [`@DbEnum`](entities.md#enumerations) to declare. A foreign key to a key that is an enum has the form of that key.
-- **A `UUID`** needs the `UUID` type of the database, or a text column of at least 36 characters.
-- **PostgreSQL** compares a column with a value only if it has an operator for both types. It has none for a number and a `Boolean`, for a `VARCHAR` and a `UUID`, or for a type of `CREATE TYPE ... AS ENUM` and a text. The JDBC driver has settings that change this, so Storm asks the database: one statement per table, with a condition that no row meets.
+- **A `UUID`** is checked in the form that [`@DbUuid`](entities.md#uuids) declares. Without it, the column has the `UUID` type of the database, or holds a text of at least 36 characters. For 16 bytes, declare `@DbUuid(BINARY)`. If the column holds another form, the finding says which one to declare.
+- **PostgreSQL** compares a column with a value only if it has an operator for both types. It has none for a number and a `Boolean`, for a `VARCHAR` and a `UUID` (declare `@DbUuid(TEXT)`), or for a type of `CREATE TYPE ... AS ENUM` and a text. The JDBC driver has settings that change this, so Storm asks the database: one statement per table, with a condition that no row meets.
 
 A type of a database that says nothing about its values, such as one that JDBC does not define, is not reported. Neither is a long text or a large object that the database can store but not compare, such as a `CLOB` on Oracle.
 
@@ -192,7 +192,7 @@ Look up the error kind for the change to make. The last column is for a mismatch
 | `TABLE_NOT_FOUND` | Run the migration that creates the table, or name the table with `@DbTable`. | `@DbIgnore` on the type |
 | `COLUMN_NOT_FOUND` | Name the column with `@DbColumn`, or with `@FK("...")` for a foreign key. In a `@ProjectionQuery`, give the column the name of the field with `AS`, and give no other column that name. | `@DbIgnore` on the field |
 | `QUERY_INVALID` | Correct the SQL. The finding holds the message of the database. For SQL that only your production database accepts, run the test on [that database](testing.md#testing-against-the-database-you-deploy-on). | `@DbIgnore` on the projection |
-| `TYPE_INCOMPATIBLE` | Give the field a type that fits the column, or apply a [converter](converters.md). For an enum, declare the [`@DbEnum`](entities.md#enumerations) that the finding names. In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
+| `TYPE_INCOMPATIBLE` | Give the field a type that fits the column, or apply a [converter](converters.md). For an enum or a `UUID`, declare the [`@DbEnum`](entities.md#enumerations) or [`@DbUuid`](entities.md#uuids) that the finding names. In a `@ProjectionQuery`, a `CAST` in the SQL works as well. | `@DbIgnore` on the field |
 | `PRIMARY_KEY_MISMATCH` | Declare the columns of the database key in `@PK`. | `@DbIgnore` on the type |
 | `FOREIGN_KEY_MISMATCH` | Refer to the entity of the table that the constraint names, or correct the constraint. | `@DbIgnore` on the field |
 | `SEQUENCE_NOT_FOUND` | Create the sequence, or correct its name in `@PK`. | `@DbIgnore` on the field |

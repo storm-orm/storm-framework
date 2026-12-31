@@ -18,6 +18,7 @@ package st.orm.core.template.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static st.orm.core.spi.Providers.getSqlDialect;
 
+import java.nio.ByteBuffer;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import st.orm.core.template.SqlTemplate.NamedParameter;
@@ -53,6 +54,14 @@ public class SqlLiteralsTest {
     public void stringsAreQuotedAndEscaped() {
         assertEquals("'O''Hara'", SqlLiterals.toLiteral("O'Hara", getSqlDialect()));
         assertEquals("'a\\b'", SqlLiterals.toLiteral("a\\b", getSqlDialect()));
+    }
+
+    @Test
+    public void bytesRenderAsABinaryLiteral() {
+        var bytes = ByteBuffer.wrap(new byte[]{1, 2, (byte) 0xAB});
+        bytes.get();
+        assertEquals("X'02ab'", SqlLiterals.toLiteral(bytes, getSqlDialect()));
+        assertEquals(1, bytes.position());
     }
 
     @Test
