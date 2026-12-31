@@ -267,6 +267,17 @@ public class H2SqlDialect extends DefaultSqlDialect {
     }
 
     /**
+     * The database converts a timestamp parameter to a type with a time zone in the time zone of the session.
+     *
+     * @return the query that reads the time zone of the session.
+     * @since 1.18
+     */
+    @Override
+    public String sessionTimeZoneQuery() {
+        return "SELECT SETTING_VALUE FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'TIME ZONE'";
+    }
+
+    /**
      * The driver returns the value of a {@code DATE} column as a {@code LocalDate}.
      *
      * @return {@code true}.
