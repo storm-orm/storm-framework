@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.StormConfig.VALIDATION_RECORD_MODE;
 
+import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -132,6 +133,60 @@ class RecordValidationTest {
             @PK(generation = GenerationStrategy.NONE) PlainComponentPk id,
             @Convert(converter = TrimConverter.class) String name
     ) implements Entity<PlainComponentPk> {}
+
+    // Binary data
+
+    public static class BytesConverter implements Converter<ByteBuffer, byte[]> {
+        @Override
+        public @Nullable ByteBuffer toDatabase(byte @Nullable [] value) {
+            return value == null ? null : ByteBuffer.wrap(value.clone());
+        }
+
+        @Override
+        public byte @Nullable [] fromDatabase(@Nullable ByteBuffer dbValue) {
+            if (dbValue == null) {
+                return null;
+            }
+            byte[] bytes = new byte[dbValue.remaining()];
+            dbValue.duplicate().get(bytes);
+            return bytes;
+        }
+    }
+
+    public record Picture(byte[] content) {}
+
+    public static class PictureConverter implements Converter<ByteBuffer, Picture> {
+        @Override
+        public @Nullable ByteBuffer toDatabase(@Nullable Picture value) {
+            return value == null ? null : ByteBuffer.wrap(value.content().clone());
+        }
+
+        @Override
+        public @Nullable Picture fromDatabase(@Nullable ByteBuffer dbValue) {
+            if (dbValue == null) {
+                return null;
+            }
+            byte[] bytes = new byte[dbValue.remaining()];
+            dbValue.duplicate().get(bytes);
+            return new Picture(bytes);
+        }
+    }
+
+    private record ByteArrayEntity(@PK Integer id, byte[] photo) implements Entity<Integer> {}
+
+    private record ByteArrayProjection(@PK Integer id, byte[] photo) implements Projection<Integer> {}
+
+    private record ByteArrayData(String name, byte[] photo) implements Data {}
+
+    private record EmbeddedByteArrayEntity(@PK Integer id, Picture picture) implements Entity<Integer> {}
+
+    public record ByteBufferEntity(@PK Integer id, ByteBuffer photo) implements Entity<Integer> {}
+
+    public record ConvertedByteArrayEntity(
+            @PK Integer id,
+            @Convert(converter = BytesConverter.class) byte[] photo,
+            @Convert(converter = PictureConverter.class) Picture picture
+    ) implements Entity<Integer> {}
 
     // Temporal PK types
 
@@ -932,5 +987,32 @@ class RecordValidationTest {
     @Test
     void componentOfACompoundKeyWithoutConversionIsAccepted() {
         assertDoesNotThrow(() -> RecordValidation.validateDataType(PlainComponentPkEntity.class, true));
+    }
+
+    @Test
+    void byteArrayIsRefused() {
+        String reason = "has type byte[], which can be changed in place. Declare it as a ByteBuffer, which ByteBuffer.wrap(bytes) returns for an array.";
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ByteArrayEntity.class, true));
+        assertEquals("ByteArrayEntity.photo " + reason, exception.getMessage());
+        exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ByteArrayProjection.class, false));
+        assertEquals("ByteArrayProjection.photo " + reason, exception.getMessage());
+        exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ByteArrayData.class, false));
+        assertEquals("ByteArrayData.photo " + reason, exception.getMessage());
+    }
+
+    @Test
+    void byteArrayInAnEmbeddedRecordIsRefused() {
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(EmbeddedByteArrayEntity.class, true));
+        assertEquals("Picture.content has type byte[], which can be changed in place. Declare it as a ByteBuffer, which ByteBuffer.wrap(bytes) returns for an array.", exception.getMessage());
+    }
+
+    @Test
+    void byteBufferIsAccepted() {
+        assertDoesNotThrow(() -> RecordValidation.validateDataType(ByteBufferEntity.class, true));
+    }
+
+    @Test
+    void convertedByteArrayIsAccepted() {
+        assertDoesNotThrow(() -> RecordValidation.validateDataType(ConvertedByteArrayEntity.class, true));
     }
 }

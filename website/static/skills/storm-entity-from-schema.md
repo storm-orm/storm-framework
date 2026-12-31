@@ -87,6 +87,8 @@ SQL type mapping:
 - Kotlin: INTEGER->Int, BIGINT->Long, VARCHAR/TEXT->String, BOOLEAN->Boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID
 - Java: INTEGER->Integer(PK)/int, BIGINT->Long(PK)/long, VARCHAR/TEXT->String, BOOLEAN->Boolean/boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID
 
+**Map a binary column (BINARY, VARBINARY, BLOB) to `ByteBuffer`** in both languages. Storm refuses `ByteArray` and `byte[]`.
+
 **Always give NUMERIC and DECIMAL columns a precision and scale in migrations generated for `@StormTest`** (e.g., `NUMERIC(4, 1)`, not `NUMERIC`). The in-memory test database defaults NUMERIC to scale 0, which silently truncates decimals: 8.7 becomes 9. Warn the user if the source schema uses NUMERIC without precision. Alternatively, verify against the source database itself: `@StormTest(database = ..., ...)`, with the constant for the project's database, runs the test in a Testcontainers-managed container of that database, so its DDL runs as written (see /storm-setup).
 
 **Map JSON columns with `@Json`.** Recognize them by the database's JSON column type (including a binary JSON variant), or by a text, large-text or CLOB column holding JSON content. Ask the user what the JSON structure represents so you can choose the correct field type (e.g., `Map<String, String>`, a custom data class, or `List<T>`).
