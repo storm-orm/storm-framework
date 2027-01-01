@@ -170,9 +170,9 @@ interface TemplateCompiler {
      * @param scope     the scope the path resolves in.
      * @return the key the statement that holds the path names in its place, or {@code null} where the path names its
      *         own columns.
-     * @throws UncheckedSqlTemplateException if the statement that holds the path cannot be resolved.
+     * @throws SqlTemplateException if the statement that holds the path cannot be resolved.
      */
-    @Nullable GroupedKey groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope);
+    @Nullable GroupedKey groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope) throws SqlTemplateException;
 
     /**
      * Allocates or reuses an alias for the given table.

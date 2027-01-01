@@ -1839,13 +1839,8 @@ class TemplatePreparation {
         if (reference && !isReferencedBeyond(context.referenced().joined(), pkPath)) {
             return;
         }
-        var alias = context.aliasMapper().findAlias(context.rootTable(), "", INNER).orElse(null);
-        if (alias == null) {
-            return;
-        }
-        boolean hydrated = context.referenced().hydrated().contains(pkPath);
-        deriveAutoJoins(getRecordType(referenced), referenced, path, alias, outerJoin,
-                reference ? !hydrated : beyondRef && !hydrated, context);
+        var alias = context.aliasMapper().findAlias(context.rootTable(), "", INNER).orElseThrow();
+        deriveAutoJoins(getRecordType(referenced), referenced, path, alias, outerJoin, reference || beyondRef, context);
     }
 
     /**
@@ -2150,11 +2145,6 @@ class TemplatePreparation {
                     addReferencedTablePath(metamodel, demand);
                 }
             }
-            case Wrapped wrapped -> {
-                for (var node : wrapped.elements()) {
-                    collectReferencedTablePaths(node.element(), demand);
-                }
-            }
             default -> {
             }
         }
@@ -2184,11 +2174,10 @@ class TemplatePreparation {
                 case Metamodel<?, ?> metamodel -> addReferencedTablePath(metamodel, demand);
                 // A navigation-only node (one that navigates beyond a Ref) is rebuilt into a resolvable metamodel,
                 // so the joins beyond the reference are derived for it.
-                case Navigable<?, ?> navigable when navigable.isColumn() -> addReferencedTablePath(toColumnMetamodel(navigable), demand);
+                case Navigable<?, ?> navigable -> addReferencedTablePath(toColumnMetamodel(navigable), demand);
                 case Expression expression -> collectReferencedTablePaths(expression, demand);
                 case Element element -> collectReferencedTablePaths(element, demand);
                 case Subqueryable subquery -> collectReferencedTablePaths(new Subquery(subquery.getSubquery(), true), demand);
-                case TemplateString nested -> collectReferencedTablePaths(nested, demand);
                 case null, default -> {
                 }
             }

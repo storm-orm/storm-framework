@@ -445,7 +445,7 @@ final class QueryTables {
     @Nullable Class<? extends Data> repeatingJoin() throws SqlTemplateException {
         for (var table : joins.entrySet()) {
             for (var join : table.getValue()) {
-                if (join.autoJoin() || join.type() != DefaultJoinType.INNER || !(join.target() instanceof TableTarget target)) {
+                if (join.type() != DefaultJoinType.INNER || !(join.target() instanceof TableTarget target)) {
                     continue;
                 }
                 var keys = JoinKeys.keysOf(table.getKey(), target, tableNames());
@@ -484,7 +484,7 @@ final class QueryTables {
      * @throws SqlTemplateException if the keys of the join cannot be resolved.
      */
     @Nullable RecordField matchedKey(Class<? extends Data> table, Join join) throws SqlTemplateException {
-        if (root == null || !autoJoin || !(join.target() instanceof TableTarget target) || target.table() != root) {
+        if (!(join.target() instanceof TableTarget target) || target.table() != root) {
             return null;
         }
         var keys = JoinKeys.keysOf(table, target, tableNames());
@@ -536,16 +536,15 @@ final class QueryTables {
     }
 
     /**
-     * Returns whether a foreign key refers to the row of the query's own table: to its type, or to another type that
-     * maps the same table. The types of a sealed hierarchy are left out, as their rows span more than that table.
+     * Returns whether a foreign key that a join matches with the query's own table refers to the row of that table: to
+     * its type, or to another type that maps the table. The types of a sealed hierarchy are left out, as their rows span
+     * more than that table.
      */
     private boolean refersToOwnRow(RecordField key) throws SqlTemplateException {
         if (!findRecordFields(List.of(key), root).isEmpty()) {
             return true;
         }
-        var referenced = JoinKeys.referenced(key);
-        return referenced != null && isPlainTable(referenced) && isPlainTable(requireNonNull(root))
-                && !JoinKeys.findKeysByTable(List.of(key), root, tableNames()).isEmpty();
+        return isPlainTable(requireNonNull(JoinKeys.referenced(key))) && isPlainTable(requireNonNull(root));
     }
 
     private static boolean isPlainTable(Class<? extends Data> type) {

@@ -15,6 +15,7 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.impl.RecordReflection.findExtensionOwner;
@@ -203,9 +204,9 @@ final class JoinKeys {
         }
         var matches = new ArrayList<RecordField>();
         for (var foreignKey : foreignKeys) {
-            var referenced = referenced(foreignKey);
+            var referenced = requireNonNull(referenced(foreignKey));
             // A key to one of several tables references no single one.
-            if (referenced != null && !isPolymorphicData(referenced) && tableNames.isSameTable(type, referenced)) {
+            if (!isPolymorphicData(referenced) && tableNames.isSameTable(type, referenced)) {
                 matches.add(foreignKey);
             }
         }

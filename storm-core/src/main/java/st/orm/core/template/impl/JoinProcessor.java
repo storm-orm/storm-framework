@@ -198,7 +198,8 @@ final class JoinProcessor implements ElementProcessor<Join> {
         }
         var queryModel = compiler.getQueryModel();
         return switch (join.target()) {
-            case TableTarget target when join.source() instanceof TableSource(var fromTable) -> {
+            case TableTarget target -> {
+                var fromTable = ((TableSource) join.source()).table();      // Only a table is joined on a table.
                 var derived = compileDerivedCondition(fromTable, join.sourceAlias(), target, join.targetAlias(), compiler);
                 var condition = target.condition();
                 yield condition == null

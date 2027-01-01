@@ -49,13 +49,19 @@ import st.orm.PersistenceException;
 import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
+import st.orm.ProjectionQuery;
 import st.orm.Ref;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
+import st.orm.core.model.polymorphic.Adoption;
+import st.orm.core.model.polymorphic.Adoption_;
+import st.orm.core.model.polymorphic.Animal;
+import st.orm.core.model.polymorphic.Cat;
 import st.orm.core.model.polymorphic.JoinedAdoption;
 import st.orm.core.model.polymorphic.JoinedAnimal;
 import st.orm.core.model.polymorphic.JoinedCat_;
@@ -417,5 +423,81 @@ public class JoinedPathIntegrationTest {
                 .innerJoin(Pet.class).on(OwnerSummary.class).getResultList());
         assertEquals(expected, Set.copyOf(lines));
         assertTrue(statement().endsWith("FROM owner os INNER JOIN pet p ON p.owner_id = os.id"), statement());
+    }
+
+    /** A pet with its type as a record, and its owner as a reference. */
+    @DbTable("pet")
+    public record TypedPet(@PK Integer id, String name, @FK PetType type, @Nullable @FK Ref<Owner> owner) implements Entity<Integer> {}
+
+    /** The joined table holds the key that the join matches as a reference, to another type than that of the query. */
+    @Test
+    public void pathBeyondAMatchedReferenceReadsTheRowOfTheQuery() {
+        var pets = orm().selectFrom(OwnerSummary.class).innerJoin(TypedPet.class).on(OwnerSummary.class).widen();
+        var typeName = Metamodel.<TypedPet, String>of(TypedPet.class, "type.name");
+        capture(() -> pets.where(typeName, EQUALS, "cat").getResultList());
+        assertTrue(statement().endsWith("FROM owner os INNER JOIN pet tp ON tp.owner_id = os.id INNER JOIN pet_type pt ON tp.type_id = pt.id WHERE pt.name = ?"), statement());
+        var city = JoinedPathIntegrationTest_.TypedPet_.owner.address.city.name;
+        capture(() -> pets.where(raw("\0 = 'Madison'", city)).getResultList());
+        assertTrue(statement().endsWith("FROM owner os INNER JOIN pet tp ON tp.owner_id = os.id LEFT JOIN city c ON os.city_id = c.id WHERE c.name = 'Madison'"), statement());
+    }
+
+    @DbTable("animal")
+    public record AnimalName(@PK Integer id, String name) implements Projection<Integer> {}
+
+    @DbTable("adoption")
+    public record NamedAdoption(@PK Integer id, @FK("animal_id") AnimalName animal) implements Entity<Integer> {}
+
+    /** The rows of a sealed hierarchy span more than its table, so its types keep tables of their own. */
+    @Test
+    public void matchedKeyOfASealedHierarchyLeadsToATableOfItsOwn() {
+        var animalId = Metamodel.<NamedAdoption, Integer>of(NamedAdoption.class, "animal.id");
+        var animalName = Metamodel.<NamedAdoption, String>of(NamedAdoption.class, "animal.name");
+        var id = Metamodel.<Animal, Integer>of(Animal.class, "id");
+        var animals = orm().selectFrom(Animal.class).innerJoin(NamedAdoption.class).on(it -> it.where(animalId, EQUALS, id)).widen();
+        assertEquals(List.of(3), capture(() -> animals.where(animalName, EQUALS, "Rex").getResultList()).stream().map(Animal::id).toList());
+        assertTrue(statement().endsWith("FROM animal a INNER JOIN adoption na ON na.animal_id = a.id INNER JOIN animal an ON na.animal_id = an.id WHERE an.name = ?"), statement());
+        @SuppressWarnings("unchecked")
+        var animal = (Metamodel<Adoption, Integer>) (Metamodel<?, ?>) Adoption_.animal;
+        var nameId = Metamodel.<AnimalName, Integer>of(AnimalName.class, "id");
+        var names = capture(() -> orm().selectFrom(AnimalName.class)
+                .innerJoin(Adoption.class).on(it -> it.where(animal, EQUALS, nameId)).widen()
+                .where(Adoption_.animal, IS_NOT_NULL).getResultList());
+        assertEquals(List.of("Rex", "Whiskers"), names.stream().map(AnimalName::name).sorted().toList());
+        assertTrue(statement().endsWith("FROM animal an INNER JOIN adoption a ON a.animal_id = an.id WHERE a.animal_id IS NOT NULL"), statement());
+    }
+
+    @ProjectionQuery("SELECT id, last_name FROM owner WHERE city_id = 1")
+    public record SunPrairieOwner(@PK Integer id, String lastName) implements Projection<Integer> {}
+
+    @DbTable("pet")
+    public record SunPrairiePet(@PK Integer id, @Nullable @FK("owner_id") SunPrairieOwner owner) implements Entity<Integer> {}
+
+    /** A projection with a query of its own maps no table, so a comparison with its key is a condition as written. */
+    @Test
+    public void comparisonWithTheKeyOfAQueryIsTheConditionOfTheJoin() {
+        var ownerId = Metamodel.<SunPrairieOwner, Integer>of(SunPrairieOwner.class, "id");
+        long pets = orm().entity(Pet.class).select().where(Pet_.owner.address.city.id, EQUALS, 1).getResultCount();
+        assertTrue(pets > 0);
+        assertEquals(pets, orm().selectFrom(SunPrairieOwner.class)
+                .innerJoin(Pet.class).on(it -> it.where(Pet_.owner.id, EQUALS, ownerId)).getResultList().size());
+        var petOwnerId = Metamodel.<SunPrairiePet, Integer>of(SunPrairiePet.class, "owner.id");
+        assertEquals(12, orm().selectFrom(Owner.class)
+                .innerJoin(SunPrairiePet.class).on(it -> it.where(petOwnerId, EQUALS, Owner_.id)).getResultList().size());
+    }
+
+    @DbTable("adoption")
+    public record CatAdoption(@PK Integer id, @FK("animal_id") Cat animal) implements Entity<Integer> {}
+
+    /** A subtype has the rows of its hierarchy that are its own, also where the row of the query is known. */
+    @Test
+    public void matchedKeyOfASubtypeLeadsToATableOfItsOwn() {
+        var catId = Metamodel.<CatAdoption, Integer>of(CatAdoption.class, "animal.id");
+        var catIndoor = Metamodel.<CatAdoption, Boolean>of(CatAdoption.class, "animal.indoor");
+        var nameId = Metamodel.<AnimalName, Integer>of(AnimalName.class, "id");
+        var names = capture(() -> orm().selectFrom(AnimalName.class)
+                .innerJoin(CatAdoption.class).on(it -> it.where(catId, EQUALS, nameId)).widen()
+                .where(catIndoor, EQUALS, true).getResultList());
+        assertEquals(List.of("Whiskers"), names.stream().map(AnimalName::name).toList());
+        assertTrue(statement().contains("INNER JOIN adoption ca ON ca.animal_id = an.id INNER JOIN animal c ON ca.animal_id = c.id"), statement());
     }
 }

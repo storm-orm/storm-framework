@@ -1066,30 +1066,26 @@ class TemplateProcessor {
          * @param scope     the scope the path resolves in.
          * @return the key the statement that holds the path names in its place, or {@code null} where the path names
          *         its own columns.
-         * @throws UncheckedSqlTemplateException if the statement that holds the path cannot be resolved.
+         * @throws SqlTemplateException if the statement that holds the path cannot be resolved.
          */
         @Override
-        public @Nullable GroupedKey groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope) {
+        public @Nullable GroupedKey groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope) throws SqlTemplateException {
             if (!namesKeys) {
                 return null;
             }
-            try {
-                // A statement within another one finds the statement that holds the path. A path that no statement
-                // registers starts at this one, as it does when its alias is resolved. An enclosing statement is
-                // compiling the subquery that leads here, so its position is that of the subquery.
-                var level = parent == null ? null : aliasMapper.levelOf(metamodel.root(), scope);
-                var processor = TemplateProcessor.this;
-                while (level != null && processor.aliasMapper != level) {
-                    processor = requireNonNull(processor.parent);
-                }
-                var key = processor.groupedKeys.resolve(metamodel, processor.position);
-                // The key belongs to a table of the statement that holds the path, which is where its alias is found.
-                return key == metamodel
-                        ? null
-                        : new GroupedKey(key, ColumnProcessor.aliasPrefix(key, CASCADE, processor.compiler));
-            } catch (SqlTemplateException e) {
-                throw new UncheckedSqlTemplateException(e);
+            // A statement within another one finds the statement that holds the path. A path that no statement
+            // registers starts at this one, as it does when its alias is resolved. An enclosing statement is compiling
+            // the subquery that leads here, so its position is that of the subquery.
+            var level = parent == null ? null : aliasMapper.levelOf(metamodel.root(), scope);
+            var processor = TemplateProcessor.this;
+            while (level != null && processor.aliasMapper != level) {
+                processor = requireNonNull(processor.parent);
             }
+            var key = processor.groupedKeys.resolve(metamodel, processor.position);
+            // The key belongs to a table of the statement that holds the path, which is where its alias is found.
+            return key == metamodel
+                    ? null
+                    : new GroupedKey(key, ColumnProcessor.aliasPrefix(key, CASCADE, processor.compiler));
         }
 
         /**

@@ -3,12 +3,14 @@ package st.orm.core.template.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import st.orm.Data;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Inline;
@@ -366,5 +368,13 @@ class MetamodelFactoryTest {
 
         // No unique constraint restricts the inline record's NULL values, so nothing makes it nullable.
         assertFalse(MetamodelFactory.isNullable(metamodel));
+    }
+
+    record Keyless(String name) implements Data {}
+
+    @Test
+    void rowWithoutAKeyHasNoIdentity() {
+        assertEquals("", MetamodelFactory.identityPath(MetamodelFactory.root(SimpleEntity.class)));
+        assertNull(MetamodelFactory.identityPath(MetamodelFactory.root(Keyless.class)));
     }
 }

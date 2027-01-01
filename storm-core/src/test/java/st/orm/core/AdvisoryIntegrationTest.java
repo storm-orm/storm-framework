@@ -16,7 +16,9 @@
 package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.core.template.TemplateString.raw;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -39,8 +41,11 @@ import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetExtension;
+import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
+import st.orm.core.model.Vet;
 import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.QueryBuilder;
 
@@ -115,6 +120,13 @@ public class AdvisoryIntegrationTest {
         // The key of the extension is its key to the pet, so a pet has one at most.
         assertEquals(List.of(), advisories(() -> orm.entity(Pet.class).select()
                 .distinct().innerJoin(PetExtension.class).on(Pet.class).getResultList()));
+        // A pet has one type, and what a join on a condition of its own repeats is not known.
+        assertEquals(List.of(), advisories(() -> orm.entity(Pet.class).select()
+                .distinct().innerJoin(PetType.class).on(Pet.class).getResultList()));
+        assertEquals(List.of(), advisories(() -> orm.entity(Pet.class).select()
+                .distinct().innerJoin(Visit.class).on(raw("\0 = \0", Visit_.pet, Pet_.id)).getResultList()));
+        var unrelated = orm.entity(Pet.class).select().distinct().innerJoin(Vet.class).on(Pet.class);
+        assertThrows(PersistenceException.class, unrelated::getResultList);
         // The first join that repeats the rows is the one the advice names.
         var advice = advisories(() -> orm.entity(Pet.class).select().distinct()
                 .innerJoin(PetExtension.class).on(Pet.class).innerJoin(Visit.class).on(Pet.class).getResultList());

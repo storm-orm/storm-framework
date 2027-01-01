@@ -26,12 +26,15 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
+import st.orm.Inline;
+import st.orm.JoinType;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
 import st.orm.SelectMode;
+import st.orm.SqlFunction;
 import st.orm.UK;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
@@ -40,6 +43,8 @@ import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetExtension;
 import st.orm.core.model.PetExtension_;
+import st.orm.core.model.PetPair;
+import st.orm.core.model.PetPair_;
 import st.orm.core.model.PetType;
 import st.orm.core.model.PetType_;
 import st.orm.core.model.Pet_;
@@ -47,8 +52,11 @@ import st.orm.core.model.Specialty_;
 import st.orm.core.model.Vet;
 import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialty_;
+import st.orm.core.model.Vet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
+import st.orm.core.model.polymorphic.JoinedAnimal;
+import st.orm.core.model.polymorphic.JoinedCat_;
 import st.orm.core.model.polymorphic.Treatment;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.QueryBuilder;
@@ -425,5 +433,145 @@ public class GroupingIntegrationTest {
             assertGrouping(query.groupBy(Pet_.owner), "os.id");
             assertRefused(() -> query.groupBy(Pet_.type), "OwnerSummary", "GroupingIntegrationTest_.OwnerSummary_.id", "Pet_.type");
         }
+    }
+
+    /** A table that the query does not hold, or holds at more than one place, has no column to group by. */
+    @Test
+    void tableWithoutOnePlaceInTheQueryCannotBeGrouped() {
+        var absent = assertThrows(PersistenceException.class, () -> owners().widen().groupBy(Specialty_.id).getResultList());
+        assertTrue(absent.getMessage().contains("Specialty is not part of this query"), absent.getMessage());
+        var pairs = orm.selectFrom(Vet.class, Long.class, raw("COUNT(*)"))
+                .innerJoin(PetPair.class).on(raw("\0 = \0", PetPair_.id, Vet_.id));
+        var ambiguous = assertThrows(PersistenceException.class, () -> pairs.groupBy(Pet_.id).getResultList());
+        assertTrue(ambiguous.getMessage().contains("Pet"), ambiguous.getMessage());
+    }
+
+    /** The fields of a subtype are those of its hierarchy, which is the table of the query. */
+    @Test
+    void pathFromASubtypeGroupsTheRowsOfItsHierarchy() {
+        assertGrouping(orm.selectFrom(JoinedAnimal.class).widen().groupBy(JoinedCat_.id), "ja.id");
+    }
+
+    /** A function of a column says nothing about the row that holds it. */
+    @Test
+    void functionOfAColumnDeterminesNothing() {
+        SqlFunction<String> upper = SqlFunction.of("UPPER");
+        assertGrouping(owners().widen().groupBy(Pet_.owner, upper.apply(Pet_.name)), "o.id", "UPPER(p.name)", "c.id");
+        assertRefused(() -> owners().widen().groupBy(upper.apply(Pet_.name), Pet_.type), "Owner", "Pet_.owner", "Pet_.type");
+    }
+
+    /** An inner join that follows a left join leaves no row without the table it is joined on. */
+    @Test
+    void innerJoinAfterALeftJoinLeavesNoRowWithoutAMatch() {
+        var query = orm.selectFrom(Owner.class, OwnerCount.class, raw("\0, COUNT(*)", Owner.class))
+                .leftJoin(Pet.class).on(Owner.class);
+        assertRefused(() -> query.groupBy(Pet_.id), "Owner", "Owner_.id", "Pet_.id");
+        assertGrouping(query.innerJoin(PetType.class).on(Pet.class).groupBy(Pet_.id), "p.id", "o.id", "c.id");
+    }
+
+    /** A right join has a row for each visit, and the visit leads to its pet. */
+    @Test
+    void rightJoinOfTheFirstSelectedRecordDeterminesTheTableItRefersTo() {
+        assertGrouping(orm.selectFrom(Pet.class, VisitCount.class, raw("\0, COUNT(*)", Visit.class))
+                .rightJoin(Visit.class).on(Pet.class).groupBy(Visit_.id), "v.id", "p.id", "o.id", "c.id");
+    }
+
+    /** What a join type of its own does with a row without a match is not known, so nothing is added across it. */
+    @Test
+    void joinTypeOfItsOwnLeavesTheGroupingAsWritten() {
+        record OtherJoin(String sql) implements JoinType {}
+        assertGrouping(owners().join(new OtherJoin("INNER JOIN"), Visit.class, "").on(Pet.class).groupBy(Visit_.id), "v.id");
+    }
+
+    /** The two tables hold a key to the same pet. Neither key refers to the other table. */
+    @Test
+    void joinOfTwoForeignKeysLeavesTheGroupingAsWritten() {
+        assertGrouping(orm.selectFrom(Visit.class, OwnerCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(PetExtension.class).on(it -> it.where(PetExtension_.pet.id, EQUALS, Visit_.pet.id))
+                .groupBy(PetExtension_.pet), "pe.pet_id");
+    }
+
+    @Test
+    void joinOfUnrelatedTablesIsRefusedInAGroupedQuery() {
+        var exception = assertThrows(PersistenceException.class,
+                () -> owners().innerJoin(Vet.class).on(Pet.class).groupBy(Pet_.owner).getResultList());
+        assertTrue(exception.getMessage().contains("Failed to join Vet with Pet"), exception.getMessage());
+    }
+
+    /** The joins that lead on from a table that is joined on a condition of its own are not related to the pets. */
+    @Test
+    void joinsBeyondAConditionOfItsOwnLeaveTheGroupingAsWritten() {
+        assertGrouping(owners().innerJoin(Vet.class).on(raw("\0 = \0", Vet_.id, Pet_.id))
+                .innerJoin(VetSpecialty.class).on(Vet.class).groupBy(Vet_.id), "v.id");
+    }
+
+    public record PetExtensionCount(Pet pet, @Nullable PetExtension extension, long count) {}
+
+    /** A pet has one extension at most, and with a condition next to the key it can have none. */
+    @Test
+    void oneToOneRelationshipInALeftJoinIsDeterminedWithoutACondition() {
+        var query = orm.selectFrom(Pet.class, PetExtensionCount.class, raw("\0, \0, COUNT(*)", Pet.class, PetExtension.class))
+                .leftJoin(PetExtension.class);
+        assertGrouping(query.on(Pet.class).groupBy(Pet_.id), "p.id", "o.id", "c.id", "pe.pet_id");
+        assertRefused(() -> query.on(Pet.class, it -> it.where(PetExtension_.notes, EQUALS, "Good cat")).groupBy(Pet_.id),
+                "PetExtension", "PetExtension_.pet", "Pet_.id");
+        assertRefused(() -> orm.selectFrom(Pet.class, ExtensionCount.class, raw("\0, COUNT(*)", PetExtension.class))
+                .innerJoin(PetExtension.class).on(Pet.class).groupBy(Pet_.type), "PetExtension", "PetExtension_.pet", "Pet_.type");
+    }
+
+    /** A visit that refers to its pet by the extension of that pet. */
+    @DbTable("visit")
+    public record ExtensionVisit(@PK Integer id, @FK("pet_id") PetExtension extension) implements Entity<Integer> {}
+
+    public record PetLink(@UK @FK Pet pet) {}
+
+    /** A checkup that a pet has once, with its key in an inline record. */
+    @DbTable("visit")
+    public record LinkedCheckup(@PK Integer id, @Inline PetLink link) implements Entity<Integer> {}
+
+    public record LinkedCheckupCount(LinkedCheckup checkup, long count) {}
+
+    /** An owner in a model that has one owner per city. */
+    @DbTable("owner")
+    public record OnlyOwner(@PK Integer id, @UK @FK City city) implements Entity<Integer> {}
+
+    @DbTable("pet")
+    public record OnlyOwnerPet(@PK Integer id, @FK OnlyOwner owner) implements Entity<Integer> {}
+
+    public record OnlyOwnerCount(OnlyOwner owner, long count) {}
+
+    /** The key that no two rows share can be that of a table beyond the query's own, or lie in an inline record. */
+    @Test
+    void uniqueKeyOnALongerPathDeterminesTheTableThatHoldsIt() {
+        assertGrouping(orm.selectFrom(ExtensionVisit.class, ExtensionCount.class, raw("\0, COUNT(*)", PetExtension.class))
+                .groupBy(Metamodel.<ExtensionVisit, Pet>of(ExtensionVisit.class, "extension.pet")), "pe.pet_id", "p.id", "o.id", "c.id");
+        assertGrouping(orm.selectFrom(OnlyOwnerPet.class, OnlyOwnerCount.class, raw("\0, COUNT(*)", OnlyOwner.class))
+                .groupBy(Metamodel.<OnlyOwnerPet, City>of(OnlyOwnerPet.class, "owner.city")), "c.id", "oo.id");
+        assertRefused(() -> orm.selectFrom(LinkedCheckup.class, LinkedCheckupCount.class, raw("\0, COUNT(*)", LinkedCheckup.class))
+                        .groupBy(Metamodel.<LinkedCheckup, Pet>of(LinkedCheckup.class, "link.pet")),
+                "LinkedCheckup", "GroupingIntegrationTest_.LinkedCheckup_.id", "GroupingIntegrationTest_.LinkedCheckup_.link.pet");
+    }
+
+    /** What orders the distinct rows of a grouped query names the key that the grouping names. */
+    @Test
+    void distinctGroupedQueryIsOrderedByTheKeyOfTheGrouping() {
+        var counts = run(owners().distinct().groupBy(Pet_.owner).orderBy(Pet_.owner));
+        assertTrue(statement.endsWith("ORDER BY o.id"), statement);
+        assertEquals(counts.stream().map(count -> count.owner().id()).sorted().toList(),
+                counts.stream().map(count -> count.owner().id()).toList());
+    }
+
+    public record CityLink(@FK City city) {}
+
+    /** An owner with the same inline record twice, so its key to the city is at two paths. */
+    @DbTable("owner")
+    public record TwiceLinkedOwner(@PK Integer id, @Inline CityLink home, @Inline CityLink work) implements Entity<Integer> {}
+
+    @Test
+    void keyAtTwoPathsOfTheJoinedTableLeavesTheGroupingAsWritten() {
+        var home = Metamodel.<TwiceLinkedOwner, Integer>of(TwiceLinkedOwner.class, "home.city.id");
+        assertGrouping(orm.selectFrom(City.class, CityCount.class, raw("\0, COUNT(*)", City.class))
+                .innerJoin(TwiceLinkedOwner.class).on(it -> it.where(home, EQUALS, City_.id))
+                .groupBy(Metamodel.<TwiceLinkedOwner, Integer>of(TwiceLinkedOwner.class, "id")), "tlo.id");
     }
 }
