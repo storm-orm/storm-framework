@@ -812,6 +812,39 @@ The first three name an identity. The relationship, the key beyond it, and the q
 
 Selecting an entity selects the tables its foreign keys reach, so when the selected entity has foreign keys of its own the grouping has to cover those tables too. Storm adds their keys. Every foreign key is to-one, so a grouped key already fixes them, and naming them cannot move a row into a different group.
 
+A result can hold more than one entity. Group by each of them, and the order, a condition on the groups and the cursor of a scroll can name the same paths:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class OwnerTypeCount(val owner: Owner, val type: PetType, val petCount: Long)
+
+val counts = orm.entity(Pet::class)
+    .select(OwnerTypeCount::class) { "${Owner::class}, ${PetType::class}, COUNT(*)" }
+    .groupBy(Pet_.owner, Pet_.type)
+    .orderBy(Pet_.owner, Pet_.type)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record OwnerTypeCount(Owner owner, PetType type, long petCount) {}
+
+List<OwnerTypeCount> counts = orm.entity(Pet.class)
+    .select(OwnerTypeCount.class, sql("${Owner.class}, ${PetType.class}, COUNT(*)"))
+    .groupBy(Pet_.owner, Pet_.type)
+    .orderBy(Pet_.owner, Pet_.type)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+An entity that the grouping does not fix has many rows per group, so Storm refuses the query and names the path to add.
+
 ### One query, every dialect
 
 How many columns an identity takes is a property of the database, not of the query. The SQL standard lets a grouped key stand for the columns it determines, and products disagree on whether they implement it:

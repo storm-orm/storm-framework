@@ -122,7 +122,7 @@ The design choices that matter most:
 - **No persistence context.** No session scope, flush ordering, or detachment rules that require deep framework knowledge.
 - **Convention over configuration.** Fewer annotations and config files for the AI to keep consistent.
 - **Compile-time metamodel.** Type errors caught at build time, not at runtime. The AI gets immediate feedback.
-- **Secure schema access.** The MCP server gives AI tools structural database knowledge without exposing credentials. Data access is opt-in, read-only by construction, and enforced at the database driver level.
+- **Secure schema access.** The MCP server gives AI tools structural database knowledge without exposing credentials. Data access is opt-in and read-only by construction: the server builds the queries itself, and builds nothing but a `SELECT`. On PostgreSQL, MySQL, MariaDB and SQLite the connection refuses a write as well.
 
 Beyond the data model, Storm provides dedicated tooling for agentic workflows:
 
