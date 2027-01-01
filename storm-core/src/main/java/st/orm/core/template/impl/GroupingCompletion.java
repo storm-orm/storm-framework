@@ -149,7 +149,7 @@ final class GroupingCompletion {
             keyed.add(place);
             return path;
         }
-        var target = selectedTarget(place, refersToOwnTable);
+        var target = selectedTarget(place, refersToOwnTable, true);
         if (target == null) {
             return path;
         }
@@ -174,14 +174,34 @@ final class GroupingCompletion {
      * @param path a path in its canonical form, which is the column that a function call is applied to.
      */
     Metamodel<?, ?> groupedKey(Metamodel<?, ?> path) throws SqlTemplateException {
-        if (MetamodelFactory.referencedKey(path) == null) {
-            return path;
-        }
+        var target = MetamodelFactory.referencedKey(path) == null ? null : targetOf(path, true);
+        return target != null && keyed.contains(target.table()) ? target.key() : path;
+    }
+
+    /**
+     * Returns the key of the selected table that a foreign key refers to, for a statement that selects distinct rows,
+     * or {@code null} where the foreign key refers to no selected table. Only a table that the select list names itself
+     * has its key there. A table that a selected one refers to is selected with the foreign key column of the selected
+     * one, which is the column that the path names already.
+     *
+     * @param path a path in its canonical form.
+     */
+    @Nullable Metamodel<?, ?> distinctKey(Metamodel<?, ?> path) throws SqlTemplateException {
+        var target = MetamodelFactory.referencedKey(path) == null ? null : targetOf(path, false);
+        return target == null ? null : target.key();
+    }
+
+    /**
+     * Returns the table of the select list that the foreign key of a path refers to, from whatever table the path
+     * starts.
+     *
+     * @param nested whether a table that a selected one refers to counts as well.
+     */
+    private @Nullable Target targetOf(Metamodel<?, ?> path, boolean nested) throws SqlTemplateException {
         var place = queryTables.placeOf(path.root(), path.fieldPath());
         var occurrence = queryTables.occurrenceAt(place);
         boolean refersToOwnTable = !occurrence.equals(place) && occurrence.path().isEmpty();
-        var target = selectedTarget(refersToOwnTable ? place : occurrence, refersToOwnTable);
-        return target != null && keyed.contains(target.table()) ? target.key() : path;
+        return selectedTarget(refersToOwnTable ? place : occurrence, refersToOwnTable, nested);
     }
 
     /**
@@ -199,8 +219,10 @@ final class GroupingCompletion {
      * @param place the place of the foreign key.
      * @param refersToOwnTable whether the foreign key is the one by which a joined table refers to the query's own
      *                         table, whose place is not that of the table it refers to.
+     * @param nested whether a table that a selected one refers to counts as well.
      */
-    private @Nullable Target selectedTarget(Place place, boolean refersToOwnTable) throws SqlTemplateException {
+    private @Nullable Target selectedTarget(Place place, boolean refersToOwnTable, boolean nested)
+            throws SqlTemplateException {
         var targets = new HashSet<Place>();
         if (!refersToOwnTable) {
             targets.add(place);
@@ -213,7 +235,7 @@ final class GroupingCompletion {
         for (var type : selected) {
             var held = queryTables.heldType(type);
             var heldPlace = queryTables.placeOf(held, "");
-            for (var relative : selectedOccurrences(type).keySet()) {
+            for (var relative : nested ? selectedOccurrences(type).keySet() : Set.of("")) {
                 var table = queryTables.occurrenceAt(heldPlace.at(relative));
                 var key = targets.contains(table) ? keyOf(held, relative) : null;
                 if (key != null) {

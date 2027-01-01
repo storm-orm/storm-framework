@@ -383,6 +383,23 @@ public class GroupingIntegrationTest {
 
     public record OwnerCardCount(OwnerCard owner, long count) {}
 
+    /**
+     * The pets refer to the owner, and the query reads a projection that maps its table. The ordering of the distinct
+     * rows by that foreign key names the key of the projection, which the select list has.
+     */
+    @Test
+    void distinctProjectionIsOrderedByTheForeignKeyThatRefersToIt() {
+        var summaries = run(orm.selectFrom(OwnerSummary.class)
+                .innerJoin(Pet.class).on(OwnerSummary.class).distinct().orderBy(Pet_.owner));
+        assertTrue(statement.endsWith("ORDER BY os.id"), statement);
+        assertEquals(summaries.stream().map(OwnerSummary::id).sorted().distinct().toList(),
+                summaries.stream().map(OwnerSummary::id).toList());
+        var cards = run(orm.selectFrom(OwnerCard.class)
+                .innerJoin(Pet.class).on(OwnerCard.class).distinct().orderBy(Pet_.owner));
+        assertTrue(statement.endsWith("ORDER BY oc.id"), statement);
+        assertEquals(summaries.size(), cards.size());
+    }
+
     @Test
     void projectionOfTheReferencedTableIsGroupedAsTheEntityIs() {
         var summaries = orm.selectFrom(Pet.class, OwnerSummaryCount.class, raw("\0, COUNT(*)", OwnerSummary.class))

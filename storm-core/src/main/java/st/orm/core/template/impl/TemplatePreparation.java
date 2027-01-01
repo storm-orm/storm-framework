@@ -46,7 +46,6 @@ import static st.orm.core.template.impl.RecordReflection.isRecord;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.RecordReflection.isSealedEntity;
 import static st.orm.core.template.impl.RecordReflection.isTypePresent;
-import static st.orm.core.template.impl.RecordReflection.isTypeSelected;
 import static st.orm.core.template.impl.RecordReflection.mapForeignKeys;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
@@ -813,7 +812,8 @@ class TemplatePreparation {
             if (selected == null) {
                 selected = selectedRecords(fragments, mutableElements, dialect);
             }
-            addDistinctKeys(mutableElements.subList(from, mutableElements.size()), selected, queryTables, keys);
+            addDistinctKeys(mutableElements.subList(from, mutableElements.size()),
+                    grouping == null ? new GroupingCompletion(selected, queryTables) : grouping, keys);
         }
         var written = grouping != null && grouping.namesKeys() ? grouping : null;
         var groupedKeys = keys.isEmpty() && written == null ? GroupedKeys.NONE : new GroupedKeys(keys, from, written);
@@ -873,9 +873,9 @@ class TemplatePreparation {
      * table itself: a table the selected one refers to is selected with the foreign key column of the selected one.
      *
      * @param ordering the elements of the ordering, which name the paths.
+     * @param selection tells the selected table that a foreign key refers to, by the model and the joins of the query.
      */
-    private static void addDistinctKeys(List<Element> ordering, List<Class<? extends Data>> selected,
-                                        QueryTables queryTables,
+    private static void addDistinctKeys(List<Element> ordering, GroupingCompletion selection,
                                         Map<GroupedKeys.Path, Metamodel<?, ?>> keys) throws SqlTemplateException {
         for (var element : ordering) {
             var fields = switch (element) {
@@ -885,28 +885,13 @@ class TemplatePreparation {
             };
             for (var field : fields) {
                 var collapsed = collapse(field);
-                var key = selectedKey(collapsed, selected);
-                if (key != null && isSelectedAt(collapsed, selected, queryTables)) {
+                // A function call orders by the value it computes, never by an identity.
+                var key = collapsed instanceof SqlFunction.Call<?, ?> ? null : selection.distinctKey(collapsed);
+                if (key != null) {
                     keys.put(GroupedKeys.Path.of(collapsed), key);
                 }
             }
         }
-    }
-
-    /**
-     * Returns whether the query reads a selected table at the foreign key the given path names, from whatever table the
-     * path starts. A type has one place in a query, which is at a foreign key held as a record or, where there is none,
-     * at a reference.
-     */
-    private static boolean isSelectedAt(Metamodel<?, ?> collapsed, List<Class<? extends Data>> selected,
-                                        QueryTables queryTables) throws SqlTemplateException {
-        var place = queryTables.occurrenceAt(queryTables.placeOf(collapsed.root(), collapsed.fieldPath()));
-        for (var type : selected) {
-            if (queryTables.occurrenceAt(queryTables.placeOf(queryTables.heldType(type), "")).equals(place)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -931,30 +916,6 @@ class TemplatePreparation {
         return field instanceof SqlFunction.Call<?, ?>
                 ? FunctionCalls.map(field, MetamodelFactory::canonical)
                 : MetamodelFactory.canonical(field);
-    }
-
-    /**
-     * Returns the key of the table the given field refers to, or {@code null} when the field is no foreign key or the
-     * select list does not carry that table.
-     */
-    private static @Nullable Metamodel<?, ?> selectedKey(Metamodel<?, ?> collapsed,
-                                                         List<Class<? extends Data>> selected)
-            throws SqlTemplateException {
-        if (selected.isEmpty() || collapsed instanceof SqlFunction.Call<?, ?>) {
-            // A function call groups by the value it computes, never by an identity.
-            return null;
-        }
-        // Asked of the relationship, not of how the path was written: groupBy(Pet_.owner) and
-        // groupBy(Pet_.owner.id) name the same thing and have to resolve to the same column.
-        var referencedKey = MetamodelFactory.referencedKey(collapsed);
-        if (referencedKey != null) {
-            for (var type : selected) {
-                if (isTypeSelected(type, referencedKey.tableType())) {
-                    return referencedKey;
-                }
-            }
-        }
-        return null;
     }
 
     /**
