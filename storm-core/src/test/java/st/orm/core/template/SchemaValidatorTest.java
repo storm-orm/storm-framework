@@ -28,6 +28,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
@@ -1171,5 +1172,121 @@ class SchemaValidatorTest {
     @Test
     void testLoadDoesNotCheckAProjectionQuery() {
         assertDoesNotThrow(() -> SchemaValidator.of(dataSource).load(List.of(ProjectionQueryType.class)));
+    }
+
+    // Foreign keys to a view or a query, which no constraint can refer to
+
+    public record Basket(@PK Integer id, String label) implements Entity<Integer> {}
+
+    /** A view whose key is the key of the basket. */
+    public record BasketSummaryView(@PK @FK Basket basket, int itemCount) implements Projection<Integer> {}
+
+    @ProjectionQuery("SELECT basket_id, item_count FROM basket_summary_view")
+    public record BasketWithTotals(@PK @FK Ref<Basket> basket, int itemCount) implements Projection<Integer> {}
+
+    /** A query whose key is the key of a view, whose key is the key of the basket. */
+    @ProjectionQuery("SELECT basket_id, 10 AS discount FROM basket_summary_view")
+    public record BasketDiscount(@PK @FK("basket_id") BasketSummaryView summary, int discount) implements Projection<Integer> {}
+
+    /** The same view, with a key that says nothing about the table it comes from. */
+    @DbTable("basket_summary_view")
+    public record BasketCount(@PK("basket_id") Integer id, int itemCount) implements Projection<Integer> {}
+
+    @ProjectionOf(BasketSummaryView.class)
+    public record BasketOnly(Basket basket) implements Projection<Integer> {}
+
+    @DbTable("shopper")
+    public record ShopperWithView(@PK Integer id, @FK("basket_id") BasketSummaryView basket) implements Entity<Integer> {}
+
+    @DbTable("shopper")
+    public record ShopperWithQuery(@PK Integer id, @FK("basket_id") Ref<BasketWithTotals> basket) implements Entity<Integer> {}
+
+    @DbTable("shopper")
+    public record ShopperWithDiscount(@PK Integer id, @FK("basket_id") BasketDiscount basket) implements Entity<Integer> {}
+
+    @DbTable("shopper")
+    public record ShopperWithProjection(@PK Integer id, @FK("basket_id") Ref<BasketOnly> basket) implements Entity<Integer> {}
+
+    @DbTable("shopper")
+    public record ShopperWithCount(@PK Integer id, @FK("basket_id") BasketCount basket) implements Entity<Integer> {}
+
+    @DbTable("shopper")
+    public record ShopperWithCountNoConstraint(@PK Integer id, @FK(value = "basket_id", constraint = false) BasketCount basket) implements Entity<Integer> {}
+
+    @ProjectionQuery("SELECT 1 AS right_id")
+    public record CircularLeft(@PK @FK Ref<CircularRight> right) implements Projection<Integer> {}
+
+    @ProjectionQuery("SELECT 1 AS left_id")
+    public record CircularRight(@PK @FK Ref<CircularLeft> left) implements Projection<Integer> {}
+
+    @DbTable("shopper")
+    public record ShopperWithCircularKey(@PK Integer id, @FK("basket_id") Ref<CircularLeft> basket) implements Entity<Integer> {}
+
+    private static final List<Class<? extends Data>> SHOPPERS_OF_A_KNOWN_TABLE =
+            List.of(ShopperWithView.class, ShopperWithQuery.class, ShopperWithDiscount.class, ShopperWithProjection.class);
+
+    /** Creates the tables and the view, with the given constraint on the basket of a shopper. */
+    private void createShopper(String constraint) throws SQLException {
+        execute("CREATE TABLE basket (id INTEGER AUTO_INCREMENT, label VARCHAR(255) NOT NULL, PRIMARY KEY (id))");
+        execute("CREATE TABLE wrong_foreign_key_target (id INTEGER AUTO_INCREMENT, label VARCHAR(255) NOT NULL, PRIMARY KEY (id))");
+        execute("CREATE TABLE basket_item (id INTEGER AUTO_INCREMENT, basket_id INTEGER NOT NULL, PRIMARY KEY (id))");
+        execute("CREATE VIEW basket_summary_view AS SELECT b.id AS basket_id, COUNT(i.id) AS item_count "
+                + "FROM basket b LEFT JOIN basket_item i ON i.basket_id = b.id GROUP BY b.id");
+        execute("CREATE TABLE shopper (id INTEGER AUTO_INCREMENT, basket_id INTEGER NOT NULL, PRIMARY KEY (id)" + constraint + ")");
+    }
+
+    @Test
+    void testAForeignKeyToAViewOrAQueryHasTheConstraintOfItsTable() throws SQLException {
+        createShopper(", FOREIGN KEY (basket_id) REFERENCES basket(id)");
+        execute("INSERT INTO basket (label) VALUES ('full')");
+        execute("INSERT INTO basket_item (basket_id) VALUES (1)");
+        execute("INSERT INTO shopper (basket_id) VALUES (1)");
+
+        var types = new ArrayList<Class<? extends Data>>(SHOPPERS_OF_A_KNOWN_TABLE);
+        types.addAll(List.of(ShopperWithCount.class, ShopperWithCountNoConstraint.class));
+        assertEquals(List.of(), SchemaValidator.of(dataSource).validate(types));
+        var orm = ORMTemplate.of(dataSource);
+        assertEquals(1, orm.entity(ShopperWithView.class).select().getSingleResult().basket().itemCount());
+        assertEquals(10, orm.entity(ShopperWithDiscount.class).select().getSingleResult().basket().discount());
+        assertEquals(1, orm.entity(ShopperWithCount.class).select().getSingleResult().basket().itemCount());
+    }
+
+    @Test
+    void testAForeignKeyToAViewOrAQueryWithTheConstraintOfAnotherTable() throws SQLException {
+        createShopper(", FOREIGN KEY (basket_id) REFERENCES wrong_foreign_key_target(id)");
+
+        for (var type : SHOPPERS_OF_A_KNOWN_TABLE) {
+            List<SchemaValidationError> errors = SchemaValidator.of(dataSource).validate(List.of(type));
+            assertEquals(List.of(ErrorKind.FOREIGN_KEY_MISMATCH), errors.stream().map(SchemaValidationError::kind).toList(), errors::toString);
+            assertEquals("Foreign key mismatch on column 'basket_id' in table 'shopper': entity expects reference to table 'basket', but database references table 'WRONG_FOREIGN_KEY_TARGET'.",
+                    errors.getFirst().message());
+        }
+        // The key of this view can come from any table.
+        assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(ShopperWithCount.class)));
+    }
+
+    @Test
+    void testAForeignKeyToAQueryWithACircularKeyIsLeftToRecordValidation() throws SQLException {
+        createShopper("");
+
+        assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(ShopperWithCircularKey.class)));
+    }
+
+    @Test
+    void testAForeignKeyToAViewOrAQueryWithoutAConstraint() throws SQLException {
+        createShopper("");
+
+        for (var type : SHOPPERS_OF_A_KNOWN_TABLE) {
+            List<SchemaValidationError> errors = SchemaValidator.of(dataSource).validate(List.of(type));
+            assertEquals(List.of(ErrorKind.FOREIGN_KEY_MISSING), errors.stream().map(SchemaValidationError::kind).toList(), errors::toString);
+            assertEquals("No foreign key constraint found on column 'basket_id' in table 'shopper' referencing table 'basket'. If intentional, use @FK(constraint = false) to suppress this check.",
+                    errors.getFirst().message());
+        }
+        List<SchemaValidationError> errors = SchemaValidator.of(dataSource)
+                .validate(List.of(ShopperWithCount.class, ShopperWithCountNoConstraint.class));
+        assertEquals(1, errors.size(), errors::toString);
+        assertEquals(ShopperWithCount.class, errors.getFirst().entityType());
+        assertEquals("No foreign key constraint found on column 'basket_id' in table 'shopper'. If intentional, use @FK(constraint = false) to suppress this check.",
+                errors.getFirst().message());
     }
 }

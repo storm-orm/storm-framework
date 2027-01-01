@@ -42,6 +42,7 @@ import org.slf4j.LoggerFactory;
 import st.orm.DbColumn;
 import st.orm.DbTable;
 import st.orm.Entity;
+import st.orm.FK;
 import st.orm.Inline;
 import st.orm.Json;
 import st.orm.Metamodel;
@@ -199,6 +200,14 @@ public abstract class AbstractSchemaValidatorConformanceTest {
     /** A table that {@code fk_probe_child.parent_id} references. */
     @DbTable("fk_probe_parent")
     public record FkProbeParent(@PK(generation = NONE) Integer id) implements Entity<Integer> {}
+
+    /** A view on {@code fk_probe_parent}, whose key is the key of the parent. */
+    @DbTable("fk_probe_view")
+    public record FkProbeView(@PK @FK FkProbeParent parent) implements Projection<Integer> {}
+
+    /** A row that refers to the view, by the column whose constraint refers to {@code fk_probe_parent}. */
+    @DbTable("fk_probe_child")
+    public record FkProbeChild(@PK(generation = NONE) Integer id, @FK("parent_id") FkProbeView view) implements Entity<Integer> {}
 
     /** A unique key on {@code c}, which a unique index enforces. */
     @DbTable("index_probe")
@@ -755,6 +764,28 @@ public abstract class AbstractSchemaValidatorConformanceTest {
                 }
             } finally {
                 statement.execute("DROP TABLE fk_probe_child");
+                statement.execute("DROP TABLE fk_probe_parent");
+            }
+        }
+    }
+
+    @Test
+    public void testAForeignKeyToAViewHasTheConstraintOfItsTable() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE fk_probe_parent (id INTEGER NOT NULL PRIMARY KEY)");
+            statement.execute("CREATE VIEW fk_probe_view AS SELECT id AS parent_id FROM fk_probe_parent");
+            statement.execute("""
+                    CREATE TABLE fk_probe_child (id INTEGER NOT NULL PRIMARY KEY, parent_id INTEGER NOT NULL,
+                        CONSTRAINT fk_probe_child_parent FOREIGN KEY (parent_id) REFERENCES fk_probe_parent (id))""");
+            try {
+                statement.execute("INSERT INTO fk_probe_parent (id) VALUES (1)");
+                statement.execute("INSERT INTO fk_probe_child (id, parent_id) VALUES (2, 1)");
+                assertEquals(List.of(), SchemaValidator.of(dataSource).validate(List.of(FkProbeView.class, FkProbeChild.class)));
+                var child = ORMTemplate.of(dataSource).entity(FkProbeChild.class).getById(2);
+                assertEquals(1, child.view().parent().id());
+            } finally {
+                statement.execute("DROP TABLE fk_probe_child");
+                statement.execute("DROP VIEW fk_probe_view");
                 statement.execute("DROP TABLE fk_probe_parent");
             }
         }
