@@ -25,14 +25,18 @@ package st.orm;
  *
  * <p>Java:
  * <pre>{@code
- * @DbTable("basket_summary_view")
- * record BasketSummary(@PK @FK Basket basket, int itemCount, BigDecimal totalPrice) implements Projection<Integer> {}
+ * record BasketSummaryView(@PK @FK Basket basket,
+ *                          int itemCount,
+ *                          BigDecimal totalPrice
+ * ) implements Projection<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
- * @DbTable("basket_summary_view")
- * data class BasketSummary(@PK @FK val basket: Basket, val itemCount: Int, val totalPrice: BigDecimal) : Projection<Int>
+ * data class BasketSummaryView(@PK @FK val basket: Basket,
+ *                              val itemCount: Int,
+ *                              val totalPrice: BigDecimal
+ * ) : Projection<Int>
  * }</pre>
  *
  * <p>A projection of an entity names the entity with {@link ProjectionOf}. It takes its mapping from the entity, and can
@@ -41,21 +45,20 @@ package st.orm;
  * <p>Java:
  * <pre>{@code
  * @ProjectionOf(Owner.class)
- * record OwnerView(Integer id, String firstName, List<Pet> pets) implements Projection<Integer> {}
+ * record OwnerView(Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionOf(Owner::class)
- * data class OwnerView(val id: Int, val firstName: String, val pets: List<Pet>) : Projection<Int>
+ * data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
  * }</pre>
  *
  * <p>Then, you can use a projection in a query like this:
  * <pre>{@code
- * var baskets = ...
- * List<BasketSummary> summaries = ORM(dataSource).projection(BasketSummary.class)
+ * List<BasketSummaryView> summaries = ORMTemplate.of(dataSource).projection(BasketSummaryView.class)
  *     .select()
- *     .where(baskets)  // Type-safe.
+ *     .where(BasketSummaryView_.itemCount, GREATER_THAN, 0)   // Type-safe metamodel.
  *     .getResultList();
  * }</pre>
  *
@@ -63,17 +66,17 @@ package st.orm;
  *
  * <p>Java:
  * <pre>{@code
- * record User(@PK int id, @FK("basket_id") BasketSummary basketSummary) implements Entity<Integer> {}
+ * record User(@PK Integer id, @FK("basket_id") BasketSummaryView basketSummary) implements Entity<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
- * data class User(@PK val id: Int, @FK("basket_id") val basketSummary: BasketSummary) : Entity<Int>
+ * data class User(@PK val id: Int, @FK("basket_id") val basketSummary: BasketSummaryView) : Entity<Int>
  * }</pre>
  *
  * <p>Then, you can query all users having a basket with at least 1 item:</p>
  * <pre>{@code
- * List<User> users = ORM(dataSource).entity(User.class)
+ * List<User> users = ORMTemplate.of(dataSource).entity(User.class)
  *     .select()
  *     .where(User_.basketSummary.itemCount, GREATER_THAN, 0)   // Type-safe metamodel.
  *     .getResultList();
@@ -84,7 +87,7 @@ package st.orm;
  * <p>{@code ID} is the projection's row identity type: the type the id-based operations work with, such as
  * {@code ProjectionRepository.findById(ID)}, {@code ProjectionRepository.ref(ID)} and
  * {@link Ref#projectionId(Ref)}. When the primary key component is a foreign key, the row identity is the
- * referenced table's key rather than the component value: {@code BasketSummary} above is identified by the
+ * referenced table's key rather than the component value: {@code BasketSummaryView} above is identified by the
  * basket's {@code Integer} key, while its primary key component holds a {@code Basket}. Declare
  * {@code Projection<Void>} for a projection without a primary key; the id-based operations do not apply to such
  * projections.</p>

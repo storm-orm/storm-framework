@@ -26,7 +26,7 @@ Imports: `st.orm.Projection`, `st.orm.ProjectionOf`, `st.orm.Projected`, `st.orm
 | A foreign key inline that the entity holds as a `Ref`, in a result that is returned or serialized | A variation: `PetWithOwner` |
 | One flat row with columns of several tables, for an export or a response that has to be flat | A summary with paths: `PetSummary` |
 | Fewer columns, with evidence that the width costs time | A summary: `OwnerSummary` |
-| Every parent with a count or a sum of its children, zero included | `OwnerWithPetCount`: a plain data class, filled by a query with a left join and `groupBy`. With `@ProjectionQuery` once several queries read it |
+| Every parent with a count or a sum of its children, zero included | `OwnerWithPetCount(val owner: Owner, val petCount: Int)`: a plain data class, filled by a query with a left join and `groupBy` (/storm-query-kotlin, **Aggregation**). With `@ProjectionQuery` once several queries read it |
 | Any other count, sum or computed result of one query | A plain data class with a select template, no projection (/storm-query-kotlin, **Aggregation**) |
 | The rows of a database view | A projection of that view |
 | SQL that several queries read | A projection with `@ProjectionQuery` |
@@ -72,7 +72,7 @@ Imports: `st.orm.Projection`, `st.orm.ProjectionOf`, `st.orm.Projected`, `st.orm
 
 - **Always give a child projection the `Ref` to its parent.** The list reads that key in any case, and a read of one pet then knows its owner.
 - **Never hold the parent as an entity or a projection in a child.** `owner: Owner` joins the owner and repeats it for every pet. `owner: OwnerView` is a compile error.
-- **Hold the parent as the entity only in a projection that no list holds**, and whose readers need more than the key: `customer: Customer` in an `OrderView` that always shows the customer's name. Once a list holds it, go back to the `Ref`, and give that reader a variation, `OrderWithCustomer`.
+- **Hold the parent as the entity only in a projection that no list holds**, and whose readers need more than the key: `customer: Customer` in an `OrderView` that always shows the customer's name. When `Customer` gets a list of orders later, leave `OrderView` and its readers as they are, and let the list hold a summary with the `Ref`: `orders: List<OrderSummary>` in `CustomerView`.
 - **Do not use the child entity as the element**, because `Pet` holds its `Owner`. The exceptions: the code changes the children and writes them back, or `Pet` holds its owner as a `Ref`.
 - **Do not add a projection for a many-to-many element.** A `Role` does not refer to the user, so nothing repeats. An element with a list of its own is the exception, because an entity has no lists.
 - **Keep the entity for a row that describes this one**, also when another projection lists the rows from the other side. Use a projection of it only when that entity is wide or brings many joins.
@@ -195,14 +195,14 @@ data class OwnerAddressView(@PK val id: Int, val fullName: String, val city: Str
 @ProjectionQuery("SELECT visit_date, COUNT(*) AS visit_count FROM visit GROUP BY visit_date")
 data class DailyVisits(val visitDate: LocalDate, val visitCount: Int) : Projection<Void>
 
-// Every owner, also one without pets
+// Every owner. COUNT(p.id) is 0 for an owner without pets, COUNT(*) is 1
 @ProjectionQuery("""
-    SELECT o.id, o.last_name, COUNT(p.id) AS pet_count
+    SELECT o.id AS owner_id, COUNT(p.id) AS pet_count
     FROM owner o
     LEFT JOIN pet p ON p.owner_id = o.id
-    GROUP BY o.id, o.last_name
+    GROUP BY o.id
 """)
-data class OwnerWithPetCount(@PK val id: Int, val lastName: String, val petCount: Int) : Projection<Int>
+data class OwnerWithPetCount(@PK @FK val owner: Owner, val petCount: Int) : Projection<Int>
 ```
 
 ## Check Before You Finish

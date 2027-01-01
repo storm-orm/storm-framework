@@ -209,7 +209,7 @@ A projection holds what its own readers need. For each relationship, look at wha
 - **The entity costs more there.** With `owner: Owner`, Storm joins the owner in the statement for the pets, and a JSON response repeats that owner for every pet.
 - **`OwnerView` is not possible there.** An `OwnerView` holds pets, which would hold their `OwnerView`, and so on without end. The compiler reports it.
 
-A reader that needs more than the key of the owner takes a variation, [`PetWithOwner`](projections.md#projection-with-foreign-keys). A projection that no list holds can have the parent itself: an `OrderView` that always shows the name of the customer has `customer: Customer`.
+A reader that needs more than the key of the owner takes a variation, [`PetWithOwner`](projections.md#projection-with-foreign-keys). A projection that no list holds can have the parent itself: an `OrderView` that always shows the name of the customer has `customer: Customer`. When the customers get a list of their orders, `OrderView` stays as it is. That list holds a summary with the `Ref`: `orders: List<OrderSummary>` in `CustomerView`.
 
 **A list does not change the types it holds.** One screen shows a city with its owners. Add a variation for that screen, `CityWithOwners` with `owners: List<OwnerView>`, and leave `OwnerView` as it is. Where the repeated city of each owner is a problem in a JSON response, let the list hold a summary without the city, such as [`OwnerSummary`](projections.md#choosing-the-fields).
 
@@ -535,24 +535,59 @@ The grouping starts from the children, so an owner without a dog is not part of 
 
 ## Counting the Children
 
-A count per parent needs no list. A query with a `LEFT JOIN` counts them, and an owner without pets has zero:
+A count per parent needs no list. A query for the parents counts the children with a left join, and a plain class holds one row of the result:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class OwnerWithPetCount(val owner: Owner, val petCount: Int)
+
+val owners = orm.entity(Owner::class)
+    .select(OwnerWithPetCount::class) { "${Owner::class}, COUNT(${Pet_.id})" }
+    .leftJoin<Pet>().on<Owner>()
+    .groupBy(Owner_.id)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record OwnerWithPetCount(Owner owner, int petCount) {}
+
+List<OwnerWithPetCount> owners = orm.entity(Owner.class)
+    .select(OwnerWithPetCount.class, sql("${Owner.class}, COUNT(${Pet_.id})"))
+    .leftJoin(Pet.class).on(Owner.class)
+    .groupBy(Owner_.id)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
+
+The left join keeps the owners without pets. `COUNT` of the key of the pet gives them zero. `COUNT(*)` counts rows, and an owner without pets has one row, so it gives one.
+
+When several queries read the count, give the class the SQL with [`@ProjectionQuery`](projections.md#projection-with-custom-sql). Each query then filters and sorts by the count as by any other column:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @ProjectionQuery("""
-    SELECT o.id, o.first_name, o.last_name, COUNT(p.id) AS pet_count
+    SELECT o.id AS owner_id, COUNT(p.id) AS pet_count
     FROM owner o
     LEFT JOIN pet p ON p.owner_id = o.id
-    GROUP BY o.id, o.first_name, o.last_name
+    GROUP BY o.id
 """)
 data class OwnerWithPetCount(
-    @PK val id: Int,
-    val firstName: String,
-    val lastName: String,
+    @PK @FK val owner: Owner,
     val petCount: Int
 ) : Projection<Int>
+
+// The owners with three pets or more
+val owners = orm.projection(OwnerWithPetCount::class)
+    .findAll(OwnerWithPetCount_.petCount greaterEq 3)
 ```
 
 </TabItem>
@@ -560,16 +595,20 @@ data class OwnerWithPetCount(
 
 ```java
 @ProjectionQuery("""
-    SELECT o.id, o.first_name, o.last_name, COUNT(p.id) AS pet_count
+    SELECT o.id AS owner_id, COUNT(p.id) AS pet_count
     FROM owner o
     LEFT JOIN pet p ON p.owner_id = o.id
-    GROUP BY o.id, o.first_name, o.last_name
+    GROUP BY o.id
     """)
-record OwnerWithPetCount(@PK Integer id,
-                         String firstName,
-                         String lastName,
+record OwnerWithPetCount(@PK @FK Owner owner,
                          int petCount
 ) implements Projection<Integer> {}
+
+// The owners with three pets or more
+List<OwnerWithPetCount> owners = orm.projection(OwnerWithPetCount.class)
+    .select()
+    .where(OwnerWithPetCount_.petCount, GREATER_THAN_OR_EQUAL, 3)
+    .getResultList();
 ```
 
 </TabItem>

@@ -16,7 +16,7 @@ SQL Templates exist for two scenarios:
 ```kotlin
 // Prefer code over templates: use templates only for expressions QueryBuilder can't produce
 orm.entity(City::class)
-    .select(CityUserCount::class) { "${City::class}, COUNT(*)" }
+    .select(CityWithUserCount::class) { "${City::class}, COUNT(${User_.id})" }
     .leftJoin<User>().on<City>()
     .groupBy(City_.id)
     .resultList
@@ -75,20 +75,20 @@ Define a plain data class for the result shape, then use a SQL Template for the 
 
 ```kotlin
 /**
- * Query result shape: user count per city. Not backed by a database table
- * or view, so it is a plain data class, deliberately not a Data type.
+ * Query result shape: every city with its number of users. Not backed by a
+ * database table or view, so it is a plain data class, deliberately not a Data type.
  */
-data class CityUserCount(val city: City, val userCount: Long)
+data class CityWithUserCount(val city: City, val userCount: Long)
 
 // Use select() with custom return type + minimal SQL template for the aggregate only.
-val cityCounts = orm.entity(City::class)
-    .select(CityUserCount::class) { "${City::class}, COUNT(*)" }
+val cities = orm.entity(City::class)
+    .select(CityWithUserCount::class) { "${City::class}, COUNT(${User_.id})" }
     .leftJoin<User>().on<City>()
     .groupBy(City_.id)
     .resultList
 ```
 
-**Keep the template to the minimum.** Here the join, grouping, and result retrieval are code-based; only the `COUNT(*)` aggregate, which QueryBuilder cannot express, is a template fragment.
+**Keep the template to the minimum.** Here the join, grouping, and result retrieval are code-based; only the `COUNT` aggregate, which QueryBuilder cannot express, is a template fragment. It counts the key of the joined table: `COUNT(*)` gives 1 for a city without users.
 
 **Do not implement `Data` on result types.** Storm maps the result columns positionally onto the result type's components; entity components, `Ref<T>` components, and scalars all work without a marker interface. `Data` is reserved for table-backed types, and a `Data` result type would be picked up by schema validation (requiring `@DbIgnore` to suppress).
 
@@ -131,16 +131,16 @@ class CityCountQueryTest {
     fun citiesWithUserCounts(orm: ORMTemplate, capture: SqlCapture) {
         val results = capture.execute {
             orm.query { """
-                SELECT ${City::class}, COUNT(*)
+                SELECT ${City::class}, COUNT(${User_.id})
                 FROM ${City::class}
                 LEFT JOIN ${User::class} ON ${User_.city} = ${City_.id}
                 GROUP BY ${City_.id}
-            """ }.resultList<CityCount>()
+            """ }.resultList<CityWithUserCount>()
         }
         // Verify intent: one row per city, each with a user count.
         assertEquals(1, capture.count(Operation.SELECT))
         assertFalse(results.isEmpty())
-        assertTrue(results.all { it.count >= 0 })
+        assertTrue(results.all { it.userCount >= 0 })
     }
 }
 ```

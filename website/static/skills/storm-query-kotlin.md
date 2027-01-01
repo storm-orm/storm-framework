@@ -439,13 +439,13 @@ data class SpeciesCount(val species: Species, val pets: Long)
 
 ```kotlin
 /**
- * Query result shape: user count per city. Not backed by a database table
- * or view, so it is a plain data class, deliberately not a Data type.
+ * Query result shape: every city with its number of users. Not backed by a
+ * database table or view, so it is a plain data class, deliberately not a Data type.
  */
-data class CityUserCount(val city: City, val userCount: Long)
+data class CityWithUserCount(val city: City, val userCount: Long)
 
-val cityCounts = orm.entity(City::class)
-    .select(CityUserCount::class) { "${City::class}, COUNT(*)" }
+val cities = orm.entity(City::class)
+    .select(CityWithUserCount::class) { "${City::class}, COUNT(${User_.id})" }   // 0 for a city without users
     .leftJoin<User>().on<City>()
     .groupBy(City_.id)
     .resultList
@@ -456,7 +456,7 @@ data class CityUserStats(val cityName: String, val averageAge: Double, val userC
 val minUsers = 10
 val topCities = orm.entity(City::class)
     .select(CityUserStats::class) { "${City_.name}, AVG(${User_.age}), COUNT(*)" }
-    .leftJoin<User>().on<City>()
+    .innerJoin<User>().on<City>()
     .groupBy(City_.name)
     .having { "COUNT(*) >= $minUsers" }               // template form for aggregate expressions
     .orderByDescending { "AVG(${User_.age})" }
@@ -475,6 +475,8 @@ val counts = orm.entity(User::class)
 // ✅ Use varargs metamodel form, code-first and type-safe:
 //    .groupBy(User_.city, User_.postalCode)
 ```
+
+**Count the rows of a left join by their key, never with `COUNT(*)`.** `COUNT(${User_.id})` is 0 for a city without users, where `COUNT(*)` is 1. Use `innerJoin` where the parents without children are not part of the result.
 
 **Use `Ref<T>` for a foreign key in an aggregation result type.** When the SELECT clause references a FK field (`${User_.city}`) rather than a full entity (`${City::class}`), the property is `Ref<City>`, not the raw ID type and not the full entity; it maps to the FK column value. Use the full entity type only when the SELECT includes all its columns via `${City::class}`.
 

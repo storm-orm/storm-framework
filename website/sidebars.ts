@@ -38,12 +38,12 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Core Concepts',
       items: [
-        // The model, in the order the homepage presents it.
+        // The model: the entity, a projection of it, and the relationships, first as an overview.
         'entities',
         'projections',
+        'relationships',
         'one-to-many',
         'many-to-many',
-        'relationships',
         'refs',
         'entity-design',
         // Reading and writing with it.

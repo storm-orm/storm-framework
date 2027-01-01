@@ -35,35 +35,34 @@ import java.lang.annotation.Target;
  * <p>Java:
  * <pre>{@code
  * @ProjectionQuery("""
- *     SELECT b.id, COUNT(*) AS item_count, SUM(price) AS total_price
+ *     SELECT b.id AS basket_id, COUNT(bi.id) AS item_count, COALESCE(SUM(bi.price), 0) AS total_price
  *     FROM basket b
  *       LEFT JOIN basket_item bi ON b.id = bi.basket_id
  *     GROUP BY b.id""")
- * record BasketSummary(@PK @FK("id") Basket basket,
- *                      int itemCount,
- *                      BigDecimal totalPrice
+ * record BasketWithTotals(@PK @FK Basket basket,
+ *                         int itemCount,
+ *                         BigDecimal totalPrice
  * ) implements Projection<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * @ProjectionQuery("""
- *     SELECT b.id, COUNT(*) AS item_count, SUM(price) AS total_price
+ *     SELECT b.id AS basket_id, COUNT(bi.id) AS item_count, COALESCE(SUM(bi.price), 0) AS total_price
  *     FROM basket b
  *       LEFT JOIN basket_item bi ON b.id = bi.basket_id
  *     GROUP BY b.id""")
- * data class BasketSummary(@PK @FK("id") val basket: Basket,
- *                          val itemCount: Int,
- *                          val totalPrice: BigDecimal
+ * data class BasketWithTotals(@PK @FK val basket: Basket,
+ *                             val itemCount: Int,
+ *                             val totalPrice: BigDecimal
  * ) : Projection<Int>
  * }</pre>
  *
  * <p>Then, you can use the projection in a query like this:
  * <pre>{@code
- * var baskets = ...
- * List<BasketSummary> summaries = ORM(dataSource).projection(BasketSummary.class)
+ * List<BasketWithTotals> baskets = ORMTemplate.of(dataSource).projection(BasketWithTotals.class)
  *     .select()
- *     .where(baskets)  // Type-safe.
+ *     .where(BasketWithTotals_.itemCount, GREATER_THAN, 0)   // Type-safe metamodel.
  *     .getResultList();
  * }</pre>
  *
@@ -71,23 +70,23 @@ import java.lang.annotation.Target;
  *
  * <p>Java:
  * <pre>{@code
- * record User(@PK int id,
- *             @FK("basket_id") BasketSummary basketSummary
+ * record User(@PK Integer id,
+ *             @FK("basket_id") BasketWithTotals basket
  * ) implements Entity<Integer> {}
  * }</pre>
  *
  * <p>Kotlin:
  * <pre>{@code
  * data class User(@PK val id: Int,
- *                 @FK("basket_id") val basketSummary: BasketSummary
+ *                 @FK("basket_id") val basket: BasketWithTotals
  * ) : Entity<Int>
  * }</pre>
  *
  * <p>Then, you can query all users having a basket with at least 1 item:</p>
  * <pre>{@code
- * List<User> users = ORM(dataSource).projection(User.class)
+ * List<User> users = ORMTemplate.of(dataSource).entity(User.class)
  *     .select()
- *     .where(User_.basketSummary.itemCount, GREATER_THAN, 0)   // Type-safe metamodel.
+ *     .where(User_.basket.itemCount, GREATER_THAN, 0)   // Type-safe metamodel.
  *     .getResultList();
  * }</pre>
  */

@@ -62,7 +62,7 @@ public fun <ID, E : Entity<ID>> Ref<E>.entityId(): ID = Ref.entityId(this)
  *
  * Usage:
  * ```kotlin
- * val ref: Ref<BasketSummary> = ...
+ * val ref: Ref<BasketWithTotals> = ...
  * val id: Int = ref.projectionId()
  * ```
  *
