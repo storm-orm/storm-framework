@@ -22,6 +22,12 @@ ObjectMapper mapper = new ObjectMapper();
 mapper.registerModule(new StormModule());
 ```
 
+A mapper of Jackson 3 cannot be changed once it is built, so it takes the module from its builder:
+
+```java
+JsonMapper mapper = JsonMapper.builder().addModule(new StormModule()).build();
+```
+
 The `StormModule` class lives in the `st.orm.jackson` package and is available in both `storm-jackson2` (Jackson 2.17+) and `storm-jackson3` (Jackson 3.0+). Choose the module that matches your Jackson version. For installation details and guidance on choosing between the two, see [JSON Support](json.md).
 
 **Spring Boot:** Spring Boot auto-detects any Jackson `Module` bean and registers it on the application's `ObjectMapper`. Declaring `StormModule` as a bean is all that is needed:
@@ -79,7 +85,7 @@ Both `StormSerializersModule` and `StormSerializers` are in the `st.orm.serializ
 
 #### The `@Contextual` Requirement
 
-Kotlinx.serialization uses compile-time code generation for serializers. It only delegates to the `SerializersModule` at runtime for fields explicitly annotated with `@Contextual`. Because `Ref` is a Storm type (not a kotlinx-serializable class), every `Ref` field in a `@Serializable` class must carry this annotation. Without it, kotlinx.serialization will fail at compile time because it cannot generate a serializer for `Ref` on its own.
+Kotlinx.serialization uses compile-time code generation for serializers. It only delegates to the `SerializersModule` at runtime for fields explicitly annotated with `@Contextual`. Because `Ref` is a Storm type (not a kotlinx-serializable class), every `Ref` field in a `@Serializable` class must carry this annotation. Without it the code compiles, and the first `Ref` that is written fails with a `SerializationException`, because no serializer for `Ref` is found.
 
 ```kotlin
 @Serializable
@@ -242,7 +248,7 @@ The most common scenario in REST APIs is returning entities where the ref has no
 data class Pet(
     @PK val id: Int = 0,
     val name: String,
-    @FK @Contextual val owner: Ref<Owner>?,
+    @FK @Contextual val owner: Ref<Owner>,
 ) : Entity<Int>
 
 val pet = orm.get(Pet_.id eq 1)
@@ -283,14 +289,14 @@ When the application calls `fetch()` on a ref before serialization, the referenc
 
 ```kotlin
 val pet = orm.get(Pet_.id eq 1)
-pet.owner?.fetch()  // Load the owner into the ref
+pet.owner.fetch()  // Load the owner into the ref
 
 val json = Json { serializersModule = StormSerializers }
     .encodeToString(pet)
 // {"id":1,"name":"Leo","owner":{"@entity":{"id":1,"firstName":"Betty","lastName":"Davis"}}}
 ```
 
-After `fetch()`, calling `pet.owner?.getOrNull()` returns the `Owner` instance. The serializer sees that the ref holds data and emits the `@entity` wrapper instead of the bare ID.
+After `fetch()`, calling `pet.owner.getOrNull()` returns the `Owner` instance. The serializer sees that the ref holds data and emits the `@entity` wrapper instead of the bare ID.
 
 </TabItem>
 <TabItem value="java" label="Java">
@@ -333,7 +339,7 @@ data class PetWithProjectionOwner(
 ) : Entity<Int>
 
 val pet = orm.get(PetWithProjectionOwner_.id eq 1)
-pet.owner?.fetch()
+pet.owner.fetch()
 
 val json = Json { serializersModule = StormSerializers }
     .encodeToString(pet)
@@ -379,8 +385,8 @@ val pet = Json { serializersModule = StormSerializers }
     .decodeFromString<Pet>(jsonString)
 
 pet.name             // "Leo"
-pet.owner?.id()      // 1
-pet.owner?.getOrNull()  // null (unloaded)
+pet.owner.id()      // 1
+pet.owner.getOrNull()  // null (unloaded)
 ```
 
 Deserializing an `@entity` wrapper produces a loaded ref. The full entity is reconstructed and available immediately.
@@ -390,7 +396,7 @@ val jsonString = """{"id":1,"name":"Leo","owner":{"@entity":{"id":1,"firstName":
 val pet = Json { serializersModule = StormSerializers }
     .decodeFromString<Pet>(jsonString)
 
-pet.owner?.getOrNull()  // Owner(id=1, firstName="Betty", lastName="Davis")
+pet.owner.getOrNull()  // Owner(id=1, firstName="Betty", lastName="Davis")
 ```
 
 </TabItem>

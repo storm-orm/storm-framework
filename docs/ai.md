@@ -122,7 +122,7 @@ The design choices that matter most:
 - **No persistence context.** No session scope, flush ordering, or detachment rules that require deep framework knowledge.
 - **Convention over configuration.** Fewer annotations and config files for the AI to keep consistent.
 - **Compile-time metamodel.** Type errors caught at build time, not at runtime. The AI gets immediate feedback.
-- **Secure schema access.** The MCP server gives AI tools structural database knowledge without exposing credentials. Data access is opt-in, read-only by construction, and enforced at the database driver level.
+- **Secure schema access.** The MCP server gives AI tools structural database knowledge without exposing credentials. Data access is opt-in and read-only by construction: the server builds the queries itself, and builds nothing but a `SELECT`. On PostgreSQL, MySQL, MariaDB and SQLite the connection refuses a write as well.
 
 Beyond the data model, Storm provides dedicated tooling for agentic workflows:
 
@@ -324,7 +324,7 @@ Rules and skills tell the AI how Storm is meant to be used. Advice tells it how 
 
 ```
 SQL advice (design Visit)
-	graph: Visit(Pet(Owner(City), PetType, Clinic(Address, Organization(Country))))  12 joins, 140 columns beyond its own
+	graph: Visit(Pet(Owner(City), PetType, Clinic(Address(City), Organization(Address(City), Country))), Vet)  12 joins, 140 columns beyond its own
 	advice: every read of Visit joins 12 tables and selects 140 columns beyond its own, past the design budget of 10 joins and 96 columns.
 		fix: a Ref for Clinic.organization removes 4 joins and 52 columns.
 		see: https://orm.st/docs/advice#entity-budget

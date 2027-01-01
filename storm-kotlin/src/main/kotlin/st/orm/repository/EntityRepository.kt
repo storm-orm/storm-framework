@@ -1981,7 +1981,7 @@ public interface EntityRepository<E, ID : Any> : Repository where E : Entity<ID>
      *
      * @param size the maximum number of rows per window (must be positive).
      * @return a flow of windows; each window's [Window.next] resumes the iteration after that window.
-     * @throws st.orm.PersistenceException if the entity has no single-column primary key.
+     * @throws st.orm.PersistenceException if the entity has no primary key.
      * @since 1.14
      */
     public fun windows(size: Int): Flow<Window<E>> = select().windows(size)

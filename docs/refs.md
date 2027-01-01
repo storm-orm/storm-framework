@@ -188,7 +188,7 @@ Use `getOrThrow()` wherever the code runs against a query you control and expect
 
 ### Resolving Up Front or On Demand
 
-`fetch(...)` on the query and `Ref.fetch()` produce the same record; they differ in when the work happens. A [projection of the entity](projections.md#projection-with-foreign-keys) has no `Ref` at all: it declares the relationship inline, for the reads that need it.
+`fetch(...)` on the query and `Ref.fetch()` produce the same record; they differ in when the work happens. A [projection of the entity](projections.md#projection-with-foreign-keys) can hold the record itself instead of a `Ref`, for the reads that need it.
 
 | | Query-time `fetch(...)` | On-demand `Ref.fetch()` | Projection of the entity |
 |---|---|---|---|
@@ -777,5 +777,5 @@ Understanding how `fetch()` resolves its target helps you predict performance an
 4. **Refs are reliable map keys.** They provide lightweight, identity-based comparison.
 5. **Refs stay queryable.** Filter, order, and select through a Ref with the metamodel; the join is added only when a query navigates beyond the foreign key.
 6. **Resolve the Ref when the query already knows you need it.** `fetch(User_.city)` on the query builder brings the referenced record back in the same statement, so reading it costs nothing.
-7. **Declare a projection for a result that needs the record inline.** A response that shows the city of a user is a [projection](projections.md#projection-with-foreign-keys) with `@FK val city: City`, and the entity keeps its `Ref`.
+7. **Declare a projection for a result that needs the record inline.** A response that shows the city of a user is a [projection](projections.md#projection-with-foreign-keys) with `val city: City`, and the entity keeps its `Ref`.
 8. **Read a resolved Ref with `getOrThrow()`.** It never queries, so a query that stopped resolving the reference fails where the assumption was made instead of turning into one query per row.

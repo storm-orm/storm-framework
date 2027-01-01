@@ -67,7 +67,7 @@ routing { ... }
 spring:
   autoconfigure:
     exclude:
-      - st.orm.spring.boot.autoconfigure.StormTransactionAutoConfiguration
+      - st.orm.spring.boot.StormTransactionAutoConfiguration
 ```
 
 **Layering: controller, then service, then repository, strictly.** Controllers inject services only, never repositories, and handle HTTP concerns (params, model, status codes). Services own the transaction boundaries and return view-model data classes. Repositories own all queries.
@@ -141,7 +141,7 @@ Demonstrate different query levels as appropriate for the features:
 - Aggregation with `groupBy`, `having`, and custom result types for the statistics page
 - Complex joins through junction tables for related movies
 
-**Browse-by-genre: scroll on the movie repository.** Keyset scrolling requires a simple (non-composite) PK as the scroll key, so junction tables such as movie-genre cannot be scrolled directly. JOIN through the junction table to filter by genre, but scroll on the movie's simple PK. Do not create a scroll method on the junction table's repository.
+**Browse-by-genre: scroll on the movie repository.** The page shows movies, so the query starts from the movie. JOIN through the junction table to filter by genre, and scroll on the movie's PK. Do not create a scroll method on the junction table's repository.
 
 ## Step 7: Verify Queries with SqlCapture
 
@@ -160,7 +160,7 @@ Run the tests. Show the captured SQL and explain what it proves: does the query 
 
 Name them after the data, never after the page. Tell the user why each read earns a second type.
 
-Verify the projection with SqlCapture: show the SELECT the entity read issues next to the one the projection issues, so the saving is visible rather than assumed.
+Verify the projection with SqlCapture: for `TitleView`, show that the read takes two statements, one for the titles and one for their cast, however many titles there are. For `TitleSummary`, show the SELECT of the entity read next to the one of the projection, so the saving is visible rather than assumed.
 
 ## Step 9: Data Import
 

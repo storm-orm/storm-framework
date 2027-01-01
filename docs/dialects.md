@@ -11,7 +11,7 @@ Storm works with any JDBC-compatible database using standard SQL. However, datab
 |---|----------|-----------------|--------------|
 | ![Oracle](https://img.shields.io/badge/Oracle-F80000?logo=oracle&logoColor=white) | Oracle | `storm-oracle` | Merge (`MERGE INTO`), sequences |
 | ![SQL Server](https://img.shields.io/badge/SQL_Server-CC2927?logo=microsoftsqlserver&logoColor=white) | MS SQL Server | `storm-mssqlserver` | Merge (`MERGE INTO`), identity columns |
-| ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) | PostgreSQL | `storm-postgresql` | Upsert (`ON CONFLICT`), JSONB, arrays |
+| ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) | PostgreSQL | `storm-postgresql` | Upsert (`ON CONFLICT`), JSONB, `IN` lists bound as one array |
 | ![MySQL](https://img.shields.io/badge/MySQL-4479A1?logo=mysql&logoColor=white) | MySQL | `storm-mysql` | Upsert (`ON DUPLICATE KEY`), JSON |
 | ![MariaDB](https://img.shields.io/badge/MariaDB-003545?logo=mariadb&logoColor=white) | MariaDB | `storm-mariadb` | Upsert (`ON DUPLICATE KEY`), JSON |
 | ![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white) | SQLite | `storm-sqlite` | Upsert (`ON CONFLICT`), file-based storage |
@@ -133,9 +133,9 @@ runtimeOnly 'st.orm:storm-h2:@@STORM_VERSION@@'
 
 ## Automatic Detection
 
-Storm automatically detects the appropriate dialect based on the JDBC connection URL. No additional configuration is required. When your application starts, Storm queries the `ServiceLoader` for available dialect implementations, inspects the JDBC URL, and selects the matching dialect. This means adding or switching a dialect is purely a dependency change with no code or configuration modifications.
+Storm detects the dialect from the database it is connected to. It reads the product name that the JDBC driver reports, and selects the dialect on the classpath that supports it. No configuration is needed, so adding or switching a dialect is a change of a dependency.
 
-For example, with the connection URL `jdbc:postgresql://localhost:5432/mydb`, Storm will automatically use the PostgreSQL dialect.
+For example, connected to PostgreSQL, Storm uses the PostgreSQL dialect.
 
 ## Database-Specific Features
 
@@ -165,10 +165,10 @@ Beyond SQL syntax differences, databases support different native data types. Di
 
 - **Oracle:** NUMBER, CLOB, sequences for ID generation
 - **MS SQL Server:** NVARCHAR, UNIQUEIDENTIFIER, IDENTITY
-- **PostgreSQL:** JSONB, UUID, arrays, INET, CIDR
+- **PostgreSQL:** JSONB, UUID, BYTEA
 - **MySQL/MariaDB:** JSON, TINYINT for booleans, ENUM
 - **SQLite:** Dynamic typing, AUTOINCREMENT, file-based storage
-- **H2:** Native UUID, sequences, ARRAY types
+- **H2:** Native UUID, sequences
 
 ## Without a Dialect
 
@@ -253,7 +253,7 @@ Storm's own dialect modules are tested the same way. Each of them also includes 
 1. **Always include the dialect** for production databases; without it you lose the database-specific features
 2. **Use H2 or SQLite** for unit tests; add `storm-h2` or `storm-sqlite` for upsert support
 3. **Dialect is runtime-only**; it doesn't affect your compile-time code or entity definitions
-4. **One dialect per application**; Storm auto-detects the right dialect from your connection URL
+4. **One dialect per application**; Storm detects the right dialect from the database it is connected to
 5. **Test with both**: Use H2/SQLite for fast unit tests and the production dialect for integration tests, through `@StormTest(database = ...)`
 
 ---

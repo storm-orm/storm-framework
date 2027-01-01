@@ -164,7 +164,7 @@ sealed interface Pet : Entity<Int> {
 // On a subtype: customize the discriminator value (optional)
 @Discriminator("LARGE_DOG")
 data class Dog(
-    @PK override val id: Int = 0,
+    @PK val id: Int = 0,
     override val name: String,
     val weight: Int
 ) : Pet
@@ -323,7 +323,7 @@ record Inactive(@PK Integer id, String reason) implements Status {}
 </TabItem>
 </Tabs>
 
-The `type()` attribute works with all three inheritance strategies that use a discriminator: Single-Table, Joined Table (with `@Discriminator`), and Polymorphic FK.
+The `type()` attribute works for Single-Table, and for Joined Table with `@Discriminator`. The discriminator of a Polymorphic FK is always a text.
 
 ---
 
@@ -457,7 +457,7 @@ pets.remove(somePet);
 
 ### Generated SQL
 
-Storm automatically includes the discriminator column in SELECT queries and writes it during inserts. The discriminator value is derived from the record's class name (or from `@Discriminator` if customized). On UPDATE and DELETE, the discriminator is not included in the SET or WHERE clause because the primary key is sufficient to identify the row.
+Storm automatically includes the discriminator column in SELECT queries and writes it during inserts. The discriminator value is derived from the record's class name (or from `@Discriminator` if customized). An update writes the columns that changed since the transaction read the row. When the transaction did not read it, the update writes the whole row with its discriminator. A DELETE takes the primary key alone.
 
 The table below shows the SQL generated for each operation. Because all subtypes share one table, every operation is a single SQL statement.
 
@@ -468,14 +468,19 @@ The table below shows the SQL generated for each operation. Because all subtypes
   SELECT all      SELECT p.dtype, p.id, p.name, p.indoor, p.weight
                   FROM pet p
 
-  INSERT Cat      INSERT INTO pet (dtype, name, indoor)
-                  VALUES (?, ?, ?)          -- 'Cat', 'Bella', true
+  INSERT Cat      INSERT INTO pet (dtype, name, indoor, weight)
+                  VALUES (?, ?, ?, ?)       -- 'Cat', 'Bella', true, NULL
 
-  INSERT Dog      INSERT INTO pet (dtype, name, weight)
-                  VALUES (?, ?, ?)          -- 'Dog', 'Buddy', 25
+  INSERT Dog      INSERT INTO pet (dtype, name, indoor, weight)
+                  VALUES (?, ?, ?, ?)       -- 'Dog', 'Buddy', NULL, 25
 
   UPDATE          UPDATE pet
-                  SET name = ?, indoor = ?  -- 'Sir Whiskers', true
+  (row read)      SET name = ?              -- 'Sir Whiskers'
+                  WHERE id = ?              -- 1
+
+  UPDATE          UPDATE pet
+  (row not read)  SET dtype = ?, name = ?,  -- 'Cat', 'Sir Whiskers'
+                      indoor = ?, weight = ?  -- true, NULL
                   WHERE id = ?              -- 1
 
   DELETE          DELETE FROM pet
@@ -484,7 +489,7 @@ The table below shows the SQL generated for each operation. Because all subtypes
 
 The discriminator is the first column of the SELECT, so Storm reads it before the columns it selects the subtype for. An INSERT binds the discriminator value as a parameter, like every other value.
 
-Notice that INSERT only includes the columns relevant to the concrete subtype. Columns belonging to other subtypes are omitted entirely (they default to NULL in the database). The SELECT, by contrast, always includes all columns from all subtypes, because the query does not know in advance which subtypes will appear in the result set.
+An INSERT through the sealed type names the columns of every subtype, and writes NULL to those of the other subtypes. An INSERT through the repository of a subtype, such as `orm.entity(Cat::class)`, names the columns of that subtype only. The SELECT through the sealed type always includes all columns from all subtypes, because the query does not know in advance which subtypes will appear in the result set.
 
 ### Foreign Keys in the Hierarchy
 
@@ -801,13 +806,13 @@ sealed interface Pet : Entity<Int> {
 }
 
 data class Cat(
-    @PK override val id: Int = 0,
+    @PK val id: Int = 0,
     override val name: String,
     val indoor: Boolean
 ) : Pet
 
 data class Dog(
-    @PK override val id: Int = 0,
+    @PK val id: Int = 0,
     override val name: String,
     val weight: Int
 ) : Pet
@@ -822,20 +827,20 @@ sealed interface Pet : Entity<Int> {
 }
 
 data class Cat(
-    @PK override val id: Int = 0,
+    @PK val id: Int = 0,
     override val name: String,
     val indoor: Boolean
 ) : Pet
 
 data class Dog(
-    @PK override val id: Int = 0,
+    @PK val id: Int = 0,
     override val name: String,
     val weight: Int
 ) : Pet
 
 // Bird has no extension fields, but still gets an extension table
 data class Bird(
-    @PK override val id: Int = 0,
+    @PK val id: Int = 0,
     override val name: String
 ) : Pet
 ```
@@ -930,7 +935,7 @@ SELECT queries use LEFT JOINs to bring together the base and extension table col
 With `@Discriminator`, the discriminator column is read directly from the base table:
 
 ```sql
-SELECT p.id, p.dtype, p.name, c.indoor, d.weight
+SELECT p.dtype, p.id, p.name, c.indoor, d.weight
 FROM pet p
 LEFT JOIN cat c ON c.id = p.id
 LEFT JOIN dog d ON d.id = p.id
@@ -939,11 +944,10 @@ LEFT JOIN dog d ON d.id = p.id
 Without `@Discriminator`, Storm generates a `CASE` expression that resolves the concrete type by checking which extension table has a matching row:
 
 ```sql
-SELECT p.id,
-       CASE WHEN c.id IS NOT NULL THEN 'Cat'
+SELECT CASE WHEN c.id IS NOT NULL THEN 'Cat'
             WHEN d.id IS NOT NULL THEN 'Dog'
             WHEN b.id IS NOT NULL THEN 'Bird' END,
-       p.name, c.indoor, d.weight
+       p.id, p.name, c.indoor, d.weight
 FROM pet p
 LEFT JOIN cat c ON c.id = p.id
 LEFT JOIN dog d ON d.id = p.id
@@ -973,10 +977,10 @@ Unlike Single-Table, DML operations for Joined Table entities are multi-statemen
 Inside a transaction that read the entity, each table is [dirty-checked](dirty-checking.md) on its own. An unchanged entity writes nothing, a change of a shared field writes the base table only, and a change of a subtype-specific field writes the extension table only. A `@Version` is a shared field in the base table: a change in the extension table alone still checks and increments it there. An entity that was not read in the transaction, or that is written as another subtype than it was read as, writes both tables.
 
 ```
-  UPDATE Cat(1, "Sir Whiskers", true)
+  UPDATE Cat(1, "Sir Whiskers", true), not read in this transaction
   ─────────────────────────────────────────────────────────────────
 
-  Step 1:  UPDATE pet SET name = 'Sir Whiskers'
+  Step 1:  UPDATE pet SET dtype = 'Cat', name = 'Sir Whiskers'
            WHERE id = 1
 
   Step 2:  UPDATE cat SET indoor = true
@@ -1040,7 +1044,7 @@ record Visit(@PK Integer id,
 When querying Visit with a join to Pet, Storm generates:
 
 ```sql
-SELECT v.*, p.id, p.dtype, p.name, c.indoor, d.weight
+SELECT v.*, p.dtype, p.id, p.name, c.indoor, d.weight
 FROM visit v
 INNER JOIN pet p ON v.pet_id = p.id
 LEFT JOIN cat c ON c.id = p.id
@@ -1095,11 +1099,12 @@ pets.update(Dog_.builder().id(existingCatId).name("Rex").weight(30).build());
 </TabItem>
 </Tabs>
 
-Under the hood, Storm executes three operations:
+Under the hood, Storm executes four operations:
 
 1. **UPDATE** the base table with the new shared field values (and the new discriminator value, if present).
-2. **DELETE** the old extension table row (e.g., remove the row from `cat`).
-3. **INSERT** a new extension table row (e.g., insert a row into `dog`).
+2. **UPDATE** the extension table of the new subtype (e.g., `dog`), which finds no row.
+3. **DELETE** the row from the extension tables of the other subtypes (e.g., `cat`).
+4. **INSERT** the row into the extension table of the new subtype (e.g., `dog`).
 
 This sequence ensures that the base table row is preserved (keeping all foreign key references intact), while the subtype-specific data is swapped. Foreign key references from other entities should always target the base table, so the type change is transparent to referencing entities.
 
@@ -1306,12 +1311,11 @@ Each subtype is an independent entity with its own repository. You insert, updat
 val posts = orm.entity(Post::class)
 val post = posts.insertAndFetch(Post(title = "New Post"))
 
-// Insert a comment referencing the post
+// Insert a comment referencing the post. The ref of a post is a Ref<Post>, so it is cast to the sealed type
+@Suppress("UNCHECKED_CAST")
+val target = post.ref() as Ref<Commentable>
 val comments = orm.entity(Comment::class)
-comments.insert(Comment(
-    text = "Great post!",
-    target = post.ref()
-))
+comments.insert(Comment(text = "Great post!", target = target))
 ```
 
 </TabItem>
@@ -1322,9 +1326,11 @@ comments.insert(Comment(
 var posts = orm.entity(Post.class);
 var post = posts.insertAndFetch(Post_.builder().title("New Post").build());
 
-// Insert a comment referencing the post
+// Insert a comment referencing the post. The ref of a post is a Ref<Post>, so it is cast to the sealed type
+@SuppressWarnings("unchecked")
+var target = (Ref<Commentable>) (Ref<?>) Ref.of(post);
 var comments = orm.entity(Comment.class);
-comments.insert(new Comment("Great post!", Ref.of(post)));
+comments.insert(Comment_.builder().text("Great post!").target(target).build());
 ```
 
 </TabItem>

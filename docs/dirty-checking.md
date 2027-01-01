@@ -87,12 +87,14 @@ The update mode decides what an update writes. `FIELD` is the default, and `@Dyn
 ```kotlin
 val owner = orm.get(Owner_.id eq 1)  // {id=1, firstName="Alice", lastName="Smith", ..., telephone="555-0100"}
 
-orm update owner
+owners.update(owner)
 // No SQL: nothing changed
 
-orm update owner.copy(telephone = "555-0101")
+owners.update(owner.copy(telephone = "555-0101"))
 // UPDATE owner SET telephone=? WHERE id=?
 ```
+
+The short form `orm update owner` returns the row as the database holds it, like `updateAndFetch`. It reads the row after the update, also when nothing changed. In a transaction at `REPEATABLE_READ` or higher, the [entity cache](entity-cache.md) answers that read when nothing changed.
 
 Unchanged columns are not sent to the database. That matters most for a table with many columns, or with a large text or JSON column:
 
@@ -144,17 +146,19 @@ transaction(retries = 2) {
 
 ### Values Changed in Place
 
-A change is found by comparing two values, so replace a value instead of changing it. When code changes the contents of an array or a `Date` inside an entity, the observed state holds the same object, and the change is not written:
+A change is found by comparing two values, so replace a value instead of changing it. When code changes a `Date` inside an entity, the observed state holds the same object, and the change is not written:
 
 ```kotlin
-val document = orm.get(Document_.id eq 1)
-document.content[0] = 0
-orm update document
-// No SQL: the array is the one that was read
+val visit = orm.get(Visit_.id eq 1)
+visit.startedAt.time = 0
+visits.update(visit)
+// No SQL: the Date is the one that was read
 
-orm update document.copy(content = newContent)
-// UPDATE document SET content=? WHERE id=?
+visits.update(visit.copy(startedAt = Date(0)))
+// UPDATE visit SET started_at=? WHERE id=?
 ```
+
+The types of `java.time` cannot be changed in place. Binary data is a `ByteBuffer`, which is replaced in the same way.
 
 ---
 
@@ -163,10 +167,10 @@ orm update document.copy(content = newContent)
 `ENTITY` skips the update when nothing changed, and writes the whole row when anything did.
 
 ```kotlin
-orm update owner
+owners.update(owner)
 // No SQL: nothing changed
 
-orm update owner.copy(telephone = "555-0101")
+owners.update(owner.copy(telephone = "555-0101"))
 // UPDATE owner SET first_name=?, last_name=?, street=?, city_id=?, telephone=? WHERE id=?
 ```
 
@@ -277,7 +281,7 @@ val config = StormConfig.of(mapOf(UPDATE_DIRTY_CHECK to "VALUE"))
 
 For a foreign key field, dirty checking follows the column rather than the object graph. Under value-based checking, the referenced entity is compared by primary key only: a referenced `City` whose own fields changed does not make the referencing `Owner` dirty, because the `city_id` column is unchanged. Updating the `Owner` would not write the `City`'s fields anyway; to persist changes inside a referenced entity, update that entity itself.
 
-Under instance-based checking, substituting a different instance with the same id marks the foreign key column dirty and costs a redundant write of the same value. `Ref<T>` fields compare the same way, by the id the ref carries.
+Under instance-based checking, substituting a different instance with the same id marks the foreign key column dirty and costs a redundant write of the same value. A `Ref<T>` field follows the same rule: value-based checking compares the id, instance-based checking the `Ref` object.
 
 ---
 

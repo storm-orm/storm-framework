@@ -68,7 +68,7 @@ See [Spring Integration: Spring Boot Starter](spring-integration.md#spring-boot-
 
 ## Coroutine Support
 
-Storm's Kotlin API provides first-class coroutine support. Query results can be consumed as `Flow<T>` for streaming, and the `transaction { }` block is a suspending function that integrates with structured concurrency. Storm leverages JVM virtual threads under the hood, so database operations do not block platform threads even when using JDBC (which is inherently synchronous).
+Storm's Kotlin API provides first-class coroutine support. Query results can be consumed as `Flow<T>` for streaming, and the `transaction { }` block is a suspending function that integrates with structured concurrency. JDBC is synchronous, so `transaction { }` runs on a dispatcher for blocking work: virtual threads on Java 24 and higher, and `Dispatchers.IO` on Java 21 to 23.
 
 ```kotlin
 // Streaming with Flow

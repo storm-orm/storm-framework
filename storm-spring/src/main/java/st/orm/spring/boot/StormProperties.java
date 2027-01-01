@@ -166,7 +166,7 @@ public class StormProperties {
         /** The default update mode ({@code ENTITY}, {@code FIELD}, or {@code OFF}). */
         private String defaultMode;
 
-        /** The dirty-check strategy ({@code INSTANCE} or {@code FIELD}). */
+        /** The dirty-check strategy ({@code INSTANCE} or {@code VALUE}). */
         private String dirtyCheck;
 
         /** The maximum number of update shapes to cache. */
@@ -245,10 +245,11 @@ public class StormProperties {
         private String recordMode;
 
         /**
-         * Schema validation mode: {@code "none"}, {@code "warn"}, or {@code "fail"} (default).
+         * Schema validation mode: {@code "none"}, {@code "load"}, {@code "warn"}, or {@code "fail"} (default).
          *
          * <p>When set to {@code "fail"}, schema validation runs at startup and blocks if mismatches are found.
-         * When set to {@code "warn"}, mismatches are logged at WARN level but startup continues.
+         * When set to {@code "warn"}, mismatches are logged but startup continues: errors at ERROR level, warnings
+         * at WARN level.
          * When set to {@code "load"}, the schema is loaded without being validated, which Storm uses for advice
          * and optimization; {@code "fail"} and {@code "warn"} load it as well.
          * When set to {@code "none"}, the schema is neither validated nor loaded.</p>

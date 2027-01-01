@@ -187,6 +187,7 @@ val users = orm.entity(User::class)
 | `endsWithIgnoreCase` / `notEndsWithIgnoreCase` | Ends with the text, matched literally and ignoring case |
 | `isNull` | IS NULL |
 | `isNotNull` | IS NOT NULL |
+| `isTrue` / `isFalse` | The boolean is true, or false |
 | `between` | BETWEEN a lower and an upper bound |
 | `inList` | IN (list) |
 | `notInList` | NOT IN (list) |
@@ -295,11 +296,12 @@ List<User> users = orm.query(sql("""
 | `ENDS_WITH_IGNORE_CASE` / `NOT_ENDS_WITH_IGNORE_CASE` | Ends with the text, matched literally and ignoring case |
 | `IS_NULL` | IS NULL |
 | `IS_NOT_NULL` | IS NOT NULL |
+| `IS_TRUE` / `IS_FALSE` | The boolean is true, or false |
 | `BETWEEN` | BETWEEN a lower and an upper bound |
 | `IN` | IN (list) |
 | `NOT_IN` | NOT IN (list) |
 
-An operator takes a fixed number of values, and the compiler checks it. `IS_NULL` and `IS_NOT_NULL` take none, `BETWEEN` takes a lower and an upper bound, `IN` and `NOT_IN` take a list, and every other operator takes one value. A value is of the type of the path, so a path to an entity takes the entity; a `Ref` goes to `whereRef`, with the same operators.
+An operator takes a fixed number of values, and the compiler checks it. `IS_NULL`, `IS_NOT_NULL`, `IS_TRUE` and `IS_FALSE` take none, `BETWEEN` takes a lower and an upper bound, `IN` and `NOT_IN` take a list, and every other operator takes one value. A value is of the type of the path, so a path to an entity takes the entity; a `Ref` goes to `whereRef`, with the same operators.
 
 ```java
 .where(User_.deletedAt, IS_NULL)
@@ -445,7 +447,7 @@ An `IN` list, from `inList` and `IN`, `findAllById` or `whereId`, binds as one a
 
 `storm.in_list` selects the shape, as a system property or in the `StormConfig` a template is built with: `auto`, the default; `padded`, a placeholder per value on every dialect, padded to the next power of two by repeating the last value, so lengths 1 to 1,000 render as 11 statements instead of 1,000, for a database whose plan cache fills with the lengths, such as Oracle's shared pool or SQL Server's plan cache; `exact`, one placeholder per value everywhere, for a query whose plan turns out worse under the array. Padding changes no result, since membership of a set is not changed by a repeated member, for `IN`, `NOT IN` and a list holding `NULL` alike. It binds the repeated values, which cost more than they saved on PostgreSQL, where the array form is the better shape, so `padded` and `exact` both forgo the array: they are for a database without one, or a query that does worse under it. A padded list never exceeds what the database allows in a list or a statement; where the next power of two would, the list keeps its length. A template that inlines its parameters renders every value as a literal and is not shaped. A statement whose list has rendered with eight different lengths as placeholders carries [advice](advice.md#in-list-shapes), in the advice log in development and on its slow line in production, where the line also says in how many lengths the shape has run; a database that keeps no plan per statement text, as MySQL and MariaDB with their drivers' client-side prepared statements, gets none, since every length costs it the same there.
 
-A list that renders a placeholder per value counts against the bind parameters a statement may carry, and SQL Server accepts at most 2,098 per statement. The repository methods that take a list of keys, such as `findAllById`, `countById`, `removeById` and `removeByRef`, split the keys into statements of 1000 keys by default, or 100 for a compound key, within the limit. A chunk size you choose, or an `IN` list in a query you build yourself, that binds more than 2,098 values fails with the server's parameter limit error; for a larger set, filter through a join or a subquery instead of a list of values.
+A list that renders a placeholder per value counts against the bind parameters a statement may carry, and SQL Server accepts at most 2,098 per statement. The repository methods that take a list of keys, such as `findAllById`, `countById`, `removeById` and `removeByRef`, split the keys into statements of 1000 keys by default, within the limit. For a compound key that is 100 on a database that does not compare several columns in one `IN` list, which are SQL Server and SQLite. A chunk size you choose, or an `IN` list in a query you build yourself, that binds more than 2,098 values fails with the server's parameter limit error; for a larger set, filter through a join or a subquery instead of a list of values.
 
 ### Composing Multiple Filters
 
@@ -793,7 +795,7 @@ List<CityCount> counts = orm.query(sql("""
 </TabItem>
 </Tabs>
 
-These queries start from the users, so a city without users has no row. To count for every city, zero included, define a projection by a query with a `LEFT JOIN`; see [Counting the Children](one-to-many.md#counting-the-children).
+These queries start from the users, so a city without users has no row. To count for every city, zero included, start from the cities and join the users with a left join; see [Counting the Children](one-to-many.md#counting-the-children).
 
 ### Grouping by an entity
 
@@ -808,7 +810,49 @@ A grouping states what one row stands for. `groupBy` accepts the entity you want
 
 The first three name an identity. The relationship, the key beyond it, and the query root's own key all say the same thing, and a reference says it too. The last names a value, and groups by that value literally.
 
-Selecting an entity selects the tables its foreign keys reach, so when the selected entity has foreign keys of its own the grouping has to cover those tables too. Storm adds their keys. Every foreign key is to-one, so a grouped key already fixes them, and naming them cannot move a row into a different group.
+**Group by each entity that the query selects.** Storm adds the other keys that the database asks for, such as the key of the city that an owner holds.
+
+What matters is how many rows of the selected entity one group has. Take a query for pets that selects the `Owner`:
+
+| `groupBy` | Owners per group | Result |
+|---|---|---|
+| `Pet_.owner` | One | The query runs |
+| `Pet_.id` | One: a pet has one owner | The query runs |
+| `Visit_.id`, with an inner join of the visits | One: a visit has one pet | The query runs |
+| `Pet_.type` | Many | Storm refuses the query, and names the path to add: `Pet_.owner` |
+
+The order of the paths does not matter, and Storm never adds a key that gives you more rows than you asked for. For a join with a condition that you write as a template, Storm cannot tell how the rows relate. It then adds no key across that join, and the database decides.
+
+A query that selects two entities is grouped by both. The order, a condition on the groups and the cursor of a scroll can name the same paths:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class OwnerTypeCount(val owner: Owner, val type: PetType, val petCount: Long)
+
+val counts = orm.entity(Pet::class)
+    .select(OwnerTypeCount::class) { "${Owner::class}, ${PetType::class}, COUNT(*)" }
+    .groupBy(Pet_.owner, Pet_.type)
+    .orderBy(Pet_.owner, Pet_.type)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record OwnerTypeCount(Owner owner, PetType type, long petCount) {}
+
+List<OwnerTypeCount> counts = orm.entity(Pet.class)
+    .select(OwnerTypeCount.class, sql("${Owner.class}, ${PetType.class}, COUNT(*)"))
+    .groupBy(Pet_.owner, Pet_.type)
+    .orderBy(Pet_.owner, Pet_.type)
+    .getResultList();
+```
+
+</TabItem>
+</Tabs>
 
 ### One query, every dialect
 
@@ -890,7 +934,7 @@ List<Long> counts = orm.entity(User.class)
     .having(User_.city, EQUALS, amsterdam)
     .getResultList();
 
-// Aggregate, or any condition combining groups with OR
+// Aggregate: a template
 List<CityCount> busy = orm.entity(User.class)
     .select(CityCount.class, sql("${City.class}, COUNT(*)"))
     .groupBy(User_.city)
@@ -902,8 +946,8 @@ List<CityCount> busy = orm.entity(User.class)
 </Tabs>
 
 Consecutive `having()` calls are AND-combined, each clause parenthesized, the same way consecutive `where()` calls
-are. In Kotlin a disjunction stays in code: compose the predicate with infix `or`. In Java a predicate cannot be
-built outside a `where()` lambda, so a HAVING disjunction uses the template form.
+are. A disjunction is one predicate: compose it with infix `or` in Kotlin, and with `Predicates.where(...)` and
+`.or()` in Java.
 
 A joined entity's column goes through the same `having()` call: a join widens the query, so every clause accepts
 paths from any entity in it. The predicate form takes the predicate directly rather than a builder: a HAVING
@@ -949,9 +993,9 @@ val page: Page<User> = orm.entity(User::class).select()
 
 // Scrolling
 val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
-// next() is non-null when the window has content.
+// next() is null when the window is empty.
 // hasNext is informational; the developer decides whether to follow the cursor.
-val next = users.scroll(window.next())
+val next = window.next<User>()?.let { users.scroll(it) }
 ```
 
 </TabItem>
@@ -1136,6 +1180,8 @@ Map<Ref<Pet>, List<Visit>> visitsByPet = orm.entity(Visit.class)
 
 ## Streaming
 
+A [projection with lists](one-to-many.md#what-a-list-does-not-do) cannot be streamed, because its lists are read once the parents are known. Read it with `windows(size)`, where each window is complete.
+
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
@@ -1191,7 +1237,7 @@ val roles = orm.entity(Role::class)
     .resultList
 ```
 
-The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `resultGroupedBy` needs the root back: `narrow<Role>()` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join. The clauses then take paths that start at another type: short-form references to the entities already in the query's graph, and on a projection of an entity the [columns the projection leaves out](projections.md#columns-the-projection-leaves-out).
+The widening trades the compile-time root check for query-time resolution: a path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root. Root-relative operations are affected by the wider type: `fetch(...)` comes before any join, and a grouped terminal such as `resultGroupedBy` needs the root back, as does `scroll(...)`: `narrow<Role>()` restores it, verified against the query's FROM table. The counterpart `widen()` widens without a join. The clauses then take paths that start at another type: short-form references to the entities already in the query's graph, and on a projection of an entity the [columns the projection leaves out](projections.md#columns-the-projection-leaves-out).
 
 The infix `and`/`or` combinators follow the same discipline: a combination roots at its operands' least common root, and written directly in a `where(...)` call the builder's root drives the inference. On the widened query above, `.where((UserRole_.user eq user) and (Role_.name eq name))` composes predicates across the joined entities in one clause, while the same expression on a narrow, join-less builder is rejected at the call site.
 
@@ -1891,7 +1937,7 @@ For the inclusive variants (`greaterEq` / `lessEq`, Java `GREATER_THAN_OR_EQUAL`
 WHERE (o.address > ? OR (o.address = ? AND o.city_id >= ?))
 ```
 
-Some databases (PostgreSQL, MySQL, MariaDB, Oracle) support native tuple comparison syntax, which Storm uses automatically when available:
+PostgreSQL, Oracle and H2 compare the columns as a tuple instead:
 
 ```sql
 WHERE (o.address, o.city_id) > (?, ?)
@@ -1945,18 +1991,18 @@ ORDER BY o.address DESC, o.city_id DESC
 
 ### GROUP BY
 
-Inline records expand in GROUP BY the same way, and a foreign key groups by its foreign key column(s) on the referencing table: `groupBy(Order_.city)` produces `GROUP BY o.city_id`, without joining the referenced table. Grouping by a column makes it unique in the result set, which is particularly useful in combination with scrolling. Wrap the metamodel with `.key()` to indicate it can serve as a cursor:
+Inline records expand in GROUP BY the same way, and a foreign key groups by its foreign key column(s) on the referencing table: `groupBy(Order_.city)` produces `GROUP BY o.city_id`, without joining the referenced table. When the query selects the city, it groups by the key of the city. Grouping by a column makes it unique in the result set, which is particularly useful in combination with scrolling. Wrap the metamodel with `.key()` to indicate it can serve as a cursor:
 
 ```kotlin
-data class CityOrderCount(val city: City, val count: Long)
+data class CityOrderCount(@FK val city: Ref<City>, val count: Long) : Data
 
 val orders = orm.entity(Order::class)
-val window = orders.select(CityOrderCount::class) { "${City::class}, COUNT(*)" }
+val window = orders.select(CityOrderCount::class) { "${Order_.city}, COUNT(*)" }
     .groupBy(Order_.city)
     .scroll(Scrollable.of(Order_.city.key(), 20))
 ```
 
-See [Scrolling: GROUP BY](#group-by) for details.
+See [GROUP BY and Aggregated Projections](pagination-and-scrolling.md#group-by-and-aggregated-projections) for details.
 
 ---
 

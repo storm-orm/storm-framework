@@ -709,7 +709,7 @@ public interface ProjectionRepository<P extends Projection<ID>, ID> extends Repo
      *
      * @param size the maximum number of rows per window (must be positive).
      * @return a stream of windows; each window's {@link Window#next()} resumes the iteration after that window.
-     * @throws PersistenceException if the projection has no single-column primary key.
+     * @throws PersistenceException if the projection has no primary key.
      * @since 1.14
      */
     default Stream<Window<P>> windows(int size) {

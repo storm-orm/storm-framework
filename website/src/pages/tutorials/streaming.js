@@ -79,6 +79,7 @@ ${navHtml('tutorials')}
   ${editor({file: 'ExportJob.kt', tag: 'Kotlin · Storm', code: CODE_FLOW,
     java: {file: 'ExportJob.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'stream')}})}
   <p>Memory stays bounded because Storm's per-query interner holds an entity only while your code still holds it, so the rows you are done with are garbage-collected as usual. <span class="only-kotlin">Each collection runs the query again.</span><span class="only-java">Each call to <code>getResultStream()</code> runs the query again.</span></p>
+  <p>A projection with lists is complete only once its lists are read, so it cannot be streamed. Read it with <code>windows(size)</code>, as in section 04.</p>
 
   <h2><span class="hno">03</span>Filter in the database</h2>
   <p>A stream is a query like any other, so the <code>where</code> runs in the database and only the matching rows travel:</p>

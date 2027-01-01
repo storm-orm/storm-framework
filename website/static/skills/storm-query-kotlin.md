@@ -67,7 +67,7 @@ fun findAllViewByCity(city: Ref<City>): List<OwnerView> = select(OwnerView::clas
 ```
 - **Conditions and order take every path of the entity**, also for columns the projection leaves out. Do not add a component that only a condition needs.
 - **Filter parents by their children with a semi-join**: `select(OwnerView::class).semiJoin<Pet>().on<Owner>()` and conditions on `Pet_`. A list has no metamodel path.
-- **`resultFlow` and `resultStream` are refused** for a projection with a list. Use `resultList`, `page`, `slice` or `windows`.
+- **`resultFlow` and `resultStream` are refused** for a projection with a list. Use `resultList`, `page`, `slice`, `scroll` or `windows`.
 - **Query the child entity for the children of one parent**, and for children that a condition selects, sorts or limits: `pets.findAllBy(Pet_.owner, owner)`.
 - **A query that needs only the fields of the projection can start from it**: `orm.projection(OwnerView::class).findAll(OwnerView_.lastName eq "Davis")`. It takes `Owner_` paths in a `select { }` block or after `widen()`, but only for columns of the entity's own table: `Owner_.address.city.name` fails there unless the projection reads the city.
 
@@ -197,7 +197,7 @@ fun findWithPostalCodeAndEmail(city: City, minAge: Int): List<User> =
 
 Write template lambdas with `${}` interpolation (the compiler plugin handles parameter binding automatically), never `${t(...)}` manually. For a template as a value, to store, pass on or reuse inside another template, write `sql { "..." }`.
 
-**Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin<T>().on { "..." }`) or a full `orm.query { }` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add `@FK` (with `Ref<T>` for PK fields, full entity for non-PK fields); the join becomes `.innerJoin<Entity>().on<OnEntity>()`, pure code. A template join is justified only when the database has no FK constraint.
+**Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin<T>().on { "..." }`) or a full `orm.query { }` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add the `@FK` (/storm-entity-kotlin); the join becomes `.innerJoin<Entity>().on<OnEntity>()`, pure code. Where the database has no FK constraint, state the condition as a predicate: `.on(Transfer_.to.id eq Owner_.id)`. A template is for a condition no predicate can express.
 
 **Projections join like entities.** `.on<ProjectionType>()` resolves the foreign key by matching the referenced entity's table against the projection's table. When several foreign keys reference that table the join is ambiguous: Storm fails with an error naming the candidate fields. State the key as a predicate: `.innerJoin<Transfer>().on(Transfer_.to.id eq Owner_.id)`.
 
@@ -393,7 +393,6 @@ User_ neq outer(User_)                                    // in a subquery: a ro
 - The naming rule holds for single-column foreign keys, the overwhelmingly common case.
 - A compound key cannot appear in a template expression at all. Name one of its leaves (`Order_.line.lineNo`, which joins the referenced table) or restructure the query to the code-first form.
 - `Order_.line.id` and `Order_.line` resolve to the same foreign key column(s) on the referencing table, without a join, for `Ref` and entity foreign keys alike.
-- The same single-column assumption is why keyset scrolling rejects a composite key (see **Keyset Scrolling**).
 
 ## Aggregation
 
@@ -482,6 +481,7 @@ val counts = orm.entity(User::class)
 
 **Always prefer code over templates.** Templates are for expressions QueryBuilder can't produce (e.g., `COUNT(*)`, `AVG()`).
 - `groupBy`, `having`, and `orderBy` accept template lambdas for computed expressions (e.g., `.having { "COUNT(*) >= $min" }`, `.orderByDescending { "AVG(${User_.age})" }`).
+- Group by the key of an entity the select list holds, as in `.groupBy(City_.id)` for `${City::class}`. The builder adds the keys of the entities that its foreign keys bring, and the order can name any column of them. Where the select list holds two entities, group by both: `.groupBy(Pet_.owner, Pet_.type)`. A group must have one row of each selected entity. Storm refuses the query otherwise, and the message names the path to add.
 - Otherwise **always use the varargs metamodel form for `groupBy`** and **the metamodel form for `orderBy`**.
 - Never write the entire query as a raw SQL string.
 
@@ -832,9 +832,10 @@ select {
 - On the chained API the builder is typed to the root **until** the join, so put joins before the clauses that reference them.
 - A path on an entity that is not part of the query fails when the query is built, with an error naming the entity and the root.
 
-Two operations are defined relative to the root and are affected by the widening:
+Three operations are defined relative to the root and are affected by the widening:
 - `fetch(...)` comes before any join.
 - `resultGroupedBy` needs the root back after a join: `narrow<User>()` restores it, verified against the query's FROM table.
+- `scroll(Scrollable)` needs it back as well, after a join, after a `semiJoin` or `antiJoin`, and after `select { }`: `select { ... }.narrow<User>().scroll(Scrollable.of(User_.id, 20))`. `select(predicate)` is not widened and scrolls directly, and `page(...)`, `slice(...)` and `windows(size)` need nothing.
 
 The counterpart `widen()` widens without a join: the chained equivalent of `select { }` starting widened. `typedId(Int::class)` types the primary key.
 
@@ -859,9 +860,8 @@ select {
 }.scroll(Scrollable.of(User_.id, 20))
 
 // CORRECT: the request orders; sort fields go before the key, which stays the tiebreaker
-select {
-    where(User_.email like "%@example.com")
-}.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email))
+select(User_.email like "%@example.com")
+    .scroll(Scrollable.of(User_.id, 20).sortBy(User_.email))
 ```
 
 **Ordering:**
@@ -871,7 +871,7 @@ select {
 - A date or status column is the usual sort field and the usual place a nullable type slips in.
 - A newest-first feed is `Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending()`.
 
-**Every window is in sort order.** `window.previous()` returns the window before this one in the same order as `window.next()` returns the one after it; never reverse a window for display. `hasNext()` / `hasPrevious()` say whether rows existed after / before the window at query time. The tokens are non-null whenever the window has content, and following one is always allowed.
+**Every window is in sort order.** `window.previous()` returns the window before this one in the same order as `window.next()` returns the one after it; never reverse a window for display. `hasNext()` / `hasPrevious()` say whether rows existed after / before the window at query time. `next()` and `previous()` are null only for an empty window, and following one is always allowed. `nextCursor()` and `previousCursor()` are null when `hasNext()` or `hasPrevious()` is false.
 
 **First request vs subsequent requests:** the ordering and the size are code; the position is the client's cursor. The first request has no cursor. Subsequent requests put the same request at the client's cursor with `.from(cursor)`.
 - The cursor is **opaque**: it carries the position only (the row's sort and key values, and whether to continue after or before it) under a fingerprint of the ordering. A cursor issued for another ordering is refused.
@@ -884,7 +884,7 @@ val window = users.scroll(if (cursor != null) request.from(cursor) else request)
 val nextCursor: String? = window.nextCursor()                          // null when nothing follows
 ```
 
-**Tokens for every result type:** the sort and key values are read from the row, so `selectRef().scroll(...)`, `users.scrollRef(...)`, projections read as another type and custom select types all navigate. A compound (inline record) key is read from the mapped record and needs the entity type as the result.
+**Tokens for every result type:** the sort and key values are read from the row, so `selectRef().scroll(...)`, `users.scrollRef(...)`, projections read as another type and custom select types all navigate. A compound (inline record) key is read from the row as well, for every result type. Its components are columns or a `Ref`, never an entity.
 
 **Iterate windows:** `for (user in window)` works: `Window` is a `Slice` and iterates over its content. `window.size()` and `window.isEmpty()` exist too. `Window` is a Java record, so the other accessors are methods: `window.content()`, `window.hasNext()`.
 
@@ -972,10 +972,10 @@ orm.entity(User::class).select {
     limit(10)
 }.resultList
 
-// On EntityRepository: same syntax
+// On EntityRepository: same syntax. The block is widened, so scroll needs the root back
 select {
     where(User_.city eq city)
-}.scroll(Scrollable.of(User_.id, 20))  // do NOT add orderBy: Scrollable manages ORDER BY
+}.narrow<User>().scroll(Scrollable.of(User_.id, 20))  // do NOT add orderBy: Scrollable manages ORDER BY
 
 // delete { } also returns QueryBuilder: call .executeUpdate() to run it
 delete {
@@ -1021,11 +1021,9 @@ select {
 }.page(page, size)
 ```
 
-Available in the block: `where`, `whereBuilder`, `whereExists`, `whereNotExists`, `orderBy`, `orderByDescending`, `groupBy`, `having`, `havingExists`, `havingNotExists`, `limit`, `offset`, `distinct`, `unsafe`, `forUpdate`, `forShare`, `hint`, `fetch`, `innerJoin`, `leftJoin`, `rightJoin`, `crossJoin`, `append`.
+Available in the block: `where`, `whereBuilder`, `whereExists`, `whereNotExists`, `orderBy`, `orderByDescending`, `groupBy`, `having`, `havingExists`, `havingNotExists`, `limit`, `offset`, `distinct`, `unsafe`, `forUpdate`, `forShare`, `hint`, `fetch`, `innerJoin`, `leftJoin`, `rightJoin`, `crossJoin`, `join`, `semiJoin`, `antiJoin`, `orderFirst`, `forLock`, `whereId`, `whereRef`, and `set` in `update { }`.
 - The block is widened from the start, so joined-entity fields go through the same calls as root fields.
 - `whereBuilder` remains the escalation for `exists`/id/ref/record matching inside compound logic (see **Choosing the WHERE Form**).
-
-**Note:** The block DSL has `orderBy { template }` but NOT `orderByDescending { template }`. For template-based descending order, use the chained API: `.orderByDescending { template }`, or escape to raw SQL.
 
 **The block DSL is typed to the root entity.** There is **no** `select(ResultType::class) { block }` form: `select { }` always returns the root entity type. In `select(ResultType::class) { ... }` the trailing lambda is a SQL template for the SELECT clause, not a block DSL. To select a different result type, use the chained API:
 ```kotlin
@@ -1043,6 +1041,7 @@ select(City::class)
 select(City::class)
     .innerJoin<UserRole>().on<User>()
     .where(UserRole_.role eq role)
+    .narrow<User>()
     .scroll(Scrollable.of(User_.id, 20))
 ```
 
@@ -1052,7 +1051,7 @@ select(City::class)
 
 Neither matches a class by its property names: a `UserSummary` with only `id` and `name` from `User` is not part of the query. Read the entity itself. Where the column subset matters for performance or the read needs a shape the entity cannot give, declare it with `@ProjectionOf(User::class)` and select it in the repository of the entity (/storm-projection-kotlin).
 
-**Cross-entity pitfall: put the query on the target entity's repository.** Selecting a different entity type from the wrong root repository can fail with "Cannot find alias for column" when both entities have columns with the same name (e.g., `id`).
+**Select only a type that the query holds.** Any other entity or projection is refused: "Cannot select City: City is not part of this query rooted at Vet". Join it, or put the query on its own repository.
 
 ## Flows and the Connection
 
@@ -1098,9 +1097,9 @@ users.windows(Scrollable.of(User_.id, 1000).from(storedCursor)).collect { window
 ```
 
 Rules for `windows`:
-- The key is the primary key (or the `Scrollable`'s key), which must be a non-null single column.
+- The key is the primary key (or the `Scrollable`'s key), which must be unique and non-null. A compound key works when its components are columns or a `Ref`.
 - No `orderBy()` on the query.
-- The result type must be the entity: `selectRef()` and custom select types are refused.
+- Every result type works: the entity, a projection, also with lists, `selectRef()` or a result class. The key is read from the row.
 - Each window is its own statement and sees the committed state at that moment.
 
 **`windows(size).rows()` reads the windows as one `Flow<R>`** for a loop that handles one row at a time. Each row comes from a window whose statement has already closed, so the connection is free at every row, memory stays bounded by the window size, and the rows arrive in key order. It is the one-token switch for a `resultFlow` loop the guard refuses. Where the loop writes, the per-window form above batches better:

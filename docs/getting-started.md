@@ -118,7 +118,7 @@ Two checks catch almost every setup mistake before it reaches application code.
 
 **Does the metamodel generate?** After a build, a `User` entity should have a generated `User_` alongside it. If it does not, the annotation processor (Java) or KSP (Kotlin) is not on the compile path. See [Metamodel](metamodel.md) for how generation is configured per build tool.
 
-**Do the entities match the database?** Schema validation compares every mapped entity against the live schema and reports missing tables, missing columns, type mismatches, and nullability disagreements in one pass. `validateSchemaOrThrow()` fails loudly; `validateSchema()` returns the findings as a list so you can assert on them:
+**Do the entities match the database?** Schema validation compares every entity and projection with the live schema, lets the database check the SQL of each `@ProjectionQuery`, and reports missing tables, missing columns, type mismatches, and nullability disagreements in one pass. `validateSchemaOrThrow()` fails loudly; `validateSchema()` returns the findings as a list so you can assert on them:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

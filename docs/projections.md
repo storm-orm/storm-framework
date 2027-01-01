@@ -532,7 +532,7 @@ Start with the entity where its own shape fits the read. Storm checks it against
 | A count, a sum or another result of one query | A plain data class or record, with [a select clause](queries.md#aggregation) or a [SQL template](sql-templates.md) |
 | A SQL template in which Storm writes the columns and joins of your type | A type that implements [`Data`](sql-templates.md#data-interface) |
 | The children you query, grouped by their parent | [`resultGroupedBy`](queries.md#grouped-results) on the query for the children |
-| Values collected across several tables into one column | [JSON aggregation](json.md#json-aggregation) |
+| Plain or computed values, collected into one column | [JSON aggregation](json.md#json-aggregation) |
 
 A projection is not for writes. To change a few columns, use the entity of the table: the [`update()` builder](queries.md#updating-rows-by-condition) sets only the columns it names, and an [update of an entity](dirty-checking.md) writes only the columns that changed. To link two rows, or to remove a link, write the [entity that holds the foreign key](relationships.md#creating-links).
 

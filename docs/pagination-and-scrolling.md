@@ -43,6 +43,8 @@ Every read here hands back a complete result, so the loop that follows may query
 
 **Windows** iterates scroll requests for you: each window is one closed statement, and the connection is free between windows, so the loop body can write. See [Batch Processing & Streaming](batch-streaming.md#windows).
 
+All of these work with a [projection that holds lists](one-to-many.md). A page or window of twenty owners holds twenty owners, each with all of its pets, and every list adds one statement to it.
+
 ## Offset and Limit
 
 For direct offset/limit control, use `offset` and `limit` on the query builder. Always combine these with `orderBy` to ensure deterministic ordering. Without one the database chooses the order, and the read still runs on every dialect: SQL Server accepts an offset only after an `ORDER BY`, so Storm adds a constant one there.
@@ -245,8 +247,8 @@ val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 
 // The window after it, and the window before it, both in id order;
 // next() and previous() are null when the window is empty
-val next: Window<User>? = window.next()?.let { users.scroll(it) }
-val previous: Window<User>? = next?.previous()?.let { users.scroll(it) }
+val next: Window<User>? = window.next<User>()?.let { users.scroll(it) }
+val previous: Window<User>? = next?.previous<User>()?.let { users.scroll(it) }
 
 // Newest first: the key descending
 val latest = users.scroll(Scrollable.of(User_.id, 20).descending())
@@ -343,8 +345,8 @@ val latest = posts.select()
     .scroll(Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending())
 
 // The next and the previous window, both in the same order as the window they came from
-val next = window.next()?.let { posts.select().scroll(it) }
-val previous = window.previous()?.let { posts.select().scroll(it) }
+val next = window.next<Post>()?.let { posts.select().scroll(it) }
+val previous = window.previous<Post>()?.let { posts.select().scroll(it) }
 ```
 
 </TabItem>
@@ -463,7 +465,7 @@ When a query uses GROUP BY, the grouped column produces unique values in the res
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-data class OrderSummary(val city: Ref<City>, val orderCount: Long) : Data
+data class OrderSummary(@FK val city: Ref<City>, val orderCount: Long) : Data
 
 val window: Window<OrderSummary> = orm.selectFrom<Order, OrderSummary> {
     """${Order_.city.id}, COUNT(*)"""
@@ -472,7 +474,7 @@ val window: Window<OrderSummary> = orm.selectFrom<Order, OrderSummary> {
 .scroll(Scrollable.of(Order_.city.key(), 20))
 
 // The custom select type navigates like an entity: the key is read from the row
-val next = window.next()?.let {
+val next = window.next<Order>()?.let {
     orm.selectFrom<Order, OrderSummary> { ... }
         .groupBy(Order_.city)
         .scroll(it)
@@ -483,10 +485,10 @@ val next = window.next()?.let {
 <TabItem value="java" label="Java">
 
 ```java
-record OrderSummary(Ref<City> city, long orderCount) implements Data {}
+record OrderSummary(@FK Ref<City> city, long orderCount) implements Data {}
 
 Window<OrderSummary> window = orm.selectFrom(Order.class, OrderSummary.class,
-    sql("SELECT ${Order_.city.id}, COUNT(*)"))
+    sql("${Order_.city.id}, COUNT(*)"))
     .groupBy(Order_.city)
     .scroll(Scrollable.of(Metamodel.key(Order_.city), 20));
 

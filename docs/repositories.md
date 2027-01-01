@@ -96,7 +96,7 @@ orm update user.copy(name = "Alice Johnson")
 orm remove user
 
 // Remove by condition
-orm.removeBy(User_.city, city)
+orm.removeAllBy(User_.city, city)
 
 // Remove by predicate
 orm.removeAll(User_.postalCode.isNull())
@@ -214,6 +214,8 @@ Which to use depends on whether the transaction read the rows. Rows it did not r
 ---
 
 ## Streaming
+
+A [projection with lists](one-to-many.md#what-a-list-does-not-do) cannot be streamed, because its lists are read once the parents are known. Read it with `windows(size)`, where each window is complete.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -427,8 +429,8 @@ The `scroll` method accepts a `Scrollable<E>`, which states the ordering, the wi
 val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 
 // The window after it, and the window before that, both in id order
-val next: Window<User> = users.scroll(window.next())
-val previous: Window<User> = users.scroll(next.previous())
+val next = window.next<User>()?.let { users.scroll(it) }
+val previous = next?.previous<User>()?.let { users.scroll(it) }
 
 // Newest first: the key descending
 val latest: Window<User> = users.scroll(Scrollable.of(User_.id, 20).descending())
@@ -446,9 +448,11 @@ To scroll through a filtered subset, use the query builder with `scroll` as a te
 val cityWindow = users.select()
     .where(User_.city eq city)
     .scroll(Scrollable.of(User_.id, 20))
-val nextInCity = users.select()
-    .where(User_.city eq city)
-    .scroll(cityWindow.next())
+val nextInCity = cityWindow.next<User>()?.let {
+    users.select()
+        .where(User_.city eq city)
+        .scroll(it)
+}
 ```
 
 The request owns the ordering, so the scroll methods reject explicit `orderBy()` calls. Every window comes back in the request's sort order, the one reached through `previous()` included. See [Pagination and Scrolling: Scrolling](pagination-and-scrolling.md#scrolling) for full details.
@@ -507,7 +511,7 @@ val latest: Window<Post> = posts.scroll(Scrollable.of(Post_.id, 20).sortByDescen
 val byName: Window<User> = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.city).sortBy(User_.birthDate))
 
 // Next window
-val next: Window<Post> = posts.scroll(window.next())
+val next = window.next<Post>()?.let { posts.scroll(it) }
 
 // With filter (use query builder)
 val matching = posts.select()

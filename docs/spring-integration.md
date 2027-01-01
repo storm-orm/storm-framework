@@ -479,19 +479,19 @@ var orm = ORMTemplate.of(dataSource, decorator -> decorator
 </TabItem>
 </Tabs>
 
-In Spring Boot, apply the decorator when defining your `ORMTemplate` bean. If you use the starter and want to customize the auto-configured template, define your own `ORMTemplate` bean and the starter's auto-configured one will back off:
+With the Spring Boot starter, define your own `ORMTemplate` bean through the `OrmTemplateFactory` of the starter, and the auto-configured one backs off. The factory keeps the Spring transactions, the `storm.*` properties, the exception translation and the entity callbacks. A template created with `dataSource.orm` or `ORMTemplate.of` has none of them:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 @Configuration
-class StormConfig(private val dataSource: DataSource) {
+class StormConfig {
 
     @Bean
-    fun ormTemplate(): ORMTemplate =
-        dataSource.orm { decorator ->
-            decorator.withTableNameResolver(TableNameResolver.toUpperCase(TableNameResolver.DEFAULT))
+    fun ormTemplate(factory: OrmTemplateFactory, dataSource: DataSource): ORMTemplate =
+        factory.create(dataSource) {
+            decorator { it.withTableNameResolver(TableNameResolver.toUpperCase(TableNameResolver.DEFAULT)) }
         }
 }
 ```
@@ -503,16 +503,10 @@ class StormConfig(private val dataSource: DataSource) {
 @Configuration
 public class StormConfig {
 
-    private final DataSource dataSource;
-
-    public StormConfig(DataSource dataSource) {
-        this.dataSource = dataSource;
-    }
-
     @Bean
-    public ORMTemplate ormTemplate() {
-        return ORMTemplate.of(dataSource, decorator -> decorator
-            .withTableNameResolver(TableNameResolver.toUpperCase(TableNameResolver.DEFAULT)));
+    public ORMTemplate ormTemplate(OrmTemplateFactory factory, DataSource dataSource) {
+        return factory.create(dataSource, null, builder -> builder.decorator(decorator -> decorator
+            .withTableNameResolver(TableNameResolver.toUpperCase(TableNameResolver.DEFAULT))));
     }
 }
 ```
@@ -598,11 +592,13 @@ Each auto-configured bean backs off when you provide your own. This lets you cus
 
 ```kotlin
 @Configuration
-class StormConfig(private val dataSource: DataSource) {
+class StormConfig {
 
     @Bean
-    fun ormTemplate(): ORMTemplate =
-        dataSource.orm { decorator -> decorator /* customize */ }
+    fun ormTemplate(factory: OrmTemplateFactory, dataSource: DataSource): ORMTemplate =
+        factory.create(dataSource) {
+            decorator { it /* customize */ }
+        }
 }
 ```
 

@@ -1225,8 +1225,8 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      *
      * @param scrollable the scroll request: ordering, size and position.
      * @return a window containing the results and navigation tokens.
-     * @throws PersistenceException if the query carries an explicit ORDER BY, the key is compound or nullable, or a
-     *                              sort field is nullable.
+     * @throws PersistenceException if the query carries an explicit ORDER BY, the key is nullable or has an entity
+     *                              as a component, or a sort field is nullable.
      * @since 1.11
      */
     public abstract Window<R> scroll(Scrollable<T> scrollable);
@@ -1243,8 +1243,8 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * cursor position, and under READ COMMITTED it sees rows committed since the previous window.</p>
      *
      * <p>Windows are keyset windows over the primary key, so the query must not carry an ORDER BY of its own. The
-     * key is read from each row alongside the result, so refs and custom select types iterate too; a compound
-     * primary key is read from the mapped record and needs the entity type as the result. The rows come in
+     * key is read from each row alongside the result, so refs, projections with lists and custom select types
+     * iterate too. The components of a compound primary key are columns or a {@code Ref}. The rows come in
      * ascending key order; pass {@code Scrollable.of(key, size).descending()} to {@link #windows(Scrollable)} for
      * descending order.</p>
      *

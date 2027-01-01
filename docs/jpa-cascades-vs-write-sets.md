@@ -290,4 +290,4 @@ One instinct inverts. JPA reports an unresolvable reference late: a flush that f
 | `user.getRoles().add(role)` on a `@ManyToMany` | Insert a row of the [join entity](many-to-many.md#creating-and-removing-a-link), `UserRole(user, role)`. In a write set it also inserts a new user or role |
 | Flush-time write-behind | Statements run at the call, in dependency order |
 
-The mechanical translation is small: drop the collections, keep the parent references, and say at each call site what you want written. The conceptual translation is the subject of this page: the graph moves out of the mappings and into your values, and the write moves out of the session and into a call you can read.
+The mechanical translation is small: drop the collections, keep the parent references, and say at each call site what you want written. Where the code reads an owner with the pets, a [projection with a list](one-to-many.md) takes the place of the collection. The conceptual translation is the subject of this page: the graph moves out of the mappings and into your values, and the write moves out of the session and into a call you can read.

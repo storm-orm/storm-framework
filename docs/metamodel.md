@@ -24,9 +24,9 @@ For each entity class, Storm generates a corresponding metamodel class with a `_
 ┌─────────────────┐                      ┌─────────────────┐
 │     Entity      │    KSP / Annotation  │    Metamodel    │
 │                 │      Processor       │                 │
-│  User.kt        │  ─────────────────►  │  User_.java     │
-│  City.kt        │                      │  City_.java     │
-│  Country.kt     │                      │  Country_.java  │
+│  User.kt        │  ─────────────────►  │  User_.kt       │
+│  City.kt        │                      │  City_.kt       │
+│  Country.kt     │                      │  Country_.kt    │
 └─────────────────┘                      └─────────────────┘
 ```
 
@@ -44,6 +44,7 @@ The generator scans your entity classes and creates corresponding metamodel clas
 A type nested in another type gets its metamodel nested the same way: `Pet.Cat` has `Pet_.Cat_`, and `Clinic.Owner` has `Clinic_.Owner_`. This covers the subtypes of a sealed entity declared inside it, and result types declared inside the repository that uses them. Where the enclosing type has no metamodel of its own, as a plain class such as `Clinic`, its `_` only holds the nested ones. A private type, or one nested in a private type, gets no metamodel: generated code in the package cannot reach it. Make it package-private where you want its metamodel. A private type is local to its class in validation too; see [Record Validation](validation.md#record-validation).
 
 ```kotlin
+@Discriminator
 sealed interface Pet : Entity<Int> {
     data class Cat(@PK val id: Int = 0, val name: String, val indoor: Boolean) : Pet
     data class Dog(@PK val id: Int = 0, val name: String, val weight: Int) : Pet
@@ -271,7 +272,7 @@ When Storm detects ambiguity, it throws an exception with a message indicating w
 
 ### Custom Joins
 
-Sometimes you need to join a table that has no `@FK` relationship defined in your entity model. For example, you might query users and filter by their orders without adding an `orders` field to the `User` entity. Custom joins add these tables to the query at runtime, making them available for filtering and projection.
+Sometimes you need to join a table that has no `@FK` relationship defined in your entity model. For example, you might query users by their orders. The `Order` refers to the `User`, and the `User` entity has no field for its orders. Custom joins add these tables to the query at runtime, making them available for filtering and projection.
 
 Custom joins add tables that are not part of the entity graph:
 
@@ -386,7 +387,7 @@ Owner_.referredBy.referredBy.referredBy.firstName   does not compile
 ```kotlin
 orm.entity(Owner::class)
     .select()
-    .where(Metamodel.of(Owner::class.java, "referredBy.referredBy.referredBy.firstName") eq "Alice")
+    .where(Metamodel.of<Owner, String>(Owner::class.java, "referredBy.referredBy.referredBy.firstName") eq "Alice")
     .resultList
 ```
 
@@ -447,7 +448,7 @@ Entity                              Metamodel
 ──────                              ─────────
 User                                User_
  ├── id: Int (PK)                    ├── id       → Metamodel.Key<User, Int>
- └── city: Ref<City> (FK)            └── city     → CityRefMetamodel<User>   (value node: getValue → Ref<City>)
+ └── city: Ref<City> (FK)            └── city     → CityRefMetamodel<User, Ref<City>>   (value node: getValue → Ref<City>)
                                                       ├── id                 (navigation-only)
                                                       └── country            (navigation-only)
                                                             └── name         (navigation-only)
@@ -602,16 +603,16 @@ User user = users.getBy(User_.email, "alice@example.com");  // throws if not fou
 
 ```kotlin
 val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
-// next() is non-null when the window has content.
+// next() is null when the window is empty.
 // hasNext() is informational; the developer decides whether to follow the cursor.
-val nextWindow: Window<User> = users.scroll(window.next())
+val nextWindow = window.next<User>()?.let { users.scroll(it) }
 ```
 
 Compound unique keys work the same way. The inline record is used as the cursor value:
 
 ```kotlin
 val window: Window<SomeEntity> = repository.scroll(Scrollable.of(SomeEntity_.uniqueKey, 20))
-val nextWindow: Window<SomeEntity> = repository.scroll(window.next())
+val nextWindow = window.next<SomeEntity>()?.let { repository.scroll(it) }
 ```
 
 </TabItem>
@@ -663,8 +664,9 @@ This is also useful when a column that is not annotated with `@UK` becomes uniqu
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-val ordersByCity = orm.query(Order::class)
-    .select(Order_.city, "COUNT(*)")
+data class OrderSummary(@FK val city: Ref<City>, val orderCount: Long) : Data
+
+val ordersByCity = orm.selectFrom<Order, OrderSummary> { "${Order_.city.id}, COUNT(*)" }
     .groupBy(Order_.city)
     .scroll(Scrollable.of(Order_.city.key(), 20))
 ```
@@ -673,8 +675,9 @@ val ordersByCity = orm.query(Order::class)
 <TabItem value="java" label="Java">
 
 ```java
-var ordersByCity = orm.query(Order.class)
-    .select(Order_.city, "COUNT(*)")
+record OrderSummary(@FK Ref<City> city, long orderCount) implements Data {}
+
+var ordersByCity = orm.selectFrom(Order.class, OrderSummary.class, sql("${Order_.city.id}, COUNT(*)"))
     .groupBy(Order_.city)
     .scroll(Scrollable.of(Metamodel.key(Order_.city), 20));
 ```
@@ -805,7 +808,7 @@ Object countryName = User_.city.country.name.getValue(user);  // "United States"
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-// If Address is an inline record with (street, cityId) fields:
+// If Address is an inline record with (street, city) fields:
 val leafColumns = Owner_.address.flatten()
 // Returns: [Owner_.address.street, Owner_.address.city]
 ```
@@ -814,7 +817,7 @@ val leafColumns = Owner_.address.flatten()
 <TabItem value="java" label="Java">
 
 ```java
-// If Address is an inline record with (street, cityId) fields:
+// If Address is an inline record with (street, city) fields:
 List<Metamodel<Owner, ?>> leafColumns = Owner_.address.flatten();
 // Returns: [Owner_.address.street, Owner_.address.city]
 ```

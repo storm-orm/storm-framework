@@ -22,7 +22,6 @@ Storm uses unchecked exceptions for most error conditions. The root type is `Per
 | `OptimisticLockException` | `TransientPersistenceException` | An update or delete detects a version conflict (the row was modified by another transaction). |
 | `UnexpectedRowCountException` | `PersistenceException` | An insert, update or remove affects another number of rows than it expects, such as an update of an entity whose row does not exist. Carries the expected and actual row counts. |
 | `IntegrityViolationException` | `PersistenceException` | A value breaks a rule of its table: the database refuses a write for a constraint, a non-nullable field holds null at write time, or `validateOrThrow` finds a value too large for its column. Carries the violations, each with its kind and the entity's fields. See [Integrity Violations](#integrity-violations). |
-| `SchemaValidationException` | `PersistenceException` | Schema validation finds mismatches between entity definitions and the database schema. |
 | `IllegalTransactionStateException` | `PersistenceException` | A transaction block cannot open against the transaction state it finds: `MANDATORY` without a transaction, `NEVER` inside one, or a joined block stating a stricter isolation level than the transaction it joins. |
 | `TransactionTimedOutException` | `PersistenceException` | A transaction exceeds its configured timeout. |
 | `UnexpectedRollbackException` | `PersistenceException` | A commit was attempted but the transaction had been marked rollback-only, for example by a joined inner scope. |
@@ -42,7 +41,6 @@ RuntimeException
       │    └── OptimisticLockException
       ├── UnexpectedRowCountException
       ├── IntegrityViolationException
-      ├── SchemaValidationException
       ├── IllegalTransactionStateException
       ├── TransactionTimedOutException
       ├── UnexpectedRollbackException
@@ -274,15 +272,15 @@ A `Length` violation carries the column's `maxLength()`, a `NumericRange` violat
 
 ### Schema Validation Errors
 
-When schema validation is enabled, Storm checks your entity definitions against the actual database schema at startup or first use. If there are mismatches, it throws a `SchemaValidationException` with a detailed list of errors:
+Schema validation compares your entities and projections with the database, at startup or when you call it. In the mode `fail`, and from `validateSchemaOrThrow()`, a mismatch throws a `PersistenceException` that lists every error:
 
 ```
-SchemaValidationException: Schema validation failed with 2 error(s):
-  - Table 'user': column 'email' not found in database
-  - Table 'user': column 'name' type mismatch: expected VARCHAR, found INTEGER
+Schema validation failed with 2 error(s):
+  - User [COLUMN_NOT_FOUND]: Column 'email' not found in table 'user'.
+  - User [TYPE_INCOMPATIBLE]: Column 'name' in table 'user': Java type 'String' is not compatible with SQL type 'int4' (4).
 ```
 
-Each individual error is available programmatically through `getErrors()`, making it possible to build custom reporting or migration tooling.
+To get the findings as a list instead, call `orm.validateSchema()`. See [Validation](validation.md).
 
 ### Connection and Database Errors
 
@@ -371,9 +369,9 @@ try {
 }
 ```
 
-### Enable Schema Validation
+### Keep Schema Validation On
 
-Schema validation catches entity-to-database mismatches early, before they surface as cryptic SQL errors at runtime. Enable it through configuration to get clear, actionable error messages about missing columns, type mismatches, and other structural issues. See the [Validation](validation.md) page for configuration details.
+Schema validation catches entity-to-database mismatches early, before they surface as cryptic SQL errors at runtime. With the Spring Boot starters and the Ktor plugin it runs at startup by default. Elsewhere, call `orm.validateSchemaOrThrow()`. See the [Validation](validation.md) page for configuration details.
 
 ---
 
@@ -528,7 +526,7 @@ data class User(
 
 ### Forgot Dialect Dependency When Using Upsert
 
-**Symptom:** Calling `upsert()` throws an `UnsupportedOperationException` or `PersistenceException`.
+**Symptom:** Calling `upsert()` throws a `PersistenceException` that says upsert is not available.
 
 **Cause:** Upsert requires a database-specific dialect module because the SQL syntax differs between databases (e.g., `ON CONFLICT` for PostgreSQL, `ON DUPLICATE KEY` for MySQL).
 

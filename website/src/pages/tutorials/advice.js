@@ -210,10 +210,11 @@ ${navHtml('tutorials')}
   <h2><span class="hno">10</span>Where each piece of advice shows</h2>
   <table class="cmp">
     <tr><th>Advice</th><th>Category</th><th>Reported by</th></tr>
-    <tr><td><code>unordered-limit</code></td><td>correctness</td><td>advice log, everywhere</td></tr>
+    <tr><td><code>unordered-limit</code>, <code>unjoined-transaction</code></td><td>correctness</td><td>advice log, everywhere</td></tr>
     <tr><td><code>distinct-over-join</code>, <code>deep-offset</code>, <code>in-list-shapes</code></td><td>performance</td><td>advice log in development; every slow line</td></tr>
     <tr><td><code>repeated-select</code>, <code>repeated-write</code>, <code>repeated-fetch</code></td><td>performance, design</td><td>advice log when a transaction completes; performance log across transactions</td></tr>
-    <tr><td><code>missing-index</code>, <code>unindexed-foreign-key</code>, <code>unindexed-search</code>, <code>page-count</code></td><td>performance</td><td>slow statement log</td></tr>
+    <tr><td><code>missing-index</code>, <code>unindexed-foreign-key</code>, <code>unindexed-search</code>, <code>page-count</code>, <code>joined-list</code></td><td>performance</td><td>slow statement log</td></tr>
+    <tr><td><code>wide-entity-read</code></td><td>design</td><td>slow statement log</td></tr>
     <tr><td><code>idle-transaction</code></td><td>performance</td><td>slow statement log, against its own threshold</td></tr>
     <tr><td><code>entity-budget</code></td><td>design</td><td>advice log, once per entity, in development</td></tr>
     <tr><td><code>writes-without-transaction</code></td><td>correctness</td><td>performance log summary</td></tr>

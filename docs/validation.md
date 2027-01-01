@@ -28,7 +28,9 @@ Storm finds the types to check at startup in the type index the metamodel proces
 **Foreign key rules:**
 
 - Fields annotated with `@FK` must be a `Data` type (entity, projection, or data class with a `@PK`) or a `Ref` wrapping such a type. Scalars like `String` or `Integer` cannot be foreign keys.
-- Auto-generated foreign keys (`@FK(generation = ...)`) cannot be inlined.
+- The type that a foreign key refers to declares a `@PK`.
+- A foreign key cannot be `@Inline`.
+- A primary key of an entity that is also a foreign key is not generated: declare it with `@PK(generation = NONE) @FK`.
 
 **Inline component rules:**
 
@@ -40,6 +42,9 @@ Storm finds the types to check at startup in the type index the metamodel proces
 - Every component of a type with `@ProjectionOf` reads a component of its source, by its own name or by the path that `@Projected` names, with the type it has there. A `List` of projections or entities is the exception: it holds the rows that refer to the projection.
 - A foreign key refers to the type the source refers to, or to a projection of it, and is nullable where the one of the source is. A component is also nullable where a foreign key on its path is.
 - A list is connected to the projection that holds it: by a foreign key of its elements, by one coupling table between the two, or by the type `@Projected(through = ...)` names. Where there is more than one foreign key to the projection, the path of `@Projected` names the one to follow.
+- Only a projection with `@ProjectionOf` holds rows of another table, and only in a `List`. An entity with such a component is refused.
+- A projection with a list maps its primary key, joins at most one list, and does not reach itself again through its lists. Its elements are records or data classes, and not the types of a sealed hierarchy.
+- A projection with a list is read by itself or as the element of a list. A foreign key refers to it as a `Ref` and does not hold the record itself. It is not a part of another class.
 
 The metamodel processor reports a violation of these rules as a compile error wherever the declarations alone show it.
 
@@ -50,8 +55,15 @@ The metamodel processor reports a violation of these rules as a compile error wh
 **Structural integrity:**
 
 - Records must be immutable. Mutable fields (Kotlin `var`) are rejected.
-- Entities or projections that contain other entities or projections must annotate them as `@FK` or `@Inline`. Storm needs to know the relationship type to generate correct SQL.
-- The record graph is checked for cycles. If entity A inlines entity B, which inlines entity A, the circular dependency is reported.
+- An entity that holds another entity or a projection marks it as `@FK`, and so does a projection that holds another projection. A projection with `@ProjectionOf` takes this from its source.
+- The record graph is checked for cycles. If entity A has a foreign key to entity B, and B has one to A, one of them must be a `Ref`. Inline records that hold each other are refused.
+
+**Types of components:**
+
+- Binary data is a `ByteBuffer`. A `ByteArray` or `byte[]` is refused, unless the component has a converter.
+- A Kotlin value class is refused. Declare the type that it wraps.
+- A primary key, or a component of a compound key, has no converter. For a `UUID` that is stored as text or as bytes, use [`@DbUuid`](entities.md#uuids).
+- `@DbUuid` belongs on a `UUID` that is not a foreign key and has no converter. A foreign key takes the form of the key it refers to.
 
 ### Configuration
 
@@ -227,7 +239,7 @@ SELECT o.id, CAST(NULL AS DATE) AS last_visit   -- not: NULL AS last_visit
 FROM owner o
 ```
 
-Without the cast, SQL Server reports the column as a number, and a field that is not a number is refused with `TYPE_INCOMPATIBLE`, although the projection can be read. PostgreSQL and Oracle report the column as text, which gives the warning `TYPE_NARROWING`. To keep the SQL as it is, put `@DbIgnore` on the field.
+Without the cast, SQL Server reports the column as a number, and a field such as a date or a `UUID` is refused with `TYPE_INCOMPATIBLE`, although the projection can be read. PostgreSQL and Oracle report the column as text, which gives the warning `TYPE_NARROWING`. To keep the SQL as it is, put `@DbIgnore` on the field.
 
 #### A Column That Can Be Null
 
@@ -432,7 +444,7 @@ The `schema-mode` values:
 | Value | Behavior |
 |-------|----------|
 | `fail` | Errors cause startup to fail with a `PersistenceException` (default). Warnings are logged, unless `strict` is on. |
-| `warn` | Mismatches are logged at WARN level; startup continues. |
+| `warn` | Mismatches are logged and startup continues. Errors are logged at ERROR level, warnings at WARN level. |
 | `load` | The schema is loaded without being validated, which Storm uses for advice and optimization. See [Loading the schema](advice.md#loading-the-schema). |
 | `none` | Schema validation is skipped, and the schema is not loaded: `validate` refuses to run, and a constraint resolves to no field. |
 

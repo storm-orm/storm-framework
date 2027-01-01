@@ -285,7 +285,7 @@ Page<OwnerView> owners = orm.projection(OwnerView.class)
 </TabItem>
 </Tabs>
 
-A page of twenty owners brings the pets of each owner and the visits of each pet, in [three statements](#how-lists-are-read). It holds twenty owners however many pets they have.
+A page of twenty owners brings the pets of each owner and the visits of each pet, in [three statements](#how-lists-are-read), and one more for the total when the page is full. It holds twenty owners however many pets they have.
 
 ## Second-Level Relationships
 
@@ -616,7 +616,7 @@ List<OwnerWithPetCount> owners = orm.projection(OwnerWithPetCount.class)
 
 ## How Lists Are Read
 
-**Statements.** The parents are read by one statement, and each list by one more, for all parents at once. The owners with pets and visits take three statements, however many rows there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents.
+**Statements.** The parents are read by one statement, and each list by one more, for all parents at once. The owners with pets and visits take three statements, however many rows there are. The number follows from the shape of the projection, apart from one more statement per list for each further 1,000 parents. For parents with a compound key on SQL Server and SQLite, that is for each further 100.
 
 **Snapshot.** Several statements at `READ COMMITTED` each see the data as it is when they run, so a pet that is added in between can show up under an owner that was read before it. Read in a `REPEATABLE_READ` transaction where all lists have to come from one snapshot.
 
@@ -627,6 +627,8 @@ List<OwnerWithPetCount> owners = orm.projection(OwnerWithPetCount.class)
 3. The one [coupling table](many-to-many.md#the-join-entity) between the two.
 
 Where the entity has [more than one foreign key](#two-foreign-keys-to-the-parent) to the entity of the projection, or [reaches it over other tables](#second-level-relationships), the path of `@Projected` names the one to follow.
+
+**How a row finds its parent.** Storm compares the foreign key of the row with the primary key of the parent. With a collation that ignores case, the database can match a foreign key `abc` to a primary key `ABC`. Storm then refuses the read with a message that names the foreign key and its value, because the list would miss the row. Write the two alike, or read the list as a [joined list](#joined-lists), which leaves the match to the database.
 
 ### Joined Lists
 
@@ -674,6 +676,9 @@ record OwnerView(Integer id,
 |---|---|
 | Streaming a projection with lists: `resultFlow` and `getResultStream()` throw | `windows(size)`, where each window is complete, a page, or a projection without the list |
 | A projection with lists as the type of an `@FK` | A projection without the list, or a `Ref` |
+| A projection with lists in a class of your own that holds the result of a query, such as `OwnerWithPetCount` | The entity, or a projection without the list |
+| A projection that lists itself | A [summary or the entity](relationships.md#the-rows-that-refer-to-a-row) as the element |
+| A sealed entity, or one of its subtypes, as the element | [A query for the children](#children-grouped-by-their-parent) |
 | A `Set`, a `Map`, an array or a `MutableList` | A `List`, which the code that uses it turns into another shape |
 | Going `through` an entity with two foreign keys to the elements | A list of that entity, or of a projection of it |
 | Going `through` the rows of a `@ProjectionQuery` to other rows | A list of the rows of the query, each with the other side |

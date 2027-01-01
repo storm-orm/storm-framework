@@ -463,7 +463,7 @@ public final class SchemaValidator {
     }
 
     /**
-     * Validates all discovered types and logs mismatches at WARN level.
+     * Validates all discovered types and logs the mismatches: errors at ERROR level, warnings at WARN level.
      *
      * <p>This is a convenience method for "warn" mode: validation issues are logged but never cause an exception.</p>
      */

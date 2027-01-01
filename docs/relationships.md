@@ -321,6 +321,51 @@ record Employee(@PK Integer id,
 </TabItem>
 </Tabs>
 
+### The Rows That Refer to a Row
+
+To read employees with the employees who report to them, declare a projection with a list. The element is a summary, which holds the manager as a `Ref`:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(Employee::class)
+data class EmployeeView(
+    val id: Int,
+    val name: String,
+    val reports: List<EmployeeSummary>
+) : Projection<Int>
+
+@ProjectionOf(Employee::class)
+data class EmployeeSummary(
+    val id: Int,
+    val name: String,
+    val manager: Ref<Employee>?
+) : Projection<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(Employee.class)
+record EmployeeView(Integer id,
+                    String name,
+                    List<EmployeeSummary> reports
+) implements Projection<Integer> {}
+
+@ProjectionOf(Employee.class)
+record EmployeeSummary(Integer id,
+                       String name,
+                       @Nullable Ref<Employee> manager
+) implements Projection<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+The list goes one level down. A projection cannot list itself, because such a read has no end, and the compiler reports it. To read a whole tree, use a recursive query in a [SQL template](sql-templates.md), or read all rows of the tree with one query and connect them by `manager`.
+
 ---
 
 ## Primary Key as Foreign Key
@@ -574,14 +619,16 @@ Every database call is a line of code you can see. The types you read decide how
 |---|---|
 | A read of entities or projections, with everything behind their foreign keys | One |
 | A read of a [projection with lists](one-to-many.md#how-lists-are-read) | One for the parents, and one per list for all parents together. A [joined list](one-to-many.md#joined-lists) is part of the statement of its parents |
-| [`page`](pagination-and-scrolling.md) | One for the rows, and one for the total when the page is full |
+| [`slice`](pagination-and-scrolling.md#slices) or [`scroll`](pagination-and-scrolling.md#scrolling) | One. It reads one extra row to know whether there is more, and counts no total |
+| [`page`](pagination-and-scrolling.md#pagination) | One for the rows, and one for the total when the page is full |
+| [`windows(size)`](batch-streaming.md#windows) | One per window |
 | [`fetch()`](refs.md) on a `Ref` | One, or none where the [entity cache](entity-cache.md) of the transaction has the row |
 | An insert, update or remove of a collection | One, [sent in batches](batch-streaming.md#batch-size). An update has [one per set of changed columns](dirty-checking.md#changes-in-a-batch), and at most six |
 | An [upsert](upserts.md) of a collection | One. Where the database generates the key, one for the rows without a key and one for the rows with a key |
 | A write that returns the rows, such as `insertAndFetch` | One more, to read them |
 | A [write set](write-sets.md) | One per type, for each level of foreign keys between the rows |
 
-Large amounts of data are read in portions. A list takes one more statement for each further 1,000 parents, and [`windows(size)`](batch-streaming.md#windows) takes one per window.
+A projection with lists adds the statements of its lists to each page, slice or window. A list is read for 1,000 parents at a time, so a larger read takes one more statement per list for each further 1,000 parents.
 
 A test can hold you to these numbers: [`SqlCapture`](testing.md#verifying-query-counts) counts the statements that a block of code runs.
 

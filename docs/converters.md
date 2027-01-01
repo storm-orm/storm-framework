@@ -205,10 +205,11 @@ Storm handles the following types natively without any converter:
 
 | Category | Types |
 |---|---|
-| **Primitives and wrappers** | `boolean`, `byte`, `short`, `int`, `long`, `float`, `double`, `char` and their boxed equivalents |
+| **Primitives and wrappers** | `boolean`, `byte`, `short`, `int`, `long`, `float`, `double` and their boxed equivalents |
 | **Strings** | `String` |
 | **Numeric** | `BigDecimal`, `BigInteger` |
 | **Date/Time** | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `OffsetDateTime`, `ZonedDateTime` |
+| **Legacy date/time** | `java.util.Date`, `Calendar`, `Timestamp`, `java.sql.Date`, `Time` |
 | **Binary** | `ByteBuffer` (read-only) |
 | **Enums** | `Enum` types (by name or ordinal via `@DbEnum`) |
 | **Other** | `UUID` (in the type of the database, as text or as 16 bytes via `@DbUuid`) |

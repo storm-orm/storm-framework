@@ -20,6 +20,7 @@ import st.orm.Ref;                                // Reference with deferred loa
 import st.orm.Page;                               // Offset-based pagination result
 import st.orm.Pageable;                           // Pagination request
 import st.orm.Scrollable;                         // Keyset scrolling cursor (single type param: Scrollable<T>)
+import st.orm.Slice;                              // What Page and Window implement: windows(1000).flatMap(Slice::stream)
 import st.orm.Window;                             // Keyset scrolling result (Window<R>)
 ```
 
@@ -45,7 +46,7 @@ Repository/entity methods fall into two categories.
 - `update()`: build UPDATE queries that `set` columns on the rows a condition selects
 - `delete()`: build DELETE queries
 
-The `select(predicate)` / `delete(predicate)` shorthands are Kotlin-only. In Java, chain `.where(...)` on the builder.
+**A condition can be passed to the method itself**, as a value made with `Predicates.where(...)` (`import static st.orm.template.Predicates.where`): `users.findAll(where(User_.city, EQUALS, city))`. `select`, `delete`, `find`, `get`, `count`, `exists` and `removeAll` take one too. Chain `.where(...)` on the builder for everything else.
 
 Terminal operations: `.getResultList()`, `.getSingleResult()`, `.getOptionalResult()`, `.getResultStream()`, `.windows(size)`, `.getResultCount()`, `.exists()`, `.getResultGroupedBy(path)`, `.getResultGroupedByRef(path)`, `.page()`, `.scroll()`, `.executeUpdate()`
 
@@ -61,7 +62,7 @@ default List<OwnerView> findAllViewByCity(Ref<City> city) {
 ```
 - **Conditions and order take every path of the entity**, also for columns the projection leaves out. Do not add a component that only a condition needs.
 - **Filter parents by their children with a semi-join**: `select(OwnerView.class).semiJoin(Pet.class).on(Owner.class)` and conditions on `Pet_`. A list has no metamodel path.
-- **`getResultStream()` is refused** for a projection with a list. Use `getResultList()`, `page`, `slice` or `windows`.
+- **`getResultStream()` is refused** for a projection with a list. Use `getResultList()`, `page`, `slice`, `scroll` or `windows`.
 - **Query the child entity for the children of one parent**, and for children that a condition selects, sorts or limits: `pets.findAllBy(Pet_.owner, owner)`.
 - **A query that needs only the fields of the projection can start from it**: `orm.projection(OwnerView.class).findAll(where(OwnerView_.lastName, EQUALS, "Davis"))`. It takes `Owner_` paths after `widen()`, but only for columns of the entity's own table: `Owner_.address.city.name` fails there unless the projection reads the city.
 
@@ -167,7 +168,7 @@ Builder quick reference:
 
 **Auto-join types follow FK nullability.** A `@FK` record component is non-null by default, so its auto-join is an INNER JOIN. Mark the component `@Nullable` (JSpecify `org.jspecify.annotations.Nullable` or `jakarta.annotation.Nullable`) when the FK column allows NULL; that produces a LEFT JOIN. If generated SQL shows INNER JOIN where you expect LEFT JOIN, the entity's FK component is missing `@Nullable`.
 
-**Cross-entity pitfall: put the query on the target entity's repository.** Selecting a different entity type from the wrong root repository can fail with "Cannot find alias for column" when both entities have columns with the same name (e.g., `id`).
+**Select only a type that the query holds.** Any other entity or projection is refused: "Cannot select City: City is not part of this query rooted at Vet". Join it, or put the query on its own repository.
 
 **Always prefer entity/metamodel-based QueryBuilder methods over SQL template strings.** SQL templates are an escape hatch for what the QueryBuilder cannot express. Three rules:
 
@@ -177,7 +178,7 @@ Builder quick reference:
 
 Write templates as `sql("...")`. The Storm compiler plugin rewrites each `sql(...)` call at compile time.
 
-**Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin(T.class).on(sql("..."))`) or a full `orm.query(sql("..."))` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add `@FK` (with `Ref<T>` for PK fields, full entity for non-PK fields); the join becomes `.innerJoin(Entity.class).on(OtherEntity.class)`, pure code. A template join is justified only when the database has no FK constraint.
+**Template joins are a code smell: fix the entity.** A template ON clause (`.innerJoin(T.class).on(sql("..."))`) or a full `orm.query(sql("..."))` for a join that follows a database FK constraint means the entity model is missing an `@FK` annotation. Add the `@FK` (/storm-entity-java); the join becomes `.innerJoin(Entity.class).on(OtherEntity.class)`, pure code. Where the database has no FK constraint, state the condition as a predicate: `.on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id))`. A template is for a condition no predicate can express.
 
 **Projections join like entities.** `.on(ProjectionType.class)` resolves the foreign key by matching the referenced entity's table against the projection's table. When several foreign keys reference that table the join is ambiguous: Storm fails with an error naming the candidate fields. State the key as a predicate: `.innerJoin(Transfer.class).on(it -> it.where(Transfer_.to.id, EQUALS, Owner_.id))`.
 
@@ -185,7 +186,7 @@ Write templates as `sql("...")`. The Storm compiler plugin rewrites each `sql(..
 
 Operators (static constants of `st.orm.Operator`): `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_OR_EQUAL`, `GREATER_THAN`, `GREATER_THAN_OR_EQUAL`, `LIKE`, `NOT_LIKE`, `CONTAINS`, `NOT_CONTAINS`, `STARTS_WITH`, `NOT_STARTS_WITH`, `ENDS_WITH`, `NOT_ENDS_WITH`, `EQUALS_IGNORE_CASE`, `NOT_EQUALS_IGNORE_CASE`, `CONTAINS_IGNORE_CASE`, `NOT_CONTAINS_IGNORE_CASE`, `STARTS_WITH_IGNORE_CASE`, `NOT_STARTS_WITH_IGNORE_CASE`, `ENDS_WITH_IGNORE_CASE`, `NOT_ENDS_WITH_IGNORE_CASE`, `IS_NULL`, `IS_NOT_NULL`, `IS_TRUE`, `IS_FALSE`, `IN`, `NOT_IN`, `BETWEEN`.
 
-**An operator takes a fixed number of values, and the compiler checks it.** `IS_NULL` and `IS_NOT_NULL` take none, `BETWEEN` takes a lower and an upper bound, `IN` and `NOT_IN` take a list (`List.of(a, b)`, not loose arguments), and every other operator takes one value. A path comparison always names its operator: `.where(User_.city, EQUALS, city)`, `.where(User_.role, IN, roles)`, `.where(User_.deletedAt, IS_NULL)`.
+**An operator takes a fixed number of values, and the compiler checks it.** `IS_NULL`, `IS_NOT_NULL`, `IS_TRUE` and `IS_FALSE` take none, `BETWEEN` takes a lower and an upper bound, `IN` and `NOT_IN` take a list (`List.of(a, b)`, not loose arguments), and every other operator takes one value. A path comparison always names its operator: `.where(User_.city, EQUALS, city)`, `.where(User_.role, IN, roles)`, `.where(User_.deletedAt, IS_NULL)`.
 
 **Compare a foreign key with the entity or a `Ref`, never its id.** `.where(User_.city, EQUALS, city)` compares by FK: pass the entity directly, without converting it to a `Ref`. A `Ref<T>` goes to `whereRef`, with the same operators. When you only have an ID (e.g., from a URL parameter), create a `Ref` instead of a dummy entity with empty fields:
 ```java
@@ -334,7 +335,6 @@ sql("sub.line_id = ${Order_.line}")
 - The naming rule holds for single-column foreign keys, the overwhelmingly common case.
 - A compound key cannot appear in a template expression at all. Name one of its leaves (`Order_.line.lineNo`, which joins the referenced table) or restructure the query to the code-first form.
 - `Order_.line.id` and `Order_.line` resolve to the same foreign key column(s) on the referencing table, without a join, for `Ref` and entity foreign keys alike.
-- The same single-column assumption is why keyset scrolling rejects a composite key (see **Keyset Scrolling**).
 
 ## Aggregation
 
@@ -415,6 +415,7 @@ List<CityPostalCodeCount> counts = orm.entity(User.class)
 
 **Always prefer code over templates.** Templates are for expressions QueryBuilder can't produce (e.g., `COUNT(*)`, `AVG()`).
 - `groupBy`, `having`, and `orderBy` accept template forms for computed expressions (e.g., `.having(sql("COUNT(*) >= ${min}"))`, `.orderByDescending(sql("AVG(${User_.age})"))`).
+- Group by the key of an entity the select list holds, as in `.groupBy(City_.id)` for `${City.class}`. The builder adds the keys of the entities that its foreign keys bring, and the order can name any column of them. Where the select list holds two entities, group by both: `.groupBy(Pet_.owner, Pet_.type)`. A group must have one row of each selected entity. Storm refuses the query otherwise, and the message names the path to add.
 - Otherwise **always use the varargs metamodel form for `groupBy`** and **the metamodel form for `orderBy`**.
 - Never write the entire query as a raw SQL string.
 
@@ -737,9 +738,10 @@ users.select()
     .getResultList();
 ```
 
-Two operations are defined relative to the root and are affected by the widening:
+Three operations are defined relative to the root and are affected by the widening:
 - `fetch(...)` comes before any join.
 - `getResultGroupedBy` needs the root back after a join: `narrow(User.class)` restores it, verified against the query's FROM table.
+- `scroll(Scrollable)` needs it back as well, after a join and after a `semiJoin` or `antiJoin`: `owners.select().semiJoin(Pet.class).on(Owner.class).where(Pet_.name, EQUALS, "Leo").narrow(Owner.class).scroll(Scrollable.of(Owner_.id, 20))`. `page(...)`, `slice(...)` and `windows(size)` need nothing.
 
 The counterpart `widen()` widens without a join: the way to reference a graph entity in short form on a query that joins nothing. `typedId(Integer.class)` types the primary key.
 
@@ -776,7 +778,7 @@ users.select()
 - A date or status column is the usual sort field and the usual place a nullable type slips in.
 - A newest-first feed is `Scrollable.of(Post_.id, 20).sortByDescending(Post_.createdAt).descending()`.
 
-**Every window is in sort order.** `window.previous()` returns the window before this one in the same order as `window.next()` returns the one after it; never reverse a window for display. `hasNext()` / `hasPrevious()` say whether rows existed after / before the window at query time. The tokens are non-null whenever the window has content, and following one is always allowed.
+**Every window is in sort order.** `window.previous()` returns the window before this one in the same order as `window.next()` returns the one after it; never reverse a window for display. `hasNext()` / `hasPrevious()` say whether rows existed after / before the window at query time. `next()` and `previous()` are null only for an empty window, and following one is always allowed. `nextCursor()` and `previousCursor()` are null when `hasNext()` or `hasPrevious()` is false.
 
 **First request vs subsequent requests:** the ordering and the size are code; the position is the client's cursor. The first request has no cursor. Subsequent requests put the same request at the client's cursor with `.from(cursor)`.
 - The cursor is **opaque**: it carries the position only (the row's sort and key values, and whether to continue after or before it) under a fingerprint of the ordering. A cursor issued for another ordering is refused.
@@ -789,7 +791,7 @@ var window = users.scroll(cursor != null ? request.from(cursor) : request);
 String nextCursor = window.nextCursor();                              // null when nothing follows
 ```
 
-**Tokens for every result type:** the sort and key values are read from the row, so `selectRef().scroll(...)`, `users.scrollRef(...)`, projections read as another type and custom select types all navigate. A compound (inline record) key is read from the mapped record and needs the entity type as the result.
+**Tokens for every result type:** the sort and key values are read from the row, so `selectRef().scroll(...)`, `users.scrollRef(...)`, projections read as another type and custom select types all navigate. A compound (inline record) key is read from the row as well, for every result type. Its components are columns or a `Ref`, never an entity.
 
 **Iterate windows:** `for (User user : window)` works: `Window` is a `Slice` and iterates over its content. `window.size()`, `window.isEmpty()` and `window.stream()` exist too.
 
@@ -899,9 +901,9 @@ users.windows(Scrollable.of(User_.id, 1000).from(storedCursor)).forEach(window -
 **`windows(size).flatMap(Slice::stream)` reads the windows as one `Stream<R>`** for a loop that handles one row at a time. Every row comes from a window whose statement has closed, so the connection is free at each row and memory stays bounded by the window size. It carries no database resource, so it needs no closing. Where the loop writes, the per-window form batches better.
 
 Rules for `windows`:
-- The key is the primary key (or the `Scrollable`'s key), which must be a non-null single column.
+- The key is the primary key (or the `Scrollable`'s key), which must be unique and non-null. A compound key works when its components are columns or a `Ref`.
 - No `orderBy()` on the query.
-- The result type must be the entity: `selectRef()` and custom select types are refused.
+- Every result type works: the entity, a projection, also with lists, `selectRef()` or a result class. The key is read from the row.
 - Each window is its own statement and sees the committed state at that moment.
 
 What stays fine with `getResultStream()`:
@@ -928,7 +930,7 @@ Critical rules:
 - **QueryBuilder is IMMUTABLE.** Every method returns a new instance. Always use the return value.
 - **Streaming:** ALWAYS close a `getResultStream()` with try-with-resources to avoid connection leaks. There are no `selectBy` methods that return Stream directly: use `select()` and then `.getResultStream()`.
 - **Metamodel navigation depth**: Multiple levels of navigation are allowed on the root entity and on an explicitly joined entity alike: a path from a joined table joins the tables it reaches on demand, after the join, at any depth. A path from a table joined twice is refused: reach the table through a path from the root, or join it once. A path a semi-joined or anti-joined table reaches is joined inside its subquery, and a path on a table of the query itself names the query's row there. The key beyond a foreign key, `Pet_.owner.id`, is the key column of the table holding it and joins nothing.
-- **Use `Ref` for map keys and set membership**: Prefer `Ref<Entity>` (via `.ref()`) for map keys, set membership, and identity-based lookups. `Ref` provides identity-based `equals`/`hashCode` on the primary key.
+- **Use `Ref` for map keys and set membership**: Prefer `Ref<Entity>` (via `Ref.of(entity)`) for map keys, set membership, and identity-based lookups. `Ref` provides identity-based `equals`/`hashCode` on the primary key.
 - **Typed ID from `Ref`:** Use `Ref.entityId(ref)` to extract a type-safe ID. For projections, use `Ref.projectionId(ref)`. Avoid `ref.id()`: it returns `Object` and requires an unsafe cast.
 - **Row of any record:** In code that works with any type, ask `orm.model(type)`: `source()` is the type a projection names with `@ProjectionOf` and the type itself otherwise, and `id(record)` is its id, `null` when a projection leaves out its key. Do not read the annotations yourself.
 

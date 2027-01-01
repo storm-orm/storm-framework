@@ -134,7 +134,7 @@ Storm does not implement upsert logic in application code. Instead, it delegates
 
 ### Generated Primary Keys
 
-With a key the database generates (`IDENTITY` or `SEQUENCE`), a new entity has no key value to conflict on. Storm routes such an entity by its id: with the default id (`0` in Kotlin, `null` in Java), upsert inserts it; with the id set, upsert updates the row with that id. On MySQL and MariaDB the insert still runs as `INSERT ... ON DUPLICATE KEY UPDATE`, so a conflict on another unique key turns it into an update. On the other databases it is a plain insert, and a duplicate value in a unique column fails it.
+With a key the database generates (`IDENTITY` or `SEQUENCE`), a new entity has no key value to conflict on. Storm routes such an entity by its id: with the default id (`0` in Kotlin, `null` in Java), upsert inserts it; with the id set, upsert updates the row with that id. On MySQL and MariaDB the insert still runs as `INSERT ... ON DUPLICATE KEY UPDATE`, so a conflict on another unique key turns it into an update. On the other databases it only inserts, and a duplicate value in a unique column fails it.
 
 ### Rows Identified by Another Unique Column
 
@@ -169,7 +169,7 @@ orm.query(sql("""
 
 Understanding how upserts fail helps you diagnose issues quickly and design your schema correctly.
 
-**Missing dialect dependency:** Upsert requires a database-specific dialect module (e.g., `storm-postgresql`, `storm-mysql`). If no dialect is on the classpath, Storm throws an `UnsupportedOperationException` at runtime when you call `upsert()`. The error message indicates that the current dialect does not support upsert operations. Add the appropriate dialect dependency to resolve this. See [Dialects](dialects.md) for the full list.
+**Missing dialect dependency:** Upsert requires a database-specific dialect module (e.g., `storm-postgresql`, `storm-mysql`). If no dialect is on the classpath, Storm throws a `PersistenceException` at runtime when you call `upsert()`. Its message says that upsert is not available. Add the appropriate dialect dependency to resolve this. See [Dialects](dialects.md) for the full list.
 
 **Missing primary key constraint:** Upsert resolves the conflict on the primary key, so the table needs that constraint in the database. Without it, the behavior depends on the database:
 - **Oracle/MS SQL Server/H2:** The `MERGE` statement still matches on the key columns, but concurrent upserts of the same key may produce duplicates.
@@ -180,7 +180,7 @@ Understanding how upserts fail helps you diagnose issues quickly and design your
 
 In all cases, Storm does **not** fall back to a plain insert. It always generates the upsert SQL for the configured dialect. If the SQL fails at the database level, the exception propagates to the caller.
 
-**Joined sealed entities:** Upsert is not supported for [Joined Table](polymorphism.md#joined-table-inheritance) polymorphic entities. SQL-level upsert constructs (`ON CONFLICT`, `MERGE`) are fundamentally single-table operations. Attempting an upsert on a joined sealed entity throws an `UnsupportedOperationException`. Use `insert()` and `update()` separately instead.
+**Joined sealed entities:** Upsert is not supported for [Joined Table](polymorphism.md#joined-table-inheritance) polymorphic entities. SQL-level upsert constructs (`ON CONFLICT`, `MERGE`) are fundamentally single-table operations. Such an upsert throws a `PersistenceException`. Use `insert()` and `update()` separately instead. An upsert of one entity with a [generated key](#generated-primary-keys) and its id set is an update already, and works. With the default id it is an insert on Oracle, SQL Server and H2, and works there. On the other databases it throws as well.
 
 ## Requirements
 

@@ -7,7 +7,7 @@ import TabItem from '@theme/TabItem';
 
 ### What databases does Storm support?
 
-Storm works with any JDBC-compatible database. Dialect packages provide optimized support for PostgreSQL, MySQL, MariaDB, Oracle, and MS SQL Server. See [Database Dialects](dialects.md).
+Storm works with any JDBC-compatible database. Dialect packages provide optimized support for PostgreSQL, MySQL, MariaDB, Oracle, MS SQL Server, SQLite, and H2. See [Database Dialects](dialects.md).
 
 ### Can I use Storm with Spring Boot?
 
@@ -164,7 +164,7 @@ See [Polymorphism: Polymorphic Foreign Keys](polymorphism.md#polymorphic-foreign
 
 ### How do I handle auto-generated IDs?
 
-Storm detects auto-generated IDs by checking whether the primary key is set to its default value (Kotlin) or `null` (Java). When inserting an entity with a null or default-valued primary key, Storm omits the ID from the INSERT statement and lets the database assign it. The generated ID is returned and available on the inserted instance.
+Storm detects auto-generated IDs by checking whether the primary key is set to its default value (Kotlin) or `null` (Java). When inserting an entity with a null or default-valued primary key, Storm omits the ID from the INSERT statement and lets the database assign it. `orm insert` in Kotlin, and `insertAndFetch` on a repository, return the entity with its ID.
 
 ```kotlin
 data class User(@PK val id: Int = 0, val name: String) : Entity<Int>
@@ -174,11 +174,13 @@ val user = orm insert User(name = "Alice")  // id will be populated
 
 ### Can I use UUID primary keys?
 
-Yes. Storm supports any type as a primary key, including `UUID`. When using UUIDs, you typically generate the ID on the client side rather than relying on database auto-increment. This works well for distributed systems where coordination-free ID generation is important.
+Yes. `UUID` is one of the [types a primary key can have](validation.md#record-validation). When using UUIDs, you typically generate the ID on the client side rather than relying on database auto-increment. This works well for distributed systems where coordination-free ID generation is important.
 
 ```kotlin
-data class User(@PK val id: UUID = UUID.randomUUID(), val name: String) : Entity<UUID>
+data class User(@PK(generation = NONE) val id: UUID = UUID.randomUUID(), val name: String) : Entity<UUID>
 ```
+
+`generation = NONE` says that the application provides the key.
 
 If the column holds 16 bytes or text instead of the `UUID` type of your database, declare that with [`@DbUuid`](entities.md#uuids).
 
@@ -277,16 +279,16 @@ var page = orm.entity(User.class)
 </TabItem>
 </Tabs>
 
-For large tables where users scroll through results sequentially, prefer **scrolling** via `scroll()` with a `Scrollable`. This is available directly on repositories and on the query builder, and remains performant regardless of how deep into the result set you are. `Window` intentionally does not include a total element count, since a separate `COUNT(*)` must execute the same joins and filters as the main query, which can be expensive on large or complex result sets. Total counts are also inherently unstable, as rows may be inserted or deleted while a user navigates through pages. If you need a total count separately, use `resultCount` (Kotlin) or `getResultCount()` (Java) on the query builder. See [Pagination and Scrolling: Scrolling](pagination-and-scrolling.md#scrolling) for a full explanation.
+For large tables where users scroll through results sequentially, prefer **scrolling** via `scroll()` with a `Scrollable`. This is available directly on repositories and on the query builder, and remains performant regardless of how deep into the result set you are. `Window` intentionally does not include a total element count, since a separate `COUNT(*)` visits every row that matches, which can be expensive on large result sets. Total counts are also inherently unstable, as rows may be inserted or deleted while a user navigates through pages. If you need a total count separately, use `resultCount` (Kotlin) or `getResultCount()` (Java) on the query builder. See [Pagination and Scrolling: Scrolling](pagination-and-scrolling.md#scrolling) for a full explanation.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 val window = users.scroll(Scrollable.of(User_.id, 20))
-// next() is non-null when the window has content.
+// next() is null when the window is empty.
 // hasNext() is informational; the developer decides whether to follow the cursor.
-val next = users.scroll(window.next())
+val next = window.next<User>()?.let { users.scroll(it) }
 ```
 
 </TabItem>
@@ -512,7 +514,7 @@ transaction {
 
 ### Can I use Spring's @Transactional?
 
-Yes. Storm participates in Spring-managed transactions automatically. Enable transaction integration for Kotlin to mix declarative and programmatic styles.
+Yes. With the Spring Boot starter, a `transactionBlocking { }` block in Kotlin or `transaction(...)` in Java joins the transaction of a `@Transactional` method. Without the starter, create the template with `springOrmTemplate` in Kotlin or `SpringOrmTemplate.of` in Java. See [Transaction Integration](spring-integration.md#transaction-integration).
 
 ### How do I do nested transactions?
 
@@ -594,7 +596,7 @@ var results = users.select()
 
 This applies to all builder methods: `where()`, `orderBy()`, `limit()`, `offset()`, `distinct()`, `groupBy()`, `having()`, joins, and locking methods like `forUpdate()`. Always use the returned builder.
 
-For DELETE and UPDATE queries, this mistake is especially dangerous because a lost WHERE clause means the operation applies to every row in the table. Storm guards against this by default: executing a DELETE or UPDATE without a condition (a WHERE clause, semi-join or anti-join) throws a `PersistenceException`. See [Why does my DELETE without a WHERE clause throw an exception?](#why-does-my-delete-without-a-where-clause-throw-an-exception) below for details.
+For DELETE and UPDATE queries, this mistake is especially dangerous because a lost WHERE clause means the operation applies to every row in the table. Storm guards against this by default: executing a DELETE or UPDATE without a condition (a WHERE clause, semi-join or anti-join) throws a `PersistenceException`. See [Why does my DELETE without a WHERE clause throw an exception?](#why-does-my-delete-without-a-where-clause-throw-an-exception) above for details.
 
 ### My entity isn't mapping correctly
 
@@ -622,7 +624,7 @@ Upsert (INSERT ... ON CONFLICT) is a database-specific feature. Storm delegates 
 
 ### Refs won't fetch
 
-A `Ref` created manually with `Ref.of(Type.class, id)` holds only the foreign key value. It is not connected to a database session and cannot fetch the referenced entity. Only `Ref` instances loaded from the database within an active transaction have the context needed to execute the fetch query. If you need to resolve a reference by ID, use the repository's `findById()` or `getById()` method instead.
+A `Ref` that Storm read from the database can fetch, inside a transaction or outside one. A `Ref` created with `Ref.of(Type.class, id)` holds only the type and the key, so `fetch()` throws a `PersistenceException`. Pass it to `findByRef` or `getByRef` of the repository.
 
 ### Streams are empty or already closed
 

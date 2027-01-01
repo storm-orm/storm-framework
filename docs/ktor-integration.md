@@ -590,7 +590,7 @@ Each `-config` value resolves against the classpath first, then the file system.
 
 ## Content Negotiation
 
-Ktor uses the `ContentNegotiation` plugin for JSON serialization. If your entities contain `Ref<T>` fields (foreign key references with deferred loading), you need to register Storm's serialization module so that `Ref` values are serialized correctly. Without it, unloaded refs would fail to serialize.
+Ktor uses the `ContentNegotiation` plugin for JSON serialization. If your entities or projections contain `Ref<T>` fields (foreign key references with deferred loading), you need to register Storm's serialization module so that `Ref` values are serialized correctly. Without it, unloaded refs would fail to serialize. A [projection with a list](one-to-many.md) usually contains them, because its children hold their parent as a `Ref`.
 
 ### With Jackson
 
@@ -614,11 +614,11 @@ install(ContentNegotiation) {
 }
 ```
 
-Add `storm-kotlinx-serialization` to your dependencies. When using kotlinx.serialization, every `Ref` field in a `@Serializable` entity must be annotated with `@Contextual`. See [Serialization](serialization.md) for the full guide on `Ref<T>` serialization behavior, the cascade rule, and Java time type handling.
+Add `storm-kotlinx-serialization` to your dependencies. When using kotlinx.serialization, every `Ref` field in a `@Serializable` entity or projection must be annotated with `@Contextual`. See [Serialization](serialization.md) for the full guide on `Ref<T>` serialization behavior, the cascade rule, and Java time type handling.
 
-### Entities Without Refs
+### Without Refs
 
-If your entities do not use `Ref<T>` fields (i.e., all foreign keys are loaded eagerly as direct entity references), no Storm serialization module is needed. Standard Jackson or kotlinx.serialization handles them out of the box.
+If your entities and projections do not use `Ref<T>` fields (i.e., all foreign keys are loaded eagerly as direct entity references), no Storm serialization module is needed. Standard Jackson or kotlinx.serialization handles them out of the box.
 
 ---
 

@@ -17,6 +17,7 @@ Storm can be configured through `StormConfig`, system properties, Spring Boot's 
 | `storm.entity_cache.retention` | `default` | Cache retention mode: `default` or `light` |
 | `storm.template_cache.size` | `2048` | Maximum number of compiled templates to cache |
 | `storm.in_list` | `auto` | How an `IN` list renders: `auto` binds the list as one array parameter where the dialect does (PostgreSQL), one statement for every length, and renders a placeholder per value elsewhere; `padded` renders a placeholder per value everywhere, padded to the next power of two, for a database whose plan cache fills with the lengths; `exact` renders a placeholder per value everywhere (see [IN Lists](queries.md#in-lists)) |
+| `storm.ansi_escaping` | `false` | For a database without a dialect module: escape identifiers with the double quotes of the SQL standard. By default they are not escaped there. A dialect module escapes in the way of its database, whatever this setting |
 | `storm.validation.record_mode` | `fail` | Record validation mode: `fail`, `warn`, or `none` |
 | `storm.validation.schema_mode` | `fail` | Schema validation mode: `none`, `load`, `warn`, or `fail` (Spring Boot and Ktor) |
 | `storm.validation.strict` | `false` | Treat schema validation warnings as errors |
@@ -192,7 +193,7 @@ var orm = ORMTemplate.of(dataSource, config, decorator -> decorator
 </TabItem>
 </Tabs>
 
-When using Spring Boot, the starter creates the `ORMTemplate` for you and applies configuration from `application.yml`. You can still customize name resolution by defining a `TemplateDecorator` bean. See [Spring Integration: Template Decorator](spring-integration.md#template-decorator) for details.
+When using Spring Boot, the starter creates the `ORMTemplate` for you and applies configuration from `application.yml`. To customize name resolution, define the `ORMTemplate` bean yourself with the starter's `OrmTemplateFactory`. See [Spring Integration: Template Decorator](spring-integration.md#template-decorator) for details.
 
 ---
 
@@ -576,8 +577,6 @@ record PetType(@PK Integer id,
 
 ---
 
-## Scrolling Properties
-
 ## Dirty Checking Properties
 
 These properties control how Storm detects changes to entities during update operations. Dirty checking determines whether an UPDATE statement is sent to the database and, if so, which columns it includes. By default an update writes the columns that changed since the transaction read the row. See [Dirty Checking](dirty-checking.md) for what each mode does and when to select another one.
@@ -596,12 +595,12 @@ A row that the transaction did not read is written in full in every mode.
 
 ### storm.update.dirty_check
 
-Controls how Storm compares field values to detect changes. The choice between `INSTANCE` and `VALUE` depends on whether your entities are truly immutable. Immutable records (the recommended pattern) work correctly with `INSTANCE` because unchanged fields share the same object reference. If your entities contain mutable objects that could change without creating a new reference, use `VALUE` to compare by `equals()` instead.
+Controls how Storm compares field values to detect changes. `INSTANCE` takes a field as changed when it holds another object. `copy()` and the generated builder keep the objects of the other fields, so this is right for most applications. Use `VALUE` when your code rebuilds fields with equal values, such as a form that is mapped back onto an entity. Storm then does not write those columns. Neither strategy sees a value that is [changed in place](dirty-checking.md#values-changed-in-place).
 
 | Value | Behavior |
 |-------|----------|
-| `INSTANCE` | Compare by reference identity. Fast, works well with immutable records. |
-| `VALUE` | Compare using `equals()`. More accurate for mutable objects. |
+| `INSTANCE` | Compare by reference identity. Fast, and right where unchanged fields keep their object. |
+| `VALUE` | Compare using `equals()`. Does not write a field that was rebuilt with an equal value. |
 
 ### storm.update.max_shapes
 
@@ -736,7 +735,7 @@ record Reservation(
 
 ### Dirty Check Strategy Per Entity
 
-You can also override the dirty check strategy on a per-entity basis. This is useful when a specific entity contains mutable objects that require value-based comparison, while the rest of your application uses the default instance-based comparison.
+You can also override the dirty check strategy on a per-entity basis. This is useful when the code that updates one entity often rebuilds its fields with equal values, while the rest of your application uses the default instance-based comparison.
 
 ```kotlin
 @DynamicUpdate(FIELD, dirtyCheck = VALUE)

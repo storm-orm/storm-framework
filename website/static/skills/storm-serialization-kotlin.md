@@ -6,7 +6,7 @@ description: Serialize Storm entities to JSON for REST APIs with Jackson or kotl
 Help the user serialize Storm entities to JSON for REST APIs using Kotlin.
 This is about serializing entities for API responses or caching (Jackson, kotlinx.serialization), not about JSON database columns (use /storm-json-kotlin for that).
 
-Ask: which serialization library (Jackson or kotlinx.serialization), whether entities have `Ref<T>` fields.
+Ask: which serialization library (Jackson or kotlinx.serialization), whether the types to serialize have `Ref<T>` fields. A projection with a list nearly always has them: its children hold their parent as a `Ref`.
 
 **Prefer kotlinx.serialization for Kotlin.** It is compile-time checked and Kotlin-native, paired with `st.orm:storm-kotlinx-serialization` (add the `kotlin("plugin.serialization")` plugin and `kotlinx-serialization-json`).
 - Use Jackson (`storm-jackson2` for Spring Boot 3.x, `storm-jackson3` for Spring Boot 4.x) when the project already standardizes on it.
@@ -16,9 +16,9 @@ Ask: which serialization library (Jackson or kotlinx.serialization), whether ent
 
 ## When You Need the Storm Module
 
-**Entities without `Ref` fields serialize with plain Jackson or kotlinx.serialization.** No Storm module is needed.
+**Entities and projections without `Ref` fields serialize with plain Jackson or kotlinx.serialization.** No Storm module is needed.
 
-**Entities with `Ref<T>` fields require the Storm serialization module.** A `Ref` can be unloaded (only the FK ID) or loaded (full entity/projection), and standard libraries cannot handle this distinction without help.
+**Entities and projections with `Ref<T>` fields require the Storm serialization module.** That includes an `OwnerView` whose pets hold their owner as a `Ref`. A `Ref` can be unloaded (only the FK ID) or loaded (full entity/projection), and standard libraries cannot handle this distinction without help.
 
 ## Jackson Setup
 
@@ -74,7 +74,7 @@ val json = Json {
 }
 ```
 
-**Annotate every `Ref` field in a `@Serializable` class with `@Contextual`.** Without it, the kotlinx compiler plugin tries to serialize `Ref` directly and fails at runtime with "Class 'RefImpl' is not registered for polymorphic serialization in the scope of 'Ref'".
+**Annotate every `Ref` field in a `@Serializable` class with `@Contextual`.** Without it the code compiles, and the first `Ref` that is written fails at run time with "Serializer for subclass 'RefImpl' is not found in the polymorphic scope of 'Ref'". The subclass is 'DetachedRef' for a `Ref` made from an id.
 ```kotlin
 @Serializable
 data class User(
@@ -83,6 +83,20 @@ data class User(
     @FK @Contextual val city: Ref<City>?
 ) : Entity<Int>
 ```
+
+A projection with a list follows the same rule, and serializes as a nested array:
+```kotlin
+@Serializable
+@ProjectionOf(Owner::class)
+data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
+
+@Serializable
+@ProjectionOf(Pet::class)
+data class PetView(val id: Int, val name: String, @Contextual val owner: Ref<Owner>) : Projection<Int>
+
+// {"id":3,"firstName":"Eduardo","pets":[{"id":4,"name":"Jewel","owner":3}]}
+```
+The lists are complete when the query returns, so serializing reads nothing from the database.
 
 For collections of refs, annotate both the field and the type argument:
 ```kotlin
@@ -94,7 +108,7 @@ data class TeamMembers(
 
 ## Kotlinx Serialization Cascade Rule
 
-**When an entity is `@Serializable`, every entity reachable from it must be `@Serializable` too.** This includes entities referenced via `@FK` fields, both direct entity fields and `Ref<T>` fields. For `Ref<T>`, the target type `T` must be `@Serializable`; `StormSerializers` handles the `Ref` wrapper itself.
+**When an entity or a projection is `@Serializable`, every type reachable from it must be `@Serializable` too**, also the elements of a list. This includes entities referenced via `@FK` fields, both direct entity fields and `Ref<T>` fields. For `Ref<T>`, the target type `T` must be `@Serializable`; `StormSerializers` handles the `Ref` wrapper itself.
 
 ```kotlin
 @Serializable

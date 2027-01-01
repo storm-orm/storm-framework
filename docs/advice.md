@@ -197,7 +197,7 @@ interface OrderRepository extends EntityRepository<Order, Integer> {
 </TabItem>
 </Tabs>
 
-- **Name the advice** by the part of its link after `#`, such as `page-count`. Without a name, every piece of advice is accepted there. A name that matches no advice is ignored.
+- **Name the advice** by the part of its link after `#`, such as `deep-offset`. Without a name, every piece of advice is accepted there. A name that matches no advice is ignored.
 - **On an entity**, it accepts advice on the statements that read or write the entity, and the entity's own design advice.
 - **On a method or class**, it accepts advice on the statements the method issues itself: a service method that calls a repository or runs a query it built from `select()`, a repository method, or a whole repository interface, including its built-in methods such as `page(...)`. A lambda counts as part of the method that declares it, and so does the body of a `transaction { }`.
 - **The log line names the place.** Advice reported under `ReminderService.kt:52 -> VisitRepository.findByPet` is accepted on the method at that line or its class, on `VisitRepository.findByPet`, or on `VisitRepository`. A method further up the call path does not accept it, so the answer is the same whichever caller ran first and whatever suspended on the way.
@@ -391,7 +391,7 @@ fix: scroll(...) continues from the last row read (keyset pagination), so every 
 
 ```kotlin
 val first = owners.scroll(Scrollable.of(Owner_.id, 20))
-val second = first.next()?.let { owners.scroll(it) }
+val second = first.next<Owner>()?.let { owners.scroll(it) }
 ```
 
 </TabItem>
@@ -580,6 +580,8 @@ List<Owner> found = owners.findAllById(ids);
 </Tabs>
 
 The `at:` line names your code first and the repository method it called second, `ReminderService.kt:52 -> VisitRepository.findByPet`. The loop at the caller is what to change, and the repository is where a list variant such as `findByPets` would go.
+
+**A loop that reads the children of each row is a list in a projection.** To read pets with their visits, declare `val visits: List<VisitView>` in a projection of `Pet`. One statement then reads the visits of up to 1,000 pets. See [One-to-Many](one-to-many.md).
 
 A read of computed values, such as a count per pet, is not a lookup of rows. The advice then suggests one query with a `where` with `IN` over the values the loop varies, grouped by that column if the loop uses the counts.
 
@@ -933,7 +935,7 @@ The advice log reports it with the graph:
 
 ```
 SQL advice (design Visit)
-	graph: Visit(Pet(Owner(City), PetType, Clinic(Address, Organization(Country))))  12 joins, 140 columns beyond its own
+	graph: Visit(Pet(Owner(City), PetType, Clinic(Address(City), Organization(Address(City), Country))), Vet)  12 joins, 140 columns beyond its own
 	advice: every read of Visit joins 12 tables and selects 140 columns beyond its own, past the design budget of 10 joins and 96 columns.
 		fix: a Ref for Clinic.organization removes 4 joins and 52 columns.
 		see: https://orm.st/docs/advice#entity-budget

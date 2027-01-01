@@ -36,6 +36,7 @@ Full SQL templates still get bind variables (`${value}`) and metamodel reference
 - Ordering: use `orderBy()`, `orderByDescending()`
 - Pagination, scrolling, window iteration: use `page()`, `scroll()`, `windows()`
 - Simple CRUD: use `findBy`, `findAll`, `remove`, `removeAll`, `insert`, `update`
+- Parents with their children, or the other side of a many-to-many: select a projection with a `List` (/storm-projection-java)
 - Set-based UPDATE and DELETE: use the `update()` and `delete()` builders (`set`, `where`, `semiJoin`, `antiJoin`), see /storm-query-java
 
 **Mutations bypass dirty checking.** Prefer entity updates for row-level changes. Set-based mutations take the `update()` and `delete()` builders, which name their type; keep templates for what the builders cannot express.
@@ -45,7 +46,7 @@ Full SQL templates still get bind variables (`${value}`) and metamodel reference
 
 **Inside SQL templates, always use metamodel references** (`${User_.email}`, `${City_.id}`) instead of hardcoding column names. This keeps queries type-safe and refactor-proof. Use `${unsafe("raw sql")}` only when there is truly no metamodel equivalent.
 
-**FK path references: prefer `${User_.city.country}`.** It resolves to the FK column (e.g., `country_id`) and needs no join. `${User_.city.country.id}` resolves to the PK column on the joined table.
+**Name a foreign key by its field: `${User_.city.country}`.** It is the foreign key column (e.g. `country_id`) and does not join the country. `${User_.city.country.id}` is the same column.
 
 **Write templates inside `sql(...)`** (`import static st.orm.template.Templates.sql`). A string literal is SQL text; a `${}` hole in it, and any other operand of `+`, is a value. A parenthesized operand is one value. A value inside quotes, such as `'${email}'`, is a compile error: write `= ${email}`, and build a pattern in the value. An unmatched parenthesis, quote or comment in a statement passed to `query` is one too. The Storm compiler plugin rewrites the call at compile time; without it the call throws. Only in a build that cannot run the plugin, write `template("... WHERE id = \0", id)` with a `\0` for each value. The plugin form:
 
@@ -134,6 +135,8 @@ class CityCountQueryTest {
     }
 }
 ```
+
+**In a full template, `GROUP BY` names the key of every table whose columns the select list holds.** An entity with foreign keys of its own brings the columns of those tables, so name their keys as well. The `groupBy` of the builder adds them by itself.
 
 Run the test. Show the user the captured SQL and explain how it aligns with the intended behavior. If a query produces unexpected SQL or the right approach is unclear, ask the user for feedback before changing the query.
 

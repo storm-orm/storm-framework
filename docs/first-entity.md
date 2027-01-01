@@ -121,7 +121,7 @@ val user = orm insert User(
 )
 ```
 
-The `insert` operator sends an INSERT statement, retrieves the auto-generated primary key, and returns a new instance with the key populated. You do not need to set the `id` field yourself when using `IDENTITY` generation (the default).
+The `insert` operator sends an INSERT statement and then reads the row back, so the returned instance has the generated key and every value that the database filled in. You do not need to set the `id` field yourself when using `IDENTITY` generation (the default).
 
 </TabItem>
 <TabItem value="java" label="Java">
@@ -144,7 +144,7 @@ User user = users.insertAndFetch(User_.builder()
         .build());
 ```
 
-The `insertAndFetch` method sends an INSERT statement, retrieves the auto-generated primary key, and returns a new record with the key populated.
+The `insertAndFetch` method sends an INSERT statement and then reads the row back, so the returned record has the generated key and every value that the database filled in.
 
 </TabItem>
 </Tabs>
@@ -158,7 +158,7 @@ The `insertAndFetch` method sends an INSERT statement, retrieves the auto-genera
 // Find by ID
 val user: User? = orm.entity(User::class).findById(userId)
 
-// Find by field value using the metamodel (requires storm-metamodel-processor)
+// Find by field value using the metamodel (requires storm-metamodel-ksp)
 val user: User? = orm.find(User_.email eq "alice@example.com")
 ```
 
