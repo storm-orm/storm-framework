@@ -626,13 +626,7 @@ public final class SchemaValidator {
         boolean requirePrimaryKey = Entity.class.isAssignableFrom(type);
         String tableName = model.name();
         String entitySchema = model.schema();
-        DatabaseSchema schema;
-        try {
-            schema = reads.resolve(entitySchema);
-        } catch (SQLException e) {
-            throw new st.orm.PersistenceException(
-                    "Failed to read database schema '%s' for validation.".formatted(entitySchema), e);
-        }
+        DatabaseSchema schema = schemaOf(model, reads);
         // Use schema-qualified table name in error messages when a custom schema is specified.
         String qualifiedTableName = entitySchema.isEmpty()
                 ? tableName
@@ -718,7 +712,7 @@ public final class SchemaValidator {
         validateUniqueKeys(type, model, columns, schema, tableName, qualifiedTableName, errors);
         // 8. Foreign key validation.
         if (requirePrimaryKey) {
-            validateForeignKeys(type, model, columns, schema, tableName, qualifiedTableName, errors);
+            validateForeignKeys(type, model, columns, reads, schema, tableName, qualifiedTableName, errors);
         }
         // 9. Unmapped column check: detect NOT NULL columns without a default that are not mapped in the entity.
         // Only applies to Entity types (projections intentionally select a subset of columns).
@@ -892,6 +886,7 @@ public final class SchemaValidator {
             Class<? extends Data> type,
             Model<?, ?> model,
             List<Column> columns,
+            SchemaReads reads,
             DatabaseSchema schema,
             String tableName,
             String qualifiedTableName,
@@ -930,16 +925,12 @@ public final class SchemaValidator {
             if (isPolymorphicData(targetType)) {
                 continue;
             }
-            // Build a model for the target entity to get its table name.
-            @SuppressWarnings("unchecked")
-            Class<? extends Data> targetDataType = (Class<? extends Data>) targetType;
-            Model<?, ?> targetModel;
+            Optional<String> targetTable;
             try {
-                targetModel = modelBuilder.build(targetDataType, Entity.class.isAssignableFrom(targetDataType));
+                targetTable = referencedTable(targetType.asSubclass(Data.class), reads);
             } catch (SqlTemplateException e) {
                 continue;
             }
-            String targetTableName = targetModel.name();
             // Find the FK column(s) for this field in the current model.
             List<String> fkColumnNames = new ArrayList<>();
             for (Column column : columns) {
@@ -959,30 +950,51 @@ public final class SchemaValidator {
             boolean validateFkConstraint = fkAnnotation == null || fkAnnotation.constraint();
             // Check if the database has matching FK constraints for each FK column.
             for (String fkColumnName : fkColumnNames) {
-                // Check for an exact match (correct column and correct target table).
-                boolean found = dbForeignKeys.stream()
-                        .anyMatch(fk -> fk.fkColumnName().equalsIgnoreCase(fkColumnName)
-                                && fk.pkTableName().equalsIgnoreCase(targetTableName));
-                if (!found) {
-                    // Check if there is a FK constraint on this column that references a different table.
-                    Optional<DbForeignKey> mismatch = dbForeignKeys.stream()
-                            .filter(fk -> fk.fkColumnName().equalsIgnoreCase(fkColumnName))
-                            .findFirst();
-                    if (mismatch.isPresent()) {
-                        // FK constraint exists but points to the wrong table: always a hard error.
-                        errors.add(new SchemaValidationError(type, ErrorKind.FOREIGN_KEY_MISMATCH,
-                                "Foreign key mismatch on column '%s' in table '%s': entity expects reference to table '%s', but database references table '%s'."
-                                        .formatted(fkColumnName, qualifiedTableName, targetTableName,
-                                                mismatch.get().pkTableName())));
-                    } else if (validateFkConstraint) {
-                        // No FK constraint at all: only warn if constraint validation is enabled.
+                List<String> referencedTables = dbForeignKeys.stream()
+                        .filter(fk -> fk.fkColumnName().equalsIgnoreCase(fkColumnName))
+                        .map(DbForeignKey::pkTableName)
+                        .toList();
+                if (referencedTables.isEmpty()) {
+                    // No FK constraint at all: only warn if constraint validation is enabled.
+                    if (validateFkConstraint) {
                         errors.add(new SchemaValidationError(type, ErrorKind.FOREIGN_KEY_MISSING,
-                                "No foreign key constraint found on column '%s' in table '%s' referencing table '%s'. If intentional, use @FK(constraint = false) to suppress this check."
-                                        .formatted(fkColumnName, qualifiedTableName, targetTableName)));
+                                "No foreign key constraint found on column '%s' in table '%s'%s. If intentional, use @FK(constraint = false) to suppress this check."
+                                        .formatted(fkColumnName, qualifiedTableName,
+                                                targetTable.map(" referencing table '%s'"::formatted).orElse(""))));
                     }
+                } else if (targetTable.isPresent()
+                        && referencedTables.stream().noneMatch(targetTable.get()::equalsIgnoreCase)) {
+                    // FK constraint exists but points to the wrong table: always a hard error.
+                    errors.add(new SchemaValidationError(type, ErrorKind.FOREIGN_KEY_MISMATCH,
+                            "Foreign key mismatch on column '%s' in table '%s': entity expects reference to table '%s', but database references table '%s'."
+                                    .formatted(fkColumnName, qualifiedTableName, targetTable.get(),
+                                            referencedTables.getFirst())));
                 }
             }
         }
+    }
+
+    /**
+     * Returns the table that the constraint of a foreign key to the given type refers to, or empty where the mapping
+     * does not tell.
+     *
+     * <p>A constraint refers to a table, never to a view or a query. The rows of a view or a query whose primary key is
+     * a foreign key have the key of the type it refers to, so the constraint refers to the table of that type. A key
+     * that is a plain column can come from any table.</p>
+     */
+    private Optional<String> referencedTable(
+            Class<? extends Data> type,
+            SchemaReads reads
+    ) throws SqlTemplateException {
+        Model<?, ?> model = modelBuilder.build(type, Entity.class.isAssignableFrom(type));
+        if (RecordReflection.findProjectionQuery(type).isEmpty() && !schemaOf(model, reads).isView(model.name())) {
+            return Optional.of(model.name());
+        }
+        Optional<RecordField> key = RecordReflection.findPkField(ProjectionSource.sourceOf(type))
+                .filter(field -> field.isAnnotationPresent(FK.class));
+        return key.isPresent()
+                ? referencedTable(RecordReflection.getReferredType(key.get()).asSubclass(Data.class), reads)
+                : Optional.empty();
     }
 
     /**
@@ -1013,6 +1025,15 @@ public final class SchemaValidator {
             errors.add(new SchemaValidationError(type, ErrorKind.UNMAPPED_COLUMN,
                     "Column '%s' in table '%s' is NOT NULL without a default value, but is not mapped in entity '%s'. Inserts will fail. If intentional, use @DbIgnore to suppress this check."
                             .formatted(dbColumn.columnName(), qualifiedTableName, type.getSimpleName())));
+        }
+    }
+
+    private static DatabaseSchema schemaOf(Model<?, ?> model, SchemaReads reads) {
+        try {
+            return reads.resolve(model.schema());
+        } catch (SQLException e) {
+            throw new st.orm.PersistenceException(
+                    "Failed to read database schema '%s' for validation.".formatted(model.schema()), e);
         }
     }
 
