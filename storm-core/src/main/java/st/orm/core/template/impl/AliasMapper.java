@@ -135,9 +135,12 @@ final class AliasMapper {
      * @param origin the alias of the explicitly joined table.
      * @param prefix the name of the foreign key the join equates to the query's own table.
      * @param table the query's own table.
+     * @param referenced the type the foreign key refers to, which is the query's own table or another type that maps the
+     *                   same table, and reads the same row.
      * @param alias the alias of the query's own table.
      */
-    private record Redirect(String origin, String prefix, Class<? extends Data> table, String alias) {}
+    private record Redirect(String origin, String prefix, Class<? extends Data> table,
+                            Class<? extends Data> referenced, String alias) {}
 
     /**
      * An explicitly joined table whose condition is being resolved.
@@ -240,7 +243,7 @@ final class AliasMapper {
                 .filter(redirect -> redirect.origin().equals(place.origin()))
                 .flatMap(redirect -> {
                     if (path.equals(redirect.prefix())) {
-                        return redirect.table() == table
+                        return redirect.table() == table || redirect.referenced() == table
                                 ? Stream.of(new AliasEntry(redirect.alias(), place, level))
                                 : Stream.empty();
                     }
@@ -1004,10 +1007,12 @@ final class AliasMapper {
      * @param origin the alias of the explicitly joined table.
      * @param prefix the name of the foreign key the join equates to the query's own table.
      * @param table the query's own table.
+     * @param referenced the type the foreign key refers to: the query's own table, or another type of the same table.
      * @param alias the alias of the query's own table.
      */
-    public void addRedirect(String origin, String prefix, Class<? extends Data> table, String alias) {
-        redirects.add(new Redirect(origin, prefix, table, alias));
+    public void addRedirect(String origin, String prefix, Class<? extends Data> table,
+                            Class<? extends Data> referenced, String alias) {
+        redirects.add(new Redirect(origin, prefix, table, referenced, alias));
     }
 
     private String generateAlias(Class<? extends Data> table,

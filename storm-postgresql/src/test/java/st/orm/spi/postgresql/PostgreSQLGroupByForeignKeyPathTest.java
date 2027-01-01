@@ -371,6 +371,22 @@ public class PostgreSQLGroupByForeignKeyPathTest {
     }
 
     /**
+     * The visits refer to the pet, and the query reads another entity of that table. The path through the visit reads
+     * the row that the join matched, so the owner it leads to is the one that is selected.
+     */
+    @Test
+    public void orderingDistinctOwnersThroughAnotherEntityOfTheTableIsAcceptedByPostgreSQL() {
+        var ids = ORMTemplate.of(dataSource)
+                .selectFrom(OwnedPet.class, Owner.class)
+                .innerJoin(Visit.class).on(OwnedPet.class)
+                .distinct()
+                .orderBy(Metamodel.of(Visit.class, "pet.owner"))
+                .getResultList().stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().distinct().sorted().toList(), ids);
+    }
+
+    /**
      * The select template asks for the distinct rows itself, and its ordering names the key that is selected.
      */
     @Test

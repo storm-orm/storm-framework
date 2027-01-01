@@ -405,8 +405,9 @@ final class JoinKeys {
         return primaryKey.isPresent() && primaryKey.get().equals(field) ? new Key(holder, field, null) : null;
     }
 
+    /** Returns the type that a foreign key refers to, or {@code null} for a field that refers to no record. */
     @SuppressWarnings("unchecked")
-    private static @Nullable Class<? extends Data> referenced(RecordField field) throws SqlTemplateException {
+    static @Nullable Class<? extends Data> referenced(RecordField field) throws SqlTemplateException {
         Class<?> type = Ref.class.isAssignableFrom(field.type()) ? getRefDataType(field) : field.type();
         return Data.class.isAssignableFrom(type) ? (Class<? extends Data>) type : null;
     }

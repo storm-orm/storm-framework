@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import static java.util.List.copyOf;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toSet;
 import static st.orm.ResolveScope.CASCADE;
@@ -1402,8 +1403,9 @@ class TemplatePreparation {
             if (key != null) {
                 var fromAlias = aliasMapper.findAlias(fromTable, "", INNER).orElse(null);
                 if (fromAlias != null) {
-                    aliasMapper.addRedirect(join.sourceAlias(), key.name(), fromTable, fromAlias);
-                    tableMapper.mapForeignKey(table, fromTable, join.sourceAlias(), key, fromTable, "");
+                    var referenced = requireNonNull(JoinKeys.referenced(key));
+                    aliasMapper.addRedirect(join.sourceAlias(), key.name(), fromTable, referenced, fromAlias);
+                    tableMapper.mapForeignKey(table, referenced, join.sourceAlias(), key, fromTable, "");
                     reused = Set.of(key.name());
                 }
             }
@@ -1699,6 +1701,11 @@ class TemplatePreparation {
         if (field.isAnnotationPresent(FK.class)) {
             if (context.reused().contains(pkPath)) {
                 // The join equates the key to the query's own table, whose occurrence the paths through it name.
+                deriveSharedRowJoins(field, copy, pkPath, beyondRef, context);
+                return;
+            }
+            if (isSharedWithOwnTable(field, pkPath, context)) {
+                // The query's own table reaches this table by the same path, so the path names that occurrence.
                 return;
             }
             if (Ref.class.isAssignableFrom(field.type())) {
@@ -1765,6 +1772,56 @@ class TemplatePreparation {
             String fromAlias = resolveFromAlias(fkName, table, fkPath, type, aliasMapper);
             deriveAutoJoins(getRecordType(field.type()), table, copy, fromAlias, outerJoin, beyondRef, context);
         }
+    }
+
+    /**
+     * Derives the joins of the paths through a foreign key that a join equates to the query's own table, where that key
+     * refers to another type of the same table. The row is the one of the query's own table, so its columns need no join.
+     * A table that the query's own type reaches by the same path is shared with it, and any other table the type of the
+     * key reaches is joined from the query's own table. A key to the type of the query's own table needs nothing.
+     */
+    private void deriveSharedRowJoins(
+            RecordField key,
+            List<RecordField> path,
+            String pkPath,
+            boolean beyondRef,
+            AutoJoinContext context
+    ) throws SqlTemplateException {
+        var referenced = requireNonNull(JoinKeys.referenced(key));
+        if (referenced == context.rootTable()) {
+            return;
+        }
+        boolean reference = Ref.class.isAssignableFrom(key.type());
+        if (reference && !isReferencedBeyond(context.referenced().joined(), pkPath)) {
+            return;
+        }
+        var alias = context.aliasMapper().findAlias(context.rootTable(), "", INNER).orElse(null);
+        if (alias == null) {
+            return;
+        }
+        boolean hydrated = context.referenced().hydrated().contains(pkPath);
+        deriveAutoJoins(getRecordType(referenced), referenced, path, alias, false,
+                reference ? !hydrated : beyondRef && !hydrated, context);
+    }
+
+    /**
+     * Returns whether a foreign key beyond a reused key leads to a table that the query's own table reaches by the same
+     * path, as the same type. The paths through the reused key name that occurrence, so it is not joined again.
+     */
+    private static boolean isSharedWithOwnTable(RecordField field, String pkPath, AutoJoinContext context)
+            throws SqlTemplateException {
+        var referenced = JoinKeys.referenced(field);
+        if (referenced == null) {
+            return false;
+        }
+        for (String reused : context.reused()) {
+            if (pkPath.startsWith(reused + ".")) {
+                String rest = pkPath.substring(reused.length() + 1);
+                return context.aliasMapper().withoutUse(() -> context.aliasMapper().findAlias(referenced, rest, INNER))
+                        .isPresent();
+            }
+        }
+        return false;
     }
 
     /**

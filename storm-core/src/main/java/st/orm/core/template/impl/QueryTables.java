@@ -21,6 +21,7 @@ import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
+import static st.orm.core.template.impl.RecordReflection.getRecordField;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.getSealedFields;
@@ -308,7 +309,32 @@ final class QueryTables {
         if (key == null || !(place.path() + ".").startsWith(key.name() + ".")) {
             return place;
         }
-        return new Place(null, place.path().substring(Math.min(key.name().length() + 1, place.path().length())));
+        String rest = place.path().substring(Math.min(key.name().length() + 1, place.path().length()));
+        return ownTableReaches(key, rest) ? new Place(null, rest) : place;
+    }
+
+    /**
+     * Returns whether the query's own type reaches the table at a path beyond a reused key. It does where the key refers
+     * to that type. Where the key refers to another type of the same table, the row is the same one, and a table beyond
+     * it is the same one where both types reach it by that path.
+     */
+    private boolean ownTableReaches(RecordField key, String rest) throws SqlTemplateException {
+        var referenced = JoinKeys.referenced(key);
+        if (rest.isEmpty() || referenced == root) {
+            return true;
+        }
+        var table = tableAt(root, rest);
+        return table != null && table == tableAt(referenced, rest);
+    }
+
+    /** Returns the type of the table at a path from a type, or {@code null} where the type has no such path. */
+    private static @Nullable Class<?> tableAt(@Nullable Class<?> type, String path) {
+        try {
+            var field = type == null ? null : getRecordField(type, path);
+            return field == null ? null : Ref.class.isAssignableFrom(field.type()) ? getRefDataType(field) : field.type();
+        } catch (SqlTemplateException | RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -406,9 +432,10 @@ final class QueryTables {
     /**
      * Returns the foreign key by which a joined table refers to the query's own table, where its paths reach that table
      * and the ones beyond it, so that they are not joined again. It is the key the join matches, if that key references
-     * the type of the query's own table. A key that references another type of the same table, such as the entity where
-     * the query reads a projection, leads to columns that the query's own type may not have. Only a key the joined table
-     * declares itself is returned: a key of an inline record is reached by a longer path.
+     * the type of the query's own table or another type that maps the same table, such as the entity where the query
+     * reads a projection. The join has matched the row, whatever type reads it: the columns of the other type are those
+     * of the query's own table, and only a table that the query's own type does not reach is joined from there. Only a
+     * key the joined table declares itself is returned: a key of an inline record is reached by a longer path.
      *
      * @param table the joined table.
      * @param join the explicit join.
@@ -421,9 +448,24 @@ final class QueryTables {
         }
         var keys = JoinKeys.keysOf(table, target, tableNames);
         var key = keys == null || keys.targetKey() != null ? null : keys.sourceKey();
-        return key != null && !findRecordFields(List.of(key), root).isEmpty() && key.name().equals(pathOf(table, key))
-                ? key
-                : null;
+        return key != null && refersToOwnRow(key) && key.name().equals(pathOf(table, key)) ? key : null;
+    }
+
+    /**
+     * Returns whether a foreign key refers to the row of the query's own table: to its type, or to another type that
+     * maps the same table. The types of a sealed hierarchy are left out, as their rows span more than that table.
+     */
+    private boolean refersToOwnRow(RecordField key) throws SqlTemplateException {
+        if (!findRecordFields(List.of(key), root).isEmpty()) {
+            return true;
+        }
+        var referenced = JoinKeys.referenced(key);
+        return referenced != null && isPlainTable(referenced) && isPlainTable(requireNonNull(root))
+                && !JoinKeys.findKeysByTable(List.of(key), root, tableNames).isEmpty();
+    }
+
+    private static boolean isPlainTable(Class<? extends Data> type) {
+        return !isSealedEntity(type) && findSealedParent(type).isEmpty();
     }
 
     /**
