@@ -711,35 +711,6 @@ final class RecordReflection {
     }
 
     /**
-     * Returns the foreign key fields whose referenced type maps to the same table as the
-     * specified type. This is the fallback used for table-based joins: a table-backed type, such
-     * as a projection of a table or an alternative entity mapping it, can be joined by any
-     * foreign key that references that table, even though the Java types differ.
-     *
-     * @param fields the candidate (foreign key) fields.
-     * @param table the type whose table name the referenced types are matched against.
-     * @param tableNameResolver the resolver used to derive table names.
-     * @return the matching fields; empty when none match.
-     */
-    static List<RecordField> findRecordFieldsByTable(List<RecordField> fields,
-                                                     Class<? extends Data> table,
-                                                     TableNameResolver tableNameResolver) throws SqlTemplateException {
-        var tableName = getTableName(table, tableNameResolver);
-        var matches = new ArrayList<RecordField>();
-        for (var field : fields) {
-            Class<?> targetType = Ref.class.isAssignableFrom(field.type()) ? getRefDataType(field) : field.type();
-            if (!Data.class.isAssignableFrom(targetType)) {
-                continue;
-            }
-            //noinspection unchecked
-            if (tableName.equals(getTableName((Class<? extends Data>) targetType, tableNameResolver))) {
-                matches.add(field);
-            }
-        }
-        return matches;
-    }
-
-    /**
      * Ref primary key types per declaring record class, keyed by field name. {@link ClassValue} ties each entry to
      * the lifetime of the declaring class, so cached types never pin the class or its class loader.
      */

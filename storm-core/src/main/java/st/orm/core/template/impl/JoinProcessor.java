@@ -43,6 +43,7 @@ import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.TemplateExpression;
 import st.orm.core.template.impl.Elements.TemplateSource;
 import st.orm.core.template.impl.Elements.TemplateTarget;
+import st.orm.core.template.impl.JoinKeys.TableNames;
 import st.orm.mapping.RecordField;
 
 final class JoinProcessor implements ElementProcessor<Join> {
@@ -232,7 +233,7 @@ final class JoinProcessor implements ElementProcessor<Join> {
             TemplateCompiler compiler
     ) throws SqlTemplateException {
         var toTable = target.table();
-        var keys = JoinKeys.keysOf(fromTable, target, compiler.template().tableNameResolver());
+        var keys = JoinKeys.keysOf(fromTable, target, TableNames.of(compiler.template()));
         if (keys == null) {
             throw new SqlTemplateException(
                     "Failed to join %1$s with %2$s: no matching foreign key relationship found. Ensure one of the types has an @FK-annotated field referencing the other, state the relation as a predicate, on(%1$s_.<key> eq %2$s_.<key>) for the keys both hold to one table, or use an explicit ON clause with a template-based join.".formatted(fromTable.getSimpleName(), toTable.getSimpleName()));

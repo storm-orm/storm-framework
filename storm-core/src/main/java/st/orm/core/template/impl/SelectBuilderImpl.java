@@ -27,8 +27,6 @@ import static st.orm.core.template.Templates.select;
 import static st.orm.core.template.impl.ExceptionHelper.getExceptionTransformer;
 import static st.orm.core.template.impl.LinkJoinType.LINK;
 import static st.orm.core.template.impl.ProjectionPaths.tableOf;
-import static st.orm.core.template.impl.RecordReflection.findRecordFields;
-import static st.orm.core.template.impl.RecordReflection.getFkFields;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -38,7 +36,6 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
-import st.orm.DefaultJoinType;
 import st.orm.Metamodel;
 import st.orm.Navigable;
 import st.orm.NoResultException;
@@ -61,8 +58,6 @@ import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.JoinedTables;
 import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.Select;
-import st.orm.core.template.impl.Elements.TableSource;
-import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.Where;
 import st.orm.core.template.impl.JoinedLists.SortKey;
 import st.orm.core.template.impl.ProjectionLists.ProjectionList;
@@ -518,10 +513,7 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             parts.add(wrap(new Distinct()));
         }
         if (distinct && selectedRecordType() == fromType) {
-            Class<? extends Data> repeating = repeatingJoin();
-            if (repeating != null) {
-                facts.advise(Advice.DISTINCT_OVER_JOIN.format(repeating.getSimpleName()));
-            }
+            facts.distinctRows();
         }
         if (!subquery && selectedRecordType() == fromType) {
             adviseWideRead(fromType, facts);
@@ -927,32 +919,6 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
         }
         return QueryTemplateImpl.query(queryTemplate, countTemplate, facts.build()).withoutFetchSize()
                 .getSingleResult(Long.class);
-    }
-
-    /**
-     * Returns the table of the first inner join that repeats the query's rows, one per related row: a join to the
-     * many side of a relation, whose table holds the foreign key to the table it is joined on while that table holds
-     * none to it, the order in which the join resolves its ON clause. Returns {@code null} when no join repeats rows.
-     */
-    private @Nullable Class<? extends Data> repeatingJoin() {
-        try {
-            for (var candidate : join) {
-                if (candidate.autoJoin() || candidate.type() != DefaultJoinType.INNER
-                        || !(candidate.source() instanceof TableSource(var table))
-                        || !(candidate.target() instanceof TableTarget target)
-                        || target.sourceKey() != null || target.targetKey() != null) {
-                    continue;
-                }
-                var anchor = target.table();
-                if (findRecordFields(getFkFields(anchor).toList(), table).isEmpty()
-                        && !findRecordFields(getFkFields(table).toList(), anchor).isEmpty()) {
-                    return table;
-                }
-            }
-            return null;
-        } catch (SqlTemplateException e) {
-            throw new PersistenceException(e);
-        }
     }
 
     /**

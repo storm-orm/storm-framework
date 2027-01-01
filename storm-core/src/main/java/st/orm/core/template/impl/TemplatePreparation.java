@@ -127,6 +127,7 @@ import st.orm.core.template.impl.Elements.Update;
 import st.orm.core.template.impl.Elements.UpdateTarget;
 import st.orm.core.template.impl.Elements.Where;
 import st.orm.core.template.impl.Elements.WrittenTable;
+import st.orm.core.template.impl.JoinKeys.TableNames;
 import st.orm.core.template.impl.SqlTemplateImpl.ElementNode;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 import st.orm.mapping.RecordField;
@@ -301,7 +302,7 @@ class TemplatePreparation {
         assert !correlate || parentProcessor != null;
         var tableUse = new TableUse();
         var tableMapper = new TableMapper();
-        var queryTables = QueryTables.of(bindingContext.elements(), template.tableNameResolver());
+        var queryTables = QueryTables.of(bindingContext.elements(), TableNames.of(template));
         var aliasMapper = new AliasMapper(
                 tableUse,
                 queryTables,
@@ -319,7 +320,9 @@ class TemplatePreparation {
         var queryModel = queryModelFactory.getQueryModel(flattened, queryTables, tableMapper, aliasMapper).orElse(null);
         TemplateProcessor processor;
         if (parentProcessor == null) {
-            processor = new TemplateProcessor(template, this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel, facts);
+            var repeating = facts.distinctRows() ? queryTables.repeatingJoin() : null;
+            processor = new TemplateProcessor(template, this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel,
+                    repeating == null ? facts : facts.advising(Advice.DISTINCT_OVER_JOIN.format(repeating.getSimpleName())));
         } else {
             processor = parentProcessor.child(this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel);
         }

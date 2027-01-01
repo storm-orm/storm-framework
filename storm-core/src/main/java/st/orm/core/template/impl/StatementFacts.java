@@ -37,15 +37,18 @@ import st.orm.core.template.impl.SelectUsage.NamedColumns;
  * @param select what a select list built from a template names, whose columns an index can hold, or {@code null} for a
  *               select of an entity; left out of equality, as the statement's own key covers the select clause.
  * @param unconditional whether an UPDATE or DELETE holds no condition, whatever WHERE clause it renders.
+ * @param distinctRows whether the statement selects the distinct rows of its own table, so that a join which repeats
+ *                     them is advised against; the joins are read as the statement compiles.
  * @since 1.16
  */
 public record StatementFacts(List<String> advisories,
                              List<Metamodel<?, ?>> sortedBy,
                              @Nullable NamedColumns select,
-                             boolean unconditional) {
+                             boolean unconditional,
+                             boolean distinctRows) {
 
     /** A statement that asserts nothing. */
-    public static final StatementFacts NONE = new StatementFacts(List.of(), List.of(), null, false);
+    public static final StatementFacts NONE = new StatementFacts(List.of(), List.of(), null, false, false);
 
     public StatementFacts {
         advisories = List.copyOf(advisories);
@@ -56,20 +59,29 @@ public record StatementFacts(List<String> advisories,
         return this == NONE;
     }
 
+    /** Returns these facts with a piece of advice added. */
+    StatementFacts advising(String advisory) {
+        var advice = new ArrayList<>(advisories);
+        advice.add(advisory);
+        return new StatementFacts(advice, sortedBy, select, unconditional, distinctRows);
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof StatementFacts(
-            List<String> advisories_, List<Metamodel<?, ?>> by, NamedColumns select_, boolean unconditional_
+            List<String> advisories_, List<Metamodel<?, ?>> by, NamedColumns select_, boolean unconditional_,
+            boolean distinctRows_
         )
                 && advisories.equals(advisories_)
                 && sortedBy.equals(by)
                 && (select == null) == (select_ == null)
-                && unconditional == unconditional_;
+                && unconditional == unconditional_
+                && distinctRows == distinctRows_;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(advisories, sortedBy, select != null, unconditional);
+        return Objects.hash(advisories, sortedBy, select != null, unconditional, distinctRows);
     }
 
     /**
@@ -80,6 +92,7 @@ public record StatementFacts(List<String> advisories,
         private List<Metamodel<?, ?>> sortedBy = List.of();
         private @Nullable NamedColumns select;
         private boolean unconditional;
+        private boolean distinctRows;
 
         void advise(String advisory) {
             if (advisories == null) {
@@ -100,11 +113,16 @@ public record StatementFacts(List<String> advisories,
             unconditional = true;
         }
 
+        void distinctRows() {
+            distinctRows = true;
+        }
+
         StatementFacts build() {
-            if (advisories == null && sortedBy.isEmpty() && select == null && !unconditional) {
+            if (advisories == null && sortedBy.isEmpty() && select == null && !unconditional && !distinctRows) {
                 return NONE;
             }
-            return new StatementFacts(advisories == null ? List.of() : advisories, sortedBy, select, unconditional);
+            return new StatementFacts(advisories == null ? List.of() : advisories, sortedBy, select, unconditional,
+                    distinctRows);
         }
     }
 }

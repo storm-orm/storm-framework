@@ -30,8 +30,8 @@ import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 import static st.orm.core.template.impl.TemplatePreparation.toPathString;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,10 +51,10 @@ import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Table;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.WrittenTable;
+import st.orm.core.template.impl.JoinKeys.TableNames;
 import st.orm.core.template.impl.RecordReflection.SealedField;
 import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
-import st.orm.mapping.TableNameResolver;
 
 /**
  * The tables a query holds: its own table, the tables the foreign keys of that table lead to, and the tables the query
@@ -71,19 +71,19 @@ final class QueryTables {
     private final Set<Class<? extends Data>> named;
     private final Set<Class<? extends Data>> linked;
     private final Map<Class<? extends Data>, List<Join>> joins;
-    private final TableNameResolver tableNameResolver;
+    private final TableNames tableNames;
     private final Map<Class<? extends Data>, Class<? extends Data>> heldTypes = new ConcurrentHashMap<>();
     private final Map<Class<? extends Data>, Set<String>> selectedPaths = new ConcurrentHashMap<>();
 
     private QueryTables(@Nullable Class<? extends Data> root, boolean autoJoin, Set<Class<? extends Data>> named,
                         Set<Class<? extends Data>> linked, Map<Class<? extends Data>, List<Join>> joins,
-                        TableNameResolver tableNameResolver) {
+                        TableNames tableNames) {
         this.root = root;
         this.autoJoin = autoJoin;
         this.named = named;
         this.linked = linked;
         this.joins = joins;
-        this.tableNameResolver = tableNameResolver;
+        this.tableNames = tableNames;
     }
 
     /**
@@ -92,21 +92,21 @@ final class QueryTables {
      * @param root the query's own table.
      */
     static QueryTables of(Class<? extends Data> root) {
-        return new QueryTables(root, true, Set.of(), Set.of(), Map.of(), TableNameResolver.DEFAULT);
+        return new QueryTables(root, true, Set.of(), Set.of(), Map.of(), TableNames.DEFAULT);
     }
 
     /**
      * Returns the tables of a statement.
      *
      * @param elements the elements of the statement, in which the joins are at the place they were written.
-     * @param tableNameResolver the resolver the names of the tables follow from, by which a join can match a key.
+     * @param tableNames the names of the tables, by which a join can match a key.
      */
-    static QueryTables of(List<Element> elements, TableNameResolver tableNameResolver) {
+    static QueryTables of(List<Element> elements, TableNames tableNames) {
         Class<? extends Data> root = null;
         boolean autoJoin = false;
         Set<Class<? extends Data>> named = new HashSet<>();
         Set<Class<? extends Data>> linked = new HashSet<>();
-        Map<Class<? extends Data>, List<Join>> joins = new HashMap<>();
+        Map<Class<? extends Data>, List<Join>> joins = new LinkedHashMap<>();
         for (Element element : elements) {
             switch (element) {
                 case From from -> {
@@ -126,7 +126,7 @@ final class QueryTables {
                 }
             }
         }
-        return new QueryTables(root, autoJoin, named, linked, joins, tableNameResolver);
+        return new QueryTables(root, autoJoin, named, linked, joins, tableNames);
     }
 
     /**
@@ -349,7 +349,7 @@ final class QueryTables {
             if (join == null || !(join.type() instanceof DefaultJoinType) || !(join.target() instanceof TableTarget target)) {
                 continue;
             }
-            var keys = JoinKeys.keysOf(table, target, tableNameResolver);
+            var keys = JoinKeys.keysOf(table, target, tableNames);
             var joined = placeOf(table, "");
             if (keys == null || (keys.sourceKey() != null && keys.targetKey() != null) || joined.joined() != table) {
                 continue;
@@ -365,6 +365,27 @@ final class QueryTables {
             }
         }
         return keyJoins;
+    }
+
+    /**
+     * Returns the table of the first inner join that repeats rows, one per related row: the joined table holds the
+     * foreign key, which more than one of its rows can have. There is none when each join adds at most one row.
+     *
+     * @throws SqlTemplateException if the keys of a join cannot be resolved.
+     */
+    @Nullable Class<? extends Data> repeatingJoin() throws SqlTemplateException {
+        for (var table : joins.entrySet()) {
+            for (var join : table.getValue()) {
+                if (join.autoJoin() || join.type() != DefaultJoinType.INNER || !(join.target() instanceof TableTarget target)) {
+                    continue;
+                }
+                var keys = JoinKeys.keysOf(table.getKey(), target, tableNames);
+                if (keys != null && keys.sourceKey() != null && !isUnique(keys.sourceKey())) {
+                    return table.getKey();
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -398,7 +419,7 @@ final class QueryTables {
         if (root == null || !autoJoin || !(join.target() instanceof TableTarget target) || target.table() != root) {
             return null;
         }
-        var keys = JoinKeys.keysOf(table, target, tableNameResolver);
+        var keys = JoinKeys.keysOf(table, target, tableNames);
         var key = keys == null || keys.targetKey() != null ? null : keys.sourceKey();
         return key != null && !findRecordFields(List.of(key), root).isEmpty() && key.name().equals(pathOf(table, key))
                 ? key

@@ -47,6 +47,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - An update no longer changes the key of a row through a foreign key on a column of that key, and `set` on such a foreign key is refused (#1080). Remove the row and insert another to change the key.
 - A result that does not fit its type says what differs: `PetRow takes 2 columns, but the result has 3.` A value that cannot be read names its column and component.
 - Building a query takes 15 to 25% less time and about a quarter less memory. Threads that build queries at the same time no longer wait for each other, and an `IN` list that binds as one array is compiled once.
+- Building a `distinct` query with a join takes less time: the advice about it is worked out when the statement is compiled, and no longer on every call.
 - A query with a subquery takes less time to build (#1111): the joins and aliases of the subquery are worked out once, when the statement is compiled, and no longer on every call.
 - Reading references takes less time (#1106): rows that refer to the same row share a `Ref` that is created once. A query with `fetch` checks its paths the first time only.
 - Mapping rows takes about a quarter less time for a result whose rows hold other records or a `Ref` (#1113).
@@ -69,6 +70,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - The order of the paths in `groupBy`, and the table they start from, no longer decide which keys Storm adds to the grouping (#1162). `groupBy(Pet_.type, Pet_.owner)` missed the key of the city of the owner, where the other order had it, and PostgreSQL refused it. Joins are followed as well: with visits joined on `Pet`, `groupBy(Visit_.id)` can select the pet and its owner, which failed before.
 - A projection that maps the table of an entity is grouped as the entity is (#1162). With `OwnerSummary` joined on `Pet`, `groupBy(Pet_.id)` missed the key of the owner, and PostgreSQL refused it.
 - A query of a projection that maps the table of an entity reads the paths of a joined table from the entity, also where the join names its key. With `on(Pet_.owner eq OwnerSummary_.id)`, `Pet_.owner.lastName` failed when `OwnerSummary` has no last name.
+- The advice `distinct-over-join` is given for a join that names its key and for a query of a projection as well, and no longer for a join that adds at most one row, such as one on the primary key of both tables.
+- A join matches a projection or another entity that maps the same table also where only one of the two has `escape = true` on its `@DbTable`, as a semi-join does.
 - Upgrade note: a query is refused where its grouping leaves more than one row of a selected entity per group, and the message names the path to add (#1162). `groupBy(Pet_.type, City_.id)` that selects the owner was grouped by the owner without a word, which returned more rows than one per type and city. Add `Pet_.owner` for the rows it returned. For a join on a condition of your own Storm adds no keys from across that join either, and the database decides.
 - `forUpdate()` and `forShare()` placed the lock hint of SQL Server after the joins instead of after the table.
 - A join on a subquery bound the values of its `ON` clause before the values of the subquery (#1108). With values in both, the query returned the wrong rows.

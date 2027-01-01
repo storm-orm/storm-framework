@@ -20,11 +20,11 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.impl.RecordReflection.findExtensionOwner;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
-import static st.orm.core.template.impl.RecordReflection.findRecordFieldsByTable;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.getTableName;
+import static st.orm.core.template.impl.RecordReflection.isPolymorphicData;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.RecordReflection.isTableJoinCandidate;
 import static st.orm.core.template.impl.TemplatePreparation.toColumnMetamodel;
@@ -40,11 +40,13 @@ import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.SqlTemplateException;
 import st.orm.core.template.QueryTemplate;
+import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.impl.Elements.PathExpression;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.PredicateNode.Group;
 import st.orm.core.template.impl.PredicateNode.Term;
 import st.orm.mapping.RecordField;
+import st.orm.mapping.SchemaResolver;
 import st.orm.mapping.TableNameResolver;
 
 /**
@@ -103,12 +105,13 @@ final class JoinKeys {
                             Class<? extends Data> source,
                             Class<? extends Data> fromType,
                             PredicateNode predicate) {
+        var tableNames = TableNames.of(queryTemplate);
         Keys keys = null;
         var rest = new ArrayList<PredicateNode>();
         for (var conjunct : conjuncts(predicate)) {
             if (keys == null) {
                 var expression = pathEquality(conjunct);
-                keys = expression == null ? null : keys(queryTemplate, source, fromType, expression);
+                keys = expression == null ? null : keys(tableNames, source, fromType, expression);
                 if (keys != null) {
                     continue;
                 }
@@ -119,82 +122,137 @@ final class JoinKeys {
     }
 
     /**
-     * Returns the keys a join on a table matches: the keys it names, or the one foreign key between the two tables.
+     * Names the table of a type, by which types that map one table are matched.
+     */
+    @FunctionalInterface
+    interface TableNames {
+
+        /** Names the tables as a template does that has no resolvers of its own. */
+        TableNames DEFAULT = type -> getTableName(type, TableNameResolver.DEFAULT, SchemaResolver.DEFAULT);
+
+        TableName of(Class<? extends Data> type) throws SqlTemplateException;
+
+        /** Names the tables as the statements of a template do. */
+        static TableNames of(SqlTemplate template) {
+            return type -> getTableName(type, template.tableNameResolver(), template.schemaResolver());
+        }
+
+        /** Names the tables as the models of a template do, which are looked up rather than resolved each time. */
+        static TableNames of(QueryTemplate queryTemplate) {
+            return type -> {
+                var model = queryTemplate.model(type, false);
+                return new TableName(model.name(), model.schema(), false);
+            };
+        }
+
+        /** Returns whether two types map the same table. */
+        default boolean isSameTable(Class<? extends Data> first, Class<? extends Data> second) throws SqlTemplateException {
+            var table = of(first);
+            var other = of(second);
+            return table.table().equals(other.table()) && table.schema().equals(other.schema());
+        }
+    }
+
+    /**
+     * The foreign keys by which a joined table and the table it is joined on relate, of which the join takes one.
+     *
+     * @param joinedHoldsKeys whether the joined table holds the keys, and not the table it is joined on.
+     * @param keys the keys, which are more than one when the join has to name the one to take.
+     */
+    record ForeignKeys(boolean joinedHoldsKeys, List<RecordField> keys) {}
+
+    /**
+     * Returns the foreign keys between a joined table and the table it is joined on, which every join that names no key
+     * follows: one that adds rows, and a semi-join or anti-join.
      *
      * <p>A key that references the other type comes first. Foreign keys reference entity types, but other types, such
      * as a projection or another entity, can map the same table. So a key that references the table of the other type
      * comes next. In each of these steps a key of the table joined on comes before a key of the joined table.</p>
      *
+     * <p>A builder asks this on each call, so each table is read for its keys once, and tables are named only when no
+     * key references a type.</p>
+     *
+     * @param joined the joined table.
+     * @param table the table it is joined on.
+     * @param tableNames the names of the tables.
+     * @return the keys, or {@code null} when neither table references the other.
+     */
+    static @Nullable ForeignKeys between(Class<? extends Data> joined, Class<? extends Data> table, TableNames tableNames)
+            throws SqlTemplateException {
+        var tableKeys = getFkFields(table).toList();
+        var keys = findRecordFields(tableKeys, joined);
+        if (!keys.isEmpty()) {
+            return new ForeignKeys(false, keys);
+        }
+        var joinedKeys = getFkFields(joined).toList();
+        keys = findRecordFields(joinedKeys, table);
+        if (!keys.isEmpty()) {
+            return new ForeignKeys(true, keys);
+        }
+        keys = findKeysByTable(tableKeys, joined, tableNames);
+        if (!keys.isEmpty()) {
+            return new ForeignKeys(false, keys);
+        }
+        keys = findKeysByTable(joinedKeys, table, tableNames);
+        return keys.isEmpty() ? null : new ForeignKeys(true, keys);
+    }
+
+    /**
+     * Returns the foreign keys that reference the table of a type. There are none for a type without a table or without
+     * a primary key.
+     */
+    static List<RecordField> findKeysByTable(List<RecordField> foreignKeys, Class<? extends Data> type, TableNames tableNames)
+            throws SqlTemplateException {
+        if (foreignKeys.isEmpty() || !isTableJoinCandidate(type)) {
+            return List.of();
+        }
+        var matches = new ArrayList<RecordField>();
+        for (var foreignKey : foreignKeys) {
+            var referenced = referenced(foreignKey);
+            // A key to one of several tables references no single one.
+            if (referenced != null && !isPolymorphicData(referenced) && tableNames.isSameTable(type, referenced)) {
+                matches.add(foreignKey);
+            }
+        }
+        return matches;
+    }
+
+    /**
+     * Returns the keys a join on a table matches: the keys it names, or the one foreign key between the two tables.
+     *
      * @param joined the joined table.
      * @param target the table to join on, with the keys the join names.
-     * @param tableNameResolver the resolver the names of the tables follow from.
+     * @param tableNames the names of the tables.
      * @return the keys, or {@code null} when the join names none and neither table references the other.
      * @throws SqlTemplateException if more than one foreign key relates the tables, so the join has to name one.
      */
-    static @Nullable Keys keysOf(Class<? extends Data> joined, TableTarget target, TableNameResolver tableNameResolver)
+    static @Nullable Keys keysOf(Class<? extends Data> joined, TableTarget target, TableNames tableNames)
             throws SqlTemplateException {
         var table = target.table();
-        var sourceKey = target.sourceKey();
-        var targetKey = target.targetKey();
-        if (sourceKey == null && targetKey == null) {
-            targetKey = findKeyByType(table, joined);
-            if (targetKey == null) {
-                sourceKey = findKeyByType(joined, table);
-            }
+        if (target.sourceKey() != null || target.targetKey() != null) {
+            return new Keys(table, target.sourceKey(), target.targetKey());
         }
-        if (sourceKey == null && targetKey == null) {
-            targetKey = findKeyByTable(table, joined, tableNameResolver);
-            if (targetKey == null) {
-                sourceKey = findKeyByTable(joined, table, tableNameResolver);
-            }
-        }
-        return sourceKey == null && targetKey == null ? null : new Keys(table, sourceKey, targetKey);
-    }
-
-    /**
-     * Returns the foreign key of a table that references a type, or {@code null} without one.
-     *
-     * @throws SqlTemplateException if more than one key references the type.
-     */
-    private static @Nullable RecordField findKeyByType(Class<? extends Data> holder, Class<? extends Data> referenced)
-            throws SqlTemplateException {
-        var matches = findRecordFields(getFkFields(holder).toList(), referenced);
-        if (matches.size() > 1) {
-            throw ambiguous(holder, referenced, referenced.getSimpleName(), matches);
-        }
-        return matches.isEmpty() ? null : matches.getFirst();
-    }
-
-    /**
-     * Returns the foreign key of a table that references the table of a type, or {@code null} without one. There is
-     * none for a type without a table or without a primary key.
-     *
-     * @throws SqlTemplateException if more than one key references the table.
-     */
-    private static @Nullable RecordField findKeyByTable(Class<? extends Data> holder, Class<? extends Data> referenced,
-                                                        TableNameResolver tableNameResolver) throws SqlTemplateException {
-        if (!isTableJoinCandidate(referenced)) {
+        var foreignKeys = between(joined, table, tableNames);
+        if (foreignKeys == null) {
             return null;
         }
-        var matches = findRecordFieldsByTable(getFkFields(holder).toList(), referenced, tableNameResolver);
-        if (matches.size() > 1) {
-            throw ambiguous(holder, referenced,
-                    "table '%s'".formatted(getTableName(referenced, tableNameResolver).table()), matches);
+        var key = foreignKeys.keys().getFirst();
+        if (foreignKeys.keys().size() > 1) {
+            var holder = foreignKeys.joinedHoldsKeys() ? joined : table;
+            var referenced = foreignKeys.joinedHoldsKeys() ? table : joined;
+            throw new SqlTemplateException(
+                    "Failed to join %1$s with %2$s: multiple foreign keys reference %3$s (fields: %4$s). Name the one to join on: on(%5$s_.%6$s.%7$s eq %2$s_.%7$s).".formatted(
+                            holder.getSimpleName(),
+                            referenced.getSimpleName(),
+                            referenced(key) == referenced
+                                    ? referenced.getSimpleName()
+                                    : "table '%s'".formatted(tableNames.of(referenced).table()),
+                            keyNames(holder, foreignKeys.keys()),
+                            keyHolder(holder, key).getSimpleName(),
+                            key.name(),
+                            primaryKeyName(referenced)));
         }
-        return matches.isEmpty() ? null : matches.getFirst();
-    }
-
-    private static SqlTemplateException ambiguous(Class<? extends Data> holder, Class<? extends Data> referenced,
-                                                  String description, List<RecordField> matches) {
-        return new SqlTemplateException(
-                "Failed to join %1$s with %2$s: multiple foreign keys reference %3$s (fields: %4$s). Name the one to join on: on(%5$s_.%6$s.%7$s eq %2$s_.%7$s).".formatted(
-                        holder.getSimpleName(),
-                        referenced.getSimpleName(),
-                        description,
-                        keyNames(holder, matches),
-                        keyHolder(holder, matches.getFirst()).getSimpleName(),
-                        matches.getFirst().name(),
-                        primaryKeyName(referenced)));
+        return foreignKeys.joinedHoldsKeys() ? new Keys(table, key, null) : new Keys(table, null, key);
     }
 
     /**
@@ -248,7 +306,7 @@ final class JoinKeys {
      * Returns the keys a comparison of two paths relates the joined table by, or {@code null} when it does not
      * equate a key of the joined table with a key of another table.
      */
-    private static @Nullable Keys keys(QueryTemplate queryTemplate,
+    private static @Nullable Keys keys(TableNames tableNames,
                                        Class<? extends Data> source,
                                        Class<? extends Data> fromType,
                                        PathExpression expression) {
@@ -265,10 +323,10 @@ final class JoinKeys {
                         : null;
             }
             if (left.holder() == source) {
-                return keys(queryTemplate, left, right);
+                return keys(tableNames, left, right);
             }
             if (right.holder() == source) {
-                return keys(queryTemplate, right, left);
+                return keys(tableNames, right, left);
             }
             return null;
         } catch (SqlTemplateException e) {
@@ -280,19 +338,19 @@ final class JoinKeys {
      * Returns the keys a key of the joined table and a key of another table relate the tables by, or {@code null}
      * when the keys do not relate them.
      */
-    private static @Nullable Keys keys(QueryTemplate queryTemplate, Key joined, Key anchor) {
+    private static @Nullable Keys keys(TableNames tableNames, Key joined, Key anchor) throws SqlTemplateException {
         if (joined.referenced() != null && anchor.referenced() == null) {
-            return references(queryTemplate, joined.referenced(), anchor.holder())
+            return references(tableNames, joined.referenced(), anchor.holder())
                     ? new Keys(anchor.holder(), joined.field(), null)
                     : null;
         }
         if (joined.referenced() == null && anchor.referenced() != null) {
-            return references(queryTemplate, anchor.referenced(), joined.holder())
+            return references(tableNames, anchor.referenced(), joined.holder())
                     ? new Keys(anchor.holder(), null, anchor.field())
                     : null;
         }
         if (joined.referenced() != null && anchor.referenced() != null) {
-            return references(queryTemplate, joined.referenced(), anchor.referenced())
+            return references(tableNames, joined.referenced(), anchor.referenced())
                     ? new Keys(anchor.holder(), joined.field(), anchor.field())
                     : null;
         }
@@ -357,15 +415,9 @@ final class JoinKeys {
      * Returns whether a key referencing the given type joins the table: the type itself, or a projection or another
      * entity mapping the same table.
      */
-    private static boolean references(QueryTemplate queryTemplate, Class<? extends Data> referenced, Class<? extends Data> table) {
-        if (referenced == table) {
-            return true;
-        }
-        if (!isTableJoinCandidate(referenced) || !isTableJoinCandidate(table)) {
-            return false;
-        }
-        var referencedModel = queryTemplate.model(referenced, false);
-        var tableModel = queryTemplate.model(table, false);
-        return referencedModel.name().equals(tableModel.name()) && referencedModel.schema().equals(tableModel.schema());
+    private static boolean references(TableNames tableNames, Class<? extends Data> referenced, Class<? extends Data> table)
+            throws SqlTemplateException {
+        return referenced == table
+                || (isTableJoinCandidate(referenced) && isTableJoinCandidate(table) && tableNames.isSameTable(referenced, table));
     }
 }
