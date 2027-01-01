@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static st.orm.Metamodel.outer;
 import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IS_NOT_NULL;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 
@@ -24,6 +26,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
+import st.orm.JoinType;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
@@ -108,6 +111,12 @@ public class PostgreSQLGroupByForeignKeyPathTest {
             @PK Integer id,
             String name
     ) implements Entity<Integer> {}
+
+    @DbTable("pet")
+    public record PetName(
+            @PK Integer id,
+            String name
+    ) implements Projection<Integer> {}
 
     /** A pet with its type next to its owner, so that a query selects two tables it refers to. */
     @DbTable("pet")
@@ -415,6 +424,34 @@ public class PostgreSQLGroupByForeignKeyPathTest {
         assertFalse(ids.isEmpty());
         assertEquals(ids.stream().distinct().sorted().toList(), ids);
         assertEquals(template, query);
+    }
+
+    /**
+     * PostgreSQL has the condition of a join name only tables that come before it. The condition reads the pet of the
+     * query and the owner beyond it, and is refused before it is sent where the query does not reach the owner.
+     */
+    @Test
+    public void conditionOfAJoinNamesTablesThatComeBeforeIt() {
+        var orm = ORMTemplate.of(dataSource);
+        var name = Metamodel.<Visit, String>of(Visit.class, "pet.name");
+        var lastName = Metamodel.<Visit, String>of(Visit.class, "pet.owner.lastName");
+        for (var type : List.of(JoinType.inner(), JoinType.left(), JoinType.right())) {
+            for (var pet : List.of(Pet.class, PetName.class)) {
+                var joined = orm.selectFrom(pet).join(type, Visit.class, "").on(pet, it -> it.where(name, IS_NOT_NULL)).widen();
+                assertFalse(joined.getResultList().isEmpty());
+                assertFalse(joined.where(name, IS_NOT_NULL).getResultList().isEmpty());
+            }
+            var owners = orm.selectFrom(Pet.class).join(type, Visit.class, "").on(Pet.class, it -> it.where(lastName, IS_NOT_NULL)).widen();
+            assertFalse(owners.getResultList().isEmpty());
+            assertFalse(owners.where(lastName, IS_NOT_NULL).getResultList().isEmpty());
+            var refused = orm.selectFrom(PetName.class).join(type, Visit.class, "").on(PetName.class, it -> it.where(lastName, IS_NOT_NULL)).widen();
+            observe(sql -> fail("The statement is sent: " + sql.statement()), () -> {
+                for (var query : List.of(refused, refused.where(lastName, IS_NOT_NULL))) {
+                    var exception = assertThrows(PersistenceException.class, query::getResultList);
+                    assertTrue(exception.getMessage().contains("The condition of the join of Visit names a column of Owner at 'pet.owner'"), exception.getMessage());
+                }
+            });
+        }
     }
 
     /**

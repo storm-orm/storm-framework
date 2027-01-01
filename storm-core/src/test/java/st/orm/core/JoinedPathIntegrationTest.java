@@ -42,6 +42,7 @@ import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Inline;
+import st.orm.JoinType;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
@@ -55,6 +56,9 @@ import st.orm.core.model.Pet;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
+import st.orm.core.model.polymorphic.JoinedAdoption;
+import st.orm.core.model.polymorphic.JoinedAnimal;
+import st.orm.core.model.polymorphic.JoinedCat_;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -340,6 +344,64 @@ public class JoinedPathIntegrationTest {
         assertEquals(pets, linked.getResultList().size());
         assertEquals(orm().entity(Pet.class).select().where(Pet_.owner.lastName, EQUALS, "Davis").getResultCount(),
                 linked.where(lastName, EQUALS, "Davis").getResultCount());
+    }
+
+    @DbTable("pet")
+    public record PetReference(@PK Integer id, String name, @Nullable @FK Ref<Owner> owner) implements Projection<Integer> {}
+
+    /** The owner is a reference for the query's own type, and a record for the pet of the selected visit. */
+    @Test
+    public void recordOfAJoinedTableIsReadAsAWholeWhereAPathBeyondAReferenceIsNamed() {
+        var visits = orm().entity(Visit.class).findAll();
+        var query = orm().selectFrom(PetReference.class, Visit.class).innerJoin(Visit.class).on(PetReference.class).widen();
+        assertEquals(Set.copyOf(visits), Set.copyOf(capture(query::getResultList)));
+        assertEquals(visits.stream().filter(visit -> visit.pet().owner().lastName().equals("Davis")).collect(Collectors.toSet()),
+                Set.copyOf(capture(() -> query.where(Visit_.pet.owner.lastName, EQUALS, "Davis").getResultList())));
+        assertTrue(statement().contains("FROM pet pr LEFT JOIN owner o ON pr.owner_id = o.id "), statement());
+        assertEquals(2, statement().split("JOIN owner ", -1).length, statement());
+    }
+
+    /** The condition of a join can name a path from the query's own table beyond a reference that nothing else names. */
+    @Test
+    public void conditionOfAJoinNamesAPathBeyondAReference() {
+        var lastName = Metamodel.<PetReference, String>of(PetReference.class, "owner.lastName");
+        var query = orm().selectFrom(PetReference.class).leftJoin(Visit.class)
+                .on(PetReference.class, it -> it.where(raw("\0 = 'Davis'", lastName))).widen();
+        long rows = capture(query::getResultCount);
+        assertTrue(statement().endsWith("FROM pet pr LEFT JOIN owner o ON pr.owner_id = o.id LEFT JOIN visit v ON v.pet_id = pr.id AND (o.last_name = 'Davis')"), statement());
+        assertEquals(rows, orm().entity(Pet.class).select().leftJoin(Visit.class)
+                .on(Pet.class, it -> it.where(raw("\0 = 'Davis'", Pet_.owner.lastName))).getResultCount());
+    }
+
+    /** The query's own table refers to the joined one here, so a table beyond the joined one is joined after it. */
+    @Test
+    public void conditionOfAJoinIsRefusedForATableThatIsJoinedLater() {
+        for (var type : List.of(JoinType.inner(), JoinType.left())) {
+            var joined = orm().selectFrom(Owner.class).crossJoin(Visit.class)
+                    .join(type, Pet.class, "").on(Visit.class, it -> it.where(Pet_.owner.lastName, EQUALS, "Davis")).widen();
+            var template = orm().selectFrom(Owner.class)
+                    .join(type, Pet.class, "").on(raw("\0 = \0 AND \0 = 'Davis'", Pet_.owner, Owner_.id, Pet_.owner.lastName)).widen();
+            for (var query : List.of(joined, joined.where(Pet_.owner.lastName, IS_NOT_NULL), template, template.where(Pet_.owner.lastName, IS_NOT_NULL))) {
+                var exception = assertThrows(PersistenceException.class, query::getResultList);
+                assertTrue(exception.getMessage().contains("The condition of the join of Pet names a column of Owner at 'owner', a table beyond the rows the join adds"), exception.getMessage());
+            }
+        }
+    }
+
+    /** The table of a subtype is joined after that of its hierarchy, whose condition has only the shared columns. */
+    @Test
+    public void conditionOfAJoinIsRefusedForAColumnOfASubtypeTable() {
+        for (var type : List.of(JoinType.inner(), JoinType.left())) {
+            var animals = orm().selectFrom(JoinedAdoption.class).join(type, JoinedAnimal.class, "");
+            var indoor = animals.on(JoinedAdoption.class, it -> it.where(raw("\0 = TRUE", JoinedCat_.indoor))).widen();
+            for (var query : List.of(indoor, indoor.where(JoinedCat_.indoor, EQUALS, true))) {
+                var exception = assertThrows(PersistenceException.class, query::getResultList);
+                assertTrue(exception.getMessage().contains("The condition of the join of JoinedAnimal names a column of JoinedCat at 'indoor', a table beyond the rows the join adds"), exception.getMessage());
+            }
+            var shared = orm().selectFrom(JoinedAdoption.class).join(type, JoinedAnimal.class, "")
+                    .on(JoinedAdoption.class, it -> it.where(raw("\0 IS NOT NULL", JoinedCat_.name)));
+            assertEquals(orm().entity(JoinedAdoption.class).count(), capture(shared::getResultCount));
+        }
     }
 
     /** A pet as its name and that of its owner. */

@@ -222,11 +222,13 @@ final class AliasMapper {
      */
     private Stream<AliasEntry> collectAliasEntries(Class<? extends Data> table, Place place, int level) {
         // Current level matches. A redirect says what the path names, also where the path has an occurrence of its own.
+        // The condition of a join cannot name the tables that are derived from that join, as they are joined after it.
         var redirected = redirectedAliasEntries(table, place, level).toList();
         var local = !redirected.isEmpty()
                 ? redirected.stream()
                 : aliasMap.getOrDefault(table, List.of()).stream()
-                        .filter(ta -> place.finds(ta.place()))
+                        .filter(ta -> place.finds(ta.place())
+                                && (conditionOf == null || !conditionOf.alias().equals(ta.place().origin())))
                         .map(ta -> new AliasEntry(ta.alias(), ta.place(), level));
         // Recurse to parent if present.
         var parentStream = parent == null
@@ -325,8 +327,8 @@ final class AliasMapper {
     public String getAlias(Metamodel<?, ?> metamodel,
                            ResolveScope scope,
                            SqlDialect dialect) throws SqlTemplateException {
-        return getAlias(metamodel, scope, dialect,
-                () -> new SqlTemplateException("Alias for table not found at %s: %s is not part of this query. Join the table or reference it through a path from the query root.".formatted(
+        return getAlias(metamodel, scope, dialect, () -> notFoundException(metamodel,
+                "Alias for table not found at %s: %s is not part of this query. Join the table or reference it through a path from the query root.".formatted(
                         metamodel, metamodel.tableType().getSimpleName())));
     }
 
@@ -487,8 +489,28 @@ final class AliasMapper {
     /**
      * Returns whether the type is the table of the join whose condition is being resolved at this nesting level.
      */
-    boolean isConditionOf(Class<? extends Data> type) {
+    private boolean isConditionOf(Class<? extends Data> type) {
         return conditionOf != null && conditionOf.table() == type;
+    }
+
+    /**
+     * Returns the exception for a column whose table the query does not hold. In the condition of a join, a path from
+     * the joined table can lead to a table that the query joins after it, which the condition cannot read.
+     *
+     * @param metamodel the column, by a path from the table that it starts at.
+     * @param message the message for a column outside the condition of a join of that table.
+     */
+    SqlTemplateException notFoundException(Metamodel<?, ?> metamodel, String message) {
+        for (var mapper = this; mapper != null; mapper = mapper.parent) {
+            var joined = mapper.conditionOf == null ? null : mapper.conditionOf.table();
+            if (joined != null && (joined == metamodel.root() || joined == findSealedParent(metamodel.root()).orElse(null))) {
+                return new SqlTemplateException("The condition of the join of %1$s names a column of %2$s at '%3$s', a table beyond the rows the join adds, which the condition cannot read. Compare the columns of %1$s itself, or name the table by a path from %4$s."
+                        .formatted(joined.getSimpleName(), metamodel.tableType().getSimpleName(),
+                                metamodel.path().isEmpty() ? metamodel.fieldPath() : metamodel.path(),
+                                requireNonNull(mapper.queryTables.root()).getSimpleName()));
+            }
+        }
+        return new SqlTemplateException(message);
     }
 
     /**

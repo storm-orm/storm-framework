@@ -1301,13 +1301,34 @@ class TemplatePreparation {
      * @param matched the foreign key of the joined table the join equates to the query's own table, or {@code null}
      *                when the join matches the tables otherwise.
      * @param shared whether the paths through that key read the row of the query's own table.
+     * @param conditionPaths the paths from the joined table that the condition of the join names. Those through the
+     *                       matched key read the row of the query's own table, whatever the other elements name.
      */
     private record JoinedPaths(Join join,
                                Class<? extends Data> table,
                                Set<String> paths,
                                boolean hydrated,
                                @Nullable RecordField matched,
-                               boolean shared) {}
+                               boolean shared,
+                               Set<String> conditionPaths) {
+
+        /** Returns whether the query reads a table beyond the joined one, or a table that holds a part of its rows. */
+        boolean isRead() {
+            return !paths.isEmpty() || hydrated || isJoinedEntity(table);
+        }
+
+        /** Returns the paths from the joined table that read the row of the query's own table and the rows beyond it. */
+        Set<String> sharedPaths() throws SqlTemplateException {
+            var shared = new HashSet<>(conditionPaths);
+            if (this.shared) {
+                shared.addAll(paths);
+                if (hydrated && isRecord(table)) {
+                    ProjectionPaths.addTablePaths(getRecordType(table), "", shared);
+                }
+            }
+            return shared;
+        }
+    }
 
     /**
      * Collects the demand the query puts on each explicitly joined table: see {@link JoinedPaths}. A foreign key the
@@ -1318,7 +1339,8 @@ class TemplatePreparation {
      * @param elements the statement elements, whose metamodels rooted at a joined table name the paths.
      * @param customJoins the explicit joins, with their aliases assigned.
      * @param queryTables the tables the statement holds.
-     * @return the demand per explicitly joined table the query names a path from or selects.
+     * @return the demand per explicitly joined table that the query reads beyond its own columns, or that the join
+     *         matches by a key to the query's own table.
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
      */
     private List<JoinedPaths> collectJoinedPaths(
@@ -1346,20 +1368,21 @@ class TemplatePreparation {
                     ProjectionPaths.addTablePaths(getRecordType(selected), "", paths);
                 }
             }
-            // The columns of a joined hierarchy are spread over its extension tables, so a column of its own needs a join.
-            if (paths.isEmpty() && !hydrated && !isJoinedEntity(table)) {
-                continue;
-            }
+            var conditionDemand = PathDemand.on(table);
+            collectReferencedTablePaths(join, conditionDemand);
             var matched = queryTables.matchedKey(table, join);
-            joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, matched,
-                    matched != null && queryTables.readsOwnRow(table, join, matched)));
+            var joined = new JoinedPaths(join, table, paths, hydrated, matched,
+                    matched != null && queryTables.readsOwnRow(table, join, matched), conditionDemand.paths());
+            if (matched != null || joined.isRead()) {
+                joinedPaths.add(joined);
+            }
         }
         return joinedPaths;
     }
 
     /**
-     * Returns the paths from the query's own table the paths through a reused key name, so the root's derivation
-     * registers the occurrences they reach, beyond a reference included.
+     * Returns the paths from the query's own table that the paths from the joined tables name by reading its row, so the
+     * root's derivation registers the occurrences they reach, beyond a reference included.
      */
     private static Set<String> redirectedPaths(List<JoinedPaths> joinedPaths, QueryTables queryTables)
             throws SqlTemplateException {
@@ -1370,7 +1393,7 @@ class TemplatePreparation {
             }
             var referenced = requireNonNull(JoinKeys.referenced(joined.matched()));
             String prefix = joined.matched().name() + ".";
-            for (String path : joined.paths()) {
+            for (String path : joined.sharedPaths()) {
                 if (path.startsWith(prefix) && queryTables.ownTableReaches(referenced, path.substring(prefix.length()))) {
                     paths.add(path.substring(prefix.length()));
                 }
@@ -1414,11 +1437,14 @@ class TemplatePreparation {
                 if (fromAlias != null) {
                     var referenced = requireNonNull(JoinKeys.referenced(key));
                     aliasMapper.addRedirect(join.sourceAlias(), key.name(), fromTable, referenced, fromAlias, !joined.shared());
-                    if (joined.shared()) {
+                    if (joined.shared() && joined.isRead()) {
                         tableMapper.mapForeignKey(table, referenced, join.sourceAlias(), key, fromTable, "");
                         reused = key.name();
                     }
                 }
+            }
+            if (!joined.isRead()) {
+                continue;     // Only the condition of the join can name a path from it, which the redirect resolves.
             }
             int next = joins.indexOf(join) + 1;
             var following = List.<Element>copyOf(joins.subList(next, joins.size()));
@@ -2009,6 +2035,7 @@ class TemplatePreparation {
         var tables = demand.tables();
         // Custom joins are lifted out of the element list before this runs, so their targets are inspected here.
         for (Join join : customJoins) {
+            collectReferencedTablePaths(join, demand);
             if (join.target() instanceof TableTarget target) {
                 tables.add(target.table());
             }

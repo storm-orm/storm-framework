@@ -1188,10 +1188,8 @@ final class QueryModelImpl implements QueryModel {
                     alias = aliasMapper.findAlias(navigated, OUTER).orElse(null);
                 }
                 if (alias == null) {
-                    throw new SqlTemplateException(aliasMapper.isConditionOf(navigated.root())
-                            ? "The condition of the join of %1$s names a column of %2$s at '%3$s', a table beyond the rows the join adds, which the condition cannot read. Compare the columns of %1$s itself, or name the table by a path from %4$s."
-                                    .formatted(navigated.root().getSimpleName(), tableType.getSimpleName(), navigated.path(), model.type().getSimpleName())
-                            : "Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                    throw aliasMapper.notFoundException(navigated,
+                            "Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
                                     columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
                 }
             } else if (!navigated.path().isEmpty()) {

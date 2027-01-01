@@ -17,6 +17,7 @@ package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Metamodel.outer;
 import static st.orm.Operator.EQUALS;
@@ -30,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
@@ -43,11 +45,14 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Data;
 import st.orm.DbTable;
+import st.orm.FK;
 import st.orm.JoinType;
 import st.orm.PK;
+import st.orm.PersistenceException;
 import st.orm.Projected;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
+import st.orm.Ref;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
@@ -58,6 +63,9 @@ import st.orm.core.model.Vet;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.PredicateBuilder;
+import st.orm.core.template.QueryBuilder;
+import st.orm.core.template.WhereBuilder;
 
 /**
  * The visits refer to the pet, so a path such as {@code Visit_.pet.name} leads from a joined visit to a pet. In a query
@@ -72,6 +80,10 @@ public class OuterJoinPathIntegrationTest {
 
     @DbTable("pet")
     public record PetName(@PK Integer id, String name) implements Projection<Integer> {}
+
+    /** A pet with its owner as a reference, which a query joins only where it names a column of the owner. */
+    @DbTable("pet")
+    public record PetReference(@PK Integer id, String name, @Nullable @FK Ref<Owner> owner) implements Projection<Integer> {}
 
     /** A visit as its description and the name of its pet, without a key. */
     @ProjectionOf(Visit.class)
@@ -201,6 +213,95 @@ public class OuterJoinPathIntegrationTest {
             assertTrue(statement.matches(".* LEFT JOIN visit v ON v\\.pet_id = (pn?)\\.id AND \\(\\1\\.name = \\?\\) LEFT JOIN pet .*"), statement);
             var right = orm.selectFrom(pet, Visit.class).rightJoin(Visit.class).on(pet, it -> it.where(Visit_.pet.name, EQUALS, "Samantha")).widen();
             assertEquals(Set.copyOf(visits), Set.copyOf(right.getResultList()));
+        }
+    }
+
+    private static final List<JoinType> JOIN_TYPES = List.of(JoinType.inner(), JoinType.left(), JoinType.right());
+
+    /**
+     * Returns the queries that join the visits of a pet on a condition: each join type, with and without the visit
+     * selected, and with and without another element that names the pet of the visit.
+     */
+    private List<QueryBuilder<?, ?, ?>> joinsOnCondition(Class<? extends Data> pet, JoinType type,
+                                                        Function<WhereBuilder<Data, ?, ?>, PredicateBuilder<Data, ?, ?>> condition) {
+        var queries = new ArrayList<QueryBuilder<?, ?, ?>>();
+        for (var select : List.of(orm.selectFrom(pet, Long.class, raw("COUNT(*)")), orm.selectFrom(pet, Visit.class))) {
+            var joined = select.join(type, Visit.class, "").on(pet, condition::apply).widen();
+            queries.add(joined);
+            queries.add(joined.where(Visit_.pet.name, IS_NOT_NULL));
+            queries.add(joined.where(Visit_.pet.owner.firstName, IS_NOT_NULL));
+        }
+        return queries;
+    }
+
+    /** The condition names the same row whatever else the query names, and no table is joined for it. */
+    @Test
+    void conditionOfTheJoinDoesNotDependOnTheRestOfTheQuery() {
+        long matching = visits.stream().filter(visit -> visit.pet().name().equals("Samantha")).count();
+        long pets = orm.entity(Pet.class).count();
+        long matched = visits.stream().map(Visit::pet).filter(it -> it.name().equals("Samantha")).distinct().count();
+        for (var pet : PETS) {
+            var alias = pet == Pet.class ? "p" : "pn";
+            for (var type : JOIN_TYPES) {
+                for (var query : joinsOnCondition(pet, type, it -> it.where(Visit_.pet.name, EQUALS, "Samantha"))) {
+                    capture(query::getResultList);
+                    assertTrue(statement.contains("JOIN visit v ON v.pet_id = %1$s.id AND (%1$s.name = ?)".formatted(alias)), statement);
+                }
+                var query = orm.selectFrom(pet).join(type, Visit.class, "").on(pet, it -> it.where(Visit_.pet.name, EQUALS, "Samantha"));
+                long rows = capture(query::getResultCount);
+                assertEquals(type == JoinType.inner() ? matching : type == JoinType.left() ? matching + pets - matched : visits.size(), rows);
+                assertEquals(1, petTables(), statement);
+                assertTrue(statement.endsWith("FROM pet %1$s %2$s visit v ON v.pet_id = %1$s.id AND (%1$s.name = ?)".formatted(alias, type.sql())), statement);
+            }
+        }
+    }
+
+    /** The owner of the pet is joined before the visits, also where only the condition of their join names it. */
+    @Test
+    void conditionOfTheJoinReadsTheTablesBeyondTheMatchedRow() {
+        long matching = visits.stream().filter(visit -> visit.pet().owner().lastName().equals("Davis")).count();
+        assertTrue(matching > 0);
+        for (var pet : List.of(Pet.class, PetReference.class)) {
+            var alias = pet == Pet.class ? "p" : "pr";
+            var condition = "FROM pet %1$s LEFT JOIN owner o ON %1$s.owner_id = o.id ".formatted(alias);
+            for (var type : JOIN_TYPES) {
+                for (var query : joinsOnCondition(pet, type, it -> it.where(Visit_.pet.owner.lastName, EQUALS, "Davis"))) {
+                    capture(query::getResultList);
+                    assertTrue(statement.contains(condition), statement);
+                    assertTrue(statement.contains("JOIN visit v ON v.pet_id = %s.id AND (o.last_name = ?)".formatted(alias)), statement);
+                }
+            }
+            var inner = orm.selectFrom(pet).innerJoin(Visit.class).on(pet, it -> it.where(Visit_.pet.owner.lastName, EQUALS, "Davis"));
+            assertEquals(matching, capture(inner::getResultCount));
+            assertTrue(statement.endsWith(condition + "INNER JOIN visit v ON v.pet_id = %s.id AND (o.last_name = ?)".formatted(alias)), statement);
+        }
+    }
+
+    /** The name of a pet does not lead to its owner, whose table would be joined after the visits. */
+    @Test
+    void conditionOfTheJoinIsRefusedWhereTheQueryDoesNotReachTheTable() {
+        List<Function<WhereBuilder<Data, ?, ?>, PredicateBuilder<Data, ?, ?>>> conditions = List.of(
+                it -> it.where(Visit_.pet.owner.lastName, EQUALS, "Davis"),
+                it -> it.where(raw("\0 = 'Davis'", Visit_.pet.owner.lastName)),
+                it -> it.exists(orm.selectFrom(Vet.class).where(raw("\0 = 'Davis'", outer(Visit_.pet.owner.lastName)))));
+        for (var type : JOIN_TYPES) {
+            for (var condition : conditions) {
+                for (var query : joinsOnCondition(PetName.class, type, condition)) {
+                    var exception = assertThrows(PersistenceException.class, query::getResultList);
+                    assertTrue(exception.getMessage().contains("The condition of the join of Visit names a column of Owner at 'pet.owner', a table beyond the rows the join adds"), exception.getMessage());
+                }
+            }
+        }
+    }
+
+    /** A table that the query joins after the join is not found by its type either. */
+    @Test
+    void conditionOfTheJoinDoesNotFindALaterTableByType() {
+        for (var type : JOIN_TYPES) {
+            for (var query : joinsOnCondition(PetName.class, type, it -> it.where(raw("\0 = 'Davis'", Owner_.lastName)))) {
+                var exception = assertThrows(PersistenceException.class, query::getResultList);
+                assertTrue(exception.getMessage().contains("Owner is not part of this query"), exception.getMessage());
+            }
         }
     }
 
