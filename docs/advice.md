@@ -475,7 +475,7 @@ record OwnerView(Integer id, String firstName, List<PetView> pets) implements Pr
 </TabItem>
 </Tabs>
 
-The result is the same. See [Joined Lists](projections.md#joined-lists).
+The result is the same. See [Joined Lists](one-to-many.md#joined-lists).
 
 **When to leave it.** If the statement reads a few owners, the list is not what makes it slow; look at the other advice on the line first.
 

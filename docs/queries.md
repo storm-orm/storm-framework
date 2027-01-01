@@ -793,7 +793,7 @@ List<CityCount> counts = orm.query(sql("""
 </TabItem>
 </Tabs>
 
-These queries start from the users, so a city without users has no row. To count for every city, zero included, define a projection by a query with a `LEFT JOIN`; see [Counting the Children](projections.md#counting-the-children).
+These queries start from the users, so a city without users has no row. To count for every city, zero included, define a projection by a query with a `LEFT JOIN`; see [Counting the Children](one-to-many.md#counting-the-children).
 
 ### Grouping by an entity
 
@@ -1052,7 +1052,7 @@ List<City> cities = orm.entity(User.class)
 Group results by a related record, typically the parent entity of a foreign key. The metamodel path names the
 group key; the result is a map from parent to its children. The query reads the children, so a parent without
 children is not part of the map. To read parents with their children, including the ones that have none, use a
-[projection with a list](projections.md#projection-with-lists):
+[projection with a list](one-to-many.md):
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -1092,7 +1092,7 @@ map key itself.
 
 The where clause keeps its normal meaning: it filters the results, and a group appears only when at least one of
 its results matches. The path must resolve to a non-null record for every result; narrow queries over nullable
-foreign keys with a `where()` clause first. See [Relationships](relationships.md#one-to-many) for the
+foreign keys with a `where()` clause first. See [One-to-Many](one-to-many.md) for the
 one-to-many loading pattern.
 
 `resultGroupedBy` reads the group key from each hydrated record, so its path must be a value node from the

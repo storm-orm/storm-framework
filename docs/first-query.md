@@ -242,7 +242,7 @@ List<CityWithUsers> cities = orm.projection(CityWithUsers.class).findAll();
 
 A projection is read-only, and takes the table, the columns and the relations from the entity it names. Every city is part of the result, also the ones without users, and the users of all cities are read by one statement.
 
-The list holds `UserSummary`, with the columns this read shows. A `User` holds its `City`, which would be read again for every user. [Designing Projections with Lists](projections.md#projections-or-entities-in-a-list) says which type to use for each relationship.
+The list holds `UserSummary`, with the columns this read shows. A `User` holds its `City`, which would be read again for every user. [Designing Projections with Lists](one-to-many.md#designing-projections-with-lists) says which type to use for each relationship.
 
 ## Streaming
 
@@ -335,6 +335,7 @@ Start with the simplest approach that fits your query, and move down the table o
 - [Queries](queries.md) -- full query reference
 - [Repositories](repositories.md) -- repository pattern and Spring integration
 - [Entities](entities.md) -- annotations, nullability, and naming conventions
-- [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
-- [Relationships](relationships.md) -- many-to-one, one-to-many, many-to-many
+- [Projections](projections.md) -- read an entity in the shape a screen needs
+- [One-to-Many](one-to-many.md) and [Many-to-Many](many-to-many.md) -- rows with lists of related rows
+- [Relationships](relationships.md) -- foreign keys, and how Storm loads them
 - [Metamodel](metamodel.md) -- compile-time type-safe field references

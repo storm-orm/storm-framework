@@ -363,7 +363,7 @@ Storm approach (query the "many" side):
 val pets = orm.findAll(Pet_.owner eq owner)
 ```
 
-Where the code reads owners to show them with their pets, a [projection with a list](projections.md#projection-with-lists) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`. The list holds a `PetView`, which refers back to its owner by key. That `Ref` takes the place of the back reference of a bidirectional association:
+Where the code reads owners to show them with their pets, a [projection with a list](one-to-many.md) takes the place of the collection. It is read-only and complete when the call returns, so there is no lazy loading and no `JOIN FETCH`. The list holds a `PetView`, which refers back to its owner by key. That `Ref` takes the place of the back reference of a bidirectional association:
 ```kotlin
 @ProjectionOf(Owner::class)
 data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
@@ -383,7 +383,7 @@ JPA approach:
 private List<Role> roles;
 ```
 
-Storm maps the join table as an [entity of its own](relationships.md#many-to-many), which is what a write inserts and deletes. A read that shows users with their roles is a projection with a list of the roles, which Storm reads through the join entity. A `Role` does not refer to a user, so the list can hold the entity itself:
+Storm maps the join table as an [entity of its own](many-to-many.md), which is what a write inserts and deletes. A read that shows users with their roles is a projection with a list of the roles, which Storm reads through the join entity. A `Role` does not refer to a user, so the list can hold the entity itself:
 ```kotlin
 @ProjectionOf(User::class)
 data class UserView(val id: Int, val name: String, val roles: List<Role>) : Projection<Int>
@@ -402,7 +402,7 @@ In JPA you change a relationship by changing a collection or a reference, and th
 | `user.getRoles().add(role)` | `orm insert UserRole(user, role)` |
 | `user.getRoles().remove(role)` | `orm remove UserRole(user, role)` |
 
-`UserRole` is the entity of the join table, with a [constructor that takes the user and the role](entities.md#composite-primary-keys). See [Creating and Removing Links](relationships.md#creating-links).
+`UserRole` is the entity of the join table, with a [constructor that takes the user and the role](entities.md#composite-primary-keys). See [Many-to-Many](many-to-many.md).
 
 Without child collections on entities there is also nothing to cascade over. Persisting a graph of related entities is a per-call decision made with [write sets](write-sets.md); [JPA Cascades vs Write Sets](jpa-cascades-vs-write-sets.md) walks through the translation and the reasoning behind it.
 
@@ -683,7 +683,7 @@ orm update updated
 
 ### Collection Expectations
 
-Storm intentionally does not support collection fields on entities. This is a deliberate design choice. Collections on entities lead to lazy loading, N+1 queries, and unpredictable behavior. Query the relationship, or read it with a [projection with a list](projections.md#projection-with-lists):
+Storm intentionally does not support collection fields on entities. This is a deliberate design choice. Collections on entities lead to lazy loading, N+1 queries, and unpredictable behavior. Query the relationship, or read it with a [projection with a list](one-to-many.md):
 
 ```kotlin
 // Wrong expectation

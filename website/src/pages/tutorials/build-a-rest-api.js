@@ -299,6 +299,7 @@ ${navHtml('tutorials')}
   <p>You went from an empty project to a running, tested API: two entities, a relationship read in both directions, five routes and a repository. From here:</p>
   <div class="refs">
     <a href="/docs/projections">Projections</a>
+    <a href="/docs/one-to-many">One-to-Many</a>
     <a href="/docs/relationships">Relationships</a>
     <a href="/docs/repositories">Repositories</a>
     <a href="/docs/ktor-integration">Ktor integration</a>

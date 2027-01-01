@@ -1,6 +1,6 @@
 ---
 name: storm-entity-kotlin
-description: Define Storm entities and projections as Kotlin data classes, covering @PK, @FK, @UK, @Version, @Json, Ref fields, and inline classes. Use when creating or changing entity types in Kotlin.
+description: Define Storm entities as Kotlin data classes, covering @PK, @FK, @UK, @Version, @Json, Ref fields, join entities, and inline classes. Use when creating or changing entity types in Kotlin. For a projection, or a class that holds what a read returns, use storm-projection-kotlin.
 ---
 
 Help the user create Storm entities using Kotlin.
@@ -93,7 +93,7 @@ Generation rules:
 4. CIRCULAR REFERENCES ARE NOT SUPPORTED. If Entity A references B and B references A, at least one MUST use `Ref<T>`. Self-references MUST always use `Ref<T>`:
    `@FK val invitedBy: Ref<User>?`
 
-5. NO COLLECTION FIELDS on an entity. A read of parents with their children is a projection with a list: `@ProjectionOf(Owner::class) data class OwnerView(val id: Int, val lastName: String, val pets: List<PetView>) : Projection<Int>`. To filter, sort or page the children, query the child side: `orm.findAll(Pet_.owner eq owner)`.
+5. NO COLLECTION FIELDS on an entity. A foreign key is declared once, on the entity whose table has the column. To read parents with their children, use a projection with a list: `pets: List<PetView>` in `OwnerView` (/storm-projection-kotlin). To filter, sort or page the children, query the child side: `pets.findAllBy(Pet_.owner, owner)`.
 
 6. Unique keys:
    - **Single-column (apply by default):** `@UK val email: String` generates a `Metamodel.Key` for type-safe lookups and scrolling. Always add `@UK` when the database has a single-column unique constraint: one annotation, free value.
@@ -112,7 +112,7 @@ Generation rules:
    - **Name the PK class `EntityNamePk`** (e.g., `UserRolePk`, `UserAddressPk`), not `EntityNameId`.
    - Annotate the PK field with `@PK(generation = NONE)`. The PK class is implicitly `@Inline`.
    - **Place `@FK` fields on the entity itself to load related entities via JOINs.** A column that is also in the PK data class is written by the PK, so the FK field needs no `@Persist`. When the two hold different values, the row gets the value of the PK. FK fields for columns NOT in the PK write their own column.
-   - **This shape is what a list reads through.** An entity whose primary key is its two foreign keys is a coupling table: `roles: List<Role>` in a projection of `User` finds `UserRole` by itself (/storm-query-kotlin).
+   - **This shape is what a list reads through.** An entity whose primary key is its two foreign keys is a coupling table: `roles: List<Role>` in a projection of `User` finds `UserRole` by itself (/storm-projection-kotlin).
    - **Always give it a constructor that takes the related entities** and derives the PK: `UserRole(user, role)`. Callers then never pass the key next to the entities, where the two could differ. A column of the link itself (`grantedAt`) is one more parameter. Storm reads rows through the primary constructor.
    - **A row is the link.** Insert it to create the link, remove it to end the link. To replace one side, remove the row and insert another: an `update` with another role writes nothing, because the foreign keys are the key.
    ```kotlin
@@ -229,12 +229,8 @@ Generation rules:
 16. **Write hooks belong on the entity, in a callback class.** A field the database does not fill, such as `createdAt`, is set by an `EntityCallback` the entity declares with `@EntityCallbacks(PostAuditCallback::class)`. Storm creates the callback and applies it wherever the entity is written, so nothing is registered in Spring Boot or Ktor. The hooks live in the callback class, never as methods on the entity. A callback that needs collaborators is registered as a bean instead (see the repository skill).
 
 17. **Reuse the entity before creating a projection.** Read with the existing entity, even where a caller uses only a few of its columns. Entities are checked against the design budget, so their reads are already bounded, and one type per table keeps queries, repositories and `Ref`s on the same type.
-   - The lists that belong to an entity go in one projection next to it, named `OwnerView` for `Owner` with a `List<PetView>`, and every read that needs the children uses that class. `PetView` holds the owner as a `Ref<Owner>`, where the entity `Pet` would read the whole owner again for every pet. Add a list only for rows that belong to this one, when almost every reader needs them and they stay few. /storm-query-kotlin has the type to choose for each relationship.
-   - Create a summary projection, such as `@ProjectionOf(Owner::class) data class OwnerSummary(val id: Int, val lastName: String) : Projection<Int>`, only when performance counts or customization is required.
-   - Customization is a read that needs a shape neither the entity nor that projection gives, such as a foreign key inlined that the entity holds as a `Ref`, or a column mapped through another converter. Name such a projection after what it adds, as in `PetWithOwner`.
-   - Performance is evidence the entity's width is the cost: `wide-entity-read` advice under a slow statement, a performance log summary showing many columns mapped for a call that uses few, a hot path or large result set the user names, or the user asking. Consider a `Ref` on the branch the read does not need first.
-   - A projection of a table that has an entity always names it with `@ProjectionOf(Owner::class)`. It takes the table, the columns, the converters and the keys from the entity by component name, so it has no `@DbTable`, no column names and no `@PK`, `@FK` or `@UK`, and every component has the name of a component of the entity, or names the path to a column of a related row with `@Projected("owner.lastName")`. A foreign key component is the entity it refers to, a projection of that entity, or a `Ref`, whichever the read needs, and nullable where the entity's is. A column the entity does not map is added to the entity, or read by a projection with `@DbTable`. It can hold a `List` of projections or entities, and its queries can use columns it leaves out; see /storm-query-kotlin.
-   - Projections over database views, `@ProjectionQuery` types and aggregation result types are not summaries and keep their purpose.
+   - **Load /storm-projection-kotlin before you add any class that holds what a read returns.** It says whether the class is needed, what its name is, and which type each relationship takes.
+   - In short: `OwnerView` is the one projection with the lists of `Owner`, `PetWithOwner` adds one thing, and `OwnerSummary` has fewer columns. Each names the entity with `@ProjectionOf(Owner::class)`, and none is named after a screen or an endpoint.
 
 18. **One entity per table, for writes too.** A second entity, or a partial entity over some of a table's columns, is discouraged for a table that already has one, whether to read it or to write it. Generate one only for a good reason, and state it.
    - Writing a few columns is not such a reason; it takes the table's own entity.

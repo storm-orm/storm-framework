@@ -222,7 +222,7 @@ A sealed type can be the type of the component, or of a field anywhere inside it
 
 ## JSON Aggregation
 
-To read parents with their children, use a [projection with a list](projections.md#projection-with-lists), also for a [many-to-many relationship](relationships.md#many-to-many). It needs no SQL and no JSON library, reads every value with the type it has in the database, and includes the parents without children.
+To read parents with their children, use a [projection with a list](one-to-many.md), also for a [many-to-many relationship](many-to-many.md). It needs no SQL and no JSON library, reads every value with the type it has in the database, and includes the parents without children.
 
 JSON aggregation is for a collection that is not a list of child rows: values that a query collects across several tables, or computes. An SQL aggregation function like `JSON_ARRAYAGG` builds a JSON array per group, and Storm deserializes that array into a typed collection on the result object.
 
@@ -341,13 +341,13 @@ data class Order(
 1. **Use for truly dynamic data.** Don't use JSON to avoid proper schema design.
 2. **Consider query patterns.** JSON columns are harder to filter and index than normalized columns.
 3. **Size limits.** Be aware of column size limits for large JSON documents.
-4. **Read child rows as a projection.** Rows that have a table of their own need no JSON, see [One-to-Many and Many-to-Many](projections.md#projection-with-lists).
+4. **Read child rows as a projection.** Rows that have a table of their own need no JSON, see [One-to-Many](one-to-many.md).
 
 ---
 
 ## See Also
 
-- [Projections](projections.md#projection-with-lists) - parents with their children, without JSON
+- [One-to-Many](one-to-many.md) - parents with their children, without JSON
 - [Dialects](dialects.md) - database-specific JSON support
 - [Entities](entities.md) - `@Json` annotation
 - [Entity Serialization](serialization.md) - serializing entities with `Ref` fields to JSON (for REST APIs, not database columns)

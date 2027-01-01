@@ -11,8 +11,8 @@ This page collects practical patterns for recurring requirements that are not co
 
 An entity is one row of its table, so it has no collection fields. That keeps lazy loading and N+1 queries out of the model. There are two ways to load the "many" side:
 
-- **A [projection with a list](projections.md#projection-with-lists)** reads the parents together with their children. Use it to show parents with what belongs to them: one parent, a page, or more than one level.
-- **A query for the children** gives you the children as entities. Use it to page them, to filter them by a condition that changes per call, or to change them. A list that a projection holds can be [sorted and filtered](projections.md#sorting-and-filtering-a-list) where it is used.
+- **A [projection with a list](one-to-many.md)** reads the parents together with their children. Use it to show parents with what belongs to them: one parent, a page, or more than one level.
+- **A query for the children** gives you the children as entities. Use it to page them, to filter them by a condition that changes per call, or to change them. A list that a projection holds can be [sorted and filtered](one-to-many.md#sorting-and-filtering-a-list) where it is used.
 
 ### Entity Definitions
 
@@ -123,7 +123,7 @@ public interface OrderRepository extends EntityRepository<Order, Long> {
 </TabItem>
 </Tabs>
 
-The orders are read by one statement and their line items by one more, however many orders there are. An order without line items has an empty list. A line holds its order as a `Ref`, which is the key alone. See [One-to-Many and Many-to-Many](projections.md#projection-with-lists) for how to design such projections, and for reading both in one statement.
+The orders are read by one statement and their line items by one more, however many orders there are. An order without line items has an empty list. A line holds its order as a `Ref`, which is the key alone. See [One-to-Many](one-to-many.md) for how to design such projections, and for reading both in one statement.
 
 ### Querying the Children
 
@@ -163,7 +163,7 @@ public interface LineItemRepository extends EntityRepository<LineItem, Long> {
 </TabItem>
 </Tabs>
 
-For the children of many parents, query them once for all parents and [group them by parent](relationships.md#children-grouped-by-their-parent), rather than once per parent.
+For the children of many parents, query them once for all parents and [group them by parent](one-to-many.md#children-grouped-by-their-parent), rather than once per parent.
 
 ---
 

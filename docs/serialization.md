@@ -173,7 +173,7 @@ Java records are natively supported by Jackson. No module registration is needed
 
 ### Projections with Lists
 
-A [projection with a list](projections.md#projection-with-lists) serializes as a nested array. The result is complete when the query returns, so serializing it reads nothing from the database. The `Ref` to the owner is written as its key:
+A [projection with a list](one-to-many.md) serializes as a nested array. The result is complete when the query returns, so serializing it reads nothing from the database. The `Ref` to the owner is written as its key:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

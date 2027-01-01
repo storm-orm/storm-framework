@@ -357,7 +357,7 @@ data class Owner(
 
 // Restricted projection (for regular users): no address or telephone.
 @ProjectionOf(Owner::class)
-data class OwnerPublicView(
+data class OwnerSummary(
     val id: Int,
     val firstName: String,
     val lastName: String
@@ -379,7 +379,7 @@ public record Owner(
 
 // Restricted projection (for regular users): no address or telephone.
 @ProjectionOf(Owner.class)
-public record OwnerPublicView(
+public record OwnerSummary(
     Integer id,
     String firstName,
     String lastName

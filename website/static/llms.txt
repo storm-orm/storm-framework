@@ -44,12 +44,14 @@ License: Apache 2.0
 - [Getting Started](https://orm.st/docs/getting-started)
 - [Entities](https://orm.st/docs/entities)
 - [Projections](https://orm.st/docs/projections)
+- [One-to-Many](https://orm.st/docs/one-to-many)
+- [Many-to-Many](https://orm.st/docs/many-to-many)
 - [Relationships](https://orm.st/docs/relationships)
+- [Refs](https://orm.st/docs/refs)
+- [Entity Design](https://orm.st/docs/entity-design)
 - [Repositories](https://orm.st/docs/repositories)
 - [Queries](https://orm.st/docs/queries)
 - [Metamodel](https://orm.st/docs/metamodel)
-- [Refs](https://orm.st/docs/refs)
-- [Entity Design](https://orm.st/docs/entity-design)
 - [Transactions](https://orm.st/docs/transactions)
 - [Spring Integration](https://orm.st/docs/spring-integration)
 - [Ktor Integration](https://orm.st/docs/ktor-integration)
@@ -301,6 +303,12 @@ Choose the type of each relationship by what the other row is to this one:
 - A row that describes this one, such as the `City` of an owner: the entity.
 - The other side of a many-to-many relationship: a list of the entity, `List<Role>`, because a `Role` does not refer to the user.
 - Rows that only refer to this one and can be many, such as the owners of a city: no list. Query them, or add a projection for the one read that shows them, `CityWithOwners`.
+
+Name a projection after its entity and what it does with it, never after a screen or an endpoint:
+- `OwnerView`: the owner as most readers want it, with the lists that belong to it. At most one per entity.
+- `CityWithOwners`, `PetWithOwner`: one thing more than other readers need.
+- `OwnerSummary`, `PetSummary`: fewer columns, or a flat row with columns of related rows.
+- A projection of a database view has the name of that view: `OwnerAddressView` for `owner_address_view`.
 
 A query on the projection takes the fields it declares (`OwnerView_.name`). For a condition on a column it leaves out, start from the entity: `orm.entity(Owner::class).select(OwnerView::class).where(Owner_.city eq city)`.
 

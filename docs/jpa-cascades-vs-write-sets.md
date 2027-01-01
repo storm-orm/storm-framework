@@ -287,7 +287,7 @@ One instinct inverts. JPA reports an unresolvable reference late: a flush that f
 | `CascadeType.REMOVE`, `orphanRemoval` | `ON DELETE CASCADE` on the constraint; explicit `writeSet().remove` otherwise |
 | `CascadeType.ALL` | Decide per call site; there is no per-association default |
 | `addPet`/`addVisit` helpers keeping both sides in sync | Nothing to maintain; only child-to-parent references exist |
-| `user.getRoles().add(role)` on a `@ManyToMany` | Insert a row of the [join entity](relationships.md#linking-through-a-join-entity), `UserRole(user, role)`. In a write set it also inserts a new user or role |
+| `user.getRoles().add(role)` on a `@ManyToMany` | Insert a row of the [join entity](many-to-many.md#creating-and-removing-a-link), `UserRole(user, role)`. In a write set it also inserts a new user or role |
 | Flush-time write-behind | Statements run at the call, in dependency order |
 
 The mechanical translation is small: drop the collections, keep the parent references, and say at each call site what you want written. The conceptual translation is the subject of this page: the graph moves out of the mappings and into your values, and the write moves out of the session and into a call you can read.

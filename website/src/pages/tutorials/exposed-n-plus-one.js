@@ -150,7 +150,7 @@ ${navHtml('tutorials')}
   <h2><span class="hno">04</span>Parents with their children</h2>
   <p>The other direction is a list of owners with the pets of each. Exposed declares it on the entity with <code>referrersOn</code>, and <code>.with()</code> loads the pets of all owners in one query here too:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Exposed DAO', code: CODE_EXPOSED_CHILDREN})}
-  <p>In Storm the list belongs to the read. A <a class="tlink" href="/docs/projections#projection-with-lists">projection</a> of an entity describes what a read returns, and takes the table and the relations from the entity. <code>OwnerView</code> holds the pets, and every query that reads it brings them. A pet holds its owner as a <code>Ref</code>, which is the key and no join:</p>
+  <p>In Storm the list belongs to the read. A <a class="tlink" href="/docs/one-to-many">projection</a> of an entity describes what a read returns, and takes the table and the relations from the entity. <code>OwnerView</code> holds the pets, and every query that reads it brings them. A pet holds its owner as a <code>Ref</code>, which is the key and no join:</p>
   ${editor({file: 'OwnerService.kt', tag: 'Kotlin · Storm', code: CODE_STORM_CHILDREN, sql: SQL_STORM_CHILDREN})}
   <p>Both run two statements. The difference is again where the decision sits: at each call site in Exposed, and in the type in Storm. The types you read decide how many statements a call takes, not the number of rows.</p>
 
@@ -168,6 +168,7 @@ ${navHtml('tutorials')}
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/projections">Projections</a>
+    <a href="/docs/one-to-many">One-to-Many</a>
     <a href="/docs/relationships">Relationships</a>
     <a href="/docs/refs">Refs</a>
     <a href="/docs/entity-cache">Entity Cache</a>

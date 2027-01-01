@@ -104,14 +104,14 @@ ${navHtml('tutorials')}
   <p>JSON is for data without a table of its own. Pets have one, so an owner with their pets is not a job for a JSON column or a JSON aggregate. Declare the shape to read as projections, and Storm fills the list from the rows:</p>
   ${editor({file: 'OwnerView.kt', tag: 'Kotlin · Storm', code: CODE_ROWS, sql: SQL_ROWS,
     java: {file: 'OwnerView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'rows') + '\n\n' + javaSnippet(JAVA, 'rows-use')}})}
-  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The diet needs no <code>@Json</code> here: the projection takes the conversion from <code>Pet</code>. See <a class="tlink" href="/docs/projections#projection-with-lists">One-to-Many and Many-to-Many</a>.</p>
+  <p>An owner without pets has an empty list, and the number of statements does not grow with the number of owners. The diet needs no <code>@Json</code> here: the projection takes the conversion from <code>Pet</code>. See <a class="tlink" href="/docs/one-to-many">One-to-Many</a>.</p>
   <p>A JSON aggregate remains useful for values that a query collects across several tables, such as the names of all pets in a city. The <a class="tlink" href="/docs/json#json-aggregation">JSON docs</a> show one.</p>
 
   <h2><span class="hno">05</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
     <a href="/docs/json">JSON</a>
-    <a href="/docs/projections">Projections</a>
+    <a href="/docs/one-to-many">One-to-Many</a>
     <a href="/docs/serialization">Serialization</a>
     <a href="/docs/converters">Converters</a>
   </div>

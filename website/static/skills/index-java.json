@@ -3,6 +3,7 @@
     "storm-setup",
     "storm-docs",
     "storm-entity-java",
+    "storm-projection-java",
     "storm-repository-java",
     "storm-query-java",
     "storm-sql-java",
