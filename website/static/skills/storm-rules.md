@@ -89,7 +89,7 @@ This is the default. Where the developer says otherwise, follow that.
 
 - **Choose the type of each relationship by what belongs to what, not by where the foreign key is.**
   - Children, which belong to this row: a list of their projection, `List<PetView>` in `OwnerView`, or of the entity where that holds its parent as a `Ref`. Only where almost every reader needs them and they stay few.
-  - The parent, which this row belongs to: a `Ref` to the entity, `Ref<Owner>` in `PetView`. The entity itself only in a projection that no list holds.
+  - The parent, which this row belongs to: a `Ref` to the entity, `Ref<Owner>` in `PetView`. The entity itself only in a projection that no list holds. A list added later holds a summary with the `Ref`, and leaves that projection as it is.
   - A row that describes this one: the entity, `PetType` in `PetView`. `PetType` gets no list of its pets.
   - The other side of a many-to-many: a list of the entity, `List<Role>` in `UserView`.
 - **Write a relationship through the entity that holds the foreign key, and only there.** Insert a `Pet` with its owner, insert a `UserRole` for a user and a role, and remove that row to end the link. A list in a projection only reads. A coupling entity has a constructor that takes the related entities and derives the key (/storm-entity-kotlin, /storm-entity-java).

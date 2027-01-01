@@ -372,13 +372,13 @@ public record SpeciesCount(Species species, long pets) {}
 
 ```java
 /**
- * Query result shape: user count per city. Not backed by a database table
- * or view, so it is a plain record, deliberately not a Data type.
+ * Query result shape: every city with its number of users. Not backed by a
+ * database table or view, so it is a plain record, deliberately not a Data type.
  */
-record CityUserCount(City city, long userCount) {}
+record CityWithUserCount(City city, long userCount) {}
 
-List<CityUserCount> cityCounts = orm.entity(City.class)
-    .select(CityUserCount.class, sql("${City.class}, COUNT(*)"))
+List<CityWithUserCount> cities = orm.entity(City.class)
+    .select(CityWithUserCount.class, sql("${City.class}, COUNT(${User_.id})"))   // 0 for a city without users
     .leftJoin(User.class).on(City.class)
     .groupBy(City_.id)
     .getResultList();
@@ -389,7 +389,7 @@ record CityUserStats(String cityName, double averageAge, long userCount) {}
 int minUsers = 10;
 List<CityUserStats> topCities = orm.entity(City.class)
     .select(CityUserStats.class, sql("${City_.name}, AVG(${User_.age}), COUNT(*)"))
-    .leftJoin(User.class).on(City.class)
+    .innerJoin(User.class).on(City.class)
     .groupBy(City_.name)
     .having(sql("COUNT(*) >= ${minUsers}"))               // template form for aggregate expressions
     .orderByDescending(sql("AVG(${User_.age})"))
@@ -408,6 +408,8 @@ List<CityPostalCodeCount> counts = orm.entity(User.class)
 // ✅ Use varargs metamodel form, code-first and type-safe:
 //    .groupBy(User_.city, User_.postalCode)
 ```
+
+**Count the rows of a left join by their key, never with `COUNT(*)`.** `COUNT(${User_.id})` is 0 for a city without users, where `COUNT(*)` is 1. Use `innerJoin` where the parents without children are not part of the result.
 
 **Use `Ref<T>` for a foreign key in an aggregation result type.** When the SELECT clause references a FK field (`${User_.city}`) rather than a full entity (`${City.class}`), the component is `Ref<City>`, not the raw ID type and not the full entity; it maps to the FK column value. Use the full entity type only when the SELECT includes all its columns via `${City.class}`.
 

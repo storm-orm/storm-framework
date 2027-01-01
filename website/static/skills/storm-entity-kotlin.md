@@ -23,10 +23,11 @@ Ask the user to describe their domain model: tables, columns, types, constraints
 
 **Model foreign keys as direct entity types by default** (`@FK val city: City`) and take the joins. A join on a primary key is the cheapest thing a relational database does, and one query returning a populated graph beats several round trips assembling the same object. Do not ask the user for a "deep or shallow" preference, and do not reach for `Ref<T>` pre-emptively.
 
-**Reach for `Ref<T>` when an edge lets the graph grow beyond what reads should carry**, not because a join exists:
-- The target carries its own foreign keys, so its cost is its whole closure, and that closure grows whenever someone edits a table far away from this one.
+**Use `Ref<T>` for a relationship that only particular queries need**, such as the `Campaign` of an `Order` that only reporting reads. Two things make it worth more:
 - The target is wide. Every inlined table adds its columns to every row of every entity that reaches it, which is the cost that actually bites.
 - The relationship is optional and usually absent, so the LEFT JOIN buys nulls.
+
+**A target with foreign keys of its own is no reason for a `Ref`.** `Visit`, `Pet`, `Owner` and `City` are direct types all the way: three joins in one query. Such a target does bring everything it reaches, and that grows when someone adds a foreign key to a table far away from this one. Storm checks that growth against the design budget, so wait for the advice below to name the field.
 
 **Leave two kinds of edge inlined:**
 - Identifying foreign keys, where the column is part of the target's own primary key and the row cannot exist without its parent.
