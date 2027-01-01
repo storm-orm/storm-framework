@@ -2,6 +2,7 @@ package st.orm.spi.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Metamodel.outer;
 import static st.orm.Operator.EQUALS;
@@ -11,6 +12,7 @@ import static st.orm.core.template.TemplateString.raw;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +26,7 @@ import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
+import st.orm.PersistenceException;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.SqlFunction;
@@ -112,6 +115,15 @@ public class PostgreSQLGroupByForeignKeyPathTest {
             @FK PetType type,
             @FK Owner owner
     ) implements Entity<Integer> {}
+
+    public record Visit(
+            @PK Integer id,
+            @FK Pet pet
+    ) implements Entity<Integer> {}
+
+    private record PetVisitCount(Pet pet, long visitCount) {}
+
+    private record VisitCount(Visit visit, long count) {}
 
     private record OwnerPetCount(Owner owner, long petCount) {}
 
@@ -377,5 +389,61 @@ public class PostgreSQLGroupByForeignKeyPathTest {
         var pairs = rows.stream().map(row -> List.of(row.type().id(), row.owner().id())).toList();
         assertEquals(pairs.stream().distinct().sorted(Comparator.comparing((List<Integer> pair) -> pair.get(0))
                 .thenComparing(pair -> pair.get(1))).toList(), pairs);
+    }
+
+    /**
+     * PostgreSQL wants the key of each table of the select list, whichever path comes first and whichever table it
+     * starts from.
+     */
+    @Test
+    public void groupingInAnyOrderIsAcceptedByPostgreSQL() {
+        var owner = Metamodel.<TypedPet, Owner>of(TypedPet.class, "owner");
+        var type = Metamodel.<TypedPet, PetType>of(TypedPet.class, "type");
+        var ownerId = Metamodel.<Owner, Integer>of(Owner.class, "id");
+        var typeId = Metamodel.<PetType, Integer>of(PetType.class, "id");
+        var query = ORMTemplate.of(dataSource)
+                .selectFrom(TypedPet.class, OwnerTypeCount.class, raw("\0, \0, COUNT(*)", Owner.class, PetType.class))
+                .widen();
+        var counts = Set.copyOf(query.groupBy(owner, type).getResultList());
+        assertFalse(counts.isEmpty());
+        assertEquals(counts, Set.copyOf(query.groupBy(type, owner).getResultList()));
+        assertEquals(counts, Set.copyOf(query.groupBy(typeId, ownerId).getResultList()));
+    }
+
+    /**
+     * A visit has one pet, and a pet has one owner, so the key of a joined visit determines both.
+     */
+    @Test
+    public void groupingByAJoinedTableIsAcceptedByPostgreSQL() {
+        var visitId = Metamodel.<Visit, Integer>of(Visit.class, "id");
+        var visitedPet = Metamodel.<Visit, Pet>of(Visit.class, "pet");
+        var orm = ORMTemplate.of(dataSource);
+        long visits = orm.entity(Visit.class).count();
+        var pets = orm.selectFrom(Pet.class, PetVisitCount.class, raw("\0, COUNT(*)", Pet.class))
+                .innerJoin(Visit.class).on(Pet.class);
+        assertEquals(visits, pets.groupBy(visitId).getResultList().size());
+        assertEquals(visits, pets.groupBy(visitedPet).getResultList().stream().mapToLong(PetVisitCount::visitCount).sum());
+        var visited = orm.selectFrom(Pet.class, VisitCount.class, raw("\0, COUNT(*)", Visit.class))
+                .leftJoin(Visit.class).on(Pet.class);
+        assertEquals(visits, visited.groupBy(visitId).getResultList().size());
+        var owners = orm.selectFrom(Owner.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Pet.class).on(Owner.class)
+                .innerJoin(Visit.class).on(Pet.class);
+        assertEquals(visits, owners.groupBy(visitId).getResultList().size());
+    }
+
+    /**
+     * For a join on a condition of its own, the grouping stays as it is written, and PostgreSQL decides.
+     */
+    @Test
+    public void groupingByATableJoinedOnAConditionIsDecidedByPostgreSQL() {
+        var visitId = Metamodel.<Visit, Integer>of(Visit.class, "id");
+        var owners = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Visit.class).on(raw("\0.pet_id = \0.id", Visit.class, Pet.class));
+        assertFalse(owners.groupBy(visitId, Metamodel.<Pet, Owner>of(Pet.class, "owner")).getResultList().isEmpty());
+        // The refusal ends the transaction, so it comes last.
+        var exception = assertThrows(PersistenceException.class, () -> owners.groupBy(visitId).getResultList());
+        assertTrue(String.valueOf(exception.getCause()).contains("must appear in the GROUP BY clause"), exception.toString());
     }
 }

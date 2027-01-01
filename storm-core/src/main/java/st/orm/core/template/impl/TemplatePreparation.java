@@ -35,9 +35,7 @@ import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
 import static st.orm.core.template.impl.RecordReflection.findJoinedSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.findProjectionQuery;
-import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
-import static st.orm.core.template.impl.RecordReflection.getFkFields;
 import static st.orm.core.template.impl.RecordReflection.getForeignKeys;
 import static st.orm.core.template.impl.RecordReflection.getPrimaryKeys;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
@@ -50,7 +48,6 @@ import static st.orm.core.template.impl.RecordReflection.isSealedEntity;
 import static st.orm.core.template.impl.RecordReflection.isTypePresent;
 import static st.orm.core.template.impl.RecordReflection.isTypeSelected;
 import static st.orm.core.template.impl.RecordReflection.mapForeignKeys;
-import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
@@ -781,22 +778,24 @@ class TemplatePreparation {
         int lastGrouping = -1;
         int lastRows = -1;
         boolean distinct = false;
-        var grouped = new ArrayList<Metamodel<?, ?>>();
+        GroupingCompletion grouping = null;
         var keys = new HashMap<GroupedKeys.Path, Metamodel<?, ?>>();
         for (int i = 0; i < mutableElements.size(); i++) {
             if (mutableElements.get(i) instanceof Columns columns && columns.clause() == GROUP_BY) {
+                if (grouping == null) {
+                    grouping = new GroupingCompletion(selected, queryTables);
+                }
                 var resolved = new ArrayList<Metamodel<?, ?>>();
                 for (var field : columns.fields()) {
                     var collapsed = collapse(field);
-                    var key = selectedKey(collapsed, selected);
-                    if (key != null) {
+                    var key = grouping.group(collapsed);
+                    if (key != collapsed) {
                         keys.put(GroupedKeys.Path.of(collapsed), key);
                     }
-                    resolved.add(key == null ? collapsed : key);
+                    resolved.add(key);
                 }
                 mutableElements.set(i, new Columns(resolved, columns.scope(), GROUP_BY));
                 lastGrouping = i;
-                grouped.addAll(resolved);
             } else if (decidesRows(mutableElements.get(i))) {
                 lastRows = i;
             } else if (mutableElements.get(i) instanceof Distinct) {
@@ -819,8 +818,13 @@ class TemplatePreparation {
                 default -> { }
             }
         }
-        if (lastGrouping >= 0) {
-            completeGrouping(mutableElements, lastGrouping, grouped, selected, queryTables);
+        if (grouping != null) {
+            var added = grouping.keysToAdd();
+            if (!added.isEmpty()) {
+                var columns = (Columns) mutableElements.get(lastGrouping);
+                mutableElements.set(lastGrouping,
+                        new Columns(Stream.concat(columns.fields().stream(), added.stream()).toList(), columns.scope(), columns.clause()));
+            }
         }
         return groupedKeys;
     }
@@ -831,155 +835,6 @@ class TemplatePreparation {
      */
     private static boolean decidesRows(Element element) {
         return element instanceof From || element instanceof Wrapped || element instanceof Where;
-    }
-
-    /**
-     * Adds the keys of the table occurrences the grouping determines but does not name.
-     *
-     * <p>A grouping states what one row stands for. Expressing that in SQL takes more columns than the caller wrote,
-     * because functional dependency is resolved syntactically and per table: grouping an owner's key determines that
-     * owner's city, since a foreign key is to-one, but no engine carries the dependency across the join. So every
-     * occurrence the select list carries below a grouped one contributes its key too.</p>
-     *
-     * <p>Adding these cannot change what the statement returns. Each is reached from a grouped occurrence by to-one
-     * edges alone, so it holds one value per group and splits nothing; it is the same grouping, spelled so an engine
-     * accepts it.</p>
-     */
-    private static void completeGrouping(List<Element> mutableElements,
-                                         int lastGrouping,
-                                         List<Metamodel<?, ?>> grouped,
-                                         List<Class<? extends Data>> selected,
-                                         QueryTables queryTables) throws SqlTemplateException {
-        var groupedPaths = new HashSet<String>();
-        for (var field : grouped) {
-            // Only an identity grouping determines anything: grouping a value says nothing about other tables.
-            String identity = field instanceof SqlFunction.Call<?, ?> ? null : MetamodelFactory.identityPath(field);
-            if (identity != null) {
-                groupedPaths.add(identity);
-            }
-        }
-        if (groupedPaths.isEmpty()) {
-            return;
-        }
-        var root = grouped.getFirst().root();
-        var completion = new ArrayList<Metamodel<?, ?>>();
-        for (var type : selected) {
-            completeGrouping(root, type, groupedPaths, completion, queryTables);
-        }
-        if (!completion.isEmpty()) {
-            var columns = (Columns) mutableElements.get(lastGrouping);
-            var fields = new ArrayList<>(columns.fields());
-            fields.addAll(completion);
-            mutableElements.set(lastGrouping, new Columns(fields, columns.scope(), columns.clause()));
-        }
-    }
-
-    /**
-     * Adds the keys of the occurrences that one selected record carries and the grouping determines without naming
-     * them.
-     *
-     * @param root the table the grouping starts from.
-     * @param selected the selected record.
-     * @param groupedPaths the paths of the occurrences the grouping names, to which the added ones are added.
-     * @param completion the keys to add to the grouping.
-     * @throws SqlTemplateException if the record carries a table that the grouping neither names nor determines.
-     */
-    private static void completeGrouping(Class<? extends Data> root,
-                                         Class<? extends Data> selected,
-                                         Set<String> groupedPaths,
-                                         List<Metamodel<?, ?>> completion,
-                                         QueryTables queryTables) throws SqlTemplateException {
-        var prefix = selectedPathOf(root, selected, queryTables);
-        if (prefix == null) {
-            return;
-        }
-        for (var occurrence : selectedOccurrences(selected).entrySet()) {
-            String path = prefix.isEmpty() || occurrence.getKey().isEmpty()
-                    ? prefix + occurrence.getKey()
-                    : prefix + "." + occurrence.getKey();
-            if (isDetermined(path, groupedPaths)) {
-                if (!namesOccurrence(path, groupedPaths)) {
-                    var key = keyOf(root, path);
-                    if (key != null) {
-                        completion.add(key);
-                        groupedPaths.add(path);
-                    }
-                }
-            } else if (!namesOccurrence(path, groupedPaths)
-                    && findPkField(occurrence.getValue()).isPresent()) {
-                // The select list carries this table and the grouping neither names it nor determines it, so the
-                // statement asks for columns that hold many values per group. Reported here rather than left to the
-                // database: the permissive products return an arbitrary row instead of refusing, and the model says
-                // enough to know the query has no answer whichever product runs it.
-                throw new SqlTemplateException(
-                        ("Grouping does not determine %s, whose columns the select list carries. Group by %s as well, "
-                                + "or select fewer columns. Grouped: %s.")
-                                .formatted(occurrence.getValue().getSimpleName(),
-                                        describePath(root, path),
-                                        describeGrouped(root, groupedPaths)));
-            }
-        }
-    }
-
-    /** Renders a path the way a caller writes it, so the message names something they can paste back. */
-    private static String describePath(Class<? extends Data> root, String path) {
-        // A nested type's metamodel is nested in its enclosing type's: Clinic_.Pet_ for Clinic.Pet.
-        String name = root.getName();
-        String metamodel = name.substring(name.lastIndexOf('.') + 1).replace("$", "_.") + "_";
-        return path.isEmpty()
-                ? metamodel + "." + findPkField(root).map(RecordField::name).orElse("id")
-                : metamodel + "." + path;
-    }
-
-    /** Renders the grouped identities, so the message states what the grouping does determine. */
-    private static String describeGrouped(Class<? extends Data> root, Set<String> groupedPaths) {
-        return groupedPaths.stream()
-                .sorted()
-                .map(path -> describePath(root, path))
-                .collect(java.util.stream.Collectors.joining(", "));
-    }
-
-    /** Returns whether a grouped occurrence determines the occurrence at the given path. */
-    private static boolean isDetermined(String path, Set<String> groupedPaths) {
-        for (String grouped : groupedPaths) {
-            if (path.equals(grouped) || (grouped.isEmpty() && !path.isEmpty()) || path.startsWith(grouped + ".")) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Returns whether the grouping already names the occurrence at the given path. */
-    private static boolean namesOccurrence(String path, Set<String> groupedPaths) {
-        return groupedPaths.contains(path);
-    }
-
-    /** Returns the path of the selected table within the query root's selected graph, or {@code null} if ambiguous. */
-    private static @Nullable String selectedPathOf(Class<? extends Data> root,
-                                                   Class<? extends Data> selected,
-                                                   QueryTables queryTables) throws SqlTemplateException {
-        if (root == selected) {
-            return "";
-        }
-        var held = queryTables.heldType(selected);
-        String found = null;
-        for (var occurrence : selectedOccurrences(root).entrySet()) {
-            if (occurrence.getValue() == held) {
-                if (found != null) {
-                    return null;    // The table occurs more than once; the grouping has to name the occurrences.
-                }
-                found = occurrence.getKey();
-            }
-        }
-        return found;
-    }
-
-    /** Returns the metamodel naming the key of the occurrence at the given path. */
-    private static @Nullable Metamodel<?, ?> keyOf(Class<? extends Data> root, String path) {
-        if (path.isEmpty()) {
-            return null;    // The root's own key is named by the caller; nothing to complete.
-        }
-        return MetamodelFactory.referencedKey(MetamodelFactory.of(root, path));
     }
 
     /**
@@ -1501,46 +1356,9 @@ class TemplatePreparation {
             if (paths.isEmpty() && !hydrated && !isJoinedEntity(table)) {
                 continue;
             }
-            joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, autoJoin ? reusedKey(table, fromTable, join) : null));
+            joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, autoJoin ? QueryTables.reusedKey(table, fromTable, join) : null));
         }
         return joinedPaths;
-    }
-
-    /**
-     * Returns the foreign key of the joined table the join equates to the query's own table: the key the join names,
-     * or the one key of the joined table referencing the query's own table when the join resolves its keys from the
-     * types and the query's own table holds no key referencing the joined table, which the join would match first.
-     * Only a key the joined table declares itself is returned: a key of an inline record is reached by a longer path.
-     *
-     * @param table the joined table.
-     * @param fromTable the root FROM table.
-     * @param join the explicit join.
-     * @return the key, or {@code null} when the join matches the tables otherwise.
-     * @throws SqlTemplateException if the keys of the join cannot be resolved.
-     */
-    private static @Nullable RecordField reusedKey(Class<? extends Data> table,
-                                                   Class<? extends Data> fromTable,
-                                                   Join join) throws SqlTemplateException {
-        if (!(join.target() instanceof TableTarget target)
-                || target.table() != fromTable || target.targetKey() != null) {
-            return null;
-        }
-        RecordField key = target.sourceKey();
-        if (key == null) {
-            if (!findRecordFields(getFkFields(fromTable).toList(), table).isEmpty()) {
-                return null;
-            }
-            var keys = findRecordFields(getFkFields(table).toList(), fromTable);
-            if (keys.size() != 1) {
-                return null;
-            }
-            key = keys.getFirst();
-        }
-        var declaredKey = key;
-        boolean declared = isSealedEntity(table)
-                ? getSealedFields(table).stream().anyMatch(it -> it.field().equals(declaredKey))
-                : getRecordType(table).fields().contains(key);
-        return declared ? key : null;
     }
 
     /**
