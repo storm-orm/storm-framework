@@ -438,7 +438,7 @@ final class AliasMapper {
      * Returns the nearest level the scope admits that registers a type, a projection of it as the query's own table, or
      * the hierarchy it is a subtype of, or {@code null} when no level does.
      */
-    private @Nullable AliasMapper levelOf(Class<? extends Data> type, ResolveScope scope) throws SqlTemplateException {
+    @Nullable AliasMapper levelOf(Class<? extends Data> type, ResolveScope scope) throws SqlTemplateException {
         for (var mapper = scope == OUTER ? parent : this; mapper != null; mapper = mapper.parent) {
             if (mapper.isRegistered(type) || mapper.queryTables.isRootSource(type) || mapper.hierarchyOf(type) != null) {
                 return mapper;

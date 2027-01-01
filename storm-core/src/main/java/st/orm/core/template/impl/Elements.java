@@ -371,12 +371,12 @@ public final class Elements {
     public record JoinedTables() implements Element {}
 
     /**
-     * States that the rows of the statement are distinct, and renders nothing. The ordering that follows can then only
-     * name columns of the select list.
+     * Renders the DISTINCT keyword of a select. The rows of the statement are distinct, so its ordering can only name
+     * columns of the select list.
      *
      * @since 1.18
      */
-    public record DistinctRows() implements Element {}
+    public record Distinct() implements Element {}
 
     /**
      * Renders a WHERE condition from the expression, or from {@code bindVars} placeholders for batch execution.

@@ -103,7 +103,7 @@ import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Delete;
 import st.orm.core.template.impl.Elements.DerivedSelect;
-import st.orm.core.template.impl.Elements.DistinctRows;
+import st.orm.core.template.impl.Elements.Distinct;
 import st.orm.core.template.impl.Elements.Expression;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
@@ -213,11 +213,14 @@ class TemplatePreparation {
      * <p>This context contains the fragments and post-processed elements used by
      * {@link TemplateProcessor#compile(CompilationContext, boolean)}.</p>
      *
-     * @param fragments  the template fragments.
-     * @param elements   post-processed elements, possibly containing {@link Wrapped} nodes to inject joins.
-     * @param operation  the SQL operation inferred from the template.
+     * @param fragments   the template fragments.
+     * @param elements    post-processed elements, possibly containing {@link Wrapped} nodes to inject joins.
+     * @param operation   the SQL operation inferred from the template.
+     * @param groupedKeys the keys the statement names in place of a foreign key column, from the element at which it
+     *                    does.
      */
-    record CompilationContext(List<String> fragments, List<Element> elements, SqlOperation operation) { }
+    record CompilationContext(List<String> fragments, List<Element> elements, SqlOperation operation,
+                              GroupedKeys groupedKeys) { }
 
     /**
      * Prepared template consisting of a processor and its compilation context.
@@ -311,6 +314,7 @@ class TemplatePreparation {
                 correlate ? parentProcessor.aliasMapper() : null
         );
         var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
+        var groupedKeys = resolveColumns(postProcessedElements, queryTables);
         requireSubtypeRows(bindingContext.fragments(), postProcessedElements);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
@@ -322,7 +326,8 @@ class TemplatePreparation {
         } else {
             processor = parentProcessor.child(this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel);
         }
-        return new PreparedTemplate(processor, new CompilationContext(bindingContext.fragments(), postProcessedElements, bindingContext.operation()));
+        return new PreparedTemplate(processor,
+                new CompilationContext(bindingContext.fragments(), postProcessedElements, bindingContext.operation(), groupedKeys));
     }
 
     /**
@@ -715,7 +720,7 @@ class TemplatePreparation {
      * @param queryTables  the tables the statement holds.
      * @param aliasMapper  alias mapper used for alias derivation and lookups.
      * @param tableMapper  table mapper used for primary key and foreign key mapping availability.
-     * @return the mutated list of elements.
+     * @return the list of elements, which {@link #resolveColumns(List, QueryTables)} completes.
      * @throws SqlTemplateException if post-processing fails.
      */
     private List<Element> postProcessElements(
@@ -727,7 +732,6 @@ class TemplatePreparation {
     ) throws SqlTemplateException {
         var mutableElements = new ArrayList<>(elements);
         if (postProcessWrittenTable(mutableElements, aliasMapper, tableMapper)) {
-            resolveColumns(mutableElements, queryTables);
             return mutableElements;
         }
         switch (sqlOperation) {
@@ -736,12 +740,12 @@ class TemplatePreparation {
             case DELETE -> postProcessDelete(mutableElements, queryTables, aliasMapper, tableMapper);
             default -> postProcessUndefined(mutableElements, queryTables, aliasMapper, tableMapper);
         }
-        resolveColumns(mutableElements, queryTables);
         return mutableElements;
     }
 
     /**
-     * Resolves each {@link Columns} and {@link Cursor} element to the metamodels its columns are read from.
+     * Resolves each {@link Columns} and {@link Cursor} element to the metamodels its columns are read from, and returns
+     * the keys that every other element names from the grouping on.
      *
      * <p>A path naming the key of a table reached through a foreign key normally collapses to the foreign key field,
      * so it resolves to the foreign key column on the referencing table and no join is needed. The two columns hold
@@ -755,21 +759,27 @@ class TemplatePreparation {
      * stays uncollapsed exactly when the select list carries the referenced table.</p>
      *
      * <p>What is computed for a group names the same column: the ordering, the cursor of a scroll and a condition of
-     * HAVING. The ordering of a distinct select names the column of the select list, as it can name no other.</p>
+     * HAVING. The ordering of a distinct select names the column of the select list, as it can name no other. The lists
+     * of an ordering and the cursor hold their paths, which are resolved here. A path in a condition, a template or a
+     * subquery is resolved when it is compiled, by the keys this method returns. They apply by the order of the clauses
+     * in SQL: all that follows the GROUP BY list is computed for a group, and in a distinct select without a grouping,
+     * all that follows FROM and WHERE is its ordering.</p>
      *
      * <p>This runs over the whole element list, where the select list is known and fixed, rather than while an
      * individual element renders: the choice is a property of the statement, and asking for it during rendering
      * would mean reading state that rendering itself mutates.</p>
      */
-    private static void resolveColumns(List<Element> mutableElements,
-                                       QueryTables queryTables) throws SqlTemplateException {
-        Class<? extends Data> selected = mutableElements.stream()
-                .filter(Select.class::isInstance)
-                .map(Select.class::cast)
-                .map(Select::table)
-                .findFirst()
-                .orElse(null);
+    private static GroupedKeys resolveColumns(List<Element> mutableElements,
+                                              QueryTables queryTables) throws SqlTemplateException {
+        // A select list can hold more than one record, and each of them selects the key of its table.
+        var selected = new ArrayList<Class<? extends Data>>();
+        for (var element : mutableElements) {
+            if (element instanceof Select select) {
+                selected.add(select.table());
+            }
+        }
         int lastGrouping = -1;
+        int lastRows = -1;
         boolean distinct = false;
         var grouped = new ArrayList<Metamodel<?, ?>>();
         var keys = new HashMap<GroupedKeys.Path, Metamodel<?, ?>>();
@@ -778,7 +788,7 @@ class TemplatePreparation {
                 var resolved = new ArrayList<Metamodel<?, ?>>();
                 for (var field : columns.fields()) {
                     var collapsed = collapse(field);
-                    var key = selected == null ? null : selectedKey(collapsed, selected);
+                    var key = selectedKey(collapsed, selected);
                     if (key != null) {
                         keys.put(GroupedKeys.Path.of(collapsed), key);
                     }
@@ -787,30 +797,40 @@ class TemplatePreparation {
                 mutableElements.set(i, new Columns(resolved, columns.scope(), GROUP_BY));
                 lastGrouping = i;
                 grouped.addAll(resolved);
-            } else if (mutableElements.get(i) instanceof DistinctRows) {
+            } else if (decidesRows(mutableElements.get(i))) {
+                lastRows = i;
+            } else if (mutableElements.get(i) instanceof Distinct) {
                 distinct = true;
             }
         }
-        if (distinct && selected != null) {
-            addDistinctKeys(mutableElements, selected, queryTables, keys);
+        // What follows the grouping is computed for a group: a condition of HAVING and the ordering. Without a
+        // grouping, what follows the clauses that decide the rows is the ordering.
+        int from = (lastGrouping >= 0 ? lastGrouping : lastRows) + 1;
+        if (distinct) {
+            addDistinctKeys(mutableElements.subList(from, mutableElements.size()), selected, queryTables, keys);
         }
-        var groupedKeys = keys.isEmpty() ? GroupedKeys.NONE : new GroupedKeys(keys);
+        var groupedKeys = keys.isEmpty() ? GroupedKeys.NONE : new GroupedKeys(keys, from);
         for (int i = 0; i < mutableElements.size(); i++) {
-            var element = mutableElements.get(i);
-            if (element instanceof Columns columns && columns.clause() != GROUP_BY) {
-                mutableElements.set(i,
+            switch (mutableElements.get(i)) {
+                case Columns columns when columns.clause() != GROUP_BY -> mutableElements.set(i,
                         new Columns(resolve(columns.fields(), groupedKeys), columns.scope(), columns.clause()));
-            } else if (element instanceof Cursor cursor) {
-                mutableElements.set(i, new Cursor(resolve(cursor.fields(), groupedKeys), cursor.expressions()));
-            } else if (element instanceof Cacheable cacheable && lastGrouping >= 0 && i > lastGrouping) {
-                // An expression that follows the grouping is computed for a group: a condition of HAVING, or a
-                // condition the groups are ordered by.
-                mutableElements.set(i, new Cacheable(cacheable.expression(), groupedKeys));
+                case Cursor cursor -> mutableElements.set(i,
+                        new Cursor(resolve(cursor.fields(), groupedKeys), cursor.expressions()));
+                default -> { }
             }
         }
-        if (lastGrouping >= 0 && selected != null) {
+        if (lastGrouping >= 0) {
             completeGrouping(mutableElements, lastGrouping, grouped, selected, queryTables);
         }
+        return groupedKeys;
+    }
+
+    /**
+     * Returns whether the element is part of the clauses that decide the rows of a statement: FROM with its joins, and
+     * WHERE.
+     */
+    private static boolean decidesRows(Element element) {
+        return element instanceof From || element instanceof Wrapped || element instanceof Where;
     }
 
     /**
@@ -828,7 +848,7 @@ class TemplatePreparation {
     private static void completeGrouping(List<Element> mutableElements,
                                          int lastGrouping,
                                          List<Metamodel<?, ?>> grouped,
-                                         Class<? extends Data> selected,
+                                         List<Class<? extends Data>> selected,
                                          QueryTables queryTables) throws SqlTemplateException {
         var groupedPaths = new HashSet<String>();
         for (var field : grouped) {
@@ -842,11 +862,37 @@ class TemplatePreparation {
             return;
         }
         var root = grouped.getFirst().root();
+        var completion = new ArrayList<Metamodel<?, ?>>();
+        for (var type : selected) {
+            completeGrouping(root, type, groupedPaths, completion, queryTables);
+        }
+        if (!completion.isEmpty()) {
+            var columns = (Columns) mutableElements.get(lastGrouping);
+            var fields = new ArrayList<>(columns.fields());
+            fields.addAll(completion);
+            mutableElements.set(lastGrouping, new Columns(fields, columns.scope(), columns.clause()));
+        }
+    }
+
+    /**
+     * Adds the keys of the occurrences that one selected record carries and the grouping determines without naming
+     * them.
+     *
+     * @param root the table the grouping starts from.
+     * @param selected the selected record.
+     * @param groupedPaths the paths of the occurrences the grouping names, to which the added ones are added.
+     * @param completion the keys to add to the grouping.
+     * @throws SqlTemplateException if the record carries a table that the grouping neither names nor determines.
+     */
+    private static void completeGrouping(Class<? extends Data> root,
+                                         Class<? extends Data> selected,
+                                         Set<String> groupedPaths,
+                                         List<Metamodel<?, ?>> completion,
+                                         QueryTables queryTables) throws SqlTemplateException {
         var prefix = selectedPathOf(root, selected, queryTables);
         if (prefix == null) {
             return;
         }
-        var completion = new ArrayList<Metamodel<?, ?>>();
         for (var occurrence : selectedOccurrences(selected).entrySet()) {
             String path = prefix.isEmpty() || occurrence.getKey().isEmpty()
                     ? prefix + occurrence.getKey()
@@ -872,12 +918,6 @@ class TemplatePreparation {
                                         describePath(root, path),
                                         describeGrouped(root, groupedPaths)));
             }
-        }
-        if (!completion.isEmpty()) {
-            var columns = (Columns) mutableElements.get(lastGrouping);
-            var fields = new ArrayList<>(columns.fields());
-            fields.addAll(completion);
-            mutableElements.set(lastGrouping, new Columns(fields, columns.scope(), columns.clause()));
         }
     }
 
@@ -945,17 +985,22 @@ class TemplatePreparation {
     /**
      * Adds the keys that a distinct select list names in place of a foreign key column. That is the key of the selected
      * table itself: a table the selected one refers to is selected with the foreign key column of the selected one.
+     *
+     * @param ordering the elements of the ordering, which name the paths.
      */
-    private static void addDistinctKeys(List<Element> elements, Class<? extends Data> selected, QueryTables queryTables,
+    private static void addDistinctKeys(List<Element> ordering, List<Class<? extends Data>> selected,
+                                        QueryTables queryTables,
                                         Map<GroupedKeys.Path, Metamodel<?, ?>> keys) throws SqlTemplateException {
-        for (var element : elements) {
-            if (!(element instanceof Columns columns) || columns.clause() == GROUP_BY) {
-                continue;
-            }
-            for (var field : columns.fields()) {
+        for (var element : ordering) {
+            var fields = switch (element) {
+                case Columns columns -> columns.fields();
+                case Column column -> List.<Metamodel<?, ?>>of(column.field());
+                default -> List.<Metamodel<?, ?>>of();
+            };
+            for (var field : fields) {
                 var collapsed = collapse(field);
                 var key = selectedKey(collapsed, selected);
-                if (key != null && collapsed.fieldPath().equals(selectedPathOf(collapsed.root(), selected, queryTables))) {
+                if (key != null && isSelectedAt(collapsed, selected, queryTables)) {
                     keys.put(GroupedKeys.Path.of(collapsed), key);
                 }
             }
@@ -963,15 +1008,31 @@ class TemplatePreparation {
     }
 
     /**
-     * Resolves the fields that an ordering or a cursor names.
+     * Returns whether the query reads a selected table at the foreign key the given path names. A type has one place
+     * in a query, which is at a foreign key held as a record or, where there is none, at a reference.
      */
-    private static List<Metamodel<?, ?>> resolve(List<Metamodel<?, ?>> fields, GroupedKeys groupedKeys)
-            throws SqlTemplateException {
+    private static boolean isSelectedAt(Metamodel<?, ?> collapsed, List<Class<? extends Data>> selected,
+                                        QueryTables queryTables) throws SqlTemplateException {
+        if (!queryTables.selectedPathsTo(collapsed.root()).contains("")) {
+            return false;
+        }
+        var place = Set.of(collapsed.fieldPath());
+        for (var type : selected) {
+            if (queryTables.selectedPathsTo(queryTables.heldType(type)).equals(place)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Resolves the fields that an ordering or a cursor names. A function call is applied to the column that the field
+     * inside it resolves to.
+     */
+    private static List<Metamodel<?, ?>> resolve(List<Metamodel<?, ?>> fields, GroupedKeys groupedKeys) {
         var resolved = new ArrayList<Metamodel<?, ?>>();
         for (var field : fields) {
-            var collapsed = collapse(field);
-            // A function call orders by the value it computes, never by an identity.
-            resolved.add(collapsed instanceof SqlFunction.Call<?, ?> ? collapsed : groupedKeys.resolve(collapsed));
+            resolved.add(FunctionCalls.map(field, column -> groupedKeys.resolve(MetamodelFactory.canonical(column))));
         }
         return resolved;
     }
@@ -990,16 +1051,24 @@ class TemplatePreparation {
      * Returns the key of the table the given field refers to, or {@code null} when the field is no foreign key or the
      * select list does not carry that table.
      */
-    private static @Nullable Metamodel<?, ?> selectedKey(Metamodel<?, ?> collapsed, Class<? extends Data> selected)
+    private static @Nullable Metamodel<?, ?> selectedKey(Metamodel<?, ?> collapsed,
+                                                         List<Class<? extends Data>> selected)
             throws SqlTemplateException {
-        if (collapsed instanceof SqlFunction.Call<?, ?>) {
+        if (selected.isEmpty() || collapsed instanceof SqlFunction.Call<?, ?>) {
             // A function call groups by the value it computes, never by an identity.
             return null;
         }
         // Asked of the relationship, not of how the path was written: groupBy(Pet_.owner) and
         // groupBy(Pet_.owner.id) name the same thing and have to resolve to the same column.
         var referencedKey = MetamodelFactory.referencedKey(collapsed);
-        return referencedKey != null && isTypeSelected(selected, referencedKey.tableType()) ? referencedKey : null;
+        if (referencedKey != null) {
+            for (var type : selected) {
+                if (isTypeSelected(type, referencedKey.tableType())) {
+                    return referencedKey;
+                }
+            }
+        }
+        return null;
     }
 
     /**

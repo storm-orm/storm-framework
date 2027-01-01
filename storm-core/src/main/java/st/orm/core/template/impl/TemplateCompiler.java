@@ -149,6 +149,21 @@ interface TemplateCompiler {
     String getAlias(Metamodel<?, ?> metamodel, ResolveScope scope);
 
     /**
+     * Returns the path whose columns the given path names at the element that is being compiled.
+     *
+     * <p>A path to a foreign key names the column of that foreign key. Where the statement that holds the path groups
+     * by the key the foreign key refers to, or selects that key as distinct rows, all that the statement computes for
+     * a group or orders the distinct rows by has to name the key instead. With the scope {@code OUTER} the path is one
+     * of an enclosing statement, which names the key where the subquery that leads here is computed for a group.</p>
+     *
+     * @param metamodel a path in its canonical form.
+     * @param scope     the scope the path resolves in.
+     * @return the key the statement that holds the path names in its place, or the path itself.
+     * @throws UncheckedSqlTemplateException if the statement that holds the path cannot be resolved.
+     */
+    Metamodel<?, ?> groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope);
+
+    /**
      * Allocates or reuses an alias for the given table.
      *
      * @param table the table type.

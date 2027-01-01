@@ -261,7 +261,7 @@ final class CacheableProcessor implements ElementProcessor<Cacheable> {
     public CompiledElement compile(Cacheable cacheable, TemplateCompiler compiler)
             throws SqlTemplateException {
         return new CompiledElement(
-                compiler.getQueryModel().compileExpression(cacheable.expression(), cacheable.groupedKeys(), compiler),
+                compiler.getQueryModel().compileExpression(cacheable.expression(), compiler),
                 NoBindHint.INSTANCE);
     }
 

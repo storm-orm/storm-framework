@@ -19,19 +19,25 @@ import java.util.Map;
 import st.orm.Metamodel;
 
 /**
- * The keys a statement names in place of the foreign key columns that hold the same values.
+ * The keys a statement names in place of the foreign key columns that hold the same values, and the place in the
+ * statement from which it names them.
  *
  * <p>A statement whose rows are grouped or distinct can only order, and test a condition, by columns that its
  * {@code GROUP BY} or its select list names. Where that is the key of a referenced table, a path to the foreign key has
  * to name that key too.</p>
  *
+ * <p>This holds for what the statement computes for a group, which is all that follows the {@code GROUP BY} list, and
+ * for the ordering of distinct rows, which is all that follows {@code FROM} and {@code WHERE}. What comes before is
+ * computed for a row, and names the column of the foreign key, which can have an index.</p>
+ *
  * @param keys the key to name, by the path of the foreign key.
+ * @param from the position of the first element of the statement that names the keys.
  * @since 1.18
  */
-record GroupedKeys(Map<Path, Metamodel<?, ?>> keys) {
+record GroupedKeys(Map<Path, Metamodel<?, ?>> keys, int from) {
 
     /** Names every foreign key by its own column. */
-    static final GroupedKeys NONE = new GroupedKeys(Map.of());
+    static final GroupedKeys NONE = new GroupedKeys(Map.of(), Integer.MAX_VALUE);
 
     /** Identifies a path within a statement: the table it starts from, and the fields it names from there. */
     record Path(Class<?> root, String path) {
@@ -45,11 +51,23 @@ record GroupedKeys(Map<Path, Metamodel<?, ?>> keys) {
     }
 
     /**
-     * Returns the key to name for the given path, or the path itself where the statement names its own column.
+     * Returns the key to name for the given path where the statement names the keys, or the path itself where the
+     * statement names its own column.
      *
      * @param metamodel a path in its canonical form.
      */
     Metamodel<?, ?> resolve(Metamodel<?, ?> metamodel) {
         return keys.isEmpty() ? metamodel : keys.getOrDefault(Path.of(metamodel), metamodel);
+    }
+
+    /**
+     * Returns the key to name for the given path at a position in the statement, or the path itself where the
+     * statement names its own column or the position comes before the keys are named.
+     *
+     * @param metamodel a path in its canonical form.
+     * @param position the position of the element that names the path.
+     */
+    Metamodel<?, ?> resolve(Metamodel<?, ?> metamodel, int position) {
+        return position < from ? metamodel : resolve(metamodel);
     }
 }

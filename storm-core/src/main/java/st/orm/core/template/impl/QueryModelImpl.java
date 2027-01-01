@@ -98,9 +98,6 @@ final class QueryModelImpl implements QueryModel {
 
     private final Model<?, ?> model;
 
-    /** The keys that the expression being compiled names in place of a foreign key column. */
-    private GroupedKeys groupedKeys = GroupedKeys.NONE;
-
     /**
      * Creates a new query model for the given SQL template and root table.
      *
@@ -364,17 +361,6 @@ final class QueryModelImpl implements QueryModel {
         }
     }
 
-    @Override
-    public String compileExpression(Expression expression, GroupedKeys groupedKeys, TemplateCompiler compiler) {
-        var enclosing = this.groupedKeys;
-        this.groupedKeys = groupedKeys;
-        try {
-            return compileExpression(expression, compiler);
-        } finally {
-            this.groupedKeys = enclosing;
-        }
-    }
-
     /**
      * Returns how the columns of a path are named: at the occurrence the path reaches, or by the columns of the key that
      * the statement names in place of the foreign key.
@@ -383,7 +369,7 @@ final class QueryModelImpl implements QueryModel {
      */
     private Function<Column, String> columnNames(Metamodel<?, ?> resolved, TemplateCompiler compiler)
             throws SqlTemplateException {
-        var key = groupedKeys.resolve(resolved);
+        var key = compiler.groupedKey(resolved, CASCADE);
         if (key == resolved) {
             // A predicate column is looked up in the model of the table it belongs to, which drops the root and path
             // it was navigated from. Keep them so the column resolves against the occurrence the path reaches: the
@@ -482,8 +468,10 @@ final class QueryModelImpl implements QueryModel {
             }
         };
         if (OuterPaths.isOuter(metamodel)) {
-            String prefix = ColumnProcessor.aliasPrefix(resolved, OUTER, compiler);
-            for (var column : ColumnsProcessor.resolve(resolved, compiler)) {
+            // The enclosing query names the key of its grouping where this query is computed for a group.
+            var named = compiler.groupedKey(resolved, OUTER);
+            String prefix = ColumnProcessor.aliasPrefix(named, OUTER, compiler);
+            for (var column : ColumnsProcessor.resolve(named, compiler)) {
                 collector.accept(column, prefix + column.qualifiedName(template.dialect()));
             }
         } else {

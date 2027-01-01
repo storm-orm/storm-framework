@@ -15,45 +15,44 @@
  */
 package st.orm.core.template.impl;
 
-import st.orm.core.template.impl.Elements.DistinctRows;
+import st.orm.core.template.impl.Elements.Distinct;
 
 /**
- * A processor for the mark of a statement with distinct rows, which {@link TemplatePreparation} reads to resolve the
- * ordering.
+ * A processor for the DISTINCT keyword of a select, which {@link TemplatePreparation} reads to resolve the ordering.
  */
-final class DistinctRowsProcessor implements ElementProcessor<DistinctRows> {
+final class DistinctProcessor implements ElementProcessor<Distinct> {
 
     /**
      * Returns a key that represents the compiled shape of the given element.
      *
-     * @param distinctRows the element to compute a key for.
+     * @param distinct the element to compute a key for.
      * @return an immutable key for caching.
      */
     @Override
-    public Object getCompilationKey(DistinctRows distinctRows) {
-        return distinctRows;
+    public Object getCompilationKey(Distinct distinct) {
+        return distinct;
     }
 
     /**
      * Compiles the given element into an {@link CompiledElement}.
      *
-     * @param distinctRows the element to compile.
+     * @param distinct the element to compile.
      * @param compiler the active compiler context.
-     * @return the compiled result for this element, which has no text.
+     * @return the compiled result for this element, which is the keyword.
      */
     @Override
-    public CompiledElement compile(DistinctRows distinctRows, TemplateCompiler compiler) {
-        return new CompiledElement("");
+    public CompiledElement compile(Distinct distinct, TemplateCompiler compiler) {
+        return new CompiledElement("DISTINCT ");
     }
 
     /**
      * Binds nothing, as the element has no values.
      *
-     * @param distinctRows the element that was compiled.
+     * @param distinct the element that was compiled.
      * @param binder the binder used to bind runtime values.
      * @param bindHint the bind hint for the element, providing additional context for binding.
      */
     @Override
-    public void bind(DistinctRows distinctRows, TemplateBinder binder, BindHint bindHint) {
+    public void bind(Distinct distinct, TemplateBinder binder, BindHint bindHint) {
     }
 }

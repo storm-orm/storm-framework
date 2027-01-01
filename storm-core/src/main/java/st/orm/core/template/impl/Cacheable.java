@@ -28,12 +28,7 @@ import st.orm.core.template.impl.Elements.Expression;
  * that templates containing expressions can be cached and compared correctly.</p>
  *
  * @param expression the expression contributing to the compilation key.
- * @param groupedKeys the keys the expression names in place of a foreign key column, for an expression that is computed
- *                    for a group.
  * @since 1.8
  */
-public record Cacheable(Expression expression, GroupedKeys groupedKeys) implements Element {
-    public Cacheable(Expression expression) {
-        this(expression, GroupedKeys.NONE);
-    }
+public record Cacheable(Expression expression) implements Element {
 }

@@ -56,7 +56,7 @@ import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.DerivedSelect;
-import st.orm.core.template.impl.Elements.DistinctRows;
+import st.orm.core.template.impl.Elements.Distinct;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.JoinedTables;
 import st.orm.core.template.impl.Elements.ObjectExpression;
@@ -513,7 +513,10 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             throw new PersistenceException("orderFirst cannot order a distinct query: the database orders a distinct result only by the columns it selects. A semiJoin filters by a related table without repeating rows, so the query needs no distinct.");
         }
         var parts = new ArrayList<TemplateString>();
-        parts.add(TemplateString.of("SELECT" + hintAfterKeyword() + " " + (distinct ? "DISTINCT " : "")));
+        parts.add(TemplateString.of("SELECT" + hintAfterKeyword() + " "));
+        if (distinct) {
+            parts.add(wrap(new Distinct()));
+        }
         if (distinct && selectedRecordType() == fromType) {
             Class<? extends Data> repeating = repeatingJoin();
             if (repeating != null) {
@@ -560,9 +563,6 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             }
         }
         if (withOrderBy && !orderBy.isEmpty()) {
-            if (distinct) {
-                parts.add(wrap(new DistinctRows()));
-            }
             parts.add(TemplateString.of("\nORDER BY "));
             parts.add(TemplateString.join(", ", orderBy));
         }

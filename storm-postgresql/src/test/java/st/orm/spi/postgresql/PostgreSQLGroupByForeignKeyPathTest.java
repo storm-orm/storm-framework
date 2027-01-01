@@ -3,6 +3,7 @@ package st.orm.spi.postgresql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.Metamodel.outer;
 import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
@@ -23,7 +24,9 @@ import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
+import st.orm.Ref;
 import st.orm.Scrollable;
+import st.orm.SqlFunction;
 import st.orm.core.template.ORMTemplate;
 import st.orm.tck.ContainerDataSource;
 import st.orm.test.StormTest;
@@ -90,7 +93,31 @@ public class PostgreSQLGroupByForeignKeyPathTest {
             @FK Owner owner
     ) implements Entity<Integer> {}
 
+    /** A pet whose owner is a reference, which a query joins to select the owners. */
+    @DbTable("pet")
+    public record ReferringPet(
+            @PK Integer id,
+            @FK Ref<Owner> owner
+    ) implements Entity<Integer> {}
+
+    public record PetType(
+            @PK Integer id,
+            String name
+    ) implements Entity<Integer> {}
+
+    /** A pet with its type next to its owner, so that a query selects two tables it refers to. */
+    @DbTable("pet")
+    public record TypedPet(
+            @PK Integer id,
+            @FK PetType type,
+            @FK Owner owner
+    ) implements Entity<Integer> {}
+
     private record OwnerPetCount(Owner owner, long petCount) {}
+
+    private record OwnerTypeCount(Owner owner, PetType type, long petCount) {}
+
+    private record OwnerType(Owner owner, PetType type) {}
 
     private record OwnerIdCount(@Nullable Integer ownerId, long petCount) {}
 
@@ -248,5 +275,107 @@ public class PostgreSQLGroupByForeignKeyPathTest {
                 .getResultList().stream().map(Owner::id).toList();
         assertFalse(ids.isEmpty());
         assertEquals(ids.stream().distinct().sorted().toList(), ids);
+    }
+
+    /**
+     * The owners are selected through a reference, and the ordering names their key.
+     */
+    @Test
+    public void orderingDistinctOwnersSelectedThroughAReferenceIsAcceptedByPostgreSQL() {
+        var ids = ORMTemplate.of(dataSource)
+                .selectFrom(ReferringPet.class, Owner.class)
+                .distinct()
+                .orderByDescending(Metamodel.of(ReferringPet.class, "owner"))
+                .getResultList().stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().distinct().sorted(Comparator.reverseOrder()).toList(), ids);
+    }
+
+    /**
+     * A path in a template of HAVING or ORDER BY names the column that is grouped.
+     */
+    @Test
+    public void aTemplateOnAProjectedOwnerIsAcceptedByPostgreSQL() {
+        var counts = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER_ID)
+                .having(raw("\0 > 3", OWNER_ID))
+                .orderBy(raw("COUNT(*) DESC, \0 DESC", OWNER_ID))
+                .getResultList();
+        assertFalse(counts.isEmpty());
+        assertTrue(counts.stream().allMatch(count -> count.owner().id() > 3));
+        assertEquals(counts.stream()
+                .sorted(Comparator.comparing(OwnerPetCount::petCount)
+                        .thenComparing(count -> count.owner().id()).reversed())
+                .toList(), counts);
+    }
+
+    /**
+     * A function in the ordering of the groups is applied to the column that is grouped.
+     */
+    @Test
+    public void orderingByAFunctionOfAProjectedOwnerIsAcceptedByPostgreSQL() {
+        var ids = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER_ID)
+                .orderByDescending(SqlFunction.<Integer>of("abs").apply(OWNER_ID))
+                .getResultList().stream().map(count -> count.owner().id()).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().sorted(Comparator.reverseOrder()).toList(), ids);
+    }
+
+    /**
+     * A subquery in HAVING names the owner of the group by the column that is grouped.
+     */
+    @Test
+    public void aSubqueryInHavingOnAProjectedOwnerIsAcceptedByPostgreSQL() {
+        var orm = ORMTemplate.of(dataSource);
+        var all = orm.selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER_ID)
+                .getResultList();
+        var counts = orm.selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER_ID)
+                .havingExists(orm.selectFrom(Pet.class).where(it -> it.where(OWNER_ID, EQUALS, outer(OWNER_ID))))
+                .getResultList();
+        assertFalse(counts.isEmpty());
+        assertEquals(all.size(), counts.size());
+    }
+
+    /**
+     * The select list holds two records, and the grouping, the condition on the groups and the ordering name the key of
+     * each.
+     */
+    @Test
+    public void groupingByTwoProjectedTablesIsAcceptedByPostgreSQL() {
+        var owner = Metamodel.<TypedPet, Owner>of(TypedPet.class, "owner");
+        var type = Metamodel.<TypedPet, PetType>of(TypedPet.class, "type");
+        var counts = ORMTemplate.of(dataSource)
+                .selectFrom(TypedPet.class, OwnerTypeCount.class, raw("\0, \0, COUNT(*)", Owner.class, PetType.class))
+                .groupBy(owner, type)
+                .having(raw("\0 >= 0", type))
+                .orderBy(owner, type)
+                .getResultList();
+        assertFalse(counts.isEmpty());
+        var pairs = counts.stream().map(count -> List.of(count.owner().id(), count.type().id())).toList();
+        assertEquals(pairs.stream().distinct().sorted(Comparator.comparing((List<Integer> pair) -> pair.get(0))
+                .thenComparing(pair -> pair.get(1))).toList(), pairs);
+    }
+
+    /**
+     * The ordering of distinct rows names the key of each record of the select list.
+     */
+    @Test
+    public void orderingDistinctRowsOfTwoTablesIsAcceptedByPostgreSQL() {
+        var owner = Metamodel.<TypedPet, Owner>of(TypedPet.class, "owner");
+        var type = Metamodel.<TypedPet, PetType>of(TypedPet.class, "type");
+        var rows = ORMTemplate.of(dataSource)
+                .selectFrom(TypedPet.class, OwnerType.class, raw("\0, \0", Owner.class, PetType.class))
+                .distinct()
+                .orderBy(type, owner)
+                .getResultList();
+        assertFalse(rows.isEmpty());
+        var pairs = rows.stream().map(row -> List.of(row.type().id(), row.owner().id())).toList();
+        assertEquals(pairs.stream().distinct().sorted(Comparator.comparing((List<Integer> pair) -> pair.get(0))
+                .thenComparing(pair -> pair.get(1))).toList(), pairs);
     }
 }
