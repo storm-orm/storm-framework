@@ -369,7 +369,7 @@ class ProjectionSourcesTest {
                 """.trimIndent(),
             ),
         )
-        val metamodels = listOf("InvoiceMetamodel.kt", "InvoiceViewMetamodel.kt")
+        val metamodels = listOf("Invoice\$Metamodel.kt", "InvoiceView\$Metamodel.kt")
             .map { name -> compilation.kspSourcesDir.walkTopDown().first { it.name == name }.readLines() }
         val (entity, projection) = metamodels.map { lines -> lines.filter { "val lines: " in it || "val total: " in it } }
         assertEquals(2, entity.size, entity.toString())

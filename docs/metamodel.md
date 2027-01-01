@@ -406,10 +406,10 @@ User                                User_
  ├── id: Int (PK)                    ├── id      → Metamodel.Key<User, Int>
  ├── email: String                   ├── email   → Metamodel<User, String>
  ├── name: String                    ├── name    → Metamodel<User, String>
- └── city: City (FK)                 └── city    → CityMetamodel<User>
+ └── city: City (FK)                 └── city    → City$Metamodel<User>
                                                       ├── id
                                                       ├── name
-                                                      └── country → CountryMetamodel<User>
+                                                      └── country → Country$Metamodel<User>
 ```
 
 For an entity like:
@@ -435,11 +435,11 @@ public interface User_ extends Metamodel<User, User> {
     /** Represents the {@link User#name} field. */
     AbstractMetamodel<User, String, String> name = ...;
     /** Represents the {@link User#city} foreign key. */
-    CityMetamodel<User> city = ...;
+    City$Metamodel<User> city = ...;
 }
 ```
 
-Foreign key fields like `city` generate their own metamodel classes, enabling navigation through relationships with full type safety.
+Foreign key fields like `city` generate their own metamodel classes, enabling navigation through relationships with full type safety. These classes have a `$` in their name, such as `City$Metamodel`, which keeps them apart from your own types. Kotlin code that names one puts it in backticks, but code rarely has to: `User_.city` is the way to reach it.
 
 A foreign key declared as `Ref<T>` generates a **reference metamodel**. The reference node is a value node whose value is the `Ref`, and its children are navigation-only nodes for the referenced type:
 
@@ -448,7 +448,7 @@ Entity                              Metamodel
 ──────                              ─────────
 User                                User_
  ├── id: Int (PK)                    ├── id       → Metamodel.Key<User, Int>
- └── city: Ref<City> (FK)            └── city     → CityRefMetamodel<User, Ref<City>>   (value node: getValue → Ref<City>)
+ └── city: Ref<City> (FK)            └── city     → City$RefMetamodel<User, Ref<City>>   (value node: getValue → Ref<City>)
                                                       ├── id                 (navigation-only)
                                                       └── country            (navigation-only)
                                                             └── name         (navigation-only)

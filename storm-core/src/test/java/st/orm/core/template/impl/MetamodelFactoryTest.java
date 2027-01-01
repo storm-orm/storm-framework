@@ -2,6 +2,7 @@ package st.orm.core.template.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -60,6 +61,12 @@ class MetamodelFactoryTest {
             @PK Integer id,
             @FK Ref<ReferencedEntity> ref
     ) implements Entity<Integer> {}
+
+    @Test
+    void testGeneratedMetamodelOfNestedTypeIsFound() {
+        assertInstanceOf(MetamodelFactoryTest$ReferencedEntity$Metamodel.class,
+                MetamodelFactory.of(EntityWithFk.class, "ref"));
+    }
 
     // capitalize tests
 

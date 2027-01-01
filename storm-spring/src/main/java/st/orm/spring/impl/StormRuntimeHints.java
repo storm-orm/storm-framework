@@ -184,10 +184,10 @@ public class StormRuntimeHints implements RuntimeHintsRegistrar {
                 MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
                 MemberCategory.INVOKE_PUBLIC_METHODS,
                 MemberCategory.DECLARED_FIELDS);
-        hints.reflection().registerType(TypeReference.of(typeName + "Metamodel"),
+        hints.reflection().registerType(TypeReference.of(typeName + "$Metamodel"),
                 MemberCategory.PUBLIC_FIELDS,
                 MemberCategory.INVOKE_PUBLIC_METHODS);
-        hints.reflection().registerType(TypeReference.of(typeName + "NullableMetamodel"),
+        hints.reflection().registerType(TypeReference.of(typeName + "$NullableMetamodel"),
                 MemberCategory.PUBLIC_FIELDS,
                 MemberCategory.INVOKE_PUBLIC_METHODS);
         // kotlinx.serialization resolves serializers reflectively through the generated companions.

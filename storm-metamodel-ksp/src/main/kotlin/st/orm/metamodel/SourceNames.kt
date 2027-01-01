@@ -25,13 +25,11 @@ package st.orm.metamodel
  * of the file, and another one where it does not.
  *
  * @property packageName the package of the file, empty for the root package.
- * @property className the name of the class the file declares.
  * @property propertyNames the names of the components and query columns the file holds a property for.
  * @property declaredNames the names among [DEFAULT_TYPES] that the package of the file declares a type for itself.
  */
 internal class SourceNames(
     private val packageName: String,
-    private val className: String,
     private val propertyNames: Set<String>,
     private val declaredNames: Set<String>,
 ) {
@@ -47,13 +45,10 @@ internal class SourceNames(
         val declaredTypes = DEFAULT_TYPES.filterKeys { it in declaredNames }.values
         // An alias takes away the simple name a type has without an import.
         val aliasedTypes = aliases.keys.filter { type(it) == simpleName(it) }
-        val types = (importedTypes.filterNot(::isDeclared) + declaredTypes + aliasedTypes).distinct()
+        val types = (importedTypes.toList() + declaredTypes + aliasedTypes).distinct()
         val imports = types.map { "import $it\n" } + aliases.map { (type, alias) -> "import $type as $alias\n" }
         return (if (packageName.isEmpty()) "" else "package $packageName\n\n") + imports.joinToString("")
     }
-
-    /** Returns the name of a type the file imports, which is its full name where the file declares a type of that name. */
-    fun imported(qualifiedName: String): String = if (isDeclared(qualifiedName)) qualifiedName else simpleName(qualifiedName)
 
     /**
      * Returns the name of a type where a type is expected, without type arguments. A type of Java that Kotlin has a type
@@ -81,11 +76,12 @@ internal class SourceNames(
     fun expression(qualifiedName: String): String = expression(qualifiedName, type(qualifiedName))
 
     /** Returns the name of a type the file imports in an expression. */
-    fun importedExpression(qualifiedName: String): String = expression(qualifiedName, imported(qualifiedName))
+    fun importedExpression(qualifiedName: String): String = expression(qualifiedName, simpleName(qualifiedName))
 
-    private fun expression(qualifiedName: String, name: String): String = if (name.substringBefore('.') in propertyNames) {
+    private fun expression(qualifiedName: String, name: String): String = if (name.substringBefore('.').removeSurrounding("`") in propertyNames) {
         aliases.getOrPut(kotlinName(qualifiedName)) {
-            unused(simpleName(name) + "Type", propertyNames + aliases.values)
+            // A generated class has a dollar sign in its name, which Kotlin code can only write in backticks.
+            unused(simpleName(name).removeSurrounding("`").replace('$', '_') + "Type", propertyNames + aliases.values)
         }
     } else {
         name
@@ -109,8 +105,6 @@ internal class SourceNames(
     private fun kotlinName(qualifiedName: String): String = KOTLIN_TYPES[qualifiedName] ?: qualifiedName
 
     private fun qualify(name: String): String = qualify(packageName, name)
-
-    private fun isDeclared(qualifiedName: String): Boolean = simpleName(qualifiedName) == className
 
     companion object {
 

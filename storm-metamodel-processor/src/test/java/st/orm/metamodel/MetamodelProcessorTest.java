@@ -93,11 +93,11 @@ class MetamodelProcessorTest {
                 public record CityStats(String name, int inhabitants) {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        assertTrue(compilation.generated("CityStatsMetamodel.java"),
+        assertTrue(compilation.generated("CityStats$Metamodel.java"),
                 "expected a metamodel for the @GenerateMetamodel record");
-        assertTrue(compilation.generated("CityStatsInstantiator.java"),
+        assertTrue(compilation.generated("CityStats$Instantiator.java"),
                 "expected an instantiator for the @GenerateMetamodel record");
-        assertTrue(Files.exists(compilation.classes().resolve("CityStatsMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("CityStats$Metamodel.class")),
                 "expected the generated metamodel to compile");
         String cityStatsInterface = compilation.generatedSource("CityStats_.java");
         assertFalse(cityStatsInterface.contains("Metamodel<"),
@@ -106,7 +106,7 @@ class MetamodelProcessorTest {
                 "a record that is not Data gets an interface with only its builder:\n" + cityStatsInterface);
         Path services = compilation.classes().resolve("META-INF/services/st.orm.mapping.Instantiator");
         assertTrue(Files.exists(services), "expected an instantiator service registration");
-        assertTrue(Files.readString(services).contains("CityStatsInstantiator"));
+        assertTrue(Files.readString(services).contains("CityStats$Instantiator"));
     }
 
     @Test
@@ -118,9 +118,9 @@ class MetamodelProcessorTest {
                 public record CityStats(String name, int inhabitants) {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        assertTrue(compilation.generated("CityStatsNullableMetamodel.java"),
+        assertTrue(compilation.generated("CityStats$NullableMetamodel.java"),
                 "expected a nullable-chain metamodel for the @GenerateMetamodel record");
-        assertTrue(Files.exists(compilation.classes().resolve("CityStatsNullableMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("CityStats$NullableMetamodel.class")),
                 "expected the generated nullable-chain metamodel to compile");
     }
 
@@ -136,19 +136,19 @@ class MetamodelProcessorTest {
                 record Address(String street, String city) {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        assertTrue(compilation.generated("AddressMetamodel.java"),
+        assertTrue(compilation.generated("Address$Metamodel.java"),
                 "expected a metamodel for the referenced record");
-        assertTrue(compilation.generated("AddressNullableMetamodel.java"),
+        assertTrue(compilation.generated("Address$NullableMetamodel.java"),
                 "expected a nullable-chain metamodel for the referenced record");
-        String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
-        assertTrue(ownerMetamodel.contains("AddressMetamodel<T> address"),
+        String ownerMetamodel = compilation.generatedSource("Owner$Metamodel.java");
+        assertTrue(ownerMetamodel.contains("Address$Metamodel<T> address"),
                 "a non-null field selects the base child metamodel:\n" + ownerMetamodel);
-        assertTrue(ownerMetamodel.contains("AddressNullableMetamodel<T> previousAddress"),
+        assertTrue(ownerMetamodel.contains("Address$NullableMetamodel<T> previousAddress"),
                 "a nullable field selects the nullable-chain child metamodel:\n" + ownerMetamodel);
-        String ownerNullableMetamodel = compilation.generatedSource("OwnerNullableMetamodel.java");
-        assertTrue(ownerNullableMetamodel.contains("AddressNullableMetamodel<T> address"),
+        String ownerNullableMetamodel = compilation.generatedSource("Owner$NullableMetamodel.java");
+        assertTrue(ownerNullableMetamodel.contains("Address$NullableMetamodel<T> address"),
                 "inside a nullable chain every child is the nullable-chain variant:\n" + ownerNullableMetamodel);
-        assertTrue(Files.exists(compilation.classes().resolve("OwnerNullableMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Owner$NullableMetamodel.class")),
                 "expected the generated metamodels to compile");
     }
 
@@ -167,9 +167,9 @@ class MetamodelProcessorTest {
                 """);
         assertTrue(compilation.success(), compilation.errors());
         String ownerInterface = compilation.generatedSource("Owner_.java");
-        assertTrue(ownerInterface.contains("CityMetamodel<Owner> city"),
+        assertTrue(ownerInterface.contains("City$Metamodel<Owner> city"),
                 "a non-null foreign key reads as the base child metamodel:\n" + ownerInterface);
-        assertTrue(ownerInterface.contains("CityNullableMetamodel<Owner> previousCity"),
+        assertTrue(ownerInterface.contains("City$NullableMetamodel<Owner> previousCity"),
                 "a nullable foreign key reads as the nullable-chain child metamodel:\n" + ownerInterface);
         assertTrue(Files.exists(compilation.classes().resolve("Owner_.class")),
                 "expected the generated metamodel interface to compile");
@@ -188,14 +188,14 @@ class MetamodelProcessorTest {
                 record City(@PK Integer id, String name) implements Entity<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String refMetamodel = compilation.generatedSource("CityRefMetamodel.java");
+        String refMetamodel = compilation.generatedSource("City$RefMetamodel.java");
         assertTrue(refMetamodel.contains("st.orm.@org.jspecify.annotations.Nullable Ref<City> getValue(T record)"),
                 "getValue returns null when the foreign key is null; with JSpecify available the generated"
                         + " override must say so:\n" + refMetamodel);
-        String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
+        String ownerMetamodel = compilation.generatedSource("Owner$Metamodel.java");
         assertTrue(ownerMetamodel.contains("@org.jspecify.annotations.Nullable Integer getValue(T record)"),
                 "field metamodel getValue overrides return null when the owner chain is null:\n" + ownerMetamodel);
-        assertTrue(Files.exists(compilation.classes().resolve("OwnerMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Owner$Metamodel.class")),
                 "expected the annotated generated metamodels to compile");
     }
 
@@ -213,10 +213,10 @@ class MetamodelProcessorTest {
                 """,
                 compiledFoundationClasses(tempDir).toString(), null);
         assertTrue(compilation.success(), compilation.errors());
-        String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
+        String ownerMetamodel = compilation.generatedSource("Owner$Metamodel.java");
         assertFalse(ownerMetamodel.contains("jspecify"),
                 "without JSpecify on the class path generated code must not reference it:\n" + ownerMetamodel);
-        assertTrue(Files.exists(compilation.classes().resolve("OwnerMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Owner$Metamodel.class")),
                 "generated metamodels must compile against foundation bytecode with no annotation library present");
     }
 
@@ -235,10 +235,10 @@ class MetamodelProcessorTest {
                 record City(@PK Integer id, String name) implements Entity<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
-        assertTrue(ownerMetamodel.contains("CityRefMetamodel<T> previousCity"),
+        String ownerMetamodel = compilation.generatedSource("Owner$Metamodel.java");
+        assertTrue(ownerMetamodel.contains("City$RefMetamodel<T> previousCity"),
                 "a type-use @Nullable renders inside the Ref type's name and must not defeat the unwrap:\n" + ownerMetamodel);
-        assertTrue(Files.exists(compilation.classes().resolve("OwnerMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Owner$Metamodel.class")),
                 "expected the generated metamodels to compile");
     }
 
@@ -254,11 +254,11 @@ class MetamodelProcessorTest {
                 record Parcel(String code) implements Shipment {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        assertTrue(compilation.generated("ShipmentMetamodel.java"),
+        assertTrue(compilation.generated("Shipment$Metamodel.java"),
                 "expected a metamodel for the sealed Data interface");
-        assertTrue(compilation.generated("ShipmentNullableMetamodel.java"),
+        assertTrue(compilation.generated("Shipment$NullableMetamodel.java"),
                 "expected a nullable-chain metamodel for the sealed Data interface");
-        assertTrue(Files.exists(compilation.classes().resolve("ShipmentNullableMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Shipment$NullableMetamodel.class")),
                 "expected the generated nullable-chain metamodel to compile");
     }
 
@@ -279,7 +279,7 @@ class MetamodelProcessorTest {
                               @UK(nullsDistinct = false) @Nullable String note) implements Shipment {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String metamodel = Files.readString(compilation.generatedSources().resolve("ShipmentMetamodel.java"));
+        String metamodel = Files.readString(compilation.generatedSources().resolve("Shipment$Metamodel.java"));
         assertTrue(metamodel.contains("fieldBase + \"code\", false, this, true, false)"), metamodel);
         assertTrue(metamodel.contains("fieldBase + \"label\", false, this, true, true)"), metamodel);
         assertTrue(metamodel.contains("fieldBase + \"note\", false, this, true, false)"), metamodel);
@@ -360,17 +360,17 @@ class MetamodelProcessorTest {
                 """);
         assertTrue(compilation.success(), compilation.errors());
         String capitalInterface = compilation.generatedSource("Capital_.java");
-        assertTrue(capitalInterface.contains("CountryMetamodel.Unique<Capital> country"),
+        assertTrue(capitalInterface.contains("Country$Metamodel.Unique<Capital> country"),
                 "a unique foreign key reads as the key variant:\n" + capitalInterface);
-        assertTrue(capitalInterface.contains("CountryMetamodel<Capital> region"),
+        assertTrue(capitalInterface.contains("Country$Metamodel<Capital> region"),
                 "a foreign key that is not unique is not a key:\n" + capitalInterface);
-        assertTrue(capitalInterface.contains("CountryNullableMetamodel.Unique<Capital> former"),
+        assertTrue(capitalInterface.contains("Country$NullableMetamodel.Unique<Capital> former"),
                 "a nullable unique foreign key reads as the key variant of the nullable chain:\n" + capitalInterface);
-        String capitalMetamodel = compilation.generatedSource("CapitalMetamodel.java");
-        assertTrue(capitalMetamodel.contains("new CountryMetamodel.Unique<>(subPath, fieldBase + \"country\""),
+        String capitalMetamodel = compilation.generatedSource("Capital$Metamodel.java");
+        assertTrue(capitalMetamodel.contains("new Country$Metamodel.Unique<>(subPath, fieldBase + \"country\""),
                 "the unique foreign key is initialized as the key variant:\n" + capitalMetamodel);
-        String countryMetamodel = compilation.generatedSource("CountryMetamodel.java");
-        assertTrue(countryMetamodel.contains("public static final class Unique<T extends st.orm.Data> extends CountryMetamodel<T>"),
+        String countryMetamodel = compilation.generatedSource("Country$Metamodel.java");
+        assertTrue(countryMetamodel.contains("public static final class Unique<T extends st.orm.Data> extends Country$Metamodel<T>"),
                 "the metamodel of an entity carries its key variant:\n" + countryMetamodel);
         assertTrue(compilation.warnings().stream().noneMatch(warning -> warning.contains("Unique key field 'former'")),
                 "the suppressed nullable unique foreign key reports nothing:\n" + compilation.warnings());
@@ -419,10 +419,10 @@ class MetamodelProcessorTest {
                 """);
         assertTrue(compilation.success(), compilation.errors());
         String petInterface = compilation.generatedSource("Pet_.java");
-        assertTrue(petInterface.contains("OwnerMetamodel.Unique<Pet> owner"),
+        assertTrue(petInterface.contains("Owner$Metamodel.Unique<Pet> owner"),
                 "a unique foreign key of the subtypes reads as the key variant:\n" + petInterface);
-        String petMetamodel = compilation.generatedSource("PetMetamodel.java");
-        assertTrue(petMetamodel.contains("new OwnerMetamodel.Unique<>("),
+        String petMetamodel = compilation.generatedSource("Pet$Metamodel.java");
+        assertTrue(petMetamodel.contains("new Owner$Metamodel.Unique<>("),
                 "the unique foreign key is initialized as the key variant:\n" + petMetamodel);
         assertTrue(Files.exists(compilation.classes().resolve("Pet_.class")),
                 "expected the generated metamodels to compile");
@@ -565,9 +565,9 @@ class MetamodelProcessorTest {
                 record Pet(@PK Integer id, @FK Ref<Owner> owner) implements Entity<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        assertTrue(compilation.generated("OwnerMetamodel.java"),
+        assertTrue(compilation.generated("Owner$Metamodel.java"),
                 "a cycle through a Ref boundary is loadable and generates as usual");
-        assertTrue(compilation.generated("PetMetamodel.java"),
+        assertTrue(compilation.generated("Pet$Metamodel.java"),
                 "a cycle through a Ref boundary is loadable and generates as usual");
     }
 
@@ -586,11 +586,11 @@ class MetamodelProcessorTest {
                 record City(@PK Integer id, @FK Ref<Country> country) implements Entity<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        assertTrue(compilation.generated("CityMetamodel.java"),
+        assertTrue(compilation.generated("City$Metamodel.java"),
                 "the chain closed by a Ref at depth three generates as usual");
-        assertTrue(compilation.generated("CountryRefMetamodel.java"),
+        assertTrue(compilation.generated("Country$RefMetamodel.java"),
                 "the Ref boundary generates a reference metamodel");
-        assertTrue(compilation.generated("NavigableRegionMetamodel.java"),
+        assertTrue(compilation.generated("Region$NavigableMetamodel.java"),
                 "navigation beyond the Ref boundary reaches the deeper graph");
     }
 
@@ -614,14 +614,14 @@ class MetamodelProcessorTest {
         assertTrue(movieInterface.contains("""
                     /** Represents the {@code titleFolded} query column of {@link Movie}. */
                     AbstractMetamodel<Movie, java.lang.String, java.lang.String> titleFolded = \
-                MovieMetamodel.<Movie>instance().titleFolded;"""),
+                Movie$Metamodel.<Movie>instance().titleFolded;"""),
                 "expected the query column in the metamodel interface:\n" + movieInterface);
         assertTrue(movieInterface.contains("AbstractMetamodel<Movie, java.lang.Integer, java.lang.Integer> releaseYear"),
                 "a primitive query column type renders boxed:\n" + movieInterface);
         assertTrue(movieInterface.indexOf(" title ") < movieInterface.indexOf("titleFolded")
                         && movieInterface.indexOf("titleFolded") < movieInterface.indexOf("releaseYear"),
                 "query columns follow the components in declaration order:\n" + movieInterface);
-        String movieMetamodel = compilation.generatedSource("MovieMetamodel.java");
+        String movieMetamodel = compilation.generatedSource("Movie$Metamodel.java");
         assertTrue(movieMetamodel.contains(
                         "public final AbstractMetamodel<T, java.lang.String, java.lang.String> titleFolded;"),
                 "expected the query column field in the metamodel class:\n" + movieMetamodel);
@@ -636,18 +636,18 @@ class MetamodelProcessorTest {
                 throw new UnsupportedOperationException("Movie.titleFolded is a query column; a record holds no value for it."); }
                         };"""),
                 "a record holds no value for a query column, so its value methods throw:\n" + movieMetamodel);
-        String movieNullableMetamodel = compilation.generatedSource("MovieNullableMetamodel.java");
+        String movieNullableMetamodel = compilation.generatedSource("Movie$NullableMetamodel.java");
         assertTrue(movieNullableMetamodel.contains(
                         "public final AbstractMetamodel<T, java.lang.Integer, java.lang.Integer> releaseYear;"),
                 "the nullable-chain variant carries the query columns too:\n" + movieNullableMetamodel);
-        String movieRefMetamodel = compilation.generatedSource("MovieRefMetamodel.java");
+        String movieRefMetamodel = compilation.generatedSource("Movie$RefMetamodel.java");
         assertTrue(movieRefMetamodel.contains("""
                         this.titleFolded = new st.orm.AbstractNavigableMetamodel<T, java.lang.String>(\
                 java.lang.String.class, subPath, fieldBase + "titleFolded", false, this) {};"""),
                 "a query column is reachable beyond a reference:\n" + movieRefMetamodel);
         assertTrue(Files.exists(compilation.classes().resolve("Movie_.class"))
-                        && Files.exists(compilation.classes().resolve("MovieNullableMetamodel.class"))
-                        && Files.exists(compilation.classes().resolve("MovieRefMetamodel.class")),
+                        && Files.exists(compilation.classes().resolve("Movie$NullableMetamodel.class"))
+                        && Files.exists(compilation.classes().resolve("Movie$RefMetamodel.class")),
                 "expected the generated metamodels to compile");
     }
 
@@ -671,11 +671,11 @@ class MetamodelProcessorTest {
                 "expected the first contained query column in the interface:\n" + movieInterface);
         assertTrue(movieInterface.contains("AbstractMetamodel<Movie, java.lang.Integer, java.lang.Integer> releaseYear"),
                 "expected the second contained query column in the interface:\n" + movieInterface);
-        String movieMetamodel = compilation.generatedSource("MovieMetamodel.java");
+        String movieMetamodel = compilation.generatedSource("Movie$Metamodel.java");
         assertTrue(movieMetamodel.contains(
                         "throw new UnsupportedOperationException(\"Movie.releaseYear is a query column; a record holds no value for it.\");"),
                 "expected throwing value methods for the contained query columns:\n" + movieMetamodel);
-        assertTrue(Files.exists(compilation.classes().resolve("MovieMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Movie$Metamodel.class")),
                 "expected the generated metamodel to compile");
     }
 
@@ -697,7 +697,7 @@ class MetamodelProcessorTest {
                 "a nullable component carries a plain value type:\n" + movieInterface);
         assertTrue(movieInterface.contains("AbstractMetamodel<Movie, java.lang.String, java.lang.String> titleFolded"),
                 "a nullable query column carries the value type a nullable component carries:\n" + movieInterface);
-        String movieMetamodel = compilation.generatedSource("MovieMetamodel.java");
+        String movieMetamodel = compilation.generatedSource("Movie$Metamodel.java");
         assertTrue(movieMetamodel.contains("public final AbstractMetamodel<T, java.lang.String, java.lang.String> titleFolded;"),
                 "a nullable query column carries the value type a nullable component carries:\n" + movieMetamodel);
         assertTrue(Files.exists(compilation.classes().resolve("Movie_.class")),
@@ -756,9 +756,9 @@ class MetamodelProcessorTest {
                 public record CityStats(String name, int inhabitants) {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        assertFalse(compilation.generated("CityStatsMetamodel.java"),
+        assertFalse(compilation.generated("CityStats$Metamodel.java"),
                 "a plain record without @GenerateMetamodel should not get a metamodel");
-        assertFalse(compilation.generated("CityStatsInstantiator.java"),
+        assertFalse(compilation.generated("CityStats$Instantiator.java"),
                 "a plain record without @GenerateMetamodel should not get an instantiator");
     }
 
@@ -1035,11 +1035,11 @@ class MetamodelProcessorTest {
                 "a plain class gets an interface that holds the nested ones:\n" + clinicInterface);
         assertTrue(clinicInterface.contains("    public interface Pet_ extends Metamodel<Clinic.Pet, Clinic.Pet>"),
                 clinicInterface);
-        assertTrue(clinicInterface.contains("Clinic_OwnerMetamodel<Clinic.Pet> owner"), clinicInterface);
-        assertTrue(clinicInterface.contains("Clinic_VetRefMetamodel<Clinic.Pet> vet"), clinicInterface);
+        assertTrue(clinicInterface.contains("Clinic$Owner$Metamodel<Clinic.Pet> owner"), clinicInterface);
+        assertTrue(clinicInterface.contains("Clinic$Vet$RefMetamodel<Clinic.Pet> vet"), clinicInterface);
         assertTrue(clinicInterface.contains("static Builder builder()"), clinicInterface);
         assertFalse(clinicInterface.contains("Hidden"), "a private record gets no metamodel:\n" + clinicInterface);
-        assertTrue(compilation.generated("Clinic_PetInstantiator.java"), "a nested record gets an instantiator");
+        assertTrue(compilation.generated("Clinic$Pet$Instantiator.java"), "a nested record gets an instantiator");
         assertTrue(compilation.generatedSource("Ward_.java").contains("public interface Owner_"),
                 "two nested records of the same name stay apart");
         String index = Files.readString(compilation.classes().resolve("META-INF/storm/st.orm.Data.idx"));
@@ -1086,8 +1086,8 @@ class MetamodelProcessorTest {
                 }
                 """);
         assertTrue(library.success(), library.errors());
-        assertTrue(library.generated("Clinic_VetMetamodel.java"));
-        assertTrue(library.generated("NavigableClinic_VetMetamodel.java"));
+        assertTrue(library.generated("Clinic$Vet$Metamodel.java"));
+        assertTrue(library.generated("Clinic$Vet$NavigableMetamodel.java"));
         Path libraryClasses = tempDir.resolve("library-classes");
         Files.move(library.classes(), libraryClasses);
         try (Stream<Path> generated = Files.walk(library.generatedSources())) {
@@ -1109,13 +1109,13 @@ class MetamodelProcessorTest {
                         + jarOf(Nullable.class) + File.pathSeparator + libraryClasses,
                 tempDir.resolve("sourcepath"));
         assertTrue(application.success(), application.errors());
-        assertFalse(application.generated("Clinic_VetMetamodel.java"),
+        assertFalse(application.generated("Clinic$Vet$Metamodel.java"),
                 "the metamodel of a type from another module is that module's");
-        assertFalse(application.generated("NavigableClinic_VetMetamodel.java"),
+        assertFalse(application.generated("Clinic$Vet$NavigableMetamodel.java"),
                 "the navigation metamodel of a type from another module is that module's");
-        assertTrue(application.generatedSource("VisitMetamodel.java").contains("Clinic_VetMetamodel<T> vet"));
-        assertTrue(application.generatedSource("NavigableVisitMetamodel.java")
-                .contains("NavigableClinic_VetMetamodel<T> vet"));
+        assertTrue(application.generatedSource("Visit$Metamodel.java").contains("Clinic$Vet$Metamodel<T> vet"));
+        assertTrue(application.generatedSource("Visit$NavigableMetamodel.java")
+                .contains("Clinic$Vet$NavigableMetamodel<T> vet"));
     }
 
     private static String invoke(Compilation compilation, String method) throws Exception {
@@ -1244,12 +1244,12 @@ class MetamodelProcessorTest {
                 }
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
+        String ownerMetamodel = compilation.generatedSource("Owner$Metamodel.java");
         assertTrue(ownerMetamodel.contains("<T, Street, Street> street"),
                 "a converted component is a column of its declared type:\n" + ownerMetamodel);
-        assertFalse(compilation.generated("StreetMetamodel.java"),
+        assertFalse(compilation.generated("Street$Metamodel.java"),
                 "a converted record gets no metamodel of its own");
-        assertTrue(Files.exists(compilation.classes().resolve("OwnerMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Owner$Metamodel.class")),
                 "expected the generated metamodels to compile");
     }
 
@@ -1265,8 +1265,8 @@ class MetamodelProcessorTest {
                 record Address(String street, String city) {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
-        assertTrue(ownerMetamodel.contains("AddressMetamodel<T> address"),
+        String ownerMetamodel = compilation.generatedSource("Owner$Metamodel.java");
+        assertTrue(ownerMetamodel.contains("Address$Metamodel<T> address"),
                 "disabled conversion leaves the record inline:\n" + ownerMetamodel);
     }
 
@@ -1288,12 +1288,12 @@ class MetamodelProcessorTest {
                 }
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String ownerMetamodel = compilation.generatedSource("OwnerMetamodel.java");
-        assertTrue(ownerMetamodel.contains("Owner_AddressMetamodel<T> address"),
+        String ownerMetamodel = compilation.generatedSource("Owner$Metamodel.java");
+        assertTrue(ownerMetamodel.contains("Owner$Address$Metamodel<T> address"),
                 "a record nested in the record gets a metamodel named after both:\n" + ownerMetamodel);
         assertTrue(ownerMetamodel.contains("<T, Owner.Street, Owner.Street> street"),
                 "a converted nested record is a column named by its qualified name:\n" + ownerMetamodel);
-        assertTrue(Files.exists(compilation.classes().resolve("OwnerMetamodel.class")),
+        assertTrue(Files.exists(compilation.classes().resolve("Owner$Metamodel.class")),
                 "expected the generated metamodels to compile");
     }
 
@@ -1318,10 +1318,10 @@ class MetamodelProcessorTest {
                 }
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String productMetamodel = compilation.generatedSource("ProductMetamodel.java");
+        String productMetamodel = compilation.generatedSource("Product$Metamodel.java");
         assertTrue(productMetamodel.contains("<T, Money, Money> price"),
                 "a component of a default-converted type is a column:\n" + productMetamodel);
-        assertTrue(productMetamodel.contains("MoneyMetamodel<T> listPrice"),
+        assertTrue(productMetamodel.contains("Money$Metamodel<T> listPrice"),
                 "disabled conversion keeps the record inline:\n" + productMetamodel);
     }
 
@@ -1354,10 +1354,10 @@ class MetamodelProcessorTest {
                 public record Product(String name, Money price) {}
                 """, library.classes() + File.pathSeparator + libraries, sourcePath);
         assertTrue(compilation.success(), compilation.errors());
-        String productMetamodel = compilation.generatedSource("ProductMetamodel.java");
+        String productMetamodel = compilation.generatedSource("Product$Metamodel.java");
         assertTrue(productMetamodel.contains("<T, Money, Money> price"),
                 "a default converter a dependency lists in its index makes the component a column:\n" + productMetamodel);
-        assertFalse(compilation.generated("MoneyMetamodel.java"),
+        assertFalse(compilation.generated("Money$Metamodel.java"),
                 "a default-converted record gets no metamodel of its own");
     }
 
@@ -1399,7 +1399,7 @@ class MetamodelProcessorTest {
         assertTrue(compilation.success(), compilation.errors());
         assertTrue(compilation.generatedSource("OwnerView_.java").contains(" name = "));
         assertFalse(compilation.generatedSource("OwnerView_.java").contains(" pets = "));
-        assertFalse(compilation.generatedSource("OwnerViewMetamodel.java").contains("pets"));
+        assertFalse(compilation.generatedSource("OwnerView$Metamodel.java").contains("pets"));
         assertFalse(compilation.generatedSource("CityView_.java").contains(" owners = "));
         assertTrue(compilation.generatedSource("OwnerData_.java").contains(" name = "));
         assertFalse(compilation.generatedSource("OwnerData_.java").contains(" pets = "));
@@ -1419,8 +1419,8 @@ class MetamodelProcessorTest {
                 record InvoiceView(@PK Integer id, List<String> lines, Money total) implements Projection<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        String entity = compilation.generatedSource("InvoiceMetamodel.java");
-        String projection = compilation.generatedSource("InvoiceViewMetamodel.java");
+        String entity = compilation.generatedSource("Invoice$Metamodel.java");
+        String projection = compilation.generatedSource("InvoiceView$Metamodel.java");
         for (String field : List.of(" lines;", " total;")) {
             String declaration = entity.lines().filter(line -> line.endsWith(field)).findFirst().orElseThrow();
             assertTrue(projection.contains(declaration), () -> "Expected '" + declaration + "' in: " + projection);
@@ -1482,14 +1482,14 @@ class MetamodelProcessorTest {
                 @ProjectionOf(Chip.class) record ChipScans(Integer id, List<ScanView> note) implements Projection<Integer> {}
                 """);
         assertTrue(compilation.success(), compilation.errors());
-        for (String file : List.of("%s_.java", "%sMetamodel.java", "%sNullableMetamodel.java")) {
+        for (String file : List.of("%s_.java", "%s$Metamodel.java", "%s$NullableMetamodel.java")) {
             String marked = compilation.generatedSource(file.formatted("ChipMarked"));
             assertEquals(marked.replace("ChipMarked", "ChipPlain"), compilation.generatedSource(file.formatted("ChipPlain")));
         }
         assertTrue(compilation.generatedSource("ChipPlain_.java").contains("AbstractKeyMetamodel<ChipPlain, java.lang.String, java.lang.String> code"),
                 compilation.generatedSource("ChipPlain_.java"));
         // A list with the name of a unique key holds rows, which are no key of the chip.
-        assertFalse(compilation.generatedSource("ChipScansMetamodel.java").contains(" note"), compilation.generatedSource("ChipScansMetamodel.java"));
+        assertFalse(compilation.generatedSource("ChipScans$Metamodel.java").contains(" note"), compilation.generatedSource("ChipScans$Metamodel.java"));
         // The class that declares a nullable key reports it.
         for (String field : List.of("region", "note")) {
             assertEquals(List.of("Chip", "ChipMarked"), compilation.warnings().stream()
@@ -1603,7 +1603,7 @@ class MetamodelProcessorTest {
                         + jarOf(Nullable.class) + File.pathSeparator + libraryClasses,
                 tempDir.resolve("sourcepath"));
         assertTrue(application.success(), application.errors());
-        assertTrue(application.generated("clinic/PetViewMetamodel.java"));
+        assertTrue(application.generated("clinic/PetView$Metamodel.java"));
     }
 
     @Test
@@ -1857,7 +1857,7 @@ class MetamodelProcessorTest {
 
     /** Returns the type of a field of a generated metamodel, without the type that declares the field. */
     private static String declaration(Compilation compilation, String type, String field) throws Exception {
-        return compilation.generatedSource(type + "Metamodel.java").lines()
+        return compilation.generatedSource(type + "$Metamodel.java").lines()
                 .filter(line -> line.endsWith(" " + field + ";"))
                 .findFirst().orElseThrow()
                 .replace(" " + field + ";", "")

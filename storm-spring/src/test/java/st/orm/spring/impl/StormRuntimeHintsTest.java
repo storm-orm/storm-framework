@@ -87,11 +87,11 @@ public class StormRuntimeHintsTest {
     public void testGeneratedMetamodelCompanionsAreRegistered() throws Exception {
         ClassLoader loader = classLoaderWithIndex("st.orm.Data.idx", "com.example.City\n");
         RuntimeHints hints = registerHints(loader);
-        TypeHint metamodelHint = hints.reflection().getTypeHint(TypeReference.of("com.example.CityMetamodel"));
+        TypeHint metamodelHint = hints.reflection().getTypeHint(TypeReference.of("com.example.City$Metamodel"));
         assertNotNull(metamodelHint, "Generated metamodel companion must be registered");
         assertTrue(metamodelHint.getMemberCategories().contains(MemberCategory.PUBLIC_FIELDS));
         assertTrue(metamodelHint.getMemberCategories().contains(MemberCategory.INVOKE_PUBLIC_METHODS));
-        assertNotNull(hints.reflection().getTypeHint(TypeReference.of("com.example.CityNullableMetamodel")),
+        assertNotNull(hints.reflection().getTypeHint(TypeReference.of("com.example.City$NullableMetamodel")),
                 "Nullable metamodel companion must be registered");
     }
 
@@ -157,7 +157,7 @@ public class StormRuntimeHintsTest {
         assertNotNull(hint, "result type from the index must be registered");
         assertTrue(hint.getMemberCategories().contains(MemberCategory.INVOKE_DECLARED_CONSTRUCTORS));
         assertTrue(hint.getMemberCategories().contains(MemberCategory.INVOKE_PUBLIC_METHODS));
-        assertNotNull(hints.reflection().getTypeHint(TypeReference.of("com.example.OwnerPetCountMetamodel")),
+        assertNotNull(hints.reflection().getTypeHint(TypeReference.of("com.example.OwnerPetCount$Metamodel")),
                 "generated metamodel companion must be registered");
         assertNotNull(hints.reflection().getTypeHint(TypeReference.of("com.example.OwnerPetCount$Companion")),
                 "kotlinx.serialization companion must be registered");
