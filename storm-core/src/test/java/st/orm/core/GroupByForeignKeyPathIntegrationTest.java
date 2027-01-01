@@ -31,6 +31,7 @@ import st.orm.SqlFunction;
 import st.orm.Window;
 import st.orm.core.model.City;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
 import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
@@ -291,6 +292,25 @@ public class GroupByForeignKeyPathIntegrationTest {
     }
 
     /**
+     * The rows that a condition puts first have a rank, which a scroll reads with the cursor in the select list. The
+     * rank is computed for a group, as the ordering is, so it names the key of the grouping there as well.
+     */
+    @Test
+    public void scrollWithRowsPutFirstNamesTheGroupedKeyInTheCursor() {
+        record TypePetCount(PetType type, int petCount) {}
+        var orm = ORMTemplate.of(dataSource);
+        var windows = new ArrayList<Window<TypePetCount>>();
+        String sql = captureSql(() -> windows.add(orm
+                .selectFrom(Pet.class, TypePetCount.class, raw("\0, COUNT(*)", PetType.class))
+                .groupBy(Pet_.type)
+                .orderFirst(it -> it.where(Pet_.type.id, EQUALS, 2))
+                .scroll(Scrollable.of(Metamodel.key(Pet_.type), 2))));
+        assertFalse(sql.contains("WHEN p.type_id"), "The rank must name the key the grouping names: " + sql);
+        assertTrue(sql.substring(0, sql.toUpperCase().indexOf("FROM")).matches("(?is).*CASE WHEN \\w+\\.id = \\?.*"), sql);
+        assertEquals(2, windows.getFirst().content().getFirst().type().id());
+    }
+
+    /**
      * A condition on the groups names the column the grouping names, by itself, within a compound condition and where it
      * compares with a column.
      */
@@ -500,6 +520,130 @@ public class GroupByForeignKeyPathIntegrationTest {
         String having = sql.substring(sql.toUpperCase().indexOf("HAVING"));
         assertTrue(having.matches("(?is).*\\.owner_id = o\\.id.*"), "HAVING must name the key the grouping names: " + sql);
         assertFalse(results.isEmpty());
+    }
+
+    /**
+     * The grouping names the key of the owner by a path from the owner. The foreign key of the pet holds the same value,
+     * so an ordering and a condition by it name that key, as they do where the grouping is written by the foreign key.
+     */
+    @Test
+    public void foreignKeyNamesTheKeyThatTheGroupingNamesByAPathFromTheReferencedTable() {
+        var orm = ORMTemplate.of(dataSource);
+        var results = new ArrayList<OwnerPetCount>();
+        String sql = captureSql(() -> results.addAll(orm
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .widen()
+                .groupBy(Owner_.id)
+                .having(raw("\0 > 3", Pet_.owner))
+                .orderBy(Pet_.owner)
+                .getResultList()));
+        String computed = sql.substring(sql.toUpperCase().indexOf("HAVING"));
+        assertTrue(computed.matches("(?is)HAVING \\(?o\\.id > 3\\)?\\s+ORDER BY o\\.id"), "HAVING and ORDER BY must name the key the grouping names: " + sql);
+        assertFalse(results.isEmpty());
+        assertTrue(results.stream().allMatch(result -> result.owner().id() > 3));
+    }
+
+    /**
+     * A joined table reaches the owner by a path of its own. The grouping and what is computed for a group can each be
+     * written by either path, and name the same key.
+     */
+    @Test
+    public void foreignKeyNamesTheKeyThatTheGroupingNamesByAPathFromAJoinedTable() {
+        var orm = ORMTemplate.of(dataSource);
+        String groupedByVisit = captureSql(() -> orm
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Visit.class).on(Pet.class)
+                .groupBy(Visit_.pet.owner)
+                .orderBy(Pet_.owner)
+                .getResultList());
+        assertTrue(groupedByVisit.matches("(?is).*GROUP BY o\\.id.*ORDER BY o\\.id"), groupedByVisit);
+        String groupedByPet = captureSql(() -> orm
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Visit.class).on(Pet.class)
+                .groupBy(Pet_.owner)
+                .having(raw("\0 > 3", Visit_.pet.owner))
+                .getResultList());
+        assertTrue(groupedByPet.matches("(?is).*GROUP BY o\\.id.*HAVING \\(?o\\.id > 3\\)?"), groupedByPet);
+    }
+
+    /**
+     * The subquery reads the table of the key itself. The key is one of the grouped query, so it has the alias of that
+     * query, and the subquery stays tied to the group.
+     */
+    @Test
+    public void subqueryThatHoldsTheTableOfTheGroupedKeyNamesTheKeyOfTheGroupedQuery() {
+        var orm = ORMTemplate.of(dataSource);
+        var results = new ArrayList<OwnerPetCount>();
+        String sql = captureSql(() -> results.addAll(orm
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(Pet_.owner)
+                .havingExists(orm.selectFrom(Owner.class)
+                        .where(raw("\0 = \0 AND \0 = 'Davis'", Owner_.id, Pet_.owner, Owner_.lastName)))
+                .getResultList()));
+        String having = sql.substring(sql.toUpperCase().indexOf("HAVING"));
+        assertTrue(having.matches("(?is).*o1\\.id = o\\.id AND.*"), "HAVING must name the key of the grouped query: " + sql);
+        assertEquals(List.of("Davis", "Davis"), results.stream().map(result -> result.owner().lastName()).toList());
+    }
+
+    /**
+     * A subquery between the grouped query and the one that names its path reads the table of the key as well. The key
+     * keeps the alias of the grouped query.
+     */
+    @Test
+    public void subqueryBeyondOneThatHoldsTheTableOfTheGroupedKeyNamesTheKeyOfTheGroupedQuery() {
+        var orm = ORMTemplate.of(dataSource);
+        var expected = orm
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(Pet_.owner)
+                .havingExists(orm.selectFrom(Visit.class)
+                        .where(it -> it.where(Visit_.pet.owner, EQUALS, outer(Pet_.owner))))
+                .getResultList();
+        var results = new ArrayList<OwnerPetCount>();
+        String sql = captureSql(() -> results.addAll(orm
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(Pet_.owner)
+                .havingExists(orm.selectFrom(Tenant.class)
+                        .whereExists(orm.selectFrom(Visit.class)
+                                .where(it -> it.where(Visit_.pet.owner, EQUALS, outer(Pet_.owner)))))
+                .getResultList()));
+        String having = sql.substring(sql.toUpperCase().indexOf("HAVING"));
+        assertTrue(having.matches("(?is).*\\.owner_id = o\\.id.*"), "HAVING must name the key of the grouped query: " + sql);
+        assertEquals(expected, results);
+    }
+
+    /**
+     * A joined table reaches the selected owner by a path of its own. The ordering of the distinct rows names the key
+     * of the owner by that path as well.
+     */
+    @Test
+    public void distinctQueryOrdersByTheKeyOfTheSelectedTableByAPathFromAJoinedTable() {
+        var results = new ArrayList<Owner>();
+        String sql = captureSql(() -> results.addAll(ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, Owner.class)
+                .innerJoin(Visit.class).on(Pet.class)
+                .distinct()
+                .orderBy(Visit_.pet.owner)
+                .getResultList()));
+        assertTrue(sql.matches("(?is).*ORDER BY o\\.id"), "ORDER BY must name the key the select list names: " + sql);
+        var ids = results.stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().sorted().distinct().toList(), ids);
+    }
+
+    /**
+     * A template can ask for distinct rows itself. Its ordering names the key of the selected table, as it does where
+     * the builder asks for them.
+     */
+    @Test
+    public void distinctWrittenInTheSelectTemplateOrdersByTheKeyOfTheSelectedTable() {
+        var results = new ArrayList<Owner>();
+        String sql = captureSql(() -> results.addAll(ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, Owner.class, raw("DISTINCT \0", Owner.class))
+                .orderBy(Pet_.owner)
+                .getResultList()));
+        assertTrue(sql.matches("(?is).*ORDER BY o\\.id"), "ORDER BY must name the key the select list names: " + sql);
+        var ids = results.stream().map(Owner::id).toList();
+        assertEquals(ids.stream().sorted().distinct().toList(), ids);
     }
 
     /**

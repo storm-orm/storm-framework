@@ -8,6 +8,7 @@ import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IS_NOT_NULL;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
+import static st.orm.core.template.Templates.select;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +31,7 @@ import st.orm.PK;
 import st.orm.PersistenceException;
 import st.orm.Projection;
 import st.orm.ProjectionOf;
+import st.orm.SelectMode;
 import st.orm.UK;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
@@ -47,6 +49,7 @@ import st.orm.core.model.VetSpecialty;
 import st.orm.core.model.VetSpecialty_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
+import st.orm.core.model.polymorphic.Treatment;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.QueryBuilder;
 
@@ -162,6 +165,56 @@ public class GroupingIntegrationTest {
         assertRefused(() -> owners().widen().groupBy(City_.id), "Owner", "Pet_.owner", "City_.id");
         assertRefused(() -> owners().widen().groupBy(Pet_.birthDate, City_.id), "Owner", "Pet_.owner", "City_.id");
         assertRefused(() -> ownersAndTypes().groupBy(Pet_.type), "Owner", "Pet_.owner", "Pet_.type");
+    }
+
+    /** The row itself states what its key states, so its grouping is completed and checked in the same way. */
+    @Test
+    void rowItselfGroupsAsItsKey() {
+        assertGrouping(pets().groupBy(Pet_.id), "p.id", "o.id", "c.id");
+        assertGrouping(pets().groupBy(Metamodel.root(Pet.class)), "p.id", "o.id", "c.id");
+        assertGrouping(owners().groupBy(Metamodel.root(Pet.class)), "p.id", "o.id", "c.id");
+        assertRefused(() -> pets().widen().groupBy(Metamodel.root(Owner.class)), "Pet", "Pet_.id", "Owner_.id");
+    }
+
+    /** A right join with a condition keeps the rows that the condition does not match, which have no pet. */
+    @Test
+    void rightJoinWithAConditionDoesNotDetermineTheTableItIsJoinedOn() {
+        assertGrouping(owners().rightJoin(Visit.class).on(Pet.class).groupBy(Visit_.pet), "v.pet_id", "o.id", "c.id");
+        assertRefused(() -> owners().rightJoin(Visit.class)
+                .on(Pet.class, it -> it.where(Visit_.id, EQUALS, 1)).groupBy(Visit_.pet), "Owner", "Pet_.owner", "Visit_.pet");
+    }
+
+    /**
+     * A count and a test of the rows count the groups. That takes no record for each group, so they run where the
+     * grouping does not determine a record of the select list, and the list itself is refused.
+     */
+    @Test
+    void countAndExistsCountTheGroups() {
+        assertRefused(() -> ownersAndTypes().groupBy(Pet_.owner), "PetType", "Pet_.type", "Pet_.owner");
+        long owners = run(owners().groupBy(Pet_.owner)).size();
+        assertEquals(owners, ownersAndTypes().groupBy(Pet_.owner).getResultCount());
+        assertTrue(ownersAndTypes().groupBy(Pet_.owner).exists());
+    }
+
+    /** A sealed entity has the fields of its subtypes, and the tables that those refer to. */
+    @Test
+    void sealedEntityIsGroupedWithTheTablesOfItsSubtypes() {
+        var query = orm.selectFrom(Treatment.class).groupBy(Metamodel.of(Treatment.class, "id"));
+        assertEquals(orm.entity(Treatment.class).count(), run(query).size());
+        // The vet is the surgeon of a surgery, which a checkup does not have.
+        assertEquals(List.of("t.id", "p.id", "o.id", "c.id", "v.id"), grouped(), statement);
+    }
+
+    /** A record inside an aggregate selects no columns of its own, so the grouping does not have to determine it. */
+    @Test
+    void recordInsideAnAggregateIsNotSelected() {
+        record TypeOwners(PetType type, long owners) {}
+        var query = orm.selectFrom(Pet.class, TypeOwners.class,
+                        raw("\0, COUNT(DISTINCT \0)", PetType.class, select(Owner.class, SelectMode.PK)))
+                .groupBy(Pet_.type);
+        assertGrouping(query, "pt.id");
+        assertTrue(statement.contains("COUNT(DISTINCT o.id)"), statement);
+        assertEquals(orm.entity(PetType.class).count(), run(query).size());
     }
 
     @Test

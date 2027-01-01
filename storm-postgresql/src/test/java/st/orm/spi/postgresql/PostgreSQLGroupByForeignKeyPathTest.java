@@ -355,6 +355,88 @@ public class PostgreSQLGroupByForeignKeyPathTest {
     }
 
     /**
+     * The visits reach the selected owners by a path of their own, and the ordering of the distinct rows by that path
+     * names the key that is selected.
+     */
+    @Test
+    public void orderingDistinctOwnersByAPathFromAJoinedTableIsAcceptedByPostgreSQL() {
+        var ids = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, Owner.class)
+                .innerJoin(Visit.class).on(Pet.class)
+                .distinct()
+                .orderBy(Metamodel.of(Visit.class, "pet.owner"))
+                .getResultList().stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().distinct().sorted().toList(), ids);
+    }
+
+    /**
+     * The select template asks for the distinct rows itself, and its ordering names the key that is selected.
+     */
+    @Test
+    public void orderingDistinctOwnersOfATemplateIsAcceptedByPostgreSQL() {
+        var ids = ORMTemplate.of(dataSource)
+                .selectFrom(OwnedPet.class, Owner.class, raw("DISTINCT \0", Owner.class))
+                .orderBy(Metamodel.of(OwnedPet.class, "owner"))
+                .getResultList().stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().distinct().sorted().toList(), ids);
+    }
+
+    /**
+     * The rank of the rows that a condition puts first is read with the cursor, and names the column that is grouped.
+     */
+    @Test
+    public void scrollingWithRowsPutFirstIsAcceptedByPostgreSQL() {
+        var owner = Metamodel.<OwnedPet, Owner>of(OwnedPet.class, "owner");
+        var ownerId = Metamodel.<OwnedPet, Integer>of(OwnedPet.class, "owner.id");
+        var first = ORMTemplate.of(dataSource)
+                .selectFrom(OwnedPet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(owner)
+                .orderFirst(it -> it.where(ownerId, EQUALS, 3))
+                .scroll(Scrollable.of(Metamodel.key(owner), 2));
+        assertEquals(List.of(3, 1), first.content().stream().map(count -> count.owner().id()).toList());
+    }
+
+    /**
+     * The subquery in HAVING reads the owners itself. The key it is tied to is the one of the grouped query, which
+     * leaves one owner for each group.
+     */
+    @Test
+    public void aSubqueryOfOwnersInHavingIsTiedToTheOwnerOfTheGroup() {
+        var ownerKey = Metamodel.<Owner, Integer>of(Owner.class, "id");
+        var lastName = Metamodel.<Owner, String>of(Owner.class, "lastName");
+        var orm = ORMTemplate.of(dataSource);
+        var counts = orm.selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER_ID)
+                .havingExists(orm.selectFrom(Owner.class)
+                        .where(raw("\0 = \0 AND \0 = 'Davis'", ownerKey, OWNER_ID, lastName)))
+                .getResultList();
+        assertFalse(counts.isEmpty());
+        assertTrue(counts.stream().allMatch(count -> count.owner().lastName().equals("Davis")), counts.toString());
+    }
+
+    /**
+     * The grouping names the key of the owner by a path from the owner. The ordering and the condition name the
+     * foreign key of the pet, which holds the same value, and get the column that is grouped.
+     */
+    @Test
+    public void aForeignKeyOfAnOwnerGroupedByItsOwnKeyIsAcceptedByPostgreSQL() {
+        var ownerKey = Metamodel.<Owner, Integer>of(Owner.class, "id");
+        var counts = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .widen()
+                .groupBy(ownerKey)
+                .having(raw("\0 > 3", OWNER_ID))
+                .orderByDescending(OWNER_ID)
+                .getResultList();
+        var ids = counts.stream().map(count -> count.owner().id()).toList();
+        assertFalse(ids.isEmpty());
+        assertTrue(ids.stream().allMatch(id -> id > 3), ids.toString());
+        assertEquals(ids.stream().sorted(Comparator.reverseOrder()).toList(), ids);
+    }
+
+    /**
      * The select list holds two records, and the grouping, the condition on the groups and the ordering name the key of
      * each.
      */

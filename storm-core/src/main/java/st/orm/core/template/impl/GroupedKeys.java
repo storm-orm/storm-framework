@@ -16,7 +16,9 @@
 package st.orm.core.template.impl;
 
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import st.orm.Metamodel;
+import st.orm.SqlTemplateException;
 
 /**
  * The keys a statement names in place of the foreign key columns that hold the same values, and the place in the
@@ -32,12 +34,14 @@ import st.orm.Metamodel;
  *
  * @param keys the key to name, by the path of the foreign key.
  * @param from the position of the first element of the statement that names the keys.
+ * @param grouping the grouping of the statement, which tells the key for a path that is written in another way than
+ *                 the grouping is, or {@code null} where the keys are all there is.
  * @since 1.18
  */
-record GroupedKeys(Map<Path, Metamodel<?, ?>> keys, int from) {
+record GroupedKeys(Map<Path, Metamodel<?, ?>> keys, int from, @Nullable GroupingCompletion grouping) {
 
     /** Names every foreign key by its own column. */
-    static final GroupedKeys NONE = new GroupedKeys(Map.of(), Integer.MAX_VALUE);
+    static final GroupedKeys NONE = new GroupedKeys(Map.of(), Integer.MAX_VALUE, null);
 
     /** Identifies a path within a statement: the table it starts from, and the fields it names from there. */
     record Path(Class<?> root, String path) {
@@ -56,8 +60,12 @@ record GroupedKeys(Map<Path, Metamodel<?, ?>> keys, int from) {
      *
      * @param metamodel a path in its canonical form.
      */
-    Metamodel<?, ?> resolve(Metamodel<?, ?> metamodel) {
-        return keys.isEmpty() ? metamodel : keys.getOrDefault(Path.of(metamodel), metamodel);
+    Metamodel<?, ?> resolve(Metamodel<?, ?> metamodel) throws SqlTemplateException {
+        var key = keys.isEmpty() ? null : keys.get(Path.of(metamodel));
+        if (key != null) {
+            return key;
+        }
+        return grouping == null ? metamodel : grouping.groupedKey(metamodel);
     }
 
     /**
@@ -67,7 +75,7 @@ record GroupedKeys(Map<Path, Metamodel<?, ?>> keys, int from) {
      * @param metamodel a path in its canonical form.
      * @param position the position of the element that names the path.
      */
-    Metamodel<?, ?> resolve(Metamodel<?, ?> metamodel, int position) {
+    Metamodel<?, ?> resolve(Metamodel<?, ?> metamodel, int position) throws SqlTemplateException {
         return position < from ? metamodel : resolve(metamodel);
     }
 }

@@ -1,5 +1,6 @@
 package st.orm.core.template.impl;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -7,6 +8,7 @@ import static st.orm.core.spi.Providers.getSqlDialect;
 import static st.orm.core.template.impl.SqlParser.clearQuotedText;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.hasWhereClause;
+import static st.orm.core.template.impl.SqlParser.parenthesisDepths;
 import static st.orm.core.template.impl.SqlParser.removeComments;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
 import static st.orm.spi.SqlOperation.DELETE;
@@ -227,5 +229,33 @@ public class SqlParserTest {
     public void testConditionBesideAValueInAComment() {
         assertFalse(isRequired("SELECT * FROM t /* ? */ WHERE ?", 1));
         assertTrue(isRequired("SELECT * FROM t /* a OR b */ WHERE ?", 0));
+    }
+
+    // selectsDistinct
+
+    @Test
+    public void testSelectsDistinctReadsTheStartOfTheStatement() {
+        assertTrue(SqlParser.selectsDistinct("SELECT DISTINCT ", getSqlDialect()));
+        assertTrue(SqlParser.selectsDistinct("  /* all owners */ select\n  distinct ", getSqlDialect()));
+        assertFalse(SqlParser.selectsDistinct("SELECT ", getSqlDialect()));
+        assertFalse(SqlParser.selectsDistinct("SELECT DISTINCTION, ", getSqlDialect()));
+        assertFalse(SqlParser.selectsDistinct("UPDATE t SET distinct = ", getSqlDialect()));
+        assertFalse(SqlParser.selectsDistinct("", getSqlDialect()));
+    }
+
+    // parenthesisDepths
+
+    @Test
+    public void testParenthesisDepthsCountsTheOpenParenthesesAtEachElement() {
+        assertArrayEquals(new int[] {0, 1, 0, 2, 0},
+                parenthesisDepths(List.of("SELECT ", ", COUNT(DISTINCT ", "), ", ", COALESCE(MAX(", "), 0) FROM ", ""), getSqlDialect()));
+        assertArrayEquals(new int[0], parenthesisDepths(List.of("SELECT 1"), getSqlDialect()));
+    }
+
+    /** A parenthesis in a literal, a quoted identifier or a comment opens nothing, and an element there still counts. */
+    @Test
+    public void testParenthesisDepthsSkipsQuotedText() {
+        assertArrayEquals(new int[] {0, 0, 0, 0},
+                parenthesisDepths(List.of("SELECT '(' || ", ", \"a(\" || ", " /* ( ", " */ -- (\n, ", " FROM t"), getSqlDialect()));
     }
 }

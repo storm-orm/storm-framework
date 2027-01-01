@@ -383,8 +383,8 @@ public final class MetamodelFactory {
      *
      * <p>A grouping states what one row stands for, and three spellings state the same thing: the to-one
      * relationship ({@code Pet_.owner}), the key beyond it ({@code Pet_.owner.id}), and the query root's own key
-     * ({@code Pet_.id}), which identifies the occurrence at the empty path. Anything else names a value, and a
-     * grouping on it means one row per distinct value.</p>
+     * ({@code Pet_.id}), which identifies the occurrence at the empty path. So does the row itself, where it has a
+     * key. Anything else names a value, and a grouping on it means one row per distinct value.</p>
      */
     public static @Nullable String identityPath(Metamodel<?, ?> metamodel) {
         try {
@@ -397,7 +397,8 @@ public final class MetamodelFactory {
             }
             String path = metamodel.fieldPath();
             if (path.isEmpty()) {
-                return null;
+                // The row itself states the same as its key does.
+                return findPkField(metamodel.root()).isPresent() ? "" : null;
             }
             String parent = stripLast(path);
             // A key beyond a foreign key would have collapsed above, so the only identity left is the root's own.

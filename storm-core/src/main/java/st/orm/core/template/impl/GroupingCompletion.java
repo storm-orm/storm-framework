@@ -22,6 +22,7 @@ import static st.orm.DefaultJoinType.RIGHT;
 import static st.orm.core.template.impl.QueryTables.isUnique;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
+import static st.orm.core.template.impl.RecordReflection.getSealedFields;
 import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 
 import java.util.ArrayList;
@@ -75,6 +76,9 @@ final class GroupingCompletion {
     /** The occurrences whose own key is in the grouping. */
     private final Set<Place> named = new HashSet<>();
 
+    /** The occurrences whose own key the caller groups by, which is not so for a key that is added. */
+    private final Set<Place> keyed = new HashSet<>();
+
     /**
      * @param selected the types of the select list, in order.
      * @param queryTables the tables the query holds.
@@ -89,15 +93,18 @@ final class GroupingCompletion {
     /**
      * Returns the joins that match in every row of the query: the inner joins, and the outer joins that leave no row
      * without a match. Each row of the query has the first record it selects, whose join is an inner join for that
-     * reason, and so is a right join of another table. A row that an inner join matches has the table it is joined on.
+     * reason, and so is a right join of another table that has no condition next to its key. A row that an inner join
+     * matches has the table it is joined on.
      */
     private Set<KeyJoin> findInnerJoins() throws SqlTemplateException {
         var leading = selected.isEmpty() ? null : queryTables.placeOf(queryTables.heldType(selected.getFirst()), "");
         boolean ownRows = leading == null || leading.equals(new Place(null, ""));
         var inner = new HashSet<KeyJoin>();
         for (var join : joins) {
-            if (join.type() == INNER || (!ownRows
-                    && (join.type() == LEFT) == Objects.equals(join.joined().joined(), leading.joined()))) {
+            boolean joinsLeading = !ownRows && Objects.equals(join.joined().joined(), leading.joined());
+            // A condition next to the key can leave a row of the other table without a match.
+            boolean rightJoin = !ownRows && !joinsLeading && join.type() != LEFT && !join.conditional();
+            if (join.type() == INNER || (joinsLeading && join.type() == LEFT) || rightJoin) {
                 inner.add(join);
             }
         }
@@ -139,8 +146,61 @@ final class GroupingCompletion {
         addHolders(place);
         if (MetamodelFactory.referencedKey(path) == null) {
             named.add(place);
+            keyed.add(place);
             return path;
         }
+        var target = selectedTarget(place, refersToOwnTable);
+        if (target == null) {
+            return path;
+        }
+        named.add(target.table());
+        keyed.add(target.table());
+        return target.key();
+    }
+
+    /**
+     * Returns whether the caller groups by the key of a table, so that a path to a foreign key can name that key.
+     */
+    boolean namesKeys() {
+        return !keyed.isEmpty();
+    }
+
+    /**
+     * Returns the key that the grouping names for the value of a foreign key, or the path itself. A foreign key and the
+     * key it refers to hold the same value. Where the caller groups by the one, what the statement computes for a group
+     * names it for the other as well, whatever the path by which the grouping or the foreign key is written. A key that
+     * is added to the grouping is not among them, as its table has one row for each row of the table that refers to it.
+     *
+     * @param path a path in its canonical form, which is the column that a function call is applied to.
+     */
+    Metamodel<?, ?> groupedKey(Metamodel<?, ?> path) throws SqlTemplateException {
+        if (MetamodelFactory.referencedKey(path) == null) {
+            return path;
+        }
+        var place = queryTables.placeOf(path.root(), path.fieldPath());
+        var occurrence = queryTables.occurrenceAt(place);
+        boolean refersToOwnTable = !occurrence.equals(place) && occurrence.path().isEmpty();
+        var target = selectedTarget(refersToOwnTable ? place : occurrence, refersToOwnTable);
+        return target != null && keyed.contains(target.table()) ? target.key() : path;
+    }
+
+    /**
+     * A table of the select list that a foreign key refers to.
+     *
+     * @param table the occurrence of the table.
+     * @param key its key, named as the select list reads it.
+     */
+    private record Target(Place table, Metamodel<?, ?> key) {}
+
+    /**
+     * Returns the table of the select list that the foreign key at a place refers to, or {@code null} where the select
+     * list carries no such table.
+     *
+     * @param place the place of the foreign key.
+     * @param refersToOwnTable whether the foreign key is the one by which a joined table refers to the query's own
+     *                         table, whose place is not that of the table it refers to.
+     */
+    private @Nullable Target selectedTarget(Place place, boolean refersToOwnTable) throws SqlTemplateException {
         var targets = new HashSet<Place>();
         if (!refersToOwnTable) {
             targets.add(place);
@@ -157,12 +217,11 @@ final class GroupingCompletion {
                 var table = queryTables.occurrenceAt(heldPlace.at(relative));
                 var key = targets.contains(table) ? keyOf(held, relative) : null;
                 if (key != null) {
-                    named.add(table);
-                    return key;
+                    return new Target(table, key);
                 }
             }
         }
-        return path;
+        return null;
     }
 
     /**
@@ -282,7 +341,21 @@ final class GroupingCompletion {
     private static @Nullable Metamodel<?, ?> keyOf(Class<? extends Data> selected, String path) {
         return path.isEmpty()
                 ? findPkField(selected).<Metamodel<?, ?>>map(key -> MetamodelFactory.of(selected, key.name())).orElse(null)
-                : MetamodelFactory.referencedKey(MetamodelFactory.of(selected, path));
+                : MetamodelFactory.referencedKey(MetamodelFactory.of(rootOf(selected, path), path));
+    }
+
+    /**
+     * Returns the type whose metamodel has a path from a selected type: the type itself, or for a sealed entity the
+     * subtype that declares the field the path starts with.
+     */
+    private static Class<? extends Data> rootOf(Class<? extends Data> selected, String path) {
+        String field = path.contains(".") ? path.substring(0, path.indexOf('.')) : path;
+        for (var sealed : getSealedFields(selected)) {
+            if (sealed.field().name().equals(field)) {
+                return sealed.owner();
+            }
+        }
+        return selected;
     }
 
     /** Renders a place the way a caller writes it, so a message names something they can paste back. */

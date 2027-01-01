@@ -52,7 +52,9 @@ import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
 import static st.orm.core.template.impl.SqlParser.isRequiredCondition;
+import static st.orm.core.template.impl.SqlParser.parenthesisDepths;
 import static st.orm.core.template.impl.SqlParser.removeComments;
+import static st.orm.core.template.impl.SqlParser.selectsDistinct;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
 import static st.orm.core.template.impl.SubtypeDiscriminator.isSingleTableSubtype;
 import static st.orm.spi.SqlOperation.DELETE;
@@ -91,6 +93,7 @@ import st.orm.SqlTemplateException;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Query;
+import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.AliasMapper.Place;
@@ -312,7 +315,7 @@ class TemplatePreparation {
                 correlate ? parentProcessor.aliasMapper() : null
         );
         var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
-        var groupedKeys = resolveColumns(postProcessedElements, queryTables);
+        var groupedKeys = resolveColumns(bindingContext.fragments(), postProcessedElements, queryTables, template.dialect());
         requireSubtypeRows(bindingContext.fragments(), postProcessedElements);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
@@ -769,23 +772,21 @@ class TemplatePreparation {
      * individual element renders: the choice is a property of the statement, and asking for it during rendering
      * would mean reading state that rendering itself mutates.</p>
      */
-    private static GroupedKeys resolveColumns(List<Element> mutableElements,
-                                              QueryTables queryTables) throws SqlTemplateException {
-        // A select list can hold more than one record, and each of them selects the key of its table.
-        var selected = new ArrayList<Class<? extends Data>>();
-        for (var element : mutableElements) {
-            if (element instanceof Select select) {
-                selected.add(select.table());
-            }
-        }
+    private static GroupedKeys resolveColumns(List<String> fragments,
+                                              List<Element> mutableElements,
+                                              QueryTables queryTables,
+                                              SqlDialect dialect) throws SqlTemplateException {
+        List<Class<? extends Data>> selected = null;
         int lastGrouping = -1;
         int lastRows = -1;
-        boolean distinct = false;
+        // A template can ask for distinct rows itself, as the builder does with an element.
+        boolean distinct = selectsDistinct(fragments.getFirst(), dialect);
         GroupingCompletion grouping = null;
         var keys = new HashMap<GroupedKeys.Path, Metamodel<?, ?>>();
         for (int i = 0; i < mutableElements.size(); i++) {
             if (mutableElements.get(i) instanceof Columns columns && columns.clause() == GROUP_BY) {
                 if (grouping == null) {
+                    selected = selectedRecords(fragments, mutableElements, dialect);
                     grouping = new GroupingCompletion(selected, queryTables);
                 }
                 var resolved = new ArrayList<Metamodel<?, ?>>();
@@ -809,9 +810,13 @@ class TemplatePreparation {
         // grouping, what follows the clauses that decide the rows is the ordering.
         int from = (lastGrouping >= 0 ? lastGrouping : lastRows) + 1;
         if (distinct) {
+            if (selected == null) {
+                selected = selectedRecords(fragments, mutableElements, dialect);
+            }
             addDistinctKeys(mutableElements.subList(from, mutableElements.size()), selected, queryTables, keys);
         }
-        var groupedKeys = keys.isEmpty() ? GroupedKeys.NONE : new GroupedKeys(keys, from);
+        var written = grouping != null && grouping.namesKeys() ? grouping : null;
+        var groupedKeys = keys.isEmpty() && written == null ? GroupedKeys.NONE : new GroupedKeys(keys, from, written);
         for (int i = 0; i < mutableElements.size(); i++) {
             switch (mutableElements.get(i)) {
                 case Columns columns when columns.clause() != GROUP_BY -> mutableElements.set(i,
@@ -830,6 +835,29 @@ class TemplatePreparation {
             }
         }
         return groupedKeys;
+    }
+
+    /**
+     * Returns the records that a statement selects. A select list can hold more than one, and each of them selects the
+     * key of its table. A record inside parentheses is the argument of a function, as in {@code COUNT(DISTINCT ...)},
+     * and selects no columns of its own.
+     *
+     * <p>A statement that counts or tests the rows of a select holds none of its records. It counts the groups, which
+     * takes no record for each of them, so its grouping is left as it is written.</p>
+     *
+     * @param fragments the text of the statement, which tells where a record stands.
+     */
+    private static List<Class<? extends Data>> selectedRecords(List<String> fragments,
+                                                               List<Element> elements,
+                                                               SqlDialect dialect) {
+        var selected = new ArrayList<Class<? extends Data>>();
+        int[] depths = parenthesisDepths(fragments, dialect);
+        for (int i = 0; i < elements.size(); i++) {
+            if (elements.get(i) instanceof Select select && depths[i] == 0) {
+                selected.add(select.table());
+            }
+        }
+        return selected;
     }
 
     /**
@@ -866,17 +894,15 @@ class TemplatePreparation {
     }
 
     /**
-     * Returns whether the query reads a selected table at the foreign key the given path names. A type has one place
-     * in a query, which is at a foreign key held as a record or, where there is none, at a reference.
+     * Returns whether the query reads a selected table at the foreign key the given path names, from whatever table the
+     * path starts. A type has one place in a query, which is at a foreign key held as a record or, where there is none,
+     * at a reference.
      */
     private static boolean isSelectedAt(Metamodel<?, ?> collapsed, List<Class<? extends Data>> selected,
                                         QueryTables queryTables) throws SqlTemplateException {
-        if (!queryTables.selectedPathsTo(collapsed.root()).contains("")) {
-            return false;
-        }
-        var place = Set.of(collapsed.fieldPath());
+        var place = queryTables.occurrenceAt(queryTables.placeOf(collapsed.root(), collapsed.fieldPath()));
         for (var type : selected) {
-            if (queryTables.selectedPathsTo(queryTables.heldType(type)).equals(place)) {
+            if (queryTables.occurrenceAt(queryTables.placeOf(queryTables.heldType(type), "")).equals(place)) {
                 return true;
             }
         }
@@ -887,10 +913,12 @@ class TemplatePreparation {
      * Resolves the fields that an ordering or a cursor names. A function call is applied to the column that the field
      * inside it resolves to.
      */
-    private static List<Metamodel<?, ?>> resolve(List<Metamodel<?, ?>> fields, GroupedKeys groupedKeys) {
+    private static List<Metamodel<?, ?>> resolve(List<Metamodel<?, ?>> fields, GroupedKeys groupedKeys)
+            throws SqlTemplateException {
         var resolved = new ArrayList<Metamodel<?, ?>>();
         for (var field : fields) {
-            resolved.add(FunctionCalls.map(field, column -> groupedKeys.resolve(MetamodelFactory.canonical(column))));
+            var key = groupedKeys.resolve(MetamodelFactory.canonical(FunctionCalls.column(field)));
+            resolved.add(FunctionCalls.map(field, column -> key));
         }
         return resolved;
     }

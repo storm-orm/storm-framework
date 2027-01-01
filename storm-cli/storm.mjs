@@ -1100,7 +1100,7 @@ var config = JSON.parse(readFileSync(configPath, 'utf-8'));
 
 // ─── Database ────────────────────────────────────────────
 
-var db, dbType;
+var db, dbType, readOnlyError;
 var dbReady = connectDatabase();
 
 async function connectDatabase() {
@@ -1121,6 +1121,7 @@ async function connectDatabase() {
     // The setting belongs to the session, so every connection of the pool gets it before its first statement.
     db.on('connection', function(connection) {
       connection.query('SET SESSION TRANSACTION READ ONLY', function(error) {
+        readOnlyError = error || null;
         if (error) connection.destroy();
       });
     });
@@ -1154,8 +1155,14 @@ async function dbQuery(sql, params) {
     var result = await db.query(sql, params);
     return result.rows;
   } else if (dbType === 'mysql') {
-    var response = await db.execute(sql, params);
-    return response[0];
+    try {
+      var response = await db.execute(sql, params);
+      return response[0];
+    } catch (error) {
+      // A connection that could not be made read-only is closed, which fails the statement that waits for it.
+      if (readOnlyError) throw new Error('Could not make the connection read-only: ' + readOnlyError.message);
+      throw error;
+    }
   } else if (dbType === 'mssql') {
     var request = db.request();
     params.forEach(function(p, i) { request.input('p' + i, p); });

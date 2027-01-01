@@ -19,6 +19,7 @@ import static java.lang.String.join;
 import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
+import static st.orm.ResolveScope.CASCADE;
 import static st.orm.core.template.impl.ElementRouter.getElementProcessor;
 import static st.orm.core.template.impl.RecordValidation.validateParameters;
 import static st.orm.core.template.impl.RecordValidation.validatePlaceholders;
@@ -47,6 +48,7 @@ import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.SqlTemplate.PositionalParameter;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.BindHint.NoBindHint;
+import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 import st.orm.core.template.impl.TemplatePreparation.BindingContext;
@@ -665,8 +667,9 @@ class TemplateProcessor {
         var compilers = new ArrayList<DelayedCompilation>();
         for (int i = 0, size = fragments.size(); i < size; i++) {
             String fragment = fragments.get(i);
-            // The position holds while the element compiles, and again when a compilation it delays runs.
-            int index = i;
+            // The position holds while the element compiles, and again when a compilation it delays runs. A cursor stands
+            // in the select list and holds what the ordering names, so it is placed with the ordering.
+            int index = i < elements.size() && elements.get(i) instanceof Cursor ? Integer.MAX_VALUE : i;
             position = index;
             try {
                 if (i < elements.size()) {
@@ -1061,13 +1064,14 @@ class TemplateProcessor {
          *
          * @param metamodel a path in its canonical form.
          * @param scope     the scope the path resolves in.
-         * @return the key the statement that holds the path names in its place, or the path itself.
+         * @return the key the statement that holds the path names in its place, or {@code null} where the path names
+         *         its own columns.
          * @throws UncheckedSqlTemplateException if the statement that holds the path cannot be resolved.
          */
         @Override
-        public Metamodel<?, ?> groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope) {
+        public @Nullable GroupedKey groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope) {
             if (!namesKeys) {
-                return metamodel;
+                return null;
             }
             try {
                 // A statement within another one finds the statement that holds the path. A path that no statement
@@ -1078,7 +1082,11 @@ class TemplateProcessor {
                 while (level != null && processor.aliasMapper != level) {
                     processor = requireNonNull(processor.parent);
                 }
-                return processor.groupedKeys.resolve(metamodel, processor.position);
+                var key = processor.groupedKeys.resolve(metamodel, processor.position);
+                // The key belongs to a table of the statement that holds the path, which is where its alias is found.
+                return key == metamodel
+                        ? null
+                        : new GroupedKey(key, ColumnProcessor.aliasPrefix(key, CASCADE, processor.compiler));
             } catch (SqlTemplateException e) {
                 throw new UncheckedSqlTemplateException(e);
             }

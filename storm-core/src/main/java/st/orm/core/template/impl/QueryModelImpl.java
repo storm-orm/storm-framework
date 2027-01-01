@@ -369,8 +369,8 @@ final class QueryModelImpl implements QueryModel {
      */
     private Function<Column, String> columnNames(Metamodel<?, ?> resolved, TemplateCompiler compiler)
             throws SqlTemplateException {
-        var key = compiler.groupedKey(resolved, CASCADE);
-        if (key == resolved) {
+        var grouped = compiler.groupedKey(resolved, CASCADE);
+        if (grouped == null) {
             // A predicate column is looked up in the model of the table it belongs to, which drops the root and path
             // it was navigated from. Keep them so the column resolves against the occurrence the path reaches: the
             // joined occurrence rather than the root one beyond a reference, the occurrence the path from an explicitly
@@ -379,8 +379,8 @@ final class QueryModelImpl implements QueryModel {
             return column -> toFullyQualifiedColumn(column, navigated);
         }
         var foreignKeyColumns = getModel(resolved).getColumns(resolved);
-        var keyColumns = ColumnsProcessor.resolve(key, compiler);
-        String prefix = ColumnProcessor.aliasPrefix(key, CASCADE, compiler);
+        var keyColumns = ColumnsProcessor.resolve(grouped.key(), compiler);
+        String prefix = grouped.aliasPrefix();
         return column -> prefix + keyColumns.get(foreignKeyColumns.indexOf(column)).qualifiedName(template.dialect());
     }
 
@@ -469,9 +469,9 @@ final class QueryModelImpl implements QueryModel {
         };
         if (OuterPaths.isOuter(metamodel)) {
             // The enclosing query names the key of its grouping where this query is computed for a group.
-            var named = compiler.groupedKey(resolved, OUTER);
-            String prefix = ColumnProcessor.aliasPrefix(named, OUTER, compiler);
-            for (var column : ColumnsProcessor.resolve(named, compiler)) {
+            var grouped = compiler.groupedKey(resolved, OUTER);
+            String prefix = grouped == null ? ColumnProcessor.aliasPrefix(resolved, OUTER, compiler) : grouped.aliasPrefix();
+            for (var column : ColumnsProcessor.resolve(grouped == null ? resolved : grouped.key(), compiler)) {
                 collector.accept(column, prefix + column.qualifiedName(template.dialect()));
             }
         } else {
