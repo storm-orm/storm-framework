@@ -235,7 +235,7 @@ class StormFeatureTest {
     @Test
     void registersTheGeneratedCompanionsOfADataTypeWhenPresent() {
         var registrar = new RecordingRegistrar();
-        registrar.standIns.put(Owner.class.getName() + "Metamodel", OwnerMetamodel.class);
+        registrar.standIns.put(Owner.class.getName() + "$Metamodel", OwnerMetamodel.class);
         registrar.standIns.put(Owner.class.getName() + "$Companion", OwnerCompanion.class);
         new StormFeature().register(registrar);
         assertTrue(registrar.types.contains(OwnerMetamodel.class));

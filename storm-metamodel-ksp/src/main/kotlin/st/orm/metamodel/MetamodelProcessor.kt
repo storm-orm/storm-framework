@@ -29,14 +29,14 @@ import java.io.OutputStreamWriter
  *
  * Nullable chain semantics (generated *NullableMetamodel* variants):
  * - We always generate:
- *     - ${ClassName}Metamodel<T>          : normal (non-null root record)
- *     - ${ClassName}NullableMetamodel<T>  : nullable chain, where all leaf getValue() values are nullable.
+ *     - ${ClassName}$Metamodel<T>          : normal (non-null root record)
+ *     - ${ClassName}$NullableMetamodel<T>  : nullable chain, where all leaf getValue() values are nullable.
  * - If a parent record in the graph can be null, all metamodels “down the line” must return nullable values from getValue().
- * - In a ${Parent}NullableMetamodel, nested record metamodel fields must be ${Child}NullableMetamodel (including FKs).
+ * - In a ${Parent}$NullableMetamodel, nested record metamodel fields must be ${Child}$NullableMetamodel (including FKs).
  *
  * Root record nullability:
- * - ${ClassName}Metamodel: getter returns non-null ${ClassName} and AbstractMetamodel V is non-null ${ClassName}.
- * - ${ClassName}NullableMetamodel: getter returns ${ClassName}? and AbstractMetamodel V is ${ClassName}?.
+ * - ${ClassName}$Metamodel: getter returns non-null ${ClassName} and AbstractMetamodel V is non-null ${ClassName}.
+ * - ${ClassName}$NullableMetamodel: getter returns ${ClassName}? and AbstractMetamodel V is ${ClassName}?.
  *
  * @since 1.7
  */
@@ -75,12 +75,12 @@ class MetamodelProcessor(
     private val recordCyclePath = LinkedHashSet<String>()
 
     /**
-     * Track types we’ve already generated a reference metamodel (`<Type>RefMetamodel`) for.
+     * Track types we’ve already generated a reference metamodel (`<Type>$RefMetamodel`) for.
      */
     private val generatedReferenceMetamodels = mutableSetOf<String>()
 
     /**
-     * Track types we’ve already generated a navigation-only metamodel (`Navigable<Type>Metamodel`) for.
+     * Track types we’ve already generated a navigation-only metamodel (`<Type>$NavigableMetamodel`) for.
      * Prevents infinite recursion on cyclic reference graphs.
      */
     private val generatedNavigableMetamodels = mutableSetOf<String>()
@@ -414,21 +414,46 @@ class MetamodelProcessor(
     }
 
     /**
-     * Returns the base of the names generated for a class in its own package: its name relative to the package, with
-     * the names of nested classes joined by an underscore (`Owner`, `Clinic_Pet`). It matches the binary name with
-     * `$` replaced by `_`, which the runtime looks the metamodel up by.
+     * Returns the name of a class that is generated for the given one: its binary name and the role of the generated
+     * class, as in `Pet$Metamodel` or `Clinic$Pet$Metamodel`. The runtime looks the metamodel up by that name. No other
+     * class of the package has the binary name, so only a class nested in the given one can have the same name.
      */
-    private fun generatedName(classDeclaration: KSClassDeclaration): String = nestedName(classDeclaration).replace('.', '_')
+    private fun generatedName(classDeclaration: KSClassDeclaration, role: String): String = nestedName(classDeclaration).replace('.', '$') + "\$$role"
 
-    /** Returns the qualified name of a class generated in the package of the given one, which its name starts with. */
-    private fun generatedQualifiedName(classDeclaration: KSClassDeclaration, suffix: String): String = SourceNames.qualify(classDeclaration.packageName.asString(), generatedName(classDeclaration) + suffix)
+    /** Returns the qualified name of a class that is generated for the given one, as Kotlin code writes it. */
+    private fun generatedQualifiedName(classDeclaration: KSClassDeclaration, role: String): String = SourceNames.qualify(classDeclaration.packageName.asString(), escaped(generatedName(classDeclaration, role)))
+
+    /**
+     * Creates the file of the class of the given role that is generated for the given one. A nested class that has the
+     * name already is an error, as in `Pet.RefMetamodel`.
+     */
+    private fun createClassFile(classDeclaration: KSClassDeclaration, role: String): OutputStreamWriter {
+        val name = generatedName(classDeclaration, role)
+        classDeclaration.declarations.filterIsInstance<KSClassDeclaration>()
+            .filter { it.simpleName.asString() == role }
+            .forEach { reportTakenName(it, classDeclaration, name) }
+        return createFile(classDeclaration, name)
+    }
+
+    private fun createFile(classDeclaration: KSClassDeclaration, name: String): OutputStreamWriter = OutputStreamWriter(
+        codeGenerator.createNewFile(dependenciesOf(classDeclaration), classDeclaration.packageName.asString(), name),
+    )
+
+    /** Reports a class of the model that has the name of a class that is generated for another one. */
+    private fun reportTakenName(taken: KSClassDeclaration, classDeclaration: KSClassDeclaration, generatedName: String) {
+        val takenName = nestedName(taken)
+        logger.error(
+            "$takenName has the name of a class that is generated for ${nestedName(classDeclaration)}: " +
+                "${SourceNames.qualify(classDeclaration.packageName.asString(), generatedName)}. Rename $takenName.",
+            taken,
+        )
+    }
 
     /** Returns the names of a generated file that declares a class with a property for each component of a class. */
-    private fun sourceNames(classDeclaration: KSClassDeclaration, className: String, resolver: Resolver): SourceNames = sourceNames(classDeclaration, className, propertyNames(classDeclaration), resolver)
+    private fun sourceNames(classDeclaration: KSClassDeclaration, resolver: Resolver): SourceNames = sourceNames(classDeclaration, propertyNames(classDeclaration), resolver)
 
     private fun sourceNames(
         classDeclaration: KSClassDeclaration,
-        className: String,
         propertyNames: Set<String>,
         resolver: Resolver,
     ): SourceNames {
@@ -436,13 +461,13 @@ class MetamodelProcessor(
         val declaredNames = this.declaredNames.getOrPut(packageName) {
             SourceNames.DEFAULT_TYPES.keys.filter { resolver.getClassDeclarationByName(SourceNames.qualify(packageName, it)) != null }.toSet()
         }
-        return SourceNames(packageName, className, propertyNames, declaredNames)
+        return SourceNames(packageName, propertyNames, declaredNames)
     }
 
     /** Returns the names of the file that declares the `_` interfaces of a top-level class and its nested classes. */
     private fun metamodelFileNames(topLevel: KSClassDeclaration, resolver: Resolver): SourceNames = metamodelFileNames.getOrPut(qualifiedNameOf(topLevel)) {
         val propertyNames = withNestedClasses(topLevel).filterNot(::isInaccessible).flatMap(::propertyNames).toSet()
-        sourceNames(topLevel, "${topLevel.simpleName.asString()}_", propertyNames, resolver)
+        sourceNames(topLevel, propertyNames, resolver)
     }
 
     /** Returns the names of the properties the metamodel of a class has: its components and its query columns. */
@@ -665,13 +690,15 @@ class MetamodelProcessor(
     private fun isRefType(typeReference: KSTypeReference): Boolean = typeReference.actual().declaration.qualifiedName?.asString() == REF
 
     /**
-     * Returns the qualified name of the class generated with the given suffix for the property's type (see
-     * [generatedName]). A `Ref<X>` yields the one of `X`.
+     * Returns the qualified name of the class of the given role that is generated for the property's type (see
+     * [generatedQualifiedName]). A `Ref<X>` yields the one of `X`.
      */
-    private fun generatedTypeName(typeReference: KSTypeReference, suffix: String): String = generatedQualifiedName(unwrapRef(typeReference).actual().declaration as KSClassDeclaration, suffix)
+    private fun generatedTypeName(typeReference: KSTypeReference, role: String): String = generatedQualifiedName(unwrapRef(typeReference).actual().declaration as KSClassDeclaration, role)
 
     /** Returns the name of the metamodel class of a component's type, and of the variant a parent that can be null has. */
-    private fun metamodelTypeName(typeReference: KSTypeReference, nullableChain: Boolean): String = generatedTypeName(typeReference, if (nullableChain) "NullableMetamodel" else "Metamodel")
+    private fun metamodelTypeName(typeReference: KSTypeReference, nullableChain: Boolean): String = generatedTypeName(typeReference, metamodelRole(nullableChain))
+
+    private fun metamodelRole(nullableChain: Boolean): String = if (nullableChain) "NullableMetamodel" else "Metamodel"
 
     /** Returns the suffix for the key variant of a metamodel class, which is nested in it. */
     private fun uniqueSuffix(typeReference: KSTypeReference): String = "." + SourceNames.unused("Unique", propertyNames(typeReference.actual().declaration as KSClassDeclaration))
@@ -1014,7 +1041,7 @@ class MetamodelProcessor(
     }
 
     /** Returns the class the metamodel of a value extends. */
-    private fun leafClassName(key: Boolean, names: SourceNames): String = names.imported(if (key) ABSTRACT_KEY_METAMODEL else ABSTRACT_METAMODEL)
+    private fun leafClassName(key: Boolean): String = if (key) "AbstractKeyMetamodel" else "AbstractMetamodel"
 
     private fun buildInterfaceFields(
         classDeclaration: KSClassDeclaration,
@@ -1054,7 +1081,7 @@ class MetamodelProcessor(
                 val kotlinTypeName = addressedTypeName(prop, names) // E (unwrap Ref)
                 val valueKotlinTypeName = getKotlinValueTypeName(typeRef, names) // V (keep Ref)
                 val unique = isEffectivelyUniqueField(prop)
-                val baseClass = leafClassName(unique, names)
+                val baseClass = leafClassName(unique)
                 builder.append("        /** Represents the $className.$fieldName field. */\n")
                 builder.append(
                     "        val $fieldRef: $baseClass<$className, $kotlinTypeName, $valueKotlinTypeName> = " +
@@ -1068,7 +1095,7 @@ class MetamodelProcessor(
             val valueKotlinTypeName = queryColumnValueTypeName(queryColumn, names, forceNullableChain = false)
             builder.append("        /** Represents the ${queryColumn.field} query column of $className. */\n")
             builder.append(
-                "        val $fieldRef: ${names.imported(ABSTRACT_METAMODEL)}<$className, $kotlinTypeName, $valueKotlinTypeName> = " +
+                "        val $fieldRef: ${leafClassName(false)}<$className, $kotlinTypeName, $valueKotlinTypeName> = " +
                     "$modelRef.$fieldRef\n",
             )
         }
@@ -1103,7 +1130,7 @@ class MetamodelProcessor(
                 val v = if (forceNullableChain) ensureNullable(valueKotlinTypeName) else valueKotlinTypeName
                 val unique = isEffectivelyUniqueField(prop)
                 val isData = classDeclaration.implementsInterface(DATA)
-                val baseClass = leafClassName(!isData || unique, names)
+                val baseClass = leafClassName(!isData || unique)
                 builder.append("    val $fieldRef: $baseClass<T, $kotlinTypeName, $v>\n")
             }
         }
@@ -1111,7 +1138,7 @@ class MetamodelProcessor(
             val kotlinTypeName = queryColumnTypeName(queryColumn, names)
             val valueKotlinTypeName = queryColumnValueTypeName(queryColumn, names, forceNullableChain)
             builder.append(
-                "    val ${escaped(queryColumn.field)}: ${names.imported(ABSTRACT_METAMODEL)}" +
+                "    val ${escaped(queryColumn.field)}: ${leafClassName(false)}" +
                     "<T, $kotlinTypeName, $valueKotlinTypeName>\n",
             )
         }
@@ -1268,7 +1295,7 @@ class MetamodelProcessor(
                 } else {
                     false
                 }
-                val baseClass = leafClassName(!isData || unique, names)
+                val baseClass = leafClassName(!isData || unique)
                 val constructorArgs = if (!isData || unique) {
                     "$javaTypeName, subPath, fieldBase + \"${literal(fieldName)}\", ${isInlineValue(prop)}, this, true, $effectivelyNullable"
                 } else {
@@ -1303,7 +1330,7 @@ class MetamodelProcessor(
                 "\"$className.${literal(fieldName)} is a query column; a record holds no value for it.\")"
             builder.append(
                 "        this.${escaped(fieldName)} = object : " +
-                    "${names.imported(ABSTRACT_METAMODEL)}<T, $kotlinTypeName, $valueKotlinTypeName>(" +
+                    "${leafClassName(false)}<T, $kotlinTypeName, $valueKotlinTypeName>(" +
                     "$javaTypeName, subPath, fieldBase + \"${literal(fieldName)}\", false, this) {\n" +
                     "            override fun getValue(record: T): $valueKotlinTypeName = $failure\n\n" +
                     "            override fun isIdentical(a: T, b: T): Boolean = $failure\n\n" +
@@ -1394,7 +1421,7 @@ class MetamodelProcessor(
             if (record && typeRef.isInaccessibleDataClass()) return@forEach
             builder.append("    /** Represents navigation to $className.$fieldName. */\n")
             if ((record || ref) && !isCyclicNavChild(typeRef)) {
-                val navClassName = names.type(navClassName(generatedTypeName(typeRef, "Metamodel")))
+                val navClassName = names.type(generatedTypeName(typeRef, "NavigableMetamodel"))
                 builder.append("    val $fieldRef: $navClassName<T>\n")
             } else {
                 // Scalar column, or a cyclic navigation edge broken to a leaf.
@@ -1420,7 +1447,7 @@ class MetamodelProcessor(
             val ref = isRefType(typeRef)
             if (record && typeRef.isInaccessibleDataClass()) return@forEach
             if ((record || ref) && !isCyclicNavChild(typeRef)) {
-                val navClassName = names.expression(navClassName(generatedTypeName(typeRef, "Metamodel")))
+                val navClassName = names.expression(generatedTypeName(typeRef, "NavigableMetamodel"))
                 val inlineFlag = if (record && !isDataType(prop)) "true" else "false"
                 builder.append(
                     "        this.$fieldRef = $navClassName(subPath, fieldBase + \"${literal(fieldName)}\", $inlineFlag, this)\n",
@@ -1448,26 +1475,14 @@ class MetamodelProcessor(
         return builder.toString()
     }
 
-    /**
-     * Returns the qualified name of the navigation metamodel class that goes with a metamodel class. It is generated into
-     * the same package, so the prefix applies to the simple name.
-     */
-    private fun navClassName(metamodelTypeName: String): String {
-        val simpleName = metamodelTypeName.substringAfterLast('.')
-        return metamodelTypeName.removeSuffix(simpleName) + "Navigable" + simpleName
-    }
-
     private fun generateNavigableMetamodelClass(classDeclaration: KSClassDeclaration, resolver: Resolver) {
-        val packageName = classDeclaration.packageName.asString()
-        val metaClassName = "Navigable${generatedName(classDeclaration)}Metamodel"
-        val names = sourceNames(classDeclaration, metaClassName, resolver)
+        val metaClassName = escaped(generatedName(classDeclaration, "NavigableMetamodel"))
+        val names = sourceNames(classDeclaration, resolver)
         val className = names.local(nestedName(classDeclaration))
         val classLiteral = names.classLiteral(qualifiedNameOf(classDeclaration), className)
         val navFields = buildNavClassFields(classDeclaration, names)
         val initFields = initNavClassFields(classDeclaration, names)
-        val deps = dependenciesOf(classDeclaration)
-        val file = codeGenerator.createNewFile(dependencies = deps, packageName = packageName, fileName = metaClassName)
-        OutputStreamWriter(file).use { writer ->
+        createClassFile(classDeclaration, "NavigableMetamodel").use { writer ->
             writer.write(
                 """
                 |${names.header("st.orm.Navigable", "st.orm.AbstractNavigableMetamodel", GENERATED)}
@@ -1498,18 +1513,15 @@ class MetamodelProcessor(
     }
 
     private fun generateReferenceMetamodelClass(classDeclaration: KSClassDeclaration, resolver: Resolver) {
-        val packageName = classDeclaration.packageName.asString()
-        val metaClassName = "${generatedName(classDeclaration)}RefMetamodel"
-        val names = sourceNames(classDeclaration, metaClassName, resolver)
+        val metaClassName = escaped(generatedName(classDeclaration, "RefMetamodel"))
+        val names = sourceNames(classDeclaration, resolver)
         val className = names.local(nestedName(classDeclaration))
         val classLiteral = names.classLiteral(qualifiedNameOf(classDeclaration), className)
         val getter = names.member("getter")
         val refType = "st.orm.Ref<$className>"
         val navFields = buildNavClassFields(classDeclaration, names)
         val initFields = initNavClassFields(classDeclaration, names)
-        val deps = dependenciesOf(classDeclaration)
-        val file = codeGenerator.createNewFile(dependencies = deps, packageName = packageName, fileName = metaClassName)
-        OutputStreamWriter(file).use { writer ->
+        createClassFile(classDeclaration, "RefMetamodel").use { writer ->
             writer.write(
                 """
                 |${names.header(METAMODEL, ABSTRACT_METAMODEL, GENERATED)}
@@ -1658,9 +1670,8 @@ class MetamodelProcessor(
             return
         }
         val primaryConstructor = classDeclaration.primaryConstructor ?: return
-        val packageName = classDeclaration.packageName.asString()
-        val instantiatorName = "${generatedName(classDeclaration)}Instantiator"
-        val names = sourceNames(classDeclaration, instantiatorName, emptySet(), resolver)
+        val instantiatorName = generatedName(classDeclaration, "Instantiator")
+        val names = sourceNames(classDeclaration, emptySet(), resolver)
         val className = names.local(nestedName(classDeclaration))
         // The type of a property holds the arguments of the type an alias stands for, the one of a parameter those of the alias.
         val propertyTypes = classDeclaration.getDeclaredProperties().associate { it.simpleName.asString() to it.type }
@@ -1670,14 +1681,7 @@ class MetamodelProcessor(
         }.joinToString(",\n")
         val componentNames = primaryConstructor.parameters.map { it.name?.asString() ?: return }
         val components = componentNames.joinToString(",\n") { "        instance.${escaped(it)}" }
-        val containingFile = classDeclaration.containingFile
-        val deps = dependenciesOf(classDeclaration)
-        val file = codeGenerator.createNewFile(
-            dependencies = deps,
-            packageName = packageName,
-            fileName = instantiatorName,
-        )
-        OutputStreamWriter(file).use { writer ->
+        createClassFile(classDeclaration, "Instantiator").use { writer ->
             writer.write(
                 """
                 |${names.header(GENERATED)}
@@ -1685,7 +1689,7 @@ class MetamodelProcessor(
                 | * Instantiator for $className; constructs instances without reflection.
                 | */
                 |@Generated("st.orm.metamodel.MetamodelProcessor")
-                |${visibility(classDeclaration)}class $instantiatorName : st.orm.mapping.Instantiator<$className> {
+                |${visibility(classDeclaration)}class ${escaped(instantiatorName)} : st.orm.mapping.Instantiator<$className> {
                 |
                 |    override fun type(): Class<$className> = $className::class.java
                 |
@@ -1701,8 +1705,8 @@ class MetamodelProcessor(
                 """.trimMargin(),
             )
         }
-        val qualifiedInstantiatorName = SourceNames.qualify(packageName, instantiatorName)
-        generatedInstantiators.add(qualifiedInstantiatorName to containingFile)
+        val qualifiedInstantiatorName = SourceNames.qualify(classDeclaration.packageName.asString(), instantiatorName)
+        generatedInstantiators.add(qualifiedInstantiatorName to classDeclaration.containingFile)
     }
 
     /**
@@ -1771,7 +1775,12 @@ class MetamodelProcessor(
             )
             return
         }
-        pendingMetamodelFiles[topLevelName] = topLevel
+        if (pendingMetamodelFiles.put(topLevelName, topLevel) == null) {
+            val fileName = "${topLevel.simpleName.asString()}_"
+            resolver.getClassDeclarationByName(SourceNames.qualify(topLevel.packageName.asString(), fileName))
+                ?.takeIf { it.containingFile != null }
+                ?.let { reportTakenName(it, topLevel, fileName) }
+        }
     }
 
     /** Returns the top-level declaration the class is nested in, or the class itself when it is top-level. */
@@ -1788,13 +1797,7 @@ class MetamodelProcessor(
             val topLevel = pendingMetamodelFiles.remove(topLevelName) ?: continue
             val declaration = renderMetamodelDeclaration(topLevel) ?: continue
             writtenMetamodelFiles.add(topLevelName)
-            val packageName = topLevel.packageName.asString()
-            val file = codeGenerator.createNewFile(
-                dependencies = dependenciesOf(topLevel),
-                packageName = packageName,
-                fileName = "${topLevel.simpleName.asString()}_",
-            )
-            OutputStreamWriter(file).use { writer ->
+            createFile(topLevel, "${topLevel.simpleName.asString()}_").use { writer ->
                 writer.write(
                     metamodelFileNames.getValue(topLevelName)
                         .header(METAMODEL, ABSTRACT_METAMODEL, ABSTRACT_KEY_METAMODEL, GENERATED) + "\n" + declaration,
@@ -1906,11 +1909,10 @@ class MetamodelProcessor(
     }
 
     private fun generateMetamodelClass(classDeclaration: KSClassDeclaration, forceNullableChain: Boolean, resolver: Resolver) {
-        val packageName = classDeclaration.packageName.asString()
         val isDataRoot = classDeclaration.implementsInterface(DATA)
-        val baseName = generatedName(classDeclaration)
-        val metaClassName = if (forceNullableChain) "${baseName}NullableMetamodel" else "${baseName}Metamodel"
-        val names = sourceNames(classDeclaration, metaClassName, resolver)
+        val role = metamodelRole(forceNullableChain)
+        val metaClassName = escaped(generatedName(classDeclaration, role))
+        val names = sourceNames(classDeclaration, resolver)
         val className = names.local(nestedName(classDeclaration))
         val classLiteral = names.classLiteral(qualifiedNameOf(classDeclaration), className)
         val getter = names.member("getter")
@@ -1951,12 +1953,6 @@ class MetamodelProcessor(
             |    }
         """.trimMargin().trim('\n')
 
-        val deps = dependenciesOf(classDeclaration)
-        val file = codeGenerator.createNewFile(
-            dependencies = deps,
-            packageName = packageName,
-            fileName = metaClassName,
-        )
         val convenienceCtors = if (isDataRoot) {
             val rootGetterForNoArgCtor = "{ it as $className }"
             """
@@ -1992,7 +1988,7 @@ class MetamodelProcessor(
         } else {
             ""
         }
-        val baseAbstractClass = leafClassName(!isDataRoot, names)
+        val baseAbstractClass = leafClassName(!isDataRoot)
         val nullableCtorParam = if (isDataRoot) "" else ",\n                |    nullable: Boolean = false"
         val superCtorArgs = if (isDataRoot) {
             "$classLiteral, path, field, inline, parent"
@@ -2034,7 +2030,7 @@ class MetamodelProcessor(
         }
 
         val initFields = initClassFields(classDeclaration, names, metaClassName, forceNullableChain)
-        OutputStreamWriter(file).use { writer ->
+        createClassFile(classDeclaration, role).use { writer ->
             writer.write(
                 """
                 |${names.header(METAMODEL, ABSTRACT_METAMODEL, ABSTRACT_KEY_METAMODEL, GENERATED)}

@@ -83,20 +83,20 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val generated = compilation.generatedFileNames()
-        assertTrue("CityStatsMetamodel.kt" in generated) {
+        assertTrue("CityStats\$Metamodel.kt" in generated) {
             "expected a metamodel for the @GenerateMetamodel data class, generated: $generated"
         }
-        assertTrue("CityStatsNullableMetamodel.kt" in generated) {
+        assertTrue("CityStats\$NullableMetamodel.kt" in generated) {
             "expected a nullable-chain metamodel for the @GenerateMetamodel data class, generated: $generated"
         }
-        assertTrue("CityStatsInstantiator.kt" in generated) {
+        assertTrue("CityStats\$Instantiator.kt" in generated) {
             "expected an instantiator for the @GenerateMetamodel data class, generated: $generated"
         }
         assertFalse("CityStats_.kt" in generated) {
             "the root metamodel interface is reserved for Data types, generated: $generated"
         }
         val services = compilation.workingDir.walkTopDown().filter { it.isFile }
-        assertTrue(services.any { it.name == "st.orm.mapping.Instantiator" && "CityStatsInstantiator" in it.readText() }) {
+        assertTrue(services.any { it.name == "st.orm.mapping.Instantiator" && "CityStats\$Instantiator" in it.readText() }) {
             "expected an instantiator service registration"
         }
     }
@@ -119,7 +119,7 @@ class MetamodelProcessorTest {
             }
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("CityStatsMetamodel.kt")
+        val metamodel = compilation.generatedSource("CityStats\$Metamodel.kt")
         assertTrue("val name" in metamodel) { "expected the constructor component in the metamodel:\n$metamodel" }
         assertFalse("density" in metamodel) { "a body-declared property has no column and no metamodel field:\n$metamodel" }
         assertFalse("label" in metamodel) { "an inherited property has no column and no metamodel field:\n$metamodel" }
@@ -137,7 +137,7 @@ class MetamodelProcessorTest {
             data class CityStats(val name: String, val `object`: String, val `fun`: Int)
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("CityStatsMetamodel.kt")
+        val metamodel = compilation.generatedSource("CityStats\$Metamodel.kt")
         assertTrue("`object`" in metamodel) { "expected the keyword-named property backticked:\n$metamodel" }
         assertTrue("fieldBase + \"object\"" in metamodel) { "the field string literal keeps the raw name:\n$metamodel" }
     }
@@ -156,15 +156,15 @@ class MetamodelProcessorTest {
             data class Address(val street: String, val city: String)
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("OwnerMetamodel.kt")
-        assertTrue("val address: AddressMetamodel<T>" in metamodel) {
+        val metamodel = compilation.generatedSource("Owner\$Metamodel.kt")
+        assertTrue("val address: `Address\$Metamodel`<T>" in metamodel) {
             "a non-null property selects the base child metamodel:\n$metamodel"
         }
-        assertTrue("val previousAddress: AddressNullableMetamodel<T>" in metamodel) {
+        assertTrue("val previousAddress: `Address\$NullableMetamodel`<T>" in metamodel) {
             "a nullable property selects the nullable-chain child metamodel:\n$metamodel"
         }
-        val nullableMetamodel = compilation.generatedSource("OwnerNullableMetamodel.kt")
-        assertTrue("val address: AddressNullableMetamodel<T>" in nullableMetamodel) {
+        val nullableMetamodel = compilation.generatedSource("Owner\$NullableMetamodel.kt")
+        assertTrue("val address: `Address\$NullableMetamodel`<T>" in nullableMetamodel) {
             "inside a nullable chain every child is the nullable-chain variant:\n$nullableMetamodel"
         }
     }
@@ -185,7 +185,7 @@ class MetamodelProcessorTest {
             data class Car(override val code: String, val doors: Int) : Vehicle
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("VehicleMetamodel.kt")
+        val metamodel = compilation.generatedSource("Vehicle\$Metamodel.kt")
         assertTrue("val code" in metamodel) { "expected the abstract property in the sealed metamodel:\n$metamodel" }
         assertFalse("label" in metamodel) { "a defaulted property has no column and no metamodel field:\n$metamodel" }
     }
@@ -213,7 +213,7 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val metamodelInterface = compilation.generatedSource("Treatment_.kt")
-        assertTrue("val pet: PetMetamodel<Treatment>" in metamodelInterface) {
+        assertTrue("val pet: `Pet\$Metamodel`<Treatment>" in metamodelInterface) {
             "expected the entity-typed property as a nested metamodel in the sealed metamodel:\n$metamodelInterface"
         }
     }
@@ -311,7 +311,7 @@ class MetamodelProcessorTest {
         assertTrue("`object`" in metamodelInterface) {
             "expected the keyword-named property backticked in the interface:\n$metamodelInterface"
         }
-        val metamodel = compilation.generatedSource("RegistryMetamodel.kt")
+        val metamodel = compilation.generatedSource("Registry\$Metamodel.kt")
         assertTrue("ra.`object` == rb.`object`" in metamodel) {
             "expected the primary key backticked in isSame:\n$metamodel"
         }
@@ -426,10 +426,10 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val generated = compilation.generatedFileNames()
-        assertTrue("OwnerMetamodel.kt" in generated) {
+        assertTrue("Owner\$Metamodel.kt" in generated) {
             "a cycle through a Ref boundary is loadable and generates as usual, generated: $generated"
         }
-        assertTrue("PetMetamodel.kt" in generated) {
+        assertTrue("Pet\$Metamodel.kt" in generated) {
             "a cycle through a Ref boundary is loadable and generates as usual, generated: $generated"
         }
     }
@@ -453,13 +453,13 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val generated = compilation.generatedFileNames()
-        assertTrue("CityMetamodel.kt" in generated) {
+        assertTrue("City\$Metamodel.kt" in generated) {
             "the chain closed by a Ref at depth three generates as usual, generated: $generated"
         }
-        assertTrue("CountryRefMetamodel.kt" in generated) {
+        assertTrue("Country\$RefMetamodel.kt" in generated) {
             "the Ref boundary generates a reference metamodel, generated: $generated"
         }
-        assertTrue("NavigableRegionMetamodel.kt" in generated) {
+        assertTrue("Region\$NavigableMetamodel.kt" in generated) {
             "navigation beyond the Ref boundary reaches the deeper graph, generated: $generated"
         }
     }
@@ -482,19 +482,19 @@ class MetamodelProcessorTest {
 
             data class User(@PK val id: Int, @FK val home: City, @FK val work: City?) : Entity<Int>
 
-            val country: TypedMetamodel<City, Country, Ref<Country>> = CityMetamodel<City>().country
-            val former: TypedMetamodel<City, Country, Ref<Country>?> = CityMetamodel<City>().former
-            val home: TypedMetamodel<User, Country, Ref<Country>> = UserMetamodel<User>().home.country
-            val work: TypedMetamodel<User, Country, Ref<Country>?> = UserMetamodel<User>().work.country
+            val country: TypedMetamodel<City, Country, Ref<Country>> = `City${'$'}Metamodel`<City>().country
+            val former: TypedMetamodel<City, Country, Ref<Country>?> = `City${'$'}Metamodel`<City>().former
+            val home: TypedMetamodel<User, Country, Ref<Country>> = `User${'$'}Metamodel`<User>().home.country
+            val work: TypedMetamodel<User, Country, Ref<Country>?> = `User${'$'}Metamodel`<User>().work.country
 
-            fun countryOf(city: City): Ref<Country> = CityMetamodel<City>().country.getValue(city)
+            fun countryOf(city: City): Ref<Country> = `City${'$'}Metamodel`<City>().country.getValue(city)
             """.trimIndent(),
         )
-        val city = compilation.generatedSource("CityMetamodel.kt")
-        assertTrue("val country: CountryRefMetamodel<T, st.orm.Ref<Country>>" in city, city)
-        assertTrue("val former: CountryRefMetamodel<T, st.orm.Ref<Country>?>" in city, city)
-        val nullableCity = compilation.generatedSource("CityNullableMetamodel.kt")
-        assertTrue("val country: CountryRefMetamodel<T, st.orm.Ref<Country>?>" in nullableCity, nullableCity)
+        val city = compilation.generatedSource("City\$Metamodel.kt")
+        assertTrue("val country: `Country\$RefMetamodel`<T, st.orm.Ref<Country>>" in city, city)
+        assertTrue("val former: `Country\$RefMetamodel`<T, st.orm.Ref<Country>?>" in city, city)
+        val nullableCity = compilation.generatedSource("City\$NullableMetamodel.kt")
+        assertTrue("val country: `Country\$RefMetamodel`<T, st.orm.Ref<Country>?>" in nullableCity, nullableCity)
     }
 
     @Test
@@ -519,7 +519,7 @@ class MetamodelProcessorTest {
         val movieInterface = compilation.generatedSource("Movie_.kt")
         assertTrue(
             "        /** Represents the titleFolded query column of Movie. */\n" +
-                "        val titleFolded: AbstractMetamodel<Movie, String, String> = MovieMetamodel.instance<Movie>().titleFolded"
+                "        val titleFolded: AbstractMetamodel<Movie, String, String> = `Movie\$Metamodel`.instance<Movie>().titleFolded"
                 in movieInterface,
         ) { "expected the query column in the metamodel interface:\n$movieInterface" }
         assertTrue("val releaseYear: AbstractMetamodel<Movie, Int, Int>" in movieInterface) {
@@ -531,7 +531,7 @@ class MetamodelProcessorTest {
         assertTrue(movieInterface.indexOf("val titleFolded:") < movieInterface.indexOf("val releaseYear:")) {
             "query columns keep their declaration order:\n$movieInterface"
         }
-        val movieMetamodel = compilation.generatedSource("MovieMetamodel.kt")
+        val movieMetamodel = compilation.generatedSource("Movie\$Metamodel.kt")
         assertTrue("    val titleFolded: AbstractMetamodel<T, String, String>\n" in movieMetamodel) {
             "expected the query column field in the metamodel class:\n$movieMetamodel"
         }
@@ -548,11 +548,11 @@ class MetamodelProcessorTest {
         assertTrue("object : AbstractMetamodel<T, Int, Int>(Int::class.javaObjectType, subPath, fieldBase + \"releaseYear\"" in movieMetamodel) {
             "a primitive query column type renders as its object type:\n$movieMetamodel"
         }
-        val movieNullableMetamodel = compilation.generatedSource("MovieNullableMetamodel.kt")
+        val movieNullableMetamodel = compilation.generatedSource("Movie\$NullableMetamodel.kt")
         assertTrue("val titleFolded: AbstractMetamodel<T, String, String?>" in movieNullableMetamodel) {
             "the nullable-chain variant reads every value as nullable, as for a component:\n$movieNullableMetamodel"
         }
-        val movieRefMetamodel = compilation.generatedSource("MovieRefMetamodel.kt")
+        val movieRefMetamodel = compilation.generatedSource("Movie\$RefMetamodel.kt")
         assertTrue(
             "this.titleFolded = object : st.orm.AbstractNavigableMetamodel<T, String>(" +
                 "String::class.java, subPath, fieldBase + \"titleFolded\", false, this) {}"
@@ -585,7 +585,7 @@ class MetamodelProcessorTest {
         assertTrue("val releaseYear: AbstractMetamodel<Movie, Int, Int>" in movieInterface) {
             "expected the second contained query column in the interface:\n$movieInterface"
         }
-        val movieMetamodel = compilation.generatedSource("MovieMetamodel.kt")
+        val movieMetamodel = compilation.generatedSource("Movie\$Metamodel.kt")
         assertTrue("UnsupportedOperationException(\"Movie.releaseYear is a query column; a record holds no value for it.\")" in movieMetamodel) {
             "expected throwing value methods for the contained query columns:\n$movieMetamodel"
         }
@@ -609,7 +609,7 @@ class MetamodelProcessorTest {
         assertTrue("val titleFolded: AbstractMetamodel<Movie, String, String?>" in movieInterface) {
             "a nullable query column carries a nullable value type:\n$movieInterface"
         }
-        val movieMetamodel = compilation.generatedSource("MovieMetamodel.kt")
+        val movieMetamodel = compilation.generatedSource("Movie\$Metamodel.kt")
         assertTrue("override fun getValue(record: T): String? = throw" in movieMetamodel) {
             "a nullable query column carries a nullable value type:\n$movieMetamodel"
         }
@@ -629,7 +629,7 @@ class MetamodelProcessorTest {
             data class Movie(@PK val id: Int = 0, val title: String) : Entity<Int>
             """.trimIndent(),
         )
-        val movieMetamodel = compilation.generatedSource("MovieMetamodel.kt")
+        val movieMetamodel = compilation.generatedSource("Movie\$Metamodel.kt")
         assertTrue("this.`object` = object : AbstractMetamodel<T, String, String>" in movieMetamodel) {
             "expected the keyword-named query column backticked:\n$movieMetamodel"
         }
@@ -725,16 +725,16 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val metamodelInterface = compilation.generatedSource("Capital_.kt")
-        assertTrue("val country: CountryMetamodel.Unique<Capital>" in metamodelInterface) {
+        assertTrue("val country: `Country\$Metamodel`.Unique<Capital>" in metamodelInterface) {
             "a unique foreign key reads as the key variant:\n$metamodelInterface"
         }
-        assertTrue("val region: CountryMetamodel<Capital>" in metamodelInterface) {
+        assertTrue("val region: `Country\$Metamodel`<Capital>" in metamodelInterface) {
             "a foreign key that is not unique is not a key:\n$metamodelInterface"
         }
-        assertTrue("val former: CountryNullableMetamodel.Unique<Capital>" in metamodelInterface) {
+        assertTrue("val former: `Country\$NullableMetamodel`.Unique<Capital>" in metamodelInterface) {
             "a nullable unique foreign key reads as the key variant of the nullable chain:\n$metamodelInterface"
         }
-        val countryMetamodel = compilation.generatedSource("CountryMetamodel.kt")
+        val countryMetamodel = compilation.generatedSource("Country\$Metamodel.kt")
         assertTrue("class Unique<T : st.orm.Data>(" in countryMetamodel) {
             "the metamodel of an entity carries its key variant:\n$countryMetamodel"
         }
@@ -783,7 +783,7 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val metamodelInterface = compilation.generatedSource("Treatment_.kt")
-        assertTrue("val pet: PetMetamodel.Unique<Treatment>" in metamodelInterface) {
+        assertTrue("val pet: `Pet\$Metamodel`.Unique<Treatment>" in metamodelInterface) {
             "a unique foreign key of the subtypes reads as the key variant:\n$metamodelInterface"
         }
     }
@@ -861,11 +861,11 @@ class MetamodelProcessorTest {
             }
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("OwnerMetamodel.kt")
+        val metamodel = compilation.generatedSource("Owner\$Metamodel.kt")
         assertTrue("<T, Street, Street>" in metamodel) {
             "a converted property is a column of its declared type:\n$metamodel"
         }
-        assertTrue("StreetMetamodel.kt" !in compilation.generatedFileNames()) {
+        assertTrue("Street\$Metamodel.kt" !in compilation.generatedFileNames()) {
             "a converted data class gets no metamodel of its own: ${compilation.generatedFileNames()}"
         }
     }
@@ -885,8 +885,8 @@ class MetamodelProcessorTest {
             data class Address(val street: String, val city: String)
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("OwnerMetamodel.kt")
-        assertTrue("AddressMetamodel<T>" in metamodel) {
+        val metamodel = compilation.generatedSource("Owner\$Metamodel.kt")
+        assertTrue("`Address\$Metamodel`<T>" in metamodel) {
             "disabled conversion leaves the data class inline:\n$metamodel"
         }
     }
@@ -915,11 +915,11 @@ class MetamodelProcessorTest {
             }
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("ProductMetamodel.kt")
+        val metamodel = compilation.generatedSource("Product\$Metamodel.kt")
         assertTrue(Regex("val price: Abstract\\w*Metamodel<T, Money, Money>").containsMatchIn(metamodel)) {
             "a property of a default-converted type is a column:\n$metamodel"
         }
-        assertTrue("val listPrice: MoneyMetamodel<T>" in metamodel) {
+        assertTrue("val listPrice: `Money\$Metamodel`<T>" in metamodel) {
             "disabled conversion keeps the data class inline:\n$metamodel"
         }
     }
@@ -952,12 +952,12 @@ class MetamodelProcessorTest {
         val generated = compilation.generatedFileNames()
         for (name in listOf(
             "Clinic_.kt",
-            "Clinic_PetMetamodel.kt",
-            "Clinic_PetNullableMetamodel.kt",
-            "Clinic_PetInstantiator.kt",
-            "Clinic_OwnerMetamodel.kt",
-            "Clinic_VetRefMetamodel.kt",
-            "NavigableClinic_VetMetamodel.kt",
+            "Clinic\$Pet\$Metamodel.kt",
+            "Clinic\$Pet\$NullableMetamodel.kt",
+            "Clinic\$Pet\$Instantiator.kt",
+            "Clinic\$Owner\$Metamodel.kt",
+            "Clinic\$Vet\$RefMetamodel.kt",
+            "Clinic\$Vet\$NavigableMetamodel.kt",
         )) {
             assertTrue(name in generated) { "expected $name, generated: $generated" }
         }
@@ -966,12 +966,12 @@ class MetamodelProcessorTest {
         assertTrue("    interface Pet_ : Metamodel<com.example.Clinic.Pet, com.example.Clinic.Pet>" in metamodelInterface) {
             "the nested metamodel mirrors the nesting and names its type qualified:\n$metamodelInterface"
         }
-        assertTrue("val owner: Clinic_OwnerMetamodel<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
-        assertTrue("val vet: Clinic_VetRefMetamodel<com.example.Clinic.Pet, st.orm.Ref<com.example.Clinic.Vet>" in metamodelInterface) { metamodelInterface }
-        val instantiator = compilation.generatedSource("Clinic_PetInstantiator.kt")
+        assertTrue("val owner: `Clinic\$Owner\$Metamodel`<com.example.Clinic.Pet>" in metamodelInterface) { metamodelInterface }
+        assertTrue("val vet: `Clinic\$Vet\$RefMetamodel`<com.example.Clinic.Pet, st.orm.Ref<com.example.Clinic.Vet>" in metamodelInterface) { metamodelInterface }
+        val instantiator = compilation.generatedSource("Clinic\$Pet\$Instantiator.kt")
         assertTrue("st.orm.mapping.Instantiator<Clinic.Pet>" in instantiator) { instantiator }
         val services = compilation.workingDir.walkTopDown().filter { it.isFile }
-        assertTrue(services.any { it.name == "st.orm.mapping.Instantiator" && "com.example.Clinic_PetInstantiator" in it.readText() }) {
+        assertTrue(services.any { it.name == "st.orm.mapping.Instantiator" && "com.example.Clinic\$Pet\$Instantiator" in it.readText() }) {
             "expected the nested instantiator registered as a service"
         }
     }
@@ -1009,7 +1009,7 @@ class MetamodelProcessorTest {
         val result = compilation.compile()
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
         val metamodelInterface = compilation.generatedSource("Pet_.kt")
-        assertTrue("val owner: com.example.clinic.Clinic_OwnerMetamodel<Pet>" in metamodelInterface) { metamodelInterface }
+        assertTrue("val owner: com.example.clinic.`Clinic\$Owner\$Metamodel`<Pet>" in metamodelInterface) { metamodelInterface }
     }
 
     @Test
@@ -1031,10 +1031,10 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val generated = compilation.generatedFileNames()
-        assertTrue("Clinic_PetMetamodel.kt" in generated) { "generated: $generated" }
-        assertTrue("Shelter_PetMetamodel.kt" in generated) { "generated: $generated" }
-        assertTrue("Clinic_PetInstantiator.kt" in generated) { "generated: $generated" }
-        assertTrue("Shelter_PetInstantiator.kt" in generated) { "generated: $generated" }
+        assertTrue("Clinic\$Pet\$Metamodel.kt" in generated) { "generated: $generated" }
+        assertTrue("Shelter\$Pet\$Metamodel.kt" in generated) { "generated: $generated" }
+        assertTrue("Clinic\$Pet\$Instantiator.kt" in generated) { "generated: $generated" }
+        assertTrue("Shelter\$Pet\$Instantiator.kt" in generated) { "generated: $generated" }
     }
 
     @Test
@@ -1058,7 +1058,7 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val generated = compilation.generatedFileNames()
-        assertTrue("Clinic_VisibleMetamodel.kt" in generated) { "generated: $generated" }
+        assertTrue("Clinic\$Visible\$Metamodel.kt" in generated) { "generated: $generated" }
         assertFalse(generated.any { "Hidden" in it }) { "a private class gets no metamodel, generated: $generated" }
         assertFalse(generated.any { "Inner" in it }) {
             "a class nested in a private class gets no metamodel, generated: $generated"
@@ -1094,7 +1094,7 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val generated = compilation.generatedFileNames()
-        for (name in listOf("Pet_.kt", "PetMetamodel.kt", "Pet_CatMetamodel.kt", "Pet_DogInstantiator.kt")) {
+        for (name in listOf("Pet_.kt", "Pet\$Metamodel.kt", "Pet\$Cat\$Metamodel.kt", "Pet\$Dog\$Instantiator.kt")) {
             assertTrue(name in generated) { "expected $name, generated: $generated" }
         }
         assertFalse("Pet_Cat_.kt" in generated) { "the subtype metamodels are declared in Pet_, generated: $generated" }
@@ -1154,14 +1154,14 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         val generated = compilation.generatedFileNames()
-        for (name in listOf("A_.kt", "A_BMetamodel.kt", "A_B_CMetamodel.kt", "A_B_CInstantiator.kt")) {
+        for (name in listOf("A_.kt", "A\$B\$Metamodel.kt", "A\$B\$C\$Metamodel.kt", "A\$B\$C\$Instantiator.kt")) {
             assertTrue(name in generated) { "expected $name, generated: $generated" }
         }
         val metamodelInterface = compilation.generatedSource("A_.kt")
         assertTrue("\n        interface C_ : Metamodel<com.example.A.B.C, com.example.A.B.C>" in metamodelInterface) {
             metamodelInterface
         }
-        assertTrue("val b: A_BMetamodel<com.example.A.B.C>" in metamodelInterface) { metamodelInterface }
+        assertTrue("val b: `A\$B\$Metamodel`<com.example.A.B.C>" in metamodelInterface) { metamodelInterface }
     }
 
     @Test
@@ -1237,7 +1237,7 @@ class MetamodelProcessorTest {
         )
         assertTrue("val name" in compilation.generatedSource("OwnerView_.kt"))
         assertFalse("val pets" in compilation.generatedSource("OwnerView_.kt"))
-        assertFalse("pets" in compilation.generatedSource("OwnerViewMetamodel.kt"))
+        assertFalse("pets" in compilation.generatedSource("OwnerView\$Metamodel.kt"))
         assertTrue("val tags" in compilation.generatedSource("PetView_.kt"))
         assertFalse("val owners" in compilation.generatedSource("CityView_.kt"))
         assertTrue("val name" in compilation.generatedSource("OwnerData_.kt"))
@@ -1263,7 +1263,7 @@ class MetamodelProcessorTest {
             """.trimIndent(),
         )
         assertTrue("val id" in compilation.generatedSource("OwnerWithPets_.kt"))
-        assertFalse("ets" in compilation.generatedSource("OwnerWithPetsMetamodel.kt").replace("OwnerWithPets", ""))
+        assertFalse("ets" in compilation.generatedSource("OwnerWithPets\$Metamodel.kt").replace("OwnerWithPets", ""))
         assertFalse("val owners" in compilation.generatedSource("CityWithOwners_.kt"))
     }
 
@@ -1551,7 +1551,7 @@ class MetamodelProcessorTest {
         )
         val result = compilation.compile()
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
-        listOf("%s_.kt", "%sMetamodel.kt", "%sNullableMetamodel.kt").forEach { file ->
+        listOf("%s_.kt", "%s\$Metamodel.kt", "%s\$NullableMetamodel.kt").forEach { file ->
             val marked = compilation.generatedSource(file.format("ChipMarked"))
             assertEquals(marked.replace("ChipMarked", "ChipPlain"), compilation.generatedSource(file.format("ChipPlain")))
         }
@@ -1627,15 +1627,15 @@ class MetamodelProcessorTest {
             ) : Entity<Int>
             """.trimIndent(),
         )
-        val metamodel = compilation.generatedSource("TaggedMetamodel.kt")
+        val metamodel = compilation.generatedSource("Tagged\$Metamodel.kt")
         assertTrue("val name: AbstractMetamodel<T, String, String>" in metamodel, metamodel)
         assertTrue("val label: AbstractMetamodel<T, String, String?>" in metamodel, metamodel)
         assertTrue("val tags: AbstractMetamodel<T, String, kotlin.collections.List<String>>" in metamodel, metamodel)
         // The alias is nullable, and so is the component.
         assertTrue("val labels: AbstractMetamodel<T, String, kotlin.collections.Set<String>?>" in metamodel, metamodel)
         assertTrue("val items: AbstractMetamodel<T, String, kotlin.collections.List<Int>>" in metamodel, metamodel)
-        assertTrue("val keeper: OwnerMetamodel<T>" in metamodel, metamodel)
-        assertTrue("val former: OwnerRefMetamodel<T, st.orm.Ref<Owner>?>" in metamodel, metamodel)
+        assertTrue("val keeper: `Owner\$Metamodel`<T>" in metamodel, metamodel)
+        assertTrue("val former: `Owner\$RefMetamodel`<T, st.orm.Ref<Owner>?>" in metamodel, metamodel)
     }
 
     @Test

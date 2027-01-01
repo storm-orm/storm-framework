@@ -25,6 +25,7 @@ import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.File
 import java.io.OutputStream
 
 /**
@@ -38,7 +39,7 @@ class GeneratedNamesTest {
     fun `component names`() = assertCompiles(
         listOf(
             "getter", "nullable", "INSTANCE", "\$name", "na\$me", "a\"b", "java", "kotlin", "st", "component", "Metamodel",
-            "String", "Float", "Double", "List", "Unique", "Companion", "Pet", "PetMetamodel", "OwnerMetamodel", "NameType",
+            "String", "Float", "Double", "List", "Unique", "Companion", "Pet", "Pet\$Metamodel", "Owner\$Metamodel", "NameType",
             "isNullable", "class name",
         ).associateWith { name ->
             """
@@ -224,12 +225,12 @@ class GeneratedNamesTest {
         )
         """,
         )
-        assertEquals(listOf("days", "stay", "codes", "cost", "any", "numbers", "marks"), inlinePaths("VisitMetamodel"))
-        assertEquals(listOf("days", "stay", "codes", "cost", "any", "numbers", "marks"), inlinePaths("NavigableVisitMetamodel"))
-        assertEquals(listOf("days"), inlinePaths("StayMetamodel"))
-        assertEquals(listOf("size"), inlinePaths("RoomMetamodel"))
-        assertEquals(listOf("size"), inlinePaths("SuiteMetamodel"))
-        assertEquals(listOf("size", "stay"), inlinePaths("ShelterMetamodel"))
+        assertEquals(listOf("days", "stay", "codes", "cost", "any", "numbers", "marks"), inlinePaths("Visit\$Metamodel"))
+        assertEquals(listOf("days", "stay", "codes", "cost", "any", "numbers", "marks"), inlinePaths("Visit\$NavigableMetamodel"))
+        assertEquals(listOf("days"), inlinePaths("Stay\$Metamodel"))
+        assertEquals(listOf("size"), inlinePaths("Room\$Metamodel"))
+        assertEquals(listOf("size"), inlinePaths("Suite\$Metamodel"))
+        assertEquals(listOf("size", "stay"), inlinePaths("Shelter\$Metamodel"))
     }
 
     /** A private class has no metamodel, so an invalid one is left to the validation at startup. */
@@ -370,6 +371,106 @@ class GeneratedNamesTest {
         """,
     )
 
+    /** A class can have the name of another class with a word added, also one that says what a generated class is for. */
+    @Test
+    fun `classes named like another class`() = assertCompiles(
+        listOf(
+            "PetRef", "PetNullable", "NavigablePet", "PetNavigable", "PetMetamodel", "PetRefMetamodel", "PetInstantiator",
+            "House_Pet", "House_PetRef",
+        ).associateWith { name ->
+            """
+            import st.orm.*
+            data class Owner(@PK val id: Int = 0, val lastName: String) : Entity<Int>
+            data class Pet(@PK val id: Int = 0, val name: String, @FK val owner: Owner) : Entity<Int>
+            data class $name(@PK val id: Int = 0, val label: String, @FK val owner: Owner) : Entity<Int>
+            class House {
+                data class Pet(@PK val id: Int = 0, val nickname: String, @FK val owner: Owner) : Entity<Int>
+            }
+            data class Visit(
+                @PK val id: Int = 0, @FK val pet: Pet, @FK val former: Pet?, @FK val reference: Ref<Pet>,
+                @FK val other: $name, @FK val formerOther: $name?, @FK val otherReference: Ref<$name>,
+                @FK val housed: House.Pet, @FK val formerHoused: House.Pet?, @FK val housedReference: Ref<House.Pet>,
+            ) : Entity<Int>
+            data class Invoice(@PK val id: Int = 0, @FK val visit: Ref<Visit>) : Entity<Int>
+            val paths = listOf(
+                Visit_.pet.name, Visit_.former.name, Visit_.reference.name, Visit_.reference.owner.lastName,
+                Visit_.other.label, Visit_.formerOther.label, Visit_.otherReference.label,
+                Visit_.housed.nickname, Visit_.formerHoused.nickname, Visit_.housedReference.nickname,
+                Invoice_.visit.pet.name, Invoice_.visit.other.label, Invoice_.visit.housed.nickname,
+            )
+            """
+        },
+    )
+
+    @Test
+    fun `nested classes named like a generated class`() {
+        val names = listOf("Metamodel", "NullableMetamodel", "RefMetamodel", "NavigableMetamodel", "Instantiator")
+        val messages = errors(
+            compile(
+                source(
+                    "clinic",
+                    "import st.orm.*\n" + names.joinToString("\n") { name ->
+                        """
+                        data class Pet$name(@PK val id: Int = 0, val name: String) : Entity<Int> { interface $name }
+                        data class Visit$name(@PK val id: Int = 0, @FK val pet: Ref<Pet$name>) : Entity<Int>
+                        data class Invoice$name(@PK val id: Int = 0, @FK val visit: Visit$name, @FK val reference: Ref<Visit$name>) : Entity<Int>
+                        """
+                    },
+                ),
+            ),
+        )
+        for (name in names) {
+            val nested = "Pet$name.$name"
+            val message = "$nested has the name of a class that is generated for Pet$name: clinic.Pet$name\$$name. Rename $nested."
+            assertTrue(message in messages, messages)
+        }
+        assertEquals(names.size, messages.lines().count { "has the name of a class" in it }, messages)
+    }
+
+    @Test
+    fun `a class named like a metamodel`() {
+        val model = """
+            import st.orm.*
+            data class Pet(@PK val id: Int = 0, val name: String) : Entity<Int>
+            data class Pet_(@PK val id: Int = 0, val name: String) : Entity<Int>
+            """
+        val messages = errors(compile(source("clinic", model)))
+        assertTrue("Pet_ has the name of a class that is generated for Pet: clinic.Pet_. Rename Pet_." in messages, messages)
+        assertEquals(1, messages.lines().count { "has the name of a class" in it }, messages)
+    }
+
+    /** The reference metamodel of a class is generated where it is first needed, which can be another module. */
+    @Test
+    fun `reference to a class of another module`() {
+        assertCompiles(
+            """
+            import st.orm.*
+            data class Pet(@PK val id: Int = 0, val name: String) : Entity<Int>
+            data class PetRef(@PK val id: Int = 0, val label: String) : Entity<Int>
+            class House { data class Room(@PK val id: Int = 0, val floor: String, @FK val pet: Pet) : Entity<Int> }
+            data class Kennel(@PK val id: Int = 0, val name: String) : Entity<Int> { interface RefMetamodel }
+            """,
+        )
+        val library = compilation.classesDir
+        val visit = """
+            import st.orm.*
+            data class Visit(
+                @PK val id: Int = 0, @FK val pet: Ref<Pet>, @FK val other: Ref<PetRef>, @FK val room: House.Room,
+            ) : Entity<Int>
+            val paths = listOf(Visit_.pet.name, Visit_.other.label, Visit_.room.pet.name, House_.Room_.pet.name)
+            val rooms: `House${'$'}Room${'$'}Metamodel`<House.Room> = `House${'$'}Room${'$'}Metamodel`.instance()
+            """
+        assertEquals("", errors(compile(source("clinic", visit), library = library)))
+        val stay = """
+            import st.orm.*
+            data class Stay(@PK val id: Int = 0, @FK val kennel: Ref<Kennel>) : Entity<Int>
+            """
+        val messages = errors(compile(source("clinic", stay), library = library))
+        val message = "Kennel.RefMetamodel has the name of a class that is generated for Kennel: " +
+            "clinic.Kennel\$RefMetamodel. Rename Kennel.RefMetamodel."
+        assertTrue(message in messages, messages)
+    }
+
     private lateinit var compilation: KotlinCompilation
 
     private fun assertCompiles(model: String) = assertEquals("", errors(compile(source("clinic", model))))
@@ -383,12 +484,13 @@ class GeneratedNamesTest {
 
     private fun source(packageName: String, model: String) = SourceFile.kotlin("$packageName.kt", "package $packageName\n\n" + model.trimIndent())
 
-    private fun compile(vararg sourceFiles: SourceFile): JvmCompilationResult {
+    private fun compile(vararg sourceFiles: SourceFile, library: File? = null): JvmCompilationResult {
         compilation = KotlinCompilation().apply {
             sources = sourceFiles.toList()
             useKsp2()
             symbolProcessorProviders = mutableListOf(MetamodelProcessorProvider(), TypeIndexProcessorProvider())
             inheritClassPath = true
+            classpaths = listOfNotNull(library)
             verbose = false
             messageOutputStream = OutputStream.nullOutputStream()
         }

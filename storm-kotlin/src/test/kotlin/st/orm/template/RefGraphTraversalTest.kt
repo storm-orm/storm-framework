@@ -16,8 +16,8 @@ import st.orm.template.model.Adoption
 import st.orm.template.model.Animal
 
 /**
- * Validates the exact code shape the KSP metamodel processor emits for a `Ref<X>` foreign key: a `<X>RefMetamodel`
- * (a value metamodel whose `getValue` returns the reference) whose children are navigation-only `Navigable*` nodes.
+ * Validates the exact code shape the KSP metamodel processor emits for a `Ref<X>` foreign key: a `<X>$RefMetamodel`
+ * (a value metamodel whose `getValue` returns the reference) whose children are navigation-only `<X>$NavigableMetamodel` nodes.
  * A reference that points back at the class declaring it gets that same shape; the generator breaks the cycle at a
  * navigation leaf so eager construction terminates. These are hand-written copies of the generated classes, compiled
  * against the real foundation types, so any syntax error in the emitted template is caught here. The type contract is

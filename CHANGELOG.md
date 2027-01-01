@@ -52,7 +52,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - Reading references takes less time (#1106): rows that refer to the same row share a `Ref` that is created once. A query with `fetch` checks its paths the first time only.
 - Mapping rows takes about a quarter less time for a result whose rows hold other records or a `Ref` (#1113).
 - A `@Json` `Set` read with Jackson keeps the order of its JSON array (#1069).
-- The generated Kotlin `OwnerRefMetamodel` has a second type parameter for its value (#1077). Only code that writes that type by hand has to add it.
+- **Breaking:** the classes that the metamodel processors generate next to `Pet_` have a `$` in their name (#1163): `Pet$Metamodel`, `Pet$NullableMetamodel`, `Pet$RefMetamodel`, `Pet$NavigableMetamodel` and `Pet$Instantiator`, and `Clinic$Pet$Metamodel` for a nested type. `Pet_` keeps its name. Only code that names such a class has to change, as in `PetMetamodel<Visit>`. Kotlin writes the name in backticks.
+- The generated Kotlin class for a reference, such as `Owner$RefMetamodel`, has a second type parameter for its value (#1077). Only code that writes that type by hand has to add it.
 
 ### Fixed
 
@@ -104,6 +105,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - `model.values(record)[column]` returned null in Kotlin.
 - A converter that returns null did not compile with Kotlin 2.1 or higher (#1156). `Converter.toDatabase` and `Converter.fromDatabase` declare a nullable result, as their documentation says. A converter that declares a result that is never null compiles as before. Only code that calls these methods itself has to handle null.
 - The generated metamodel compiles for more models (#1079): a component or an entity can have a name that the generated code uses itself, such as `getter` or `Key`, a Kotlin class can be `internal`, a component can have a generic type such as `Range<Int>`, and a Java `Data` record can have a list that the caller fills.
+- Two types of which one has the name of the other with a word added compile together (#1163), such as `Pet` and `PetRef`, `Pet` and `PetNullable`, or `Outer.Inner` and `Outer_Inner`. The processors generated two classes of the same name for them, and with the types in two modules the wrong one was used. Where a name is still taken, by a type `Pet_` or by a type such as `RefMetamodel` inside `Pet`, the processor names both types and the generated class.
 - A component with a Kotlin value class as its type is refused, by the compiler and at startup (#1079). Declare it with the type that the value class wraps. A value class inside a `@Json` value is supported. A record that a query returns is refused with the same message (#1100), where it failed with an `IndexOutOfBoundsException`.
 - A Java record component with a private type is refused with a message that names the type (#1100). The generated code did not compile.
 - A Kotlin component can be declared with a type of Java that Kotlin has a type for, such as `java.lang.Integer` (#1100).

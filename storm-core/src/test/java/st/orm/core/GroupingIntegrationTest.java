@@ -2,14 +2,17 @@ package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IS_NOT_NULL;
+import static st.orm.Operator.LESS_THAN;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 import static st.orm.core.template.Templates.select;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -307,6 +310,11 @@ public class GroupingIntegrationTest {
         assertGrouping(query.groupBy(Visit_.id), "v.id");
         assertGrouping(query.groupBy(Pet_.owner, Visit_.id), "o.id", "v.id", "c.id");
         assertRefused(() -> query.groupBy(Pet_.type), "Owner", "Pet_.owner", "Pet_.type");
+        var dates = owners().innerJoin(Visit.class).on(it -> it.where(Pet_.birthDate, LESS_THAN, Visit_.visitDate));
+        assertGrouping(dates.groupBy(Pet_.owner, Visit_.id), "o.id", "v.id", "c.id");
+        assertRefused(() -> dates.groupBy(Pet_.type), "Owner", "Pet_.owner", "Pet_.type");
+        var exception = assertThrows(PersistenceException.class, () -> run(dates.groupBy(Visit_.id)));
+        assertInstanceOf(SQLException.class, exception.getCause(), "a visit has many owners here, which the database reports");
     }
 
     @Test

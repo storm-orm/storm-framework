@@ -54,7 +54,6 @@ final class SourceNames {
 
     private final Elements elements;
     private final String packageName;
-    private final String className;
     private final Set<String> fieldNames;
     private final Set<String> declaredNames;
 
@@ -63,15 +62,12 @@ final class SourceNames {
      *
      * @param elements the types that are known.
      * @param packageName the package of the file, empty for the unnamed package.
-     * @param className the simple name of the class the file declares.
      * @param fieldNames the names of the components and query columns the file holds a field for.
      * @param declaredNames the names among {@link #DEFAULT_TYPES} that the package of the file declares a type for itself.
      */
-    SourceNames(Elements elements, String packageName, String className, Set<String> fieldNames,
-                Set<String> declaredNames) {
+    SourceNames(Elements elements, String packageName, Set<String> fieldNames, Set<String> declaredNames) {
         this.elements = elements;
         this.packageName = packageName;
-        this.className = className;
         this.fieldNames = fieldNames;
         this.declaredNames = declaredNames;
     }
@@ -87,15 +83,9 @@ final class SourceNames {
         String imports = Stream.of(Stream.of(importedTypes), calledTypes, declaredTypes)
                 .flatMap(Function.identity())
                 .distinct()
-                .filter(type -> !isDeclared(type))
                 .map(type -> "import " + type + ";\n")
                 .collect(joining());
         return (packageName.isEmpty() ? "" : "package " + packageName + ";\n\n") + imports + "\n";
-    }
-
-    /** Returns the name of a type the file imports, which is its full name where the file declares a type of that name. */
-    String imported(String qualifiedName) {
-        return isDeclared(qualifiedName) ? qualifiedName : simpleName(qualifiedName);
     }
 
     /** Returns the name of a library type in an expression: to call its static methods. */
@@ -171,10 +161,6 @@ final class SourceNames {
 
     private String qualify(String name) {
         return qualify(packageName, name);
-    }
-
-    private boolean isDeclared(String qualifiedName) {
-        return simpleName(qualifiedName).equals(className);
     }
 
     private boolean isPackageHidden(String qualifiedName) {

@@ -18,6 +18,7 @@ package st.orm.metamodel;
 import static java.util.Locale.ROOT;
 import static java.util.stream.Collectors.joining;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.metamodel.MetamodelProcessorTest.compiledFoundationClasses;
 import static st.orm.metamodel.MetamodelProcessorTest.jarOf;
@@ -61,7 +62,7 @@ class GeneratedNamesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"getter", "INSTANCE", "nullable", "java", "st", "Objects", "Metamodel", "Float", "Double",
-            "PetMetamodel", "Unique", "String", "name"})
+            "Pet$Metamodel", "Unique", "String", "name"})
     void componentName(String name) throws Exception {
         assertCompiles("""
                 import st.orm.*;
@@ -142,13 +143,96 @@ class GeneratedNamesTest {
     }
 
     /** The name of a private member of a generated class leaves the names of the components alone. */
+    /** A type can have the name of another type with a word added, also one that says what a generated class is for. */
+    @ParameterizedTest
+    @ValueSource(strings = {"PetRef", "PetNullable", "NavigablePet", "PetNavigable", "PetMetamodel", "PetRefMetamodel",
+            "PetInstantiator", "House_Pet", "House_PetRef"})
+    void typeNamedLikeAnotherType(String name) throws Exception {
+        assertCompiles("""
+                import org.jspecify.annotations.Nullable;
+                import st.orm.*;
+                record Owner(@PK Integer id, String lastName) implements Entity<Integer> {}
+                record Pet(@PK Integer id, String name, @FK Owner owner) implements Entity<Integer> {}
+                record NAME(@PK Integer id, String label, @FK Owner owner) implements Entity<Integer> {}
+                class House {
+                    record Pet(@PK Integer id, String nickname, @FK Owner owner) implements Entity<Integer> {}
+                }
+                record Visit(@PK Integer id, @FK Pet pet, @Nullable @FK Pet former, @FK Ref<Pet> reference,
+                             @FK NAME other, @Nullable @FK NAME formerOther, @FK Ref<NAME> otherReference,
+                             @FK House.Pet housed, @FK House.@Nullable Pet formerHoused,
+                             @FK Ref<House.Pet> housedReference) implements Entity<Integer> {}
+                record Invoice(@PK Integer id, @FK Ref<Visit> visit) implements Entity<Integer> {}
+                class Paths {
+                    Object[] paths = {
+                            Visit_.pet.name, Visit_.former.name, Visit_.reference.name, Visit_.reference.owner.lastName,
+                            Visit_.other.label, Visit_.formerOther.label, Visit_.otherReference.label,
+                            Visit_.housed.nickname, Visit_.formerHoused.nickname, Visit_.housedReference.nickname,
+                            Invoice_.visit.pet.name, Invoice_.visit.other.label, Invoice_.visit.housed.nickname};
+                }
+                """.replace("NAME", name));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Metamodel", "NullableMetamodel", "RefMetamodel", "NavigableMetamodel", "Instantiator"})
+    void memberTypeNamedLikeAGeneratedClass(String name) throws Exception {
+        assertEquals("Pet.NAME has the name of a class that is generated for Pet: clinic.Pet$NAME. Rename Pet.NAME."
+                        .replace("NAME", name), firstError("""
+                import st.orm.*;
+                record Pet(@PK Integer id, String name) implements Entity<Integer> {
+                    interface NAME {}
+                }
+                record Visit(@PK Integer id, @FK Ref<Pet> pet) implements Entity<Integer> {}
+                record Invoice(@PK Integer id, @FK Visit visit, @FK Ref<Visit> reference) implements Entity<Integer> {}
+                """.replace("NAME", name), ""));
+    }
+
+    @Test
+    void typeNamedLikeAMetamodel() throws Exception {
+        assertEquals("Pet_ has the name of a class that is generated for Pet: clinic.Pet_. Rename Pet_.", firstError("""
+                import st.orm.*;
+                record Pet(@PK Integer id, String name) implements Entity<Integer> {}
+                record Pet_(@PK Integer id, String name) implements Entity<Integer> {}
+                """, ""));
+    }
+
+    /** The reference metamodel of a type is generated where it is first needed, which can be another module. */
+    @Test
+    void referenceToATypeOfAnotherModule() throws Exception {
+        String library = compileLibrary("""
+                import st.orm.*;
+                class Model {
+                    record Owner(@PK Integer id, String lastName) implements Entity<Integer> {}
+                    record Kennel(@PK Integer id, String name) implements Entity<Integer> {
+                        interface RefMetamodel {}
+                    }
+                }
+                record Pet(@PK Integer id, String name, @FK Model.Owner owner) implements Entity<Integer> {}
+                record PetRef(@PK Integer id, String label) implements Entity<Integer> {}
+                record Home(@PK Integer id, @FK Ref<Model.Owner> owner) implements Entity<Integer> {}
+                """);
+        assertEquals("", compile("""
+                import st.orm.*;
+                record Visit(@PK Integer id, @FK Ref<Pet> pet, @FK Ref<PetRef> other, @FK Ref<Model.Owner> owner) implements Entity<Integer> {}
+                class Paths {
+                    Object[] paths = {Visit_.pet.name, Visit_.pet.owner.lastName, Visit_.other.label, Visit_.owner.lastName};
+                }
+                """, library));
+        assertTrue(Files.exists(tempDir.resolve("generated/clinic/Pet$RefMetamodel.java")));
+        assertFalse(Files.exists(tempDir.resolve("generated/clinic/Model$Owner$RefMetamodel.java")));
+        assertEquals("Model.Kennel.RefMetamodel has the name of a class that is generated for Model.Kennel: "
+                + "clinic.Model$Kennel$RefMetamodel. Rename Model.Kennel.RefMetamodel.", firstError("""
+                import st.orm.*;
+                record Stay(@PK Integer id, @FK Ref<Model.Kennel> kennel) implements Entity<Integer> {}
+                """, library));
+    }
+
     @Test
     void privateMembersKeepTheirNamesWithoutAClash() throws Exception {
         assertCompiles("""
                 import st.orm.*;
                 record Pet(@PK Integer id, String name) implements Entity<Integer> {}
                 """);
-        String metamodel = generated("PetMetamodel");
+        String metamodel = generated("Pet$Metamodel");
         assertTrue(metamodel.contains(" getter;"), metamodel);
         assertTrue(metamodel.contains(" INSTANCE = "), metamodel);
         assertTrue(generated("Pet_").contains("private boolean nameSet;"), generated("Pet_"));
@@ -172,9 +256,9 @@ class GeneratedNamesTest {
                             Bill_.visit.stay.place, Bill_.reference.stay.days};
                 }
                 """);
-        assertEquals(List.of("days", "stay", "codes"), inlinePaths("VisitMetamodel"));
-        assertEquals(List.of("days", "stay", "codes"), inlinePaths("NavigableVisitMetamodel"));
-        assertEquals(List.of("days"), inlinePaths("StayMetamodel"));
+        assertEquals(List.of("days", "stay", "codes"), inlinePaths("Visit$Metamodel"));
+        assertEquals(List.of("days", "stay", "codes"), inlinePaths("Visit$NavigableMetamodel"));
+        assertEquals(List.of("days"), inlinePaths("Stay$Metamodel"));
     }
 
     /** A type parameter can be part of the type of a component as well. */
@@ -282,8 +366,8 @@ class GeneratedNamesTest {
                 sealed interface Animal extends Data permits Cat { int[] weights(); }
                 record Cat(@PK Integer id, @Json int[] weights) implements Animal, Entity<Integer> {}
                 """);
-        assertTrue(generated("CatMetamodel").contains("return java.util.Arrays.equals(ra.weights(), rb.weights());"));
-        assertTrue(generated("AnimalMetamodel").contains("return java.util.Arrays.equals(ra.weights(), rb.weights());"));
+        assertTrue(generated("Cat$Metamodel").contains("return java.util.Arrays.equals(ra.weights(), rb.weights());"));
+        assertTrue(generated("Animal$Metamodel").contains("return java.util.Arrays.equals(ra.weights(), rb.weights());"));
     }
 
     @Test
@@ -336,9 +420,9 @@ class GeneratedNamesTest {
                     AbstractMetamodel<Animal, Place, Place> place = Animal_.place;
                 }
                 """);
-        assertEquals(List.of("weight"), inlinePaths("AnimalMetamodel"));
-        assertEquals(List.of("weight"), inlinePaths("CatMetamodel"));
-        assertEquals(List.of(), inlinePaths("RoomMetamodel"));
+        assertEquals(List.of("weight"), inlinePaths("Animal$Metamodel"));
+        assertEquals(List.of("weight"), inlinePaths("Cat$Metamodel"));
+        assertEquals(List.of(), inlinePaths("Room$Metamodel"));
     }
 
     /** Type annotations are no part of the name of a type, whatever their arguments look like. */
@@ -404,15 +488,33 @@ class GeneratedNamesTest {
         assertEquals("", compile(types));
     }
 
+    /** Compiles types of the package {@code clinic} with the processor, and returns the directory of their classes. */
+    private String compileLibrary(String types) throws Exception {
+        assertCompiles(types);
+        Path library = Files.move(tempDir.resolve("classes"), tempDir.resolve("library"));
+        Files.move(tempDir.resolve("generated"), tempDir.resolve("library-sources"));
+        return library.toString();
+    }
+
     /** Compiles types of the package {@code clinic} with the processor, and returns the errors. */
     private String compile(String types) throws Exception {
+        return compile(types, "");
+    }
+
+    /** Returns the error the processor reports. The compiler adds an error for each use of the class that is not written. */
+    private String firstError(String types, String library) throws Exception {
+        return compile(types, library).lines().findFirst().orElse("");
+    }
+
+    private String compile(String types, String library) throws Exception {
         Path generatedSources = Files.createDirectories(tempDir.resolve("generated"));
         Path classes = Files.createDirectories(tempDir.resolve("classes"));
         Path source = Files.writeString(tempDir.resolve("Clinic.java"), "package clinic;\n" + types);
         var compiler = ToolProvider.getSystemJavaCompiler();
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         try (var fileManager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
-            var options = List.of("-d", classes.toString(), "-s", generatedSources.toString(), "-classpath", libraries);
+            var options = List.of("-d", classes.toString(), "-s", generatedSources.toString(), "-classpath",
+                    library + File.pathSeparator + libraries);
             var task = compiler.getTask(null, fileManager, diagnostics, options, null,
                     fileManager.getJavaFileObjectsFromPaths(List.of(source)));
             task.setProcessors(List.of(new MetamodelProcessor(), new TypeIndexProcessor()));

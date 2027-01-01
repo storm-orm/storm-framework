@@ -194,7 +194,7 @@ class StaticCacheUnloadingTest {
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.equals(className) && !name.startsWith(className + "Metamodel")) {
+            if (!name.equals(className) && !name.startsWith(className + "$Metamodel")) {
                 return super.loadClass(name, resolve);
             }
             synchronized (getClassLoadingLock(name)) {
