@@ -19,12 +19,12 @@ public interface Converter<D, E> {
     /**
      * Converts an entity value to a database column value.
      */
-    D toDatabase(@Nullable E value);
+    @Nullable D toDatabase(@Nullable E value);
 
     /**
      * Converts a database column value to an entity value.
      */
-    E fromDatabase(@Nullable D dbValue);
+    @Nullable E fromDatabase(@Nullable D dbValue);
 }
 ```
 

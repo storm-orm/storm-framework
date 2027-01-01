@@ -15,19 +15,15 @@
  */
 package st.orm.core.template.impl;
 
-import static java.util.Optional.empty;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static st.orm.DefaultJoinType.CROSS;
 import static st.orm.ResolveScope.INNER;
 import static st.orm.core.template.impl.RecordReflection.findExtensionOwner;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
-import static st.orm.core.template.impl.RecordReflection.findRecordFields;
-import static st.orm.core.template.impl.RecordReflection.findRecordFieldsByTable;
-import static st.orm.core.template.impl.RecordReflection.getFkFields;
 import static st.orm.core.template.impl.RecordReflection.getForeignKeys;
 import static st.orm.core.template.impl.RecordReflection.getPrimaryKeys;
 import static st.orm.core.template.impl.RecordReflection.getTableName;
-import static st.orm.core.template.impl.RecordReflection.isTableJoinCandidate;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
 
 import java.util.List;
@@ -47,6 +43,7 @@ import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.TemplateExpression;
 import st.orm.core.template.impl.Elements.TemplateSource;
 import st.orm.core.template.impl.Elements.TemplateTarget;
+import st.orm.core.template.impl.JoinKeys.TableNames;
 import st.orm.mapping.RecordField;
 
 final class JoinProcessor implements ElementProcessor<Join> {
@@ -201,8 +198,10 @@ final class JoinProcessor implements ElementProcessor<Join> {
         }
         var queryModel = compiler.getQueryModel();
         return switch (join.target()) {
-            case TableTarget(var toTable, var sourceKey, var targetKey, var condition) when join.source() instanceof TableSource(var fromTable) -> {
-                var derived = compileDerivedCondition(fromTable, join.sourceAlias(), toTable, join.targetAlias(), sourceKey, targetKey, compiler);
+            case TableTarget target -> {
+                var fromTable = ((TableSource) join.source()).table();      // Only a table is joined on a table.
+                var derived = compileDerivedCondition(fromTable, join.sourceAlias(), target, join.targetAlias(), compiler);
+                var condition = target.condition();
                 yield condition == null
                         ? derived
                         : "%s AND (%s)".formatted(derived, queryModel.compileJoinCondition(fromTable, join.sourceAlias(),
@@ -230,69 +229,34 @@ final class JoinProcessor implements ElementProcessor<Join> {
     private String compileDerivedCondition(
             Class<? extends Data> fromTable,
             String alias,
-            Class<? extends Data> toTable,
+            TableTarget target,
             @Nullable String toAlias,
-            @Nullable RecordField sourceKey,
-            @Nullable RecordField targetKey,
             TemplateCompiler compiler
     ) throws SqlTemplateException {
-        if (sourceKey != null && targetKey != null) {
-            // Both tables hold a key to one table: the joined rows are read by their key, which the key of the table
-            // joined on matches.
-            requireOwnKey(fromTable, sourceKey, toTable);
-            recordJoinedKeyUse(fromTable, sourceKey, compiler);
-            return compileKeyCondition(fromTable, alias, toTable, toAlias, sourceKey, targetKey, compiler);
+        var toTable = target.table();
+        var keys = JoinKeys.keysOf(fromTable, target, TableNames.of(compiler.template()));
+        if (keys == null) {
+            throw new SqlTemplateException(
+                    "Failed to join %1$s with %2$s: no matching foreign key relationship found. Ensure one of the types has an @FK-annotated field referencing the other, state the relation as a predicate, on(%1$s_.<key> eq %2$s_.<key>) for the keys both hold to one table, or use an explicit ON clause with a template-based join.".formatted(fromTable.getSimpleName(), toTable.getSimpleName()));
         }
-        if (targetKey != null) {
-            // A key of the table joined on, resolved for a graph-derived join or named by the join, references the
-            // joined table; no type-based resolution is needed, so several keys of one type stay unambiguous.
+        var sourceKey = keys.sourceKey();
+        var targetKey = keys.targetKey();
+        if (sourceKey == null) {
+            // The foreign key of the table joined on matches the primary key of the joined table.
             validateDataType(fromTable, true);
-            return compileJoinCondition(fromTable, alias, toTable, toAlias, targetKey,
+            return compileJoinCondition(fromTable, alias, toTable, toAlias, requireNonNull(targetKey),
                     findPkField(fromTable).orElseThrow(), compiler);
         }
-        if (sourceKey != null) {
-            // A key of the joined table, named by the join, references the table joined on.
+        if (targetKey == null) {
             validateDataType(toTable, true);
-            requireOwnKey(fromTable, sourceKey, toTable);
-            recordJoinedKeyUse(fromTable, sourceKey, compiler);
-            return compileJoinCondition(toTable, toAlias, fromTable, alias, sourceKey,
-                    findPkField(toTable).orElseThrow(), compiler);
         }
-        var rightComponent = findExactJoinField(toTable, fromTable);
-        if (rightComponent.isPresent()) {
-            validateDataType(fromTable, true);
-            // Joins foreign key of right table to the primary key of left table.
-            return compileJoinCondition(fromTable, alias, toTable, toAlias, rightComponent.get(),
-                    findPkField(fromTable).orElseThrow(), compiler);
-        }
-        var leftComponent = findExactJoinField(fromTable, toTable);
-        if (leftComponent.isPresent()) {
-            validateDataType(toTable, true);
-            requireOwnKey(fromTable, leftComponent.get(), toTable);
-            recordJoinedKeyUse(fromTable, leftComponent.get(), compiler);
-            // Joins foreign key of left table to the primary key of right table.
-            return compileJoinCondition(toTable, toAlias, fromTable, alias, leftComponent.get(),
-                    findPkField(toTable).orElseThrow(), compiler);
-        }
-        // Table-based fallback: foreign keys reference entity types, but other table-backed types
-        // (projections, alternative entities over the same table) map the same table — any foreign
-        // key referencing that table can join them.
-        var rightTableComponent = findTableJoinField(toTable, fromTable, compiler);
-        if (rightTableComponent.isPresent()) {
-            validateDataType(fromTable, true);
-            return compileJoinCondition(fromTable, alias, toTable, toAlias, rightTableComponent.get(),
-                    findPkField(fromTable).orElseThrow(), compiler);
-        }
-        var leftTableComponent = findTableJoinField(fromTable, toTable, compiler);
-        if (leftTableComponent.isPresent()) {
-            validateDataType(toTable, true);
-            requireOwnKey(fromTable, leftTableComponent.get(), toTable);
-            recordJoinedKeyUse(fromTable, leftTableComponent.get(), compiler);
-            return compileJoinCondition(toTable, toAlias, fromTable, alias, leftTableComponent.get(),
-                    findPkField(toTable).orElseThrow(), compiler);
-        }
-        throw new SqlTemplateException(
-                "Failed to join %1$s with %2$s: no matching foreign key relationship found. Ensure one of the types has an @FK-annotated field referencing the other, state the relation as a predicate, on(%1$s_.<key> eq %2$s_.<key>) for the keys both hold to one table, or use an explicit ON clause with a template-based join.".formatted(fromTable.getSimpleName(), toTable.getSimpleName()));
+        requireOwnKey(fromTable, sourceKey, toTable);
+        recordJoinedKeyUse(fromTable, sourceKey, compiler);
+        // The foreign key of the joined table matches the primary key of the table joined on, or the foreign key by
+        // which that table refers to the same table.
+        return targetKey == null
+                ? compileJoinCondition(toTable, toAlias, fromTable, alias, sourceKey, findPkField(toTable).orElseThrow(), compiler)
+                : compileKeyCondition(fromTable, alias, toTable, toAlias, sourceKey, targetKey, compiler);
     }
 
     /**
@@ -324,92 +288,6 @@ final class JoinProcessor implements ElementProcessor<Join> {
                 compiler.template().columnNameResolver())) {
             compiler.recordIndexUse(model, column.name(), IndexUsage.Kind.JOIN);
         }
-    }
-
-    /**
-     * Attempts to resolve the foreign key field of {@code fkSide} whose declared type matches the
-     * specified target type. Returns empty when no foreign key matches; throws when multiple
-     * foreign keys reference the target type, as the join is ambiguous and must be specified
-     * explicitly.
-     */
-    private Optional<RecordField> findExactJoinField(
-            Class<? extends Data> fkSide,
-            Class<? extends Data> targetSide
-    ) throws SqlTemplateException {
-        var matches = findRecordFields(getFkFields(fkSide).toList(), targetSide);
-        if (matches.size() > 1) {
-            throw new SqlTemplateException(
-                    "Failed to join %1$s with %2$s: multiple foreign keys reference %2$s (fields: %3$s). Name the one to join on: on(%4$s_.%5$s.%6$s eq %2$s_.%6$s).".formatted(
-                            fkSide.getSimpleName(),
-                            targetSide.getSimpleName(),
-                            keyNames(fkSide, matches),
-                            keyHolder(fkSide, matches.getFirst()).getSimpleName(),
-                            matches.getFirst().name(),
-                            primaryKeyName(targetSide)));
-        }
-        return matches.stream().findFirst();
-    }
-
-    /**
-     * Attempts to resolve the foreign key field of {@code fkSide} that joins the specified
-     * table-backed type by matching the referenced type's table against that type's table.
-     * Returns empty when {@code tableSide} is not a table-backed type with a primary key, or when
-     * no foreign key references its table; throws when multiple foreign keys reference the table,
-     * as the join is ambiguous and must be specified explicitly.
-     */
-    private Optional<RecordField> findTableJoinField(
-            Class<? extends Data> fkSide,
-            Class<? extends Data> tableSide,
-            TemplateCompiler compiler
-    ) throws SqlTemplateException {
-        if (!isTableJoinCandidate(tableSide)) {
-            return empty();
-        }
-        var tableNameResolver = compiler.template().tableNameResolver();
-        var matches = findRecordFieldsByTable(getFkFields(fkSide).toList(), tableSide, tableNameResolver);
-        if (matches.size() > 1) {
-            throw new SqlTemplateException(
-                    "Failed to join %1$s with %2$s: multiple foreign keys reference table '%3$s' (fields: %4$s). Name the one to join on: on(%5$s_.%6$s.%7$s eq %2$s_.%7$s).".formatted(
-                            fkSide.getSimpleName(),
-                            tableSide.getSimpleName(),
-                            getTableName(tableSide, tableNameResolver).table(),
-                            keyNames(fkSide, matches),
-                            keyHolder(fkSide, matches.getFirst()).getSimpleName(),
-                            matches.getFirst().name(),
-                            primaryKeyName(tableSide)));
-        }
-        return matches.stream().findFirst();
-    }
-
-    /**
-     * Returns the type a path to a foreign key starts at: the subtype of a joined hierarchy that has the key in its own
-     * table, or the type itself.
-     */
-    static Class<? extends Data> keyHolder(Class<? extends Data> table, RecordField key) {
-        return findExtensionOwner(table, key).orElse(table);
-    }
-
-    /**
-     * Returns the path to a foreign key for a message, from the type it starts at: {@code Pet.owner}.
-     */
-    static String keyPath(Class<? extends Data> table, RecordField key) {
-        return "%s.%s".formatted(keyHolder(table, key).getSimpleName(), key.name());
-    }
-
-    /**
-     * Returns the names of the foreign keys of a type for a message, with the subtype for a key that a subtype holds.
-     */
-    static String keyNames(Class<? extends Data> table, List<RecordField> keys) {
-        return keys.stream()
-                .map(key -> keyHolder(table, key) == table ? key.name() : keyPath(table, key))
-                .collect(joining(", "));
-    }
-
-    /**
-     * Returns the name of the table's primary key field, as a message naming the key form writes it.
-     */
-    static String primaryKeyName(Class<? extends Data> table) {
-        return findPkField(table).map(RecordField::name).orElse("id");
     }
 
     /**

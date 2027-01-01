@@ -361,6 +361,29 @@ final class QueryModelImpl implements QueryModel {
         }
     }
 
+    /**
+     * Returns how the columns of a path are named: at the occurrence the path reaches, or by the columns of the key that
+     * the statement names in place of the foreign key.
+     *
+     * @param resolved the path in its canonical form.
+     */
+    private Function<Column, String> columnNames(Metamodel<?, ?> resolved, TemplateCompiler compiler)
+            throws SqlTemplateException {
+        var grouped = compiler.groupedKey(resolved, CASCADE);
+        if (grouped == null) {
+            // A predicate column is looked up in the model of the table it belongs to, which drops the root and path
+            // it was navigated from. Keep them so the column resolves against the occurrence the path reaches: the
+            // joined occurrence rather than the root one beyond a reference, the occurrence the path from an explicitly
+            // joined table reaches otherwise.
+            Metamodel<?, ?> navigated = isOwnModel(resolved) ? null : resolved;
+            return column -> toFullyQualifiedColumn(column, navigated);
+        }
+        var foreignKeyColumns = getModel(resolved).getColumns(resolved);
+        var keyColumns = ColumnsProcessor.resolve(grouped.key(), compiler);
+        String prefix = grouped.aliasPrefix();
+        return column -> prefix + keyColumns.get(foreignKeyColumns.indexOf(column)).qualifiedName(template.dialect());
+    }
+
     @Override
     public String compileJoinCondition(Class<? extends Data> table, String alias, Supplier<String> condition) {
         return aliasMapper.inConditionOf(table, alias, condition);
@@ -445,15 +468,16 @@ final class QueryModelImpl implements QueryModel {
             }
         };
         if (OuterPaths.isOuter(metamodel)) {
-            String prefix = ColumnProcessor.aliasPrefix(resolved, OUTER, compiler);
-            for (var column : ColumnsProcessor.resolve(resolved, compiler)) {
+            // The enclosing query names the key of its grouping where this query is computed for a group.
+            var grouped = compiler.groupedKey(resolved, OUTER);
+            String prefix = grouped == null ? ColumnProcessor.aliasPrefix(resolved, OUTER, compiler) : grouped.aliasPrefix();
+            for (var column : ColumnsProcessor.resolve(grouped == null ? resolved : grouped.key(), compiler)) {
                 collector.accept(column, prefix + column.qualifiedName(template.dialect()));
             }
         } else {
-            var model = getModel(resolved);
-            Metamodel<?, ?> navigated = isOwnModel(resolved) ? null : resolved;
-            for (var column : model.getColumns(field)) {
-                collector.accept(column, toFullyQualifiedColumn(column, navigated));
+            var names = columnNames(resolved, compiler);
+            for (var column : getModel(resolved).getColumns(field)) {
+                collector.accept(column, names.apply(column));
             }
         }
         if (path != field) {
@@ -580,16 +604,12 @@ final class QueryModelImpl implements QueryModel {
         // A query column that names a function takes each value a caller supplies through it, on the value side
         // only; a value read from a row is in the column's form already.
         String valueFunction = fromRow ? "" : valueFunction(model, metamodel);
-        // A predicate column is looked up in the model of the table it belongs to, which drops the root and path
-        // it was navigated from. Keep them so the column resolves against the occurrence the path reaches: the
-        // joined occurrence rather than the root one beyond a reference, the occurrence the path from an explicitly
-        // joined table reaches otherwise.
-        Metamodel<?, ?> navigated = isOwnModel(resolved) ? null : resolved;
+        var names = columnNames(resolved, compiler);
         // The values of a list name the same columns, so each column is resolved once however long the list is.
         var qualifiedColumns = new IdentityHashMap<Column, String>();
         Set<String> jsonColumns = new HashSet<>();
         Function<Column, String> qualified = it -> qualifiedColumns.computeIfAbsent(it, k -> {
-            String name = toFullyQualifiedColumn(k, navigated);
+            String name = names.apply(k);
             if (ColumnComparison.storesJson(k)) {
                 jsonColumns.add(name);
             }
@@ -1168,10 +1188,8 @@ final class QueryModelImpl implements QueryModel {
                     alias = aliasMapper.findAlias(navigated, OUTER).orElse(null);
                 }
                 if (alias == null) {
-                    throw new SqlTemplateException(aliasMapper.isConditionOf(navigated.root())
-                            ? "The condition of the join of %1$s names a column of %2$s at '%3$s', a table beyond the rows the join adds, which the condition cannot read. Compare the columns of %1$s itself, or name the table by a path from %4$s."
-                                    .formatted(navigated.root().getSimpleName(), tableType.getSimpleName(), navigated.path(), model.type().getSimpleName())
-                            : "Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
+                    throw aliasMapper.notFoundException(navigated,
+                            "Cannot find alias for column %s at %s: %s is not part of this query rooted at %s. Join the table or correct the metamodel path.".formatted(
                                     columnName, navigated, tableType.getSimpleName(), model.type().getSimpleName()));
                 }
             } else if (!navigated.path().isEmpty()) {

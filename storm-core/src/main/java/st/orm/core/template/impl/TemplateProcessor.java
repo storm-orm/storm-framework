@@ -16,8 +16,10 @@
 package st.orm.core.template.impl;
 
 import static java.lang.String.join;
+import static java.util.Objects.requireNonNull;
 import static java.util.Optional.empty;
 import static java.util.Optional.ofNullable;
+import static st.orm.ResolveScope.CASCADE;
 import static st.orm.core.template.impl.ElementRouter.getElementProcessor;
 import static st.orm.core.template.impl.RecordValidation.validateParameters;
 import static st.orm.core.template.impl.RecordValidation.validatePlaceholders;
@@ -46,6 +48,7 @@ import st.orm.core.template.SqlTemplate.Parameter;
 import st.orm.core.template.SqlTemplate.PositionalParameter;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.BindHint.NoBindHint;
+import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 import st.orm.core.template.impl.TemplatePreparation.BindingContext;
@@ -243,6 +246,19 @@ class TemplateProcessor {
      */
     private FetchPlan activeFetchPlan = FetchPlan.NONE;
 
+    /** The processor of the statement that encloses this one, or {@code null} for a statement by itself. */
+    private final @Nullable TemplateProcessor parent;
+
+    /**
+     * Compile-time only: the keys the statement names in place of a foreign key column, and the position of the
+     * element that is being compiled, which decides whether it names them.
+     */
+    private GroupedKeys groupedKeys = GroupedKeys.NONE;
+    private int position;
+
+    /** Compile-time only: whether this statement or one that encloses it names such keys, which few statements do. */
+    private boolean namesKeys;
+
     /**
      * The compiled SQL string.
      *
@@ -303,7 +319,7 @@ class TemplateProcessor {
             @Nullable QueryModel queryModel,
             StatementFacts facts
     ) {
-        this(template, templatePreparation, operation, modelBuilder, tableUse, aliasMapper, queryModel, facts,
+        this(null, template, templatePreparation, operation, modelBuilder, tableUse, aliasMapper, queryModel, facts,
                 new SqlDialectTemplate(template.dialect()),
                 new ArrayList<>(),
                 new AtomicInteger(),
@@ -317,6 +333,7 @@ class TemplateProcessor {
      * tape and counters.</p>
      */
     private TemplateProcessor(
+            @Nullable TemplateProcessor parent,
             SqlTemplate template,
             TemplatePreparation templatePreparation,
             SqlOperation operation,
@@ -330,6 +347,7 @@ class TemplateProcessor {
             AtomicInteger positionalParameterCount,
             AtomicInteger nameIndex
     ) {
+        this.parent = parent;
         this.facts = facts;
         this.template = template;
         this.templatePreparation = templatePreparation;
@@ -393,6 +411,7 @@ class TemplateProcessor {
         // Binding state is NOT shared; it is created per bind invocation in BindingSession.
         // A subquery asserts nothing to the statement that embeds it.
         return new TemplateProcessor(
+                this,
                 template,
                 templatePreparation,
                 operation,
@@ -608,10 +627,14 @@ class TemplateProcessor {
     String compile(CompilationContext context, boolean subquery) throws SqlTemplateException {
         FetchPlan previousFetchPlan = activeFetchPlan;
         activeFetchPlan = scanFetchPlan(context.elements());
+        groupedKeys = context.groupedKeys();
+        namesKeys = groupedKeys != GroupedKeys.NONE || (parent != null && parent.namesKeys);
         try {
             return compileElements(context, subquery);
         } finally {
             activeFetchPlan = previousFetchPlan;
+            groupedKeys = GroupedKeys.NONE;
+            namesKeys = false;
         }
     }
 
@@ -644,6 +667,10 @@ class TemplateProcessor {
         var compilers = new ArrayList<DelayedCompilation>();
         for (int i = 0, size = fragments.size(); i < size; i++) {
             String fragment = fragments.get(i);
+            // The position holds while the element compiles, and again when a compilation it delays runs. A cursor stands
+            // in the select list and holds what the ordering names, so it is placed with the ordering.
+            int index = i < elements.size() && elements.get(i) instanceof Cursor ? Integer.MAX_VALUE : i;
+            position = index;
             try {
                 if (i < elements.size()) {
                     Element element = elements.get(i);  // Use wrapped elements here to maintain fragment-value order.
@@ -656,6 +683,7 @@ class TemplateProcessor {
                         compiledElements.add(compile(element, false));
                     }
                     compilers.add(() -> {
+                        position = index;
                         rawSql.append(fragment);
                         if (element instanceof Elements.Param) {
                             assert compiledElements.size() == 1;
@@ -1029,6 +1057,35 @@ class TemplateProcessor {
             } catch (SqlTemplateException e) {
                 throw new UncheckedSqlTemplateException(e);
             }
+        }
+
+        /**
+         * Returns the path whose columns the given path names at the element that is being compiled.
+         *
+         * @param metamodel a path in its canonical form.
+         * @param scope     the scope the path resolves in.
+         * @return the key the statement that holds the path names in its place, or {@code null} where the path names
+         *         its own columns.
+         * @throws SqlTemplateException if the statement that holds the path cannot be resolved.
+         */
+        @Override
+        public @Nullable GroupedKey groupedKey(Metamodel<?, ?> metamodel, ResolveScope scope) throws SqlTemplateException {
+            if (!namesKeys) {
+                return null;
+            }
+            // A statement within another one finds the statement that holds the path. A path that no statement
+            // registers starts at this one, as it does when its alias is resolved. An enclosing statement is compiling
+            // the subquery that leads here, so its position is that of the subquery.
+            var level = parent == null ? null : aliasMapper.levelOf(metamodel.root(), scope);
+            var processor = TemplateProcessor.this;
+            while (level != null && processor.aliasMapper != level) {
+                processor = requireNonNull(processor.parent);
+            }
+            var key = processor.groupedKeys.resolve(metamodel, processor.position);
+            // The key belongs to a table of the statement that holds the path, which is where its alias is found.
+            return key == metamodel
+                    ? null
+                    : new GroupedKey(key, ColumnProcessor.aliasPrefix(key, CASCADE, processor.compiler));
         }
 
         /**

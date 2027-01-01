@@ -40,12 +40,14 @@ import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.Data;
+import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Match;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projection;
 import st.orm.core.model.Address;
 import st.orm.core.model.Owner;
 import st.orm.core.model.OwnerPrimaryPet;
@@ -1313,5 +1315,20 @@ public class SemiJoinIntegrationTest {
         // data.sql: Eduardo and Jean keep two pets each, the other eight owners one.
         assertEquals(8, owners.size());
         assertTrue(statement().contains("NOT EXISTS (SELECT 1 FROM pet p1 WHERE p1.owner_id = o.id AND p1.id <> p.id)"), statement());
+    }
+
+    @DbTable("pet")
+    public record PetName(@PK Integer id, String name) implements Projection<Integer> {}
+
+    /** The filtered table refers to the pet, and the next one is joined on a projection of that table. */
+    @Test
+    public void semiJoinOnAProjectionIsReachedThroughTheForeignKeyOfTheFilteredTable() {
+        orm().entity(OwnerPrimaryPet.class).insert(new OwnerPrimaryPet(orm().entity(Owner.class).getById(3), orm().entity(Pet.class).getById(4)));
+        var owners = capture(() -> orm().entity(Owner.class).select()
+                .semiJoin(OwnerPrimaryPet.class).on(Owner.class)
+                .semiJoin(Visit.class).on(PetName.class)
+                .getResultList());
+        assertEquals(List.of("Eduardo"), firstNames(owners));
+        assertTrue(statement().contains("WHERE EXISTS (SELECT 1 FROM owner_primary_pet opp WHERE opp.owner_id = o.id AND EXISTS (SELECT 1 FROM visit v WHERE v.pet_id = opp.pet_id))"), statement());
     }
 }

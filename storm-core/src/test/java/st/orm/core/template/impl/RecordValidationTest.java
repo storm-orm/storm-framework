@@ -298,6 +298,11 @@ class RecordValidationTest {
             ReferencedEntity nested
     ) implements Entity<Integer> {}
 
+    private record InlineEntityInsideEntity(
+            @PK Integer id,
+            @Inline ReferencedEntity nested
+    ) implements Entity<Integer> {}
+
     // Inline with PK (invalid)
 
     public record InlineWithPk(
@@ -570,7 +575,14 @@ class RecordValidationTest {
 
     @Test
     void testEntityInsideEntityWithoutFkFails() {
-        assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(EntityInsideEntity.class));
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(EntityInsideEntity.class));
+        assertEquals("Entities inside entities must be marked as @FK: EntityInsideEntity.nested.", exception.getMessage());
+    }
+
+    @Test
+    void testEntityInsideEntityMarkedInlineFails() {
+        var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(InlineEntityInsideEntity.class));
+        assertEquals("Entities inside entities must be marked as @FK: InlineEntityInsideEntity.nested.", exception.getMessage());
     }
 
     @Test
@@ -586,7 +598,7 @@ class RecordValidationTest {
     @Test
     void testProjectionInsideProjectionFails() {
         var exception = assertThrows(SqlTemplateException.class, () -> RecordValidation.validateDataType(ProjectionInsideProjection.class));
-        assertEquals("Projections inside projections must be marked as @FK or @Inline: ProjectionInsideProjection.nested.", exception.getMessage());
+        assertEquals("Projections inside projections must be marked as @FK: ProjectionInsideProjection.nested.", exception.getMessage());
     }
 
     @Test
@@ -938,8 +950,8 @@ class RecordValidationTest {
     void testProjectionInsideEntityErrorMessage() {
         SqlTemplateException exception = assertThrows(SqlTemplateException.class,
                 () -> RecordValidation.validateDataType(EntityWithProjectionInside.class));
-        assertTrue(exception.getMessage().contains("@FK") || exception.getMessage().contains("@Inline"),
-                "Expected error message to mention @FK or @Inline, got: " + exception.getMessage());
+        assertEquals("Projections inside entities must be marked as @FK: EntityWithProjectionInside.nested.",
+                exception.getMessage());
     }
 
     // Record validation mode resolution

@@ -14,17 +14,24 @@
  * limitations under the License.
  */
 package st.orm.core.template.impl;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.ResolveScope.CASCADE;
+import static st.orm.core.template.Templates.from;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import st.orm.Element;
+import st.orm.JoinType;
 import st.orm.SqlTemplateException;
 import st.orm.core.model.City;
+import st.orm.core.model.Pet;
+import st.orm.core.model.Visit;
+import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.TableAliasResolver;
+import st.orm.core.template.impl.Elements.TableSource;
+import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.mapping.SchemaResolver;
 import st.orm.mapping.TableNameResolver;
 
@@ -35,8 +42,8 @@ import st.orm.mapping.TableNameResolver;
  */
 public class AliasMapperSelfReferenceTest {
 
-    private static AliasMapper aliasMapper() {
-        return new AliasMapper(new TableUse(), QueryTables.of(List.of()), TableAliasResolver.DEFAULT, TableNameResolver.DEFAULT, SchemaResolver.DEFAULT, null);
+    private static AliasMapper aliasMapper(Element... elements) throws SqlTemplateException {
+        return new AliasMapper(new TableUse(), QueryTables.of(List.of(elements), SqlTemplate.PS), TableAliasResolver.DEFAULT, TableNameResolver.DEFAULT, SchemaResolver.DEFAULT, null);
     }
 
     @Test
@@ -59,7 +66,7 @@ public class AliasMapperSelfReferenceTest {
     }
 
     @Test
-    public void staysAmbiguousForOccurrencesOnSeparateBranches() {
+    public void staysAmbiguousForOccurrencesOnSeparateBranches() throws SqlTemplateException {
         var aliasMapper = aliasMapper();
         // Neither path passes the city twice, so the caller genuinely has to say which one it means.
         assertThrows(SqlTemplateException.class, () -> {
@@ -70,7 +77,7 @@ public class AliasMapperSelfReferenceTest {
     }
 
     @Test
-    public void staysAmbiguousForOccurrencesRegisteredUnderTheSamePath() {
+    public void staysAmbiguousForOccurrencesRegisteredUnderTheSamePath() throws SqlTemplateException {
         var aliasMapper = aliasMapper();
         assertThrows(SqlTemplateException.class, () -> {
             aliasMapper.setAlias(City.class, "c1", "user.city");
@@ -80,7 +87,7 @@ public class AliasMapperSelfReferenceTest {
     }
 
     @Test
-    public void staysAmbiguousWhenAnOccurrenceCarriesNoPath() {
+    public void staysAmbiguousWhenAnOccurrenceCarriesNoPath() throws SqlTemplateException {
         var aliasMapper = aliasMapper();
         // A registration without a path cannot be placed in the graph, so it cannot be shown to repeat a table.
         assertThrows(SqlTemplateException.class, () -> {
@@ -104,5 +111,17 @@ public class AliasMapperSelfReferenceTest {
         var aliasMapper = aliasMapper();
         aliasMapper.setAlias(City.class, "c1", "user.city");
         assertTrue(aliasMapper.findAlias(City.class, null, CASCADE).isPresent());
+    }
+
+    @Test
+    public void keyThatAJoinMatchesNamesTheRowOfTheQueryForItsOwnTypeOnly() throws SqlTemplateException {
+        var join = new Join(new TableSource(Visit.class), "v", new TableTarget(Pet.class), JoinType.inner());
+        var aliasMapper = aliasMapper(from(Pet.class, true), join);
+        aliasMapper.setAlias(Pet.class, "p", "");
+        aliasMapper.setAlias(Visit.class, "v", null);
+        aliasMapper.addJoinAlias(Visit.class, "v");
+        aliasMapper.addRedirect("v", "pet", Pet.class, Pet.class, "p", false);
+        assertEquals("p", aliasMapper.findAlias(Visit.class, Pet.class, "pet", CASCADE).orElseThrow());
+        assertTrue(aliasMapper.findAlias(Visit.class, City.class, "pet", CASCADE).isEmpty());
     }
 }

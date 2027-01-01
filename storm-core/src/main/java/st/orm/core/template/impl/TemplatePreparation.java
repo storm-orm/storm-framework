@@ -16,6 +16,7 @@
 package st.orm.core.template.impl;
 
 import static java.util.List.copyOf;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toSet;
 import static st.orm.ResolveScope.CASCADE;
@@ -35,9 +36,7 @@ import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
 import static st.orm.core.template.impl.RecordReflection.findJoinedSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.findProjectionQuery;
-import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
-import static st.orm.core.template.impl.RecordReflection.getFkFields;
 import static st.orm.core.template.impl.RecordReflection.getForeignKeys;
 import static st.orm.core.template.impl.RecordReflection.getPrimaryKeys;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
@@ -48,14 +47,14 @@ import static st.orm.core.template.impl.RecordReflection.isRecord;
 import static st.orm.core.template.impl.RecordReflection.isRootedAt;
 import static st.orm.core.template.impl.RecordReflection.isSealedEntity;
 import static st.orm.core.template.impl.RecordReflection.isTypePresent;
-import static st.orm.core.template.impl.RecordReflection.isTypeSelected;
 import static st.orm.core.template.impl.RecordReflection.mapForeignKeys;
-import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
 import static st.orm.core.template.impl.SqlParser.isRequiredCondition;
+import static st.orm.core.template.impl.SqlParser.parenthesisDepths;
 import static st.orm.core.template.impl.SqlParser.removeComments;
+import static st.orm.core.template.impl.SqlParser.selectsDistinct;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
 import static st.orm.core.template.impl.SubtypeDiscriminator.isSingleTableSubtype;
 import static st.orm.spi.SqlOperation.DELETE;
@@ -94,16 +93,17 @@ import st.orm.SqlTemplateException;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Query;
+import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.AliasMapper.Place;
 import st.orm.core.template.impl.Elements.Alias;
-import st.orm.core.template.impl.Elements.Clause;
 import st.orm.core.template.impl.Elements.Column;
 import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Delete;
 import st.orm.core.template.impl.Elements.DerivedSelect;
+import st.orm.core.template.impl.Elements.Distinct;
 import st.orm.core.template.impl.Elements.Expression;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
@@ -112,6 +112,7 @@ import st.orm.core.template.impl.Elements.JoinedTables;
 import st.orm.core.template.impl.Elements.ObjectExpression;
 import st.orm.core.template.impl.Elements.PathExpression;
 import st.orm.core.template.impl.Elements.PositionExpression;
+import st.orm.core.template.impl.Elements.PredicateTarget;
 import st.orm.core.template.impl.Elements.RankingExpression;
 import st.orm.core.template.impl.Elements.SearchExpression;
 import st.orm.core.template.impl.Elements.Select;
@@ -213,11 +214,14 @@ class TemplatePreparation {
      * <p>This context contains the fragments and post-processed elements used by
      * {@link TemplateProcessor#compile(CompilationContext, boolean)}.</p>
      *
-     * @param fragments  the template fragments.
-     * @param elements   post-processed elements, possibly containing {@link Wrapped} nodes to inject joins.
-     * @param operation  the SQL operation inferred from the template.
+     * @param fragments   the template fragments.
+     * @param elements    post-processed elements, possibly containing {@link Wrapped} nodes to inject joins.
+     * @param operation   the SQL operation inferred from the template.
+     * @param groupedKeys the keys the statement names in place of a foreign key column, from the element at which it
+     *                    does.
      */
-    record CompilationContext(List<String> fragments, List<Element> elements, SqlOperation operation) { }
+    record CompilationContext(List<String> fragments, List<Element> elements, SqlOperation operation,
+                              GroupedKeys groupedKeys) { }
 
     /**
      * Prepared template consisting of a processor and its compilation context.
@@ -301,7 +305,7 @@ class TemplatePreparation {
         assert !correlate || parentProcessor != null;
         var tableUse = new TableUse();
         var tableMapper = new TableMapper();
-        var queryTables = QueryTables.of(bindingContext.elements());
+        var queryTables = QueryTables.of(bindingContext.elements(), template);
         var aliasMapper = new AliasMapper(
                 tableUse,
                 queryTables,
@@ -311,6 +315,7 @@ class TemplatePreparation {
                 correlate ? parentProcessor.aliasMapper() : null
         );
         var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
+        var groupedKeys = resolveColumns(bindingContext.fragments(), postProcessedElements, queryTables, template.dialect());
         requireSubtypeRows(bindingContext.fragments(), postProcessedElements);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
@@ -318,11 +323,14 @@ class TemplatePreparation {
         var queryModel = queryModelFactory.getQueryModel(flattened, queryTables, tableMapper, aliasMapper).orElse(null);
         TemplateProcessor processor;
         if (parentProcessor == null) {
-            processor = new TemplateProcessor(template, this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel, facts);
+            var repeating = facts.distinctRows() ? queryTables.repeatingJoin() : null;
+            processor = new TemplateProcessor(template, this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel,
+                    repeating == null ? facts : facts.advising(Advice.DISTINCT_OVER_JOIN.format(repeating.getSimpleName())));
         } else {
             processor = parentProcessor.child(this, bindingContext.operation(), modelBuilder, tableUse, aliasMapper, queryModel);
         }
-        return new PreparedTemplate(processor, new CompilationContext(bindingContext.fragments(), postProcessedElements, bindingContext.operation()));
+        return new PreparedTemplate(processor,
+                new CompilationContext(bindingContext.fragments(), postProcessedElements, bindingContext.operation(), groupedKeys));
     }
 
     /**
@@ -715,7 +723,7 @@ class TemplatePreparation {
      * @param queryTables  the tables the statement holds.
      * @param aliasMapper  alias mapper used for alias derivation and lookups.
      * @param tableMapper  table mapper used for primary key and foreign key mapping availability.
-     * @return the mutated list of elements.
+     * @return the list of elements, which {@link #resolveColumns(List, QueryTables)} completes.
      * @throws SqlTemplateException if post-processing fails.
      */
     private List<Element> postProcessElements(
@@ -727,7 +735,6 @@ class TemplatePreparation {
     ) throws SqlTemplateException {
         var mutableElements = new ArrayList<>(elements);
         if (postProcessWrittenTable(mutableElements, aliasMapper, tableMapper)) {
-            resolveColumns(mutableElements, queryTables);
             return mutableElements;
         }
         switch (sqlOperation) {
@@ -736,12 +743,12 @@ class TemplatePreparation {
             case DELETE -> postProcessDelete(mutableElements, queryTables, aliasMapper, tableMapper);
             default -> postProcessUndefined(mutableElements, queryTables, aliasMapper, tableMapper);
         }
-        resolveColumns(mutableElements, queryTables);
         return mutableElements;
     }
 
     /**
-     * Resolves each {@link Columns} element to the metamodel its columns are read from.
+     * Resolves each {@link Columns} and {@link Cursor} element to the metamodels its columns are read from, and returns
+     * the keys that every other element names from the grouping on.
      *
      * <p>A path naming the key of a table reached through a foreign key normally collapses to the foreign key field,
      * so it resolves to the foreign key column on the referencing table and no join is needed. The two columns hold
@@ -754,188 +761,162 @@ class TemplatePreparation {
      * the foreign key column leaves that column ungrouped. Either way a strict dialect rejects it. So a grouped path
      * stays uncollapsed exactly when the select list carries the referenced table.</p>
      *
+     * <p>What is computed for a group names the same column: the ordering, the cursor of a scroll and a condition of
+     * HAVING. The ordering of a distinct select names the column of the select list, as it can name no other. The lists
+     * of an ordering and the cursor hold their paths, which are resolved here. A path in a condition, a template or a
+     * subquery is resolved when it is compiled, by the keys this method returns. They apply by the order of the clauses
+     * in SQL: all that follows the GROUP BY list is computed for a group, and in a distinct select without a grouping,
+     * all that follows FROM and WHERE is its ordering.</p>
+     *
      * <p>This runs over the whole element list, where the select list is known and fixed, rather than while an
      * individual element renders: the choice is a property of the statement, and asking for it during rendering
      * would mean reading state that rendering itself mutates.</p>
      */
-    private static void resolveColumns(List<Element> mutableElements,
-                                       QueryTables queryTables) throws SqlTemplateException {
-        Class<? extends Data> selected = mutableElements.stream()
-                .filter(Select.class::isInstance)
-                .map(Select.class::cast)
-                .map(Select::table)
-                .findFirst()
-                .orElse(null);
+    private static GroupedKeys resolveColumns(List<String> fragments,
+                                              List<Element> mutableElements,
+                                              QueryTables queryTables,
+                                              SqlDialect dialect) throws SqlTemplateException {
+        List<Class<? extends Data>> selected = null;
         int lastGrouping = -1;
-        var grouped = new ArrayList<Metamodel<?, ?>>();
+        int lastRows = -1;
+        // A template can ask for distinct rows itself, as the builder does with an element.
+        boolean distinct = selectsDistinct(fragments.getFirst(), dialect);
+        GroupingCompletion grouping = null;
+        var keys = new HashMap<GroupedKeys.Path, Metamodel<?, ?>>();
         for (int i = 0; i < mutableElements.size(); i++) {
-            if (mutableElements.get(i) instanceof Columns columns) {
+            if (mutableElements.get(i) instanceof Columns columns && columns.clause() == GROUP_BY) {
+                if (grouping == null) {
+                    selected = selectedRecords(fragments, mutableElements, dialect);
+                    grouping = new GroupingCompletion(selected, queryTables);
+                }
                 var resolved = new ArrayList<Metamodel<?, ?>>();
                 for (var field : columns.fields()) {
-                    resolved.add(resolveColumnsField(field, columns.clause(), selected));
-                }
-                mutableElements.set(i, new Columns(resolved, columns.scope(), columns.clause()));
-                if (columns.clause() == GROUP_BY) {
-                    lastGrouping = i;
-                    grouped.addAll(resolved);
-                }
-            }
-        }
-        if (lastGrouping >= 0 && selected != null) {
-            completeGrouping(mutableElements, lastGrouping, grouped, selected, queryTables);
-        }
-    }
-
-    /**
-     * Adds the keys of the table occurrences the grouping determines but does not name.
-     *
-     * <p>A grouping states what one row stands for. Expressing that in SQL takes more columns than the caller wrote,
-     * because functional dependency is resolved syntactically and per table: grouping an owner's key determines that
-     * owner's city, since a foreign key is to-one, but no engine carries the dependency across the join. So every
-     * occurrence the select list carries below a grouped one contributes its key too.</p>
-     *
-     * <p>Adding these cannot change what the statement returns. Each is reached from a grouped occurrence by to-one
-     * edges alone, so it holds one value per group and splits nothing; it is the same grouping, spelled so an engine
-     * accepts it.</p>
-     */
-    private static void completeGrouping(List<Element> mutableElements,
-                                         int lastGrouping,
-                                         List<Metamodel<?, ?>> grouped,
-                                         Class<? extends Data> selected,
-                                         QueryTables queryTables) throws SqlTemplateException {
-        var groupedPaths = new HashSet<String>();
-        for (var field : grouped) {
-            // Only an identity grouping determines anything: grouping a value says nothing about other tables.
-            String identity = field instanceof SqlFunction.Call<?, ?> ? null : MetamodelFactory.identityPath(field);
-            if (identity != null) {
-                groupedPaths.add(identity);
-            }
-        }
-        if (groupedPaths.isEmpty()) {
-            return;
-        }
-        var root = grouped.getFirst().root();
-        var prefix = selectedPathOf(root, selected, queryTables);
-        if (prefix == null) {
-            return;
-        }
-        var completion = new ArrayList<Metamodel<?, ?>>();
-        for (var occurrence : selectedOccurrences(selected).entrySet()) {
-            String path = prefix.isEmpty() || occurrence.getKey().isEmpty()
-                    ? prefix + occurrence.getKey()
-                    : prefix + "." + occurrence.getKey();
-            if (isDetermined(path, groupedPaths)) {
-                if (!namesOccurrence(path, groupedPaths)) {
-                    var key = keyOf(root, path);
-                    if (key != null) {
-                        completion.add(key);
-                        groupedPaths.add(path);
+                    var collapsed = collapse(field);
+                    var key = grouping.group(collapsed);
+                    if (key != collapsed) {
+                        keys.put(GroupedKeys.Path.of(collapsed), key);
                     }
+                    resolved.add(key);
                 }
-            } else if (!namesOccurrence(path, groupedPaths)
-                    && findPkField(occurrence.getValue()).isPresent()) {
-                // The select list carries this table and the grouping neither names it nor determines it, so the
-                // statement asks for columns that hold many values per group. Reported here rather than left to the
-                // database: the permissive products return an arbitrary row instead of refusing, and the model says
-                // enough to know the query has no answer whichever product runs it.
-                throw new SqlTemplateException(
-                        ("Grouping does not determine %s, whose columns the select list carries. Group by %s as well, "
-                                + "or select fewer columns. Grouped: %s.")
-                                .formatted(occurrence.getValue().getSimpleName(),
-                                        describePath(root, path),
-                                        describeGrouped(root, groupedPaths)));
+                mutableElements.set(i, new Columns(resolved, columns.scope(), GROUP_BY));
+                lastGrouping = i;
+            } else if (decidesRows(mutableElements.get(i))) {
+                lastRows = i;
+            } else if (mutableElements.get(i) instanceof Distinct) {
+                distinct = true;
             }
         }
-        if (!completion.isEmpty()) {
-            var columns = (Columns) mutableElements.get(lastGrouping);
-            var fields = new ArrayList<>(columns.fields());
-            fields.addAll(completion);
-            mutableElements.set(lastGrouping, new Columns(fields, columns.scope(), columns.clause()));
+        // What follows the grouping is computed for a group: a condition of HAVING and the ordering. Without a
+        // grouping, what follows the clauses that decide the rows is the ordering.
+        int from = (lastGrouping >= 0 ? lastGrouping : lastRows) + 1;
+        if (distinct) {
+            if (selected == null) {
+                selected = selectedRecords(fragments, mutableElements, dialect);
+            }
+            addDistinctKeys(mutableElements.subList(from, mutableElements.size()),
+                    grouping == null ? new GroupingCompletion(selected, queryTables) : grouping, keys);
         }
-    }
-
-    /** Renders a path the way a caller writes it, so the message names something they can paste back. */
-    private static String describePath(Class<? extends Data> root, String path) {
-        // A nested type's metamodel is nested in its enclosing type's: Clinic_.Pet_ for Clinic.Pet.
-        String name = root.getName();
-        String metamodel = name.substring(name.lastIndexOf('.') + 1).replace("$", "_.") + "_";
-        return path.isEmpty()
-                ? metamodel + "." + findPkField(root).map(RecordField::name).orElse("id")
-                : metamodel + "." + path;
-    }
-
-    /** Renders the grouped identities, so the message states what the grouping does determine. */
-    private static String describeGrouped(Class<? extends Data> root, Set<String> groupedPaths) {
-        return groupedPaths.stream()
-                .sorted()
-                .map(path -> describePath(root, path))
-                .collect(java.util.stream.Collectors.joining(", "));
-    }
-
-    /** Returns whether a grouped occurrence determines the occurrence at the given path. */
-    private static boolean isDetermined(String path, Set<String> groupedPaths) {
-        for (String grouped : groupedPaths) {
-            if (path.equals(grouped) || (grouped.isEmpty() && !path.isEmpty()) || path.startsWith(grouped + ".")) {
-                return true;
+        var written = grouping != null && grouping.namesKeys() ? grouping : null;
+        var groupedKeys = keys.isEmpty() && written == null ? GroupedKeys.NONE : new GroupedKeys(keys, from, written);
+        for (int i = 0; i < mutableElements.size(); i++) {
+            switch (mutableElements.get(i)) {
+                case Columns columns when columns.clause() != GROUP_BY -> mutableElements.set(i,
+                        new Columns(resolve(columns.fields(), groupedKeys), columns.scope(), columns.clause()));
+                case Cursor cursor -> mutableElements.set(i,
+                        new Cursor(resolve(cursor.fields(), groupedKeys), cursor.expressions()));
+                default -> { }
             }
         }
-        return false;
-    }
-
-    /** Returns whether the grouping already names the occurrence at the given path. */
-    private static boolean namesOccurrence(String path, Set<String> groupedPaths) {
-        return groupedPaths.contains(path);
-    }
-
-    /** Returns the path of the selected table within the query root's selected graph, or {@code null} if ambiguous. */
-    private static @Nullable String selectedPathOf(Class<? extends Data> root,
-                                                   Class<? extends Data> selected,
-                                                   QueryTables queryTables) throws SqlTemplateException {
-        if (root == selected) {
-            return "";
-        }
-        var held = queryTables.heldType(selected);
-        String found = null;
-        for (var occurrence : selectedOccurrences(root).entrySet()) {
-            if (occurrence.getValue() == held) {
-                if (found != null) {
-                    return null;    // The table occurs more than once; the grouping has to name the occurrences.
-                }
-                found = occurrence.getKey();
+        if (grouping != null) {
+            var added = grouping.keysToAdd();
+            if (!added.isEmpty()) {
+                var columns = (Columns) mutableElements.get(lastGrouping);
+                mutableElements.set(lastGrouping,
+                        new Columns(Stream.concat(columns.fields().stream(), added.stream()).toList(), columns.scope(), columns.clause()));
             }
         }
-        return found;
-    }
-
-    /** Returns the metamodel naming the key of the occurrence at the given path. */
-    private static @Nullable Metamodel<?, ?> keyOf(Class<? extends Data> root, String path) {
-        if (path.isEmpty()) {
-            return null;    // The root's own key is named by the caller; nothing to complete.
-        }
-        return MetamodelFactory.referencedKey(MetamodelFactory.of(root, path));
+        return groupedKeys;
     }
 
     /**
-     * Returns the metamodel the given element's columns are read from.
+     * Returns the records that a statement selects. A select list can hold more than one, and each of them selects the
+     * key of its table. A record inside parentheses is the argument of a function, as in {@code COUNT(DISTINCT ...)},
+     * and selects no columns of its own.
+     *
+     * <p>A statement that counts or tests the rows of a select holds none of its records. It counts the groups, which
+     * takes no record for each of them, so its grouping is left as it is written.</p>
+     *
+     * @param fragments the text of the statement, which tells where a record stands.
      */
-    private static Metamodel<?, ?> resolveColumnsField(Metamodel<?, ?> field, Clause clause,
-                                                      @Nullable Class<? extends Data> selected)
+    private static List<Class<? extends Data>> selectedRecords(List<String> fragments,
+                                                               List<Element> elements,
+                                                               SqlDialect dialect) {
+        var selected = new ArrayList<Class<? extends Data>>();
+        int[] depths = parenthesisDepths(fragments, dialect);
+        for (int i = 0; i < elements.size(); i++) {
+            if (elements.get(i) instanceof Select select && depths[i] == 0) {
+                selected.add(select.table());
+            }
+        }
+        return selected;
+    }
+
+    /**
+     * Returns whether the element is part of the clauses that decide the rows of a statement: FROM with its joins, and
+     * WHERE.
+     */
+    private static boolean decidesRows(Element element) {
+        return element instanceof From || element instanceof Wrapped || element instanceof Where;
+    }
+
+    /**
+     * Adds the keys that a distinct select list names in place of a foreign key column. That is the key of the selected
+     * table itself: a table the selected one refers to is selected with the foreign key column of the selected one.
+     *
+     * @param ordering the elements of the ordering, which name the paths.
+     * @param selection tells the selected table that a foreign key refers to, by the model and the joins of the query.
+     */
+    private static void addDistinctKeys(List<Element> ordering, GroupingCompletion selection,
+                                        Map<GroupedKeys.Path, Metamodel<?, ?>> keys) throws SqlTemplateException {
+        for (var element : ordering) {
+            var fields = switch (element) {
+                case Columns columns -> columns.fields();
+                case Column column -> List.<Metamodel<?, ?>>of(column.field());
+                default -> List.<Metamodel<?, ?>>of();
+            };
+            for (var field : fields) {
+                var collapsed = collapse(field);
+                // A function call orders by the value it computes, never by an identity.
+                var key = collapsed instanceof SqlFunction.Call<?, ?> ? null : selection.distinctKey(collapsed);
+                if (key != null) {
+                    keys.put(GroupedKeys.Path.of(collapsed), key);
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves the fields that an ordering or a cursor names. A function call is applied to the column that the field
+     * inside it resolves to.
+     */
+    private static List<Metamodel<?, ?>> resolve(List<Metamodel<?, ?>> fields, GroupedKeys groupedKeys)
             throws SqlTemplateException {
-        if (field instanceof SqlFunction.Call<?, ?>) {
-            // A function call groups and orders by the value it computes, never by an identity.
-            return FunctionCalls.map(field, MetamodelFactory::canonical);
+        var resolved = new ArrayList<Metamodel<?, ?>>();
+        for (var field : fields) {
+            var key = groupedKeys.resolve(MetamodelFactory.canonical(FunctionCalls.column(field)));
+            resolved.add(FunctionCalls.map(field, column -> key));
         }
-        var collapsed = MetamodelFactory.canonical(field);
-        if (clause != GROUP_BY || selected == null) {
-            return collapsed;
-        }
-        // Asked of the relationship, not of how the path was written: groupBy(Pet_.owner) and
-        // groupBy(Pet_.owner.id) name the same thing and have to resolve to the same column.
-        var referencedKey = MetamodelFactory.referencedKey(collapsed);
-        if (referencedKey == null) {
-            return collapsed;
-        }
-        return isTypeSelected(selected, referencedKey.tableType()) ? referencedKey : collapsed;
+        return resolved;
+    }
+
+    /**
+     * Returns the metamodel the given field's columns are read from, where the key of a table reached through a
+     * foreign key is the foreign key field.
+     */
+    private static Metamodel<?, ?> collapse(Metamodel<?, ?> field) throws SqlTemplateException {
+        return field instanceof SqlFunction.Call<?, ?>
+                ? FunctionCalls.map(field, MetamodelFactory::canonical)
+                : MetamodelFactory.canonical(field);
     }
 
     /**
@@ -1168,14 +1149,14 @@ class TemplatePreparation {
         }
         List<Join> joins = new ArrayList<>();
         ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, queryTables);
-        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, queryTables, from.autoJoin());
+        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, queryTables);
         // Always ensure joins exist for referenced metamodel paths (in SELECT, WHERE, ORDER BY, ...). With auto-join the
         // whole hydrated entity graph is joined eagerly; without it only the referenced foreign keys are joined on
         // demand, so a selected or filtered column beyond the root's own columns (in particular beyond a reference)
         // still resolves. Unreferenced auto-joins are pruned by JoinProcessor.
         addAutoJoins(fromTable, fromTable, customJoins, aliasMapper, tableMapper, joins,
-                referenced.withJoined(redirectedPaths(joinedPaths)), !from.autoJoin());
-        addJoinedPathJoins(fromTable, joinedPaths, aliasMapper, tableMapper, joins);
+                referenced.withJoined(redirectedPaths(joinedPaths, queryTables)), !from.autoJoin());
+        addJoinedPathJoins(fromTable, joinedPaths, queryTables, aliasMapper, tableMapper, joins);
         boolean leading = true;
         for (var element : mutableElements) {
             var selected = selectedType(element);
@@ -1317,14 +1298,37 @@ class TemplatePreparation {
      * @param table the joined table.
      * @param paths the paths from the joined table the query names.
      * @param hydrated whether the query selects the joined table as a record, which joins its eager foreign keys.
-     * @param reused the foreign key of the joined table the join equates to the query's own table, or {@code null}
-     *               when the join matches the tables otherwise.
+     * @param matched the foreign key of the joined table the join equates to the query's own table, or {@code null}
+     *                when the join matches the tables otherwise.
+     * @param shared whether the paths through that key read the row of the query's own table.
+     * @param conditionPaths the paths from the joined table that the condition of the join names. Those through the
+     *                       matched key read the row of the query's own table, whatever the other elements name.
      */
     private record JoinedPaths(Join join,
                                Class<? extends Data> table,
                                Set<String> paths,
                                boolean hydrated,
-                               @Nullable RecordField reused) {}
+                               @Nullable RecordField matched,
+                               boolean shared,
+                               Set<String> conditionPaths) {
+
+        /** Returns whether the query reads a table beyond the joined one, or a table that holds a part of its rows. */
+        boolean isRead() {
+            return !paths.isEmpty() || hydrated || isJoinedEntity(table);
+        }
+
+        /** Returns the paths from the joined table that read the row of the query's own table and the rows beyond it. */
+        Set<String> sharedPaths() throws SqlTemplateException {
+            var shared = new HashSet<>(conditionPaths);
+            if (this.shared) {
+                shared.addAll(paths);
+                if (hydrated && isRecord(table)) {
+                    ProjectionPaths.addTablePaths(getRecordType(table), "", shared);
+                }
+            }
+            return shared;
+        }
+    }
 
     /**
      * Collects the demand the query puts on each explicitly joined table: see {@link JoinedPaths}. A foreign key the
@@ -1335,28 +1339,28 @@ class TemplatePreparation {
      * @param elements the statement elements, whose metamodels rooted at a joined table name the paths.
      * @param customJoins the explicit joins, with their aliases assigned.
      * @param queryTables the tables the statement holds.
-     * @param autoJoin whether the root's foreign key graph is derived in full.
-     * @return the demand per explicitly joined table the query names a path from or selects.
+     * @return the demand per explicitly joined table that the query reads beyond its own columns, or that the join
+     *         matches by a key to the query's own table.
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
      */
     private List<JoinedPaths> collectJoinedPaths(
             Class<? extends Data> fromTable,
             List<Element> elements,
             List<Join> customJoins,
-            QueryTables queryTables,
-            boolean autoJoin
+            QueryTables queryTables
     ) throws SqlTemplateException {
         var joinedPaths = new ArrayList<JoinedPaths>();
+        var demand = PathDemand.on(fromTable);
+        for (Element element : elements) {
+            collectReferencedTablePaths(element, demand);
+        }
+        var hydratedTables = demand.hydratedTables();
         for (Join join : customJoins) {
             var table = join.source().type();
             if (table == null) {
                 continue;
             }
-            Set<String> paths = new HashSet<>();
-            Set<Class<? extends Data>> hydratedTables = new HashSet<>();
-            for (Element element : elements) {
-                collectReferencedTablePaths(table, element, paths, new HashSet<>(), hydratedTables, new HashSet<>());
-            }
+            Set<String> paths = new HashSet<>(queryTables.namedPaths(table));
             boolean hydrated = hydratedTables.contains(table);
             for (var selected : hydratedTables) {
                 if (selected != table && table != fromTable
@@ -1364,65 +1368,33 @@ class TemplatePreparation {
                     ProjectionPaths.addTablePaths(getRecordType(selected), "", paths);
                 }
             }
-            // The columns of a joined hierarchy are spread over its extension tables, so a column of its own needs a join.
-            if (paths.isEmpty() && !hydrated && !isJoinedEntity(table)) {
-                continue;
+            var conditionDemand = PathDemand.on(table);
+            collectReferencedTablePaths(join, conditionDemand);
+            var matched = queryTables.matchedKey(table, join);
+            var joined = new JoinedPaths(join, table, paths, hydrated, matched,
+                    matched != null && queryTables.readsOwnRow(table, join, matched), conditionDemand.paths());
+            if (matched != null || joined.isRead()) {
+                joinedPaths.add(joined);
             }
-            joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, autoJoin ? reusedKey(table, fromTable, join) : null));
         }
         return joinedPaths;
     }
 
     /**
-     * Returns the foreign key of the joined table the join equates to the query's own table: the key the join names,
-     * or the one key of the joined table referencing the query's own table when the join resolves its keys from the
-     * types and the query's own table holds no key referencing the joined table, which the join would match first.
-     * Only a key the joined table declares itself is returned: a key of an inline record is reached by a longer path.
-     *
-     * @param table the joined table.
-     * @param fromTable the root FROM table.
-     * @param join the explicit join.
-     * @return the key, or {@code null} when the join matches the tables otherwise.
-     * @throws SqlTemplateException if the keys of the join cannot be resolved.
+     * Returns the paths from the query's own table that the paths from the joined tables name by reading its row, so the
+     * root's derivation registers the occurrences they reach, beyond a reference included.
      */
-    private static @Nullable RecordField reusedKey(Class<? extends Data> table,
-                                                   Class<? extends Data> fromTable,
-                                                   Join join) throws SqlTemplateException {
-        if (!(join.target() instanceof TableTarget target)
-                || target.table() != fromTable || target.targetKey() != null) {
-            return null;
-        }
-        RecordField key = target.sourceKey();
-        if (key == null) {
-            if (!findRecordFields(getFkFields(fromTable).toList(), table).isEmpty()) {
-                return null;
-            }
-            var keys = findRecordFields(getFkFields(table).toList(), fromTable);
-            if (keys.size() != 1) {
-                return null;
-            }
-            key = keys.getFirst();
-        }
-        var declaredKey = key;
-        boolean declared = isSealedEntity(table)
-                ? getSealedFields(table).stream().anyMatch(it -> it.field().equals(declaredKey))
-                : getRecordType(table).fields().contains(key);
-        return declared ? key : null;
-    }
-
-    /**
-     * Returns the paths from the query's own table the paths through a reused key name, so the root's derivation
-     * registers the occurrences they reach, beyond a reference included.
-     */
-    private static Set<String> redirectedPaths(List<JoinedPaths> joinedPaths) {
+    private static Set<String> redirectedPaths(List<JoinedPaths> joinedPaths, QueryTables queryTables)
+            throws SqlTemplateException {
         Set<String> paths = new HashSet<>();
         for (var joined : joinedPaths) {
-            if (joined.reused() == null) {
+            if (joined.matched() == null) {
                 continue;
             }
-            String prefix = joined.reused().name() + ".";
-            for (String path : joined.paths()) {
-                if (path.startsWith(prefix)) {
+            var referenced = requireNonNull(JoinKeys.referenced(joined.matched()));
+            String prefix = joined.matched().name() + ".";
+            for (String path : joined.sharedPaths()) {
+                if (path.startsWith(prefix) && queryTables.ownTableReaches(referenced, path.substring(prefix.length()))) {
                     paths.add(path.substring(prefix.length()));
                 }
             }
@@ -1441,6 +1413,7 @@ class TemplatePreparation {
      *
      * @param fromTable       the root FROM table, which the mappings are registered against.
      * @param joinedPaths     the demand per explicitly joined table.
+     * @param queryTables     the tables the statement holds.
      * @param aliasMapper     alias mapper used for alias registration and generation.
      * @param tableMapper     table mapper used for mapping foreign keys.
      * @param joins           output list that receives the derived joins, after the joins they start from.
@@ -1449,6 +1422,7 @@ class TemplatePreparation {
     private void addJoinedPathJoins(
             Class<? extends Data> fromTable,
             List<JoinedPaths> joinedPaths,
+            QueryTables queryTables,
             AliasMapper aliasMapper,
             TableMapper tableMapper,
             List<Join> joins
@@ -1456,17 +1430,26 @@ class TemplatePreparation {
         for (var joined : joinedPaths) {
             var join = joined.join();
             var table = joined.table();
-            Set<String> reused = Set.of();
-            var key = joined.reused();
+            String reused = null;
+            var key = joined.matched();
             if (key != null) {
                 var fromAlias = aliasMapper.findAlias(fromTable, "", INNER).orElse(null);
                 if (fromAlias != null) {
-                    aliasMapper.addRedirect(join.sourceAlias(), key.name(), fromTable, fromAlias);
-                    tableMapper.mapForeignKey(table, fromTable, join.sourceAlias(), key, fromTable, "");
-                    reused = Set.of(key.name());
+                    var referenced = requireNonNull(JoinKeys.referenced(key));
+                    aliasMapper.addRedirect(join.sourceAlias(), key.name(), fromTable, referenced, fromAlias, !joined.shared());
+                    if (joined.shared() && joined.isRead()) {
+                        tableMapper.mapForeignKey(table, referenced, join.sourceAlias(), key, fromTable, "");
+                        reused = key.name();
+                    }
                 }
             }
-            var context = new AutoJoinContext(fromTable, aliasMapper, tableMapper, joins,
+            if (!joined.isRead()) {
+                continue;     // Only the condition of the join can name a path from it, which the redirect resolves.
+            }
+            int next = joins.indexOf(join) + 1;
+            var following = List.<Element>copyOf(joins.subList(next, joins.size()));
+            var derived = new ArrayList<Join>();
+            var context = new AutoJoinContext(fromTable, aliasMapper, tableMapper, derived,
                     new ReferencedPaths(joined.paths(), Set.of()), join.sourceAlias(), reused, null);
             if (isSealedEntity(table)) {
                 // The query reads the extension tables of its own hierarchy, which another join of it leaves as they are.
@@ -1475,7 +1458,8 @@ class TemplatePreparation {
                     // The extension tables follow the hierarchy's own table, so a join that follows can use them.
                     var extensionJoins = new ArrayList<Join>();
                     extensionAliases = addJoinedExtensionJoins(table, join.sourceAlias(), aliasMapper, extensionJoins);
-                    joins.addAll(joins.indexOf(join) + 1, extensionJoins);
+                    joins.addAll(next, extensionJoins);
+                    next += extensionJoins.size();
                 }
                 deriveSealedAutoJoins(table, join.sourceAlias(), extensionAliases, join.type().isOuter(),
                         !joined.hydrated(), context);
@@ -1483,6 +1467,8 @@ class TemplatePreparation {
                 deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), join.type().isOuter(),
                         !joined.hydrated(), context);
             }
+            // The derived joins come last, unless the condition of a join that follows names a table they add.
+            joins.addAll(namedPathsFrom(table, following, queryTables).isEmpty() ? joins.size() : next, derived);
         }
     }
 
@@ -1545,7 +1531,7 @@ class TemplatePreparation {
     ) throws SqlTemplateException {
         // When requireOnly is set, only referenced foreign keys are joined (the hydrated graph is not expanded), so
         // the recursion starts already beyond the eager region.
-        var context = new AutoJoinContext(rootTable, aliasMapper, tableMapper, joins, referenced, null, Set.of(), null);
+        var context = new AutoJoinContext(rootTable, aliasMapper, tableMapper, joins, referenced, null, null, null);
         if (!isSealedEntity(table)) {
             deriveAutoJoins(getRecordType(table), table, List.of(), null, false, requireOnly, context);
         } else {
@@ -1680,7 +1666,7 @@ class TemplatePreparation {
             List<Join> joins,
             ReferencedPaths referenced,
             @Nullable String origin,
-            Set<String> reused,
+            @Nullable String reused,
             @Nullable Class<? extends Data> subtype) {
 
         /** Returns the arguments for the fields a subtype has in its extension table. */
@@ -1756,8 +1742,13 @@ class TemplatePreparation {
         var copy = copyOf(list);
         String pkPath = toPathString(copy);
         if (field.isAnnotationPresent(FK.class)) {
-            if (context.reused().contains(pkPath)) {
+            if (pkPath.equals(context.reused())) {
                 // The join equates the key to the query's own table, whose occurrence the paths through it name.
+                deriveSharedRowJoins(field, copy, pkPath, outerJoin, beyondRef, context);
+                return;
+            }
+            if (isSharedWithOwnTable(field, pkPath, context)) {
+                // The query's own table reaches this table by the same path, so the path names that occurrence.
                 return;
             }
             if (Ref.class.isAssignableFrom(field.type())) {
@@ -1824,6 +1815,42 @@ class TemplatePreparation {
             String fromAlias = resolveFromAlias(fkName, table, fkPath, type, aliasMapper);
             deriveAutoJoins(getRecordType(field.type()), table, copy, fromAlias, outerJoin, beyondRef, context);
         }
+    }
+
+    /**
+     * Derives the joins of the paths through a foreign key that a join equates to the query's own table, where that key
+     * refers to another type of the same table. The row is the one of the query's own table, so its columns need no join.
+     * A table that the query's own type reaches by the same path is shared with it, and any other table the type of the
+     * key reaches is joined from the query's own table. A key to the type of the query's own table needs nothing.
+     */
+    private void deriveSharedRowJoins(
+            RecordField key,
+            List<RecordField> path,
+            String pkPath,
+            boolean outerJoin,
+            boolean beyondRef,
+            AutoJoinContext context
+    ) throws SqlTemplateException {
+        var referenced = requireNonNull(JoinKeys.referenced(key));
+        if (referenced == context.rootTable()) {
+            return;
+        }
+        boolean reference = Ref.class.isAssignableFrom(key.type());
+        if (reference && !isReferencedBeyond(context.referenced().joined(), pkPath)) {
+            return;
+        }
+        var alias = context.aliasMapper().findAlias(context.rootTable(), "", INNER).orElseThrow();
+        deriveAutoJoins(getRecordType(referenced), referenced, path, alias, outerJoin, reference || beyondRef, context);
+    }
+
+    /**
+     * Returns whether a foreign key beyond a reused key leads to a table that the query's own table reaches by the same
+     * path, as the same type. The paths through the reused key name that occurrence, so it is not joined again.
+     */
+    private static boolean isSharedWithOwnTable(RecordField field, String pkPath, AutoJoinContext context)
+            throws SqlTemplateException {
+        var referenced = context.reused() == null ? null : JoinKeys.referenced(field);
+        return referenced != null && context.aliasMapper().isRedirected(referenced, requireNonNull(context.origin()), pkPath);
     }
 
     /**
@@ -1942,6 +1969,44 @@ class TemplatePreparation {
     }
 
     /**
+     * What the elements of a query need from the tables that the paths from one table lead to.
+     *
+     * @param rootTable the table the paths start from: the query's own table, or a table that a join names.
+     * @param paths the paths the elements name, each up to the table that holds the column.
+     * @param tables the types the elements name.
+     * @param hydratedTables the types the elements select as records.
+     * @param hydratedPaths the paths of the references the query resolves.
+     * @param ownPaths whether a path from the table names it in the query, which a subquery that holds the table itself
+     *                 prevents.
+     * @param outerPaths whether a path marked as one of the enclosing query names the table in the query, which holds in
+     *                   a subquery.
+     */
+    private record PathDemand(Class<? extends Data> rootTable,
+                              Set<String> paths,
+                              Set<Class<? extends Data>> tables,
+                              Set<Class<? extends Data>> hydratedTables,
+                              Set<String> hydratedPaths,
+                              boolean ownPaths,
+                              boolean outerPaths) {
+
+        static PathDemand on(Class<? extends Data> rootTable) {
+            return new PathDemand(rootTable, new HashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>(), new HashSet<>(),
+                    true, false);
+        }
+
+        /** Returns the demand for the elements of a subquery, of which only the paths concern the query. */
+        PathDemand inSubquery(TemplateString subquery) {
+            boolean holdsTable = subquery.values().stream().anyMatch(value -> switch (value) {
+                case From from -> from.source().type() == rootTable;
+                case Join join -> join.source().type() == rootTable;
+                case null, default -> value == rootTable;
+            });
+            return new PathDemand(rootTable, paths, new HashSet<>(), new HashSet<>(), new HashSet<>(),
+                    ownPaths && !holdsTable, ownPaths);
+        }
+    }
+
+    /**
      * Collects the table paths, relative to the FROM {@code rootTable}, that the query's elements reference beyond the
      * root, so join derivation can materialize any joins those paths need (in particular, joins that traverse a Ref
      * boundary).
@@ -1957,22 +2022,21 @@ class TemplatePreparation {
                                                         List<Element> elements,
                                                         List<Join> customJoins,
                                                         QueryTables queryTables) throws SqlTemplateException {
-        Set<String> paths = new HashSet<>();
-        Set<Class<? extends Data>> tables = new LinkedHashSet<>();
-        Set<Class<? extends Data>> hydratedTables = new LinkedHashSet<>();
-        Set<String> hydratedPaths = new HashSet<>();
+        var demand = PathDemand.on(rootTable);
         for (Element element : elements) {
-            collectReferencedTablePaths(rootTable, element, paths, tables, hydratedTables, hydratedPaths);
+            collectReferencedTablePaths(element, demand);
         }
-        hydratedPaths = pathsAtSource(elements, hydratedPaths);
+        var paths = demand.paths();
+        var tables = demand.tables();
         // Custom joins are lifted out of the element list before this runs, so their targets are inspected here.
         for (Join join : customJoins) {
+            collectReferencedTablePaths(join, demand);
             if (join.target() instanceof TableTarget target) {
                 tables.add(target.table());
             }
         }
-        Set<String> hydrated = new HashSet<>(hydratedPaths);
-        for (Class<? extends Data> table : hydratedTables) {
+        Set<String> hydrated = new HashSet<>(pathsAtSource(elements, demand.hydratedPaths()));
+        for (Class<? extends Data> table : demand.hydratedTables()) {
             var held = queryTables.heldType(table);
             if (held == table) {
                 if (table != rootTable) {
@@ -1999,63 +2063,86 @@ class TemplatePreparation {
         return new ReferencedPaths(paths, hydrated);
     }
 
-    private void collectReferencedTablePaths(Class<? extends Data> rootTable,
-                                             Element element,
-                                             Set<String> paths,
-                                             Set<Class<? extends Data>> tables,
-                                             Set<Class<? extends Data>> hydratedTables,
-                                             Set<String> hydratedPaths) {
+    /**
+     * Returns the paths from a joined table that the elements of a statement name: see
+     * {@link QueryTables#namedPaths(Class)}. A subquery names them too, unless it holds the table itself.
+     *
+     * @param table the joined table.
+     * @param elements the elements, with the joins that the statement states.
+     * @param queryTables the tables the statement holds.
+     */
+    static Set<String> namedPathsFrom(Class<? extends Data> table, List<Element> elements, QueryTables queryTables)
+            throws SqlTemplateException {
+        var demand = PathDemand.on(table);
+        for (var element : elements) {
+            if (!(element instanceof Join join) || join.source().type() != table) {
+                collectReferencedTablePaths(element, demand);
+            }
+        }
+        for (var selected : demand.hydratedTables()) {
+            if (findPkField(selected).isEmpty() && queryTables.heldType(selected) == table) {
+                ProjectionPaths.addTablePaths(getRecordType(selected), "", demand.paths());
+            }
+        }
+        return demand.paths();
+    }
+
+    private static void collectReferencedTablePaths(Element element, PathDemand demand) {
         switch (element) {
-            case Column column -> addReferencedTablePath(rootTable, MetamodelFactory.canonical(column.field()), paths);
+            case Column column -> addReferencedTablePath(column.field(), demand);
             case Columns columns -> {
                 for (var field : columns.fields()) {
-                    addReferencedTablePath(rootTable, MetamodelFactory.canonical(field), paths);
+                    addReferencedTablePath(field, demand);
                 }
             }
             case Cursor cursor -> {
                 for (var field : cursor.fields()) {
-                    addReferencedTablePath(rootTable, MetamodelFactory.canonical(field), paths);
+                    addReferencedTablePath(field, demand);
                 }
                 for (var expression : cursor.expressions()) {
-                    collectReferencedTablePaths(rootTable, expression, paths, tables, hydratedTables, hydratedPaths);
+                    collectReferencedTablePaths(expression, demand);
                 }
             }
             // A nested select materializes the table's record, so its own foreign keys are part of what is selected;
             // the other modes select columns of that table alone.
-            case Select(var table, var mode) -> (mode == SelectMode.NESTED ? hydratedTables : tables).add(table);
+            case Select(var table, var mode) -> (mode == SelectMode.NESTED ? demand.hydratedTables() : demand.tables()).add(table);
             // A statement that counts or tests the rows of a select holds the tables the select holds.
-            case SelectedRows(var select, var ignore) ->
-                    collectReferencedTablePaths(rootTable, select, paths, tables, hydratedTables, hydratedPaths);
+            case SelectedRows(var select, var ignore) -> collectReferencedTablePaths(select, demand);
             case DerivedSelect(var table, var keys) -> {
                 if (table != null) {
-                    hydratedTables.add(table);
+                    demand.hydratedTables().add(table);
                 }
                 for (var key : keys) {
-                    addReferencedTablePath(rootTable, MetamodelFactory.canonical(key), paths);
+                    addReferencedTablePath(key, demand);
                 }
             }
             // A resolved reference is materialized in its own right: the referenced table is joined, and the foreign
             // keys of the record it holds are joined with it. The paths of the plan are prefix-closed.
-            case Fetch fetch -> hydratedPaths.addAll(fetch.plan().paths());
-            case Alias alias -> tables.add(alias.table());
+            case Fetch fetch -> demand.hydratedPaths().addAll(fetch.plan().paths());
+            case Alias alias -> demand.tables().add(alias.table());
             case Where where -> {
                 if (where.expression() != null) {
-                    collectReferencedTablePaths(rootTable, where.expression(), paths, tables, hydratedTables, hydratedPaths);
+                    collectReferencedTablePaths(where.expression(), demand);
                 }
                 if (where.bindVarsKey() != null) {
-                    addReferencedTablePath(rootTable, where.bindVarsKey(), paths);
+                    addReferencedTablePath(where.bindVarsKey(), demand);
                 }
             }
-            case Cacheable cacheable ->
-                    collectReferencedTablePaths(rootTable, cacheable.expression(), paths, tables, hydratedTables, hydratedPaths);
+            case Cacheable cacheable -> collectReferencedTablePaths(cacheable.expression(), demand);
+            case Join join -> {
+                var condition = switch (join.target()) {
+                    case TableTarget target -> target.condition() == null ? null : target.condition().toTemplate();
+                    case PredicateTarget(var predicate) -> predicate.toTemplate();
+                    case TemplateTarget(var template) -> template;
+                };
+                if (condition != null) {
+                    collectReferencedTablePaths(condition, demand);
+                }
+            }
+            case Subquery(var template, var ignore) -> collectReferencedTablePaths(template, demand.inSubquery(template));
             case Elements.Set set -> {
                 for (var metamodel : set.fields()) {
-                    addReferencedTablePath(rootTable, metamodel, paths);
-                }
-            }
-            case Wrapped wrapped -> {
-                for (var node : wrapped.elements()) {
-                    collectReferencedTablePaths(rootTable, node.element(), paths, tables, hydratedTables, hydratedPaths);
+                    addReferencedTablePath(metamodel, demand);
                 }
             }
             default -> {
@@ -2063,51 +2150,34 @@ class TemplatePreparation {
         }
     }
 
-    private void collectReferencedTablePaths(Class<? extends Data> rootTable,
-                                             Expression expression,
-                                             Set<String> paths,
-                                             Set<Class<? extends Data>> tables,
-                                             Set<Class<? extends Data>> hydratedTables,
-                                             Set<String> hydratedPaths) {
+    private static void collectReferencedTablePaths(Expression expression, PathDemand demand) {
         switch (expression) {
             case ObjectExpression objectExpression -> {
                 if (objectExpression.metamodel() != null) {
-                    addReferencedTablePath(rootTable, objectExpression.metamodel(), paths);
+                    addReferencedTablePath(objectExpression.metamodel(), demand);
                 }
             }
-            case RankingExpression(var comparison) ->
-                    collectReferencedTablePaths(rootTable, comparison, paths, tables, hydratedTables, hydratedPaths);
-            case PositionExpression(var comparison) ->
-                    collectReferencedTablePaths(rootTable, comparison, paths, tables, hydratedTables, hydratedPaths);
+            case RankingExpression(var comparison) -> collectReferencedTablePaths(comparison, demand);
+            case PositionExpression(var comparison) -> collectReferencedTablePaths(comparison, demand);
             case PathExpression pathExpression -> {
-                addReferencedTablePath(rootTable, pathExpression.path(), paths);
-                addReferencedTablePath(rootTable, pathExpression.other(), paths);
+                addReferencedTablePath(pathExpression.path(), demand);
+                addReferencedTablePath(pathExpression.other(), demand);
             }
-            case SearchExpression searchExpression ->
-                    addReferencedTablePath(rootTable, searchExpression.match().path(), paths);
-            case TemplateExpression templateExpression ->
-                    collectReferencedTablePaths(rootTable, templateExpression.template(), paths, tables, hydratedTables, hydratedPaths);
+            case SearchExpression searchExpression -> addReferencedTablePath(searchExpression.match().path(), demand);
+            case TemplateExpression templateExpression -> collectReferencedTablePaths(templateExpression.template(), demand);
         }
     }
 
-    private void collectReferencedTablePaths(Class<? extends Data> rootTable,
-                                             TemplateString template,
-                                             Set<String> paths,
-                                             Set<Class<? extends Data>> tables,
-                                             Set<Class<? extends Data>> hydratedTables,
-                                             Set<String> hydratedPaths) {
+    private static void collectReferencedTablePaths(TemplateString template, PathDemand demand) {
         for (var value : template.values()) {
             switch (value) {
-                case Metamodel<?, ?> metamodel -> addReferencedTablePath(rootTable, metamodel, paths);
+                case Metamodel<?, ?> metamodel -> addReferencedTablePath(metamodel, demand);
                 // A navigation-only node (one that navigates beyond a Ref) is rebuilt into a resolvable metamodel,
                 // so the joins beyond the reference are derived for it.
-                case Navigable<?, ?> navigable when navigable.isColumn() ->
-                        addReferencedTablePath(rootTable, toColumnMetamodel(navigable), paths);
-                case Expression expression ->
-                        collectReferencedTablePaths(rootTable, expression, paths, tables, hydratedTables, hydratedPaths);
-                case Element element -> collectReferencedTablePaths(rootTable, element, paths, tables, hydratedTables, hydratedPaths);
-                case TemplateString nested ->
-                        collectReferencedTablePaths(rootTable, nested, paths, tables, hydratedTables, hydratedPaths);
+                case Navigable<?, ?> navigable -> addReferencedTablePath(toColumnMetamodel(navigable), demand);
+                case Expression expression -> collectReferencedTablePaths(expression, demand);
+                case Element element -> collectReferencedTablePaths(element, demand);
+                case Subqueryable subquery -> collectReferencedTablePaths(new Subquery(subquery.getSubquery(), true), demand);
                 case null, default -> {
                 }
             }
@@ -2115,22 +2185,21 @@ class TemplatePreparation {
     }
 
     /**
-     * Records the table path of a metamodel that is rooted at {@code rootTable}. The table path is the path up to the
-     * table holding the referenced column; the demand-driven join gate expands it to every foreign key it crosses.
+     * Records the table path of a metamodel that is rooted at the table of the demand. The table path is the path up to
+     * the table holding the referenced column; the demand-driven join gate expands it to every foreign key it crosses.
+     * The key of a table reached through a foreign key is a column of the table holding that foreign key.
      */
-    private void addReferencedTablePath(Class<? extends Data> rootTable,
-                                        Metamodel<?, ?> metamodel,
-                                        Set<String> paths) {
-        if (OuterPaths.isOuter(metamodel)) {
-            return;     // A path named in an enclosing query takes no join in this one.
+    private static void addReferencedTablePath(Metamodel<?, ?> metamodel, PathDemand demand) {
+        if (OuterPaths.isOuter(metamodel) ? !demand.outerPaths() : !demand.ownPaths()) {
+            return;     // A path that names a table of another query takes no join in this one.
         }
-        metamodel = ProjectionPaths.atSource(metamodel);
-        if (!isRootedAt(rootTable, metamodel.root())) {
+        metamodel = MetamodelFactory.canonical(OuterPaths.strip(metamodel));
+        if (!isRootedAt(demand.rootTable(), metamodel.root())) {
             return;
         }
         String path = metamodel.path();
         if (!path.isEmpty()) {
-            paths.add(path);
+            demand.paths().add(path);
         }
     }
 

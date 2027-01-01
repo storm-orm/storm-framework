@@ -47,6 +47,10 @@ final class SqlParser {
     /** Stands for a value of the template. */
     private static final String VALUE = "\0";
 
+    /** Stand for a parenthesis of the statement text itself; no SQL text has them. */
+    private static final char OPENING = '\u0002';
+    private static final char CLOSING = '\u0003';
+
     /** A word, or any other character that is no space. */
     private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}_]+|\\S");
 
@@ -303,6 +307,50 @@ final class SqlParser {
             return sql;
         }
         return rewrite(sql, dialect, UnaryOperator.identity(), " ", dialect.escape(""), "''");
+    }
+
+    /**
+     * Returns whether the text of a statement asks for distinct rows itself, with {@code SELECT DISTINCT}. A statement
+     * with {@code DISTINCT ON} does not: it keeps one row for each value of the expressions it names itself, by which it
+     * has to be ordered as well.
+     *
+     * @param sql the text the statement starts with.
+     * @param dialect the SQL dialect.
+     */
+    static boolean selectsDistinct(String sql, SqlDialect dialect) {
+        String text = removeComments(sql, dialect).stripLeading();
+        if (!startsWithKeyword(text, "SELECT")) {
+            return false;
+        }
+        text = text.substring(KEYWORD_LENGTH).stripLeading();
+        return startsWithKeyword(text, "DISTINCT") && !startsWithKeyword(text.substring("DISTINCT".length()).stripLeading(), "ON");
+    }
+
+    /**
+     * Returns the number of parentheses that are open at each element of a template. A parenthesis in a comment, a
+     * quoted identifier or a string literal does not count.
+     *
+     * @param fragments the text of the template, with an element between each two fragments.
+     * @param dialect the SQL dialect.
+     * @return the depth at each element, in the order of the elements.
+     */
+    static int[] parenthesisDepths(List<String> fragments, SqlDialect dialect) {
+        String marked = rewriteStatementText(String.join(VALUE, fragments), dialect,
+                text -> text.replace('(', OPENING).replace(')', CLOSING));
+        int[] depths = new int[fragments.size() - 1];
+        int depth = 0;
+        int element = 0;
+        for (int i = 0; i < marked.length(); i++) {
+            char character = marked.charAt(i);
+            if (character == OPENING) {
+                depth++;
+            } else if (character == CLOSING) {
+                depth--;
+            } else if (character == VALUE.charAt(0)) {
+                depths[element++] = depth;
+            }
+        }
+        return depths;
     }
 
     /**

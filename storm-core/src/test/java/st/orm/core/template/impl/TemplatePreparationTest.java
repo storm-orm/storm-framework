@@ -11,6 +11,7 @@ import static st.orm.core.template.Templates.from;
 import static st.orm.core.template.Templates.insert;
 import static st.orm.core.template.Templates.param;
 import static st.orm.core.template.Templates.select;
+import static st.orm.core.template.Templates.set;
 import static st.orm.core.template.Templates.table;
 import static st.orm.core.template.Templates.update;
 
@@ -28,9 +29,14 @@ import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.Metamodel;
 import st.orm.PK;
+import st.orm.PersistenceException;
 import st.orm.SqlTemplateException;
 import st.orm.core.IntegrationConfig;
+import st.orm.core.model.Address;
+import st.orm.core.model.City;
 import st.orm.core.model.Owner;
+import st.orm.core.model.Owner_;
+import st.orm.core.model.Pet;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.Sql;
 import st.orm.core.template.SqlTemplate;
@@ -648,5 +654,25 @@ public class TemplatePreparationTest {
     public void testUpdateWithTopLevelWhereIsNotFlagged() throws Exception {
         Sql sql = TEMPLATE.process(raw("UPDATE test_entity SET name = (SELECT name FROM other WHERE other.id = 1) WHERE id = 1"));
         assertTrue(sql.unsafeWarning().isEmpty());
+    }
+
+    // ==================== values of a condition and the FROM clause of an update ====================
+
+    /** A condition holds columns and values. A template or a record between its columns is refused. */
+    @Test
+    void valuesThatAConditionCannotHoldAreRefused() {
+        for (var value : List.of(raw("o.id"), Owner_.address)) {
+            var pets = ORMTemplate.of(dataSource).entity(Pet.class).select()
+                    .innerJoin(Owner.class).on(Pet.class, it -> it.where(raw("\0 = 1", value)));
+            assertThrows(PersistenceException.class, pets::getResultList);
+        }
+    }
+
+    /** The fields that an update sets are columns of its own table, which add no join to its FROM clause. */
+    @Test
+    void fieldsOfAnUpdateAddNoJoinToItsFromClause() throws SqlTemplateException {
+        var owner = new Owner(1, "Betty", "Davis", new Address("638 Cardinal Ave.", new City(1, "Sun Paririe")), null, 0);
+        var sql = TEMPLATE.process(raw("UPDATE\0 o SET \0 FROM \0", new UpdateTarget(Owner.class), set(owner, List.of(Owner_.lastName)), from(Owner.class, true)));
+        assertEquals("UPDATE o SET o.last_name = ? FROM owner o", sql.statement().replaceAll("\\s+", " "));
     }
 }

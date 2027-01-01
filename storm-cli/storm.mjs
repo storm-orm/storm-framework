@@ -1118,7 +1118,6 @@ async function connectDatabase() {
       host: config.host, port: config.port, database: config.database,
       user: config.username, password: config.password,
     });
-    await db.query('SET SESSION TRANSACTION READ ONLY');
     dbType = 'mysql';
   } else if (config.dialect === 'mssqlserver') {
     var mssql = require('mssql');
@@ -1149,8 +1148,16 @@ async function dbQuery(sql, params) {
     var result = await db.query(sql, params);
     return result.rows;
   } else if (dbType === 'mysql') {
-    var response = await db.execute(sql, params);
-    return response[0];
+    var connection = await db.getConnection();
+    try {
+      // The setting belongs to the session, and the pool can hand out a new one for each statement. Where it fails, the
+      // statement does not run.
+      await connection.query('SET SESSION TRANSACTION READ ONLY');
+      var response = await connection.execute(sql, params);
+      return response[0];
+    } finally {
+      connection.release();
+    }
   } else if (dbType === 'mssql') {
     var request = db.request();
     params.forEach(function(p, i) { request.input('p' + i, p); });

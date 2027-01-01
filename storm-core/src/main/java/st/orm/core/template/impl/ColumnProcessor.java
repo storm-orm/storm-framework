@@ -57,10 +57,13 @@ final class ColumnProcessor implements ElementProcessor<Column> {
     public CompiledElement compile(Column column, TemplateCompiler compiler)
             throws SqlTemplateException {
         // A function call renders around the column it is applied to, which resolves as the column alone does.
-        var metamodel = MetamodelFactory.canonical(FunctionCalls.column(column.field()));
+        var path = MetamodelFactory.canonical(FunctionCalls.column(column.field()));
+        var grouped = compiler.groupedKey(path, column.scope());
+        var metamodel = grouped == null ? path : grouped.key();
         var model = compiler.getModel(metamodel.tableType());
         var columnName = model.getSingleColumn(metamodel).qualifiedName(compiler.dialect());
-        return new CompiledElement(FunctionCalls.render(column.field(), aliasPrefix(metamodel, column.scope(), compiler) + columnName));
+        String prefix = grouped == null ? aliasPrefix(path, column.scope(), compiler) : grouped.aliasPrefix();
+        return new CompiledElement(FunctionCalls.render(column.field(), prefix + columnName));
     }
 
     /**

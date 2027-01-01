@@ -30,6 +30,7 @@ import st.orm.Entity;
 import st.orm.FK;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projection;
 import st.orm.core.model.Address;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
@@ -48,6 +49,7 @@ import st.orm.core.model.Vet;
 import st.orm.core.model.Vet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
+import st.orm.core.model.polymorphic.Comment;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.TemplateBuilder;
 import st.orm.core.template.TemplateString;
@@ -133,6 +135,12 @@ public class BuilderIntegrationTest {
         assertTrue(exception.getMessage().contains("multiple foreign keys reference Pet"), exception.getMessage());
         assertTrue(exception.getMessage().contains("first"), exception.getMessage());
         assertTrue(exception.getMessage().contains("second"), exception.getMessage());
+        // The same two keys are ambiguous for a join in the other direction.
+        var reversed = assertThrows(PersistenceException.class, () -> ORMTemplate.of(dataSource)
+                .selectFrom(PetPair.class)
+                .innerJoin(Pet.class).on(PetPair.class)
+                .getResultList());
+        assertTrue(reversed.getMessage().contains("Failed to join PetPair with Pet: multiple foreign keys reference Pet (fields: first, second)."), reversed.getMessage());
     }
 
     @Test
@@ -306,6 +314,48 @@ public class BuilderIntegrationTest {
                 .innerJoin(PetView.class).on(Visit.class)
                 .getResultList();
         assertEquals(14, list.size());
+    }
+
+    @DbTable("OWNER")
+    public record Holder(@PK Integer id, String firstName) implements Entity<Integer> {}
+
+    @DbTable("pet")
+    public record HeldPet(@PK Integer id, @FK("owner_id") Holder holder) implements Entity<Integer> {}
+
+    @DbTable(value = "OWNER", escape = true)
+    public record HolderSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    @Test
+    public void testJoinByTableIgnoresHowTheNameIsWritten() {
+        // The quotes around a name do not make it another table, for a join and for a semi-join alike.
+        var orm = ORMTemplate.of(dataSource);
+        assertEquals(12, orm.selectFrom(HeldPet.class).innerJoin(HolderSummary.class).on(HeldPet.class).getResultList().size());
+        assertEquals(12, orm.selectFrom(HeldPet.class).semiJoin(HolderSummary.class).on(HeldPet.class).getResultList().size());
+    }
+
+    @DbTable("post")
+    public record PostSummary(@PK Integer id, String title) implements Projection<Integer> {}
+
+    @Test
+    public void testKeyToSeveralTablesJoinsNone() {
+        // A comment refers to a post or a photo, so its key is no key of the table of the posts.
+        var orm = ORMTemplate.of(dataSource);
+        var joined = assertThrows(PersistenceException.class, () -> orm.selectFrom(Comment.class)
+                .innerJoin(PostSummary.class).on(Comment.class).getResultList());
+        assertTrue(joined.getMessage().contains("Failed to join PostSummary with Comment: no matching foreign key relationship found."), joined.getMessage());
+        var filtered = assertThrows(PersistenceException.class, () -> orm.selectFrom(PostSummary.class)
+                .semiJoin(Comment.class).on(PostSummary.class).getResultList());
+        assertTrue(filtered.getMessage().contains("semiJoin(Comment).on(PostSummary): no foreign key relates Comment and PostSummary."), filtered.getMessage());
+    }
+
+    @Test
+    public void testInnerJoinWithoutForeignKeyFails() {
+        // Neither a vet nor an owner references the other, so the join has no key to match.
+        var exception = assertThrows(PersistenceException.class, () -> ORMTemplate.of(dataSource)
+                .selectFrom(Vet.class)
+                .innerJoin(Owner.class).on(Vet.class)
+                .getResultList());
+        assertTrue(exception.getMessage().contains("Failed to join Owner with Vet: no matching foreign key relationship found."), exception.getMessage());
     }
 
     @Test

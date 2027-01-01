@@ -16,7 +16,9 @@
 package st.orm.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.core.template.TemplateString.raw;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -27,12 +29,23 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.DbTable;
+import st.orm.Operator;
+import st.orm.PK;
 import st.orm.Pageable;
 import st.orm.PersistenceException;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.core.model.DesignModel.Chain0;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetExtension;
+import st.orm.core.model.PetType;
+import st.orm.core.model.Pet_;
+import st.orm.core.model.Vet;
+import st.orm.core.model.Visit;
+import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.QueryBuilder;
 
@@ -74,6 +87,51 @@ public class AdvisoryIntegrationTest {
         // The pet holds the key to its owner: the join adds at most one row per pet.
         assertEquals(List.of(), advisories(() -> ORMTemplate.of(dataSource).entity(Pet.class).select()
                 .distinct().innerJoin(Owner.class).on(Pet.class).getResultList()));
+    }
+
+    @DbTable("owner")
+    public record OwnerSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerCard(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    /** The advice follows the key that the join matches, however the query states it. */
+    @Test
+    public void distinctOverAJoinCarriesAdviceForEachFormOfTheJoin() {
+        var orm = ORMTemplate.of(dataSource);
+        var queries = List.<QueryBuilder<?, ?, ?>>of(
+                owners().distinct().innerJoin(Pet.class).on(it -> it.where(Pet_.owner.id, Operator.EQUALS, Owner_.id)),
+                owners().distinct().innerJoin(Pet.class).on(Owner.class, it -> it.where(Pet_.name, Operator.EQUALS, "Leo")),
+                orm.selectFrom(OwnerSummary.class).distinct().innerJoin(Pet.class).on(OwnerSummary.class),
+                orm.selectFrom(OwnerCard.class).distinct().innerJoin(Pet.class).on(OwnerCard.class));
+        for (var query : queries) {
+            var advice = advisories(query::getResultList);
+            assertEquals(1, advice.size(), advice.toString());
+            assertTrue(advice.getFirst().contains("semiJoin(Pet)"), advice.getFirst());
+        }
+        var counted = advisories(() -> owners().distinct().innerJoin(Pet.class).on(Owner.class).getResultCount());
+        assertEquals(1, counted.size(), counted.toString());
+        assertTrue(counted.getFirst().contains("semiJoin(Pet)"), counted.getFirst());
+    }
+
+    @Test
+    public void distinctOverAJoinOfOneRowCarriesNoAdvice() {
+        var orm = ORMTemplate.of(dataSource);
+        // The key of the extension is its key to the pet, so a pet has one at most.
+        assertEquals(List.of(), advisories(() -> orm.entity(Pet.class).select()
+                .distinct().innerJoin(PetExtension.class).on(Pet.class).getResultList()));
+        // A pet has one type, and what a join on a condition of its own repeats is not known.
+        assertEquals(List.of(), advisories(() -> orm.entity(Pet.class).select()
+                .distinct().innerJoin(PetType.class).on(Pet.class).getResultList()));
+        assertEquals(List.of(), advisories(() -> orm.entity(Pet.class).select()
+                .distinct().innerJoin(Visit.class).on(raw("\0 = \0", Visit_.pet, Pet_.id)).getResultList()));
+        var unrelated = orm.entity(Pet.class).select().distinct().innerJoin(Vet.class).on(Pet.class);
+        assertThrows(PersistenceException.class, unrelated::getResultList);
+        // The first join that repeats the rows is the one the advice names.
+        var advice = advisories(() -> orm.entity(Pet.class).select().distinct()
+                .innerJoin(PetExtension.class).on(Pet.class).innerJoin(Visit.class).on(Pet.class).getResultList());
+        assertEquals(1, advice.size(), advice.toString());
+        assertTrue(advice.getFirst().contains("semiJoin(Visit)"), advice.getFirst());
     }
 
     @Test

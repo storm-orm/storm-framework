@@ -20,14 +20,14 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static st.orm.ResolveScope.INNER;
 import static st.orm.core.template.TemplateString.wrap;
-import static st.orm.core.template.impl.JoinProcessor.keyHolder;
-import static st.orm.core.template.impl.JoinProcessor.keyNames;
-import static st.orm.core.template.impl.JoinProcessor.keyPath;
-import static st.orm.core.template.impl.JoinProcessor.primaryKeyName;
+import static st.orm.core.template.impl.JoinKeys.findKeysByTable;
+import static st.orm.core.template.impl.JoinKeys.keyHolder;
+import static st.orm.core.template.impl.JoinKeys.keyNames;
+import static st.orm.core.template.impl.JoinKeys.keyPath;
+import static st.orm.core.template.impl.JoinKeys.primaryKeyName;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.getFkFields;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
-import static st.orm.core.template.impl.RecordReflection.isTableJoinCandidate;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -64,6 +64,7 @@ import st.orm.core.template.impl.Elements.TableSource;
 import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.Elements.TemplateExpression;
 import st.orm.core.template.impl.Elements.Where;
+import st.orm.core.template.impl.JoinKeys.TableNames;
 import st.orm.core.template.impl.PredicateNode.Group;
 import st.orm.core.template.impl.PredicateNode.Scope;
 import st.orm.core.template.impl.PredicateNode.Search;
@@ -1055,7 +1056,7 @@ final class FilterJoinPlacement {
                 }
                 var matches = findRecordFields(anchorKeys, referenced);
                 if (matches.isEmpty()) {
-                    matches = byTable(queryTemplate, anchorKeys, referenced);
+                    matches = findKeysByTable(anchorKeys, referenced, TableNames.of(queryTemplate));
                 }
                 for (var anchorKey : matches) {
                     siblings.add(new Sibling(relation(queryTemplate, tableKey, true, referenced), anchorKey));
@@ -1118,7 +1119,7 @@ final class FilterJoinPlacement {
                 var fields = getFkFields(filterJoin.table()).toList();
                 var matches = findRecordFields(fields, anchor);
                 if (matches.isEmpty()) {
-                    matches = byTable(queryTemplate, fields, anchor);
+                    matches = findKeysByTable(fields, anchor, TableNames.of(queryTemplate));
                 }
                 for (var match : matches) {
                     hops.add(new Hop(filterJoin, match));
@@ -1220,8 +1221,8 @@ final class FilterJoinPlacement {
     }
 
     /**
-     * Resolves how the filtered table relates to the table it is joined on, the way a join between them resolves its
-     * ON clause: a foreign key referencing the other type, then one referencing the other type's table.
+     * Resolves how the filtered table relates to the table it is joined on, by the foreign key that a join between them
+     * matches in its ON clause.
      *
      * @param self whether the join is on the query's own table, which names the key form with the key equated
      *             with itself.
@@ -1233,26 +1234,17 @@ final class FilterJoinPlacement {
                                                Class<? extends Data> anchor,
                                                boolean self) {
         try {
-            var anchorKey = single(type, anchor, table, findRecordFields(getFkFields(anchor).toList(), table), self);
-            if (anchorKey != null) {
-                return relation(queryTemplate, anchorKey, false, table);
+            var foreignKeys = JoinKeys.between(table, anchor, TableNames.of(queryTemplate));
+            if (foreignKeys == null) {
+                return null;
             }
-            var tableKey = single(type, table, anchor, findRecordFields(getFkFields(table).toList(), anchor), self);
-            if (tableKey != null) {
-                return relation(queryTemplate, tableKey, true, anchor);
-            }
-            anchorKey = single(type, anchor, table, byTable(queryTemplate, getFkFields(anchor).toList(), table), self);
-            if (anchorKey != null) {
-                return relation(queryTemplate, anchorKey, false, table);
-            }
-            tableKey = single(type, table, anchor, byTable(queryTemplate, getFkFields(table).toList(), anchor), self);
-            if (tableKey != null) {
-                return relation(queryTemplate, tableKey, true, anchor);
-            }
+            boolean tableHoldsKey = foreignKeys.joinedHoldsKeys();
+            var holder = tableHoldsKey ? table : anchor;
+            var referenced = tableHoldsKey ? anchor : table;
+            return relation(queryTemplate, single(type, holder, referenced, foreignKeys.keys(), self), tableHoldsKey, referenced);
         } catch (SqlTemplateException e) {
             throw new PersistenceException(e);
         }
-        return null;
     }
 
     private static Relation relation(QueryTemplate queryTemplate, RecordField foreignKey, boolean tableHoldsKey, Class<? extends Data> referenced) {
@@ -1268,11 +1260,11 @@ final class FilterJoinPlacement {
                 .orElse(false);
     }
 
-    private static @Nullable RecordField single(FilterJoinType type,
-                                                Class<? extends Data> holder,
-                                                Class<? extends Data> referenced,
-                                                List<RecordField> matches,
-                                                boolean self) {
+    private static RecordField single(FilterJoinType type,
+                                      Class<? extends Data> holder,
+                                      Class<? extends Data> referenced,
+                                      List<RecordField> matches,
+                                      boolean self) {
         if (matches.size() > 1) {
             var key = keyHolder(holder, matches.getFirst()).getSimpleName() + "_." + matches.getFirst().name();
             var form = self
@@ -1282,32 +1274,6 @@ final class FilterJoinPlacement {
                     .formatted(type.method(), holder.getSimpleName(), referenced.getSimpleName(),
                             keyNames(holder, matches), form));
         }
-        return matches.isEmpty() ? null : matches.getFirst();
-    }
-
-    /**
-     * Returns the foreign key fields referencing a type that maps the same table as the given type, which relates a
-     * projection of a table to the foreign keys referencing the table's entity.
-     */
-    @SuppressWarnings("unchecked")
-    private static List<RecordField> byTable(QueryTemplate queryTemplate,
-                                             List<RecordField> fields,
-                                             Class<? extends Data> table) throws SqlTemplateException {
-        if (!isTableJoinCandidate(table)) {
-            return List.of();
-        }
-        var model = queryTemplate.model(table, false);
-        var matches = new ArrayList<RecordField>();
-        for (var field : fields) {
-            Class<?> target = Ref.class.isAssignableFrom(field.type()) ? getRefDataType(field) : field.type();
-            if (!Data.class.isAssignableFrom(target)) {
-                continue;
-            }
-            var targetModel = queryTemplate.model((Class<? extends Data>) target, false);
-            if (targetModel.name().equals(model.name()) && targetModel.schema().equals(model.schema())) {
-                matches.add(field);
-            }
-        }
-        return matches;
+        return matches.getFirst();
     }
 }

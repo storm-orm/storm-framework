@@ -27,6 +27,7 @@ import st.orm.core.template.impl.Elements.Correlation;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Delete;
 import st.orm.core.template.impl.Elements.DerivedSelect;
+import st.orm.core.template.impl.Elements.Distinct;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Insert;
@@ -63,6 +64,7 @@ final class ElementRouter {
             entry(From.class, new FromProcessor()),
             entry(Join.class, new JoinProcessor()),
             entry(JoinedTables.class, new JoinedTablesProcessor()),
+            entry(Distinct.class, new DistinctProcessor()),
             entry(Table.class, new TableProcessor()),
             entry(Alias.class, new AliasProcessor()),
             entry(Column.class, new ColumnProcessor()),
