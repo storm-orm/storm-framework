@@ -32,9 +32,9 @@ DOCS=(
   # Core Concepts
   entities.md
   projections.md
+  relationships.md
   one-to-many.md
   many-to-many.md
-  relationships.md
   refs.md
   entity-design.md
   repositories.md

@@ -94,9 +94,10 @@ import st.orm.repository.ProjectionRepository;
  * {@link BindVars}.</p>
  * <pre>{@code
  * User user = ...;
- * ORM(dataSource).query(sql("""
+ * ORMTemplate.of(dataSource).query(sql("""
  *         INSERT INTO ${User.class}
- *         VALUES ${user}"""));
+ *         VALUES ${user}"""))
+ *     .executeUpdate();
  * }</pre>
  *
  * <h3>Read</h3>
@@ -105,7 +106,7 @@ import st.orm.repository.ProjectionRepository;
  * underling JDBC or JPA system as variable. The results can also be retrieved as a stream of objects by using
  * {@link Query#getResultStream(Class)}.</p>
  * <pre>{@code
- * List<User> users = ORM(dataSource).query(sql("""
+ * List<User> users = ORMTemplate.of(dataSource).query(sql("""
  *         SELECT ${User.class}
  *         FROM ${User.class}
  *         WHERE ${User.class}.city_id = ${1}"""))
@@ -118,10 +119,11 @@ import st.orm.repository.ProjectionRepository;
  * array or list of objects. Alternatively, updates can be executed in batch mode by using {@link BindVars}.</p>
  * <pre>{@code
  * User user = ...;
- * ORM(dataSource).query(sql("""
+ * ORMTemplate.of(dataSource).query(sql("""
  *         UPDATE ${User.class}
  *         SET ${user}
- *         WHERE ${user}"""));
+ *         WHERE ${user}"""))
+ *     .executeUpdate();
  * }</pre>
  *
  * <h3>Delete</h3>
@@ -131,9 +133,10 @@ import st.orm.repository.ProjectionRepository;
  * {@link BindVars}.</p>
  * <pre>{@code
  * User user = ...;
- * ORM(dataSource).query(sql("""
+ * ORMTemplate.of(dataSource).query(sql("""
  *         DELETE FROM ${User.class}
- *         WHERE ${user}"""));
+ *         WHERE ${user}"""))
+ *     .executeUpdate();
  * }</pre>
  **
  * <h2>Howto start</h2>

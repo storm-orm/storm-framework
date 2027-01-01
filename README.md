@@ -277,9 +277,9 @@ Everything you need to build applications with Storm. Start with Getting Started
 | [Getting Started](docs/getting-started.md) | Installation and first steps (7 min) |
 | [Entities](docs/entities.md) | Defining entities, annotations, naming (12 min) |
 | [Projections](docs/projections.md) | Map a read to an entity: fewer columns, columns by path, lists of related rows (12 min) |
+| [Relationships](docs/relationships.md) | Every kind of foreign key, and how Storm loads them (9 min) |
 | [One-to-Many](docs/one-to-many.md) | Parents with lists of their children, and how to design them (6 min) |
 | [Many-to-Many](docs/many-to-many.md) | The join entity, its links, and lists that read through it (5 min) |
-| [Relationships](docs/relationships.md) | Every kind of foreign key, and how Storm loads them (9 min) |
 | [Refs](docs/refs.md) | Deferred loading and optimized references (7 min) |
 | [Entity Design](docs/entity-design.md) | Choosing between inlined foreign keys and Refs (9 min) |
 | [Repositories](docs/repositories.md) | Repository pattern and custom methods (5 min) |

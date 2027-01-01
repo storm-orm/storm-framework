@@ -148,9 +148,9 @@ Follow these guides in order to build a solid foundation:
 4. [First Query](first-query.md) -- filtering, repositories, and streaming
 5. [Entities](entities.md) -- annotations, nullability, naming conventions
 6. [Projections](projections.md) -- read an entity in the shape a screen needs
-7. [One-to-Many](one-to-many.md) -- owners with their pets: lists of children, and how to design them
-8. [Many-to-Many](many-to-many.md) -- users with their roles: the join entity, and the lists that read through it
-9. [Relationships](relationships.md) -- every kind of foreign key, how Storm loads them, and the statements a call takes
+7. [Relationships](relationships.md) -- every kind of foreign key, how Storm loads them, and the statements a call takes
+8. [One-to-Many](one-to-many.md) -- owners with their pets: lists of children, and how to design them
+9. [Many-to-Many](many-to-many.md) -- users with their roles: the join entity, and the lists that read through it
 10. [Repositories](repositories.md) -- the repository pattern and custom query methods
 11. [Queries](queries.md) -- the full query DSL and builder reference
 12. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref

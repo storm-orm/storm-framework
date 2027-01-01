@@ -336,6 +336,6 @@ Start with the simplest approach that fits your query, and move down the table o
 - [Repositories](repositories.md) -- repository pattern and Spring integration
 - [Entities](entities.md) -- annotations, nullability, and naming conventions
 - [Projections](projections.md) -- read an entity in the shape a screen needs
-- [One-to-Many](one-to-many.md) and [Many-to-Many](many-to-many.md) -- rows with lists of related rows
 - [Relationships](relationships.md) -- foreign keys, and how Storm loads them
+- [One-to-Many](one-to-many.md) and [Many-to-Many](many-to-many.md) -- rows with lists of related rows
 - [Metamodel](metamodel.md) -- compile-time type-safe field references

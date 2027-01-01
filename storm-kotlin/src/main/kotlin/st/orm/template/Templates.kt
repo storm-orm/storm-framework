@@ -74,10 +74,10 @@ import kotlin.reflect.KClass
  * [st.orm.BindVars].
  * ```
  * val user = ...
- * ORM(dataSource).query { """
+ * dataSource.orm.query { """
  *     INSERT INTO ${t(User::class)}
  *     VALUES ${t(user)}
- * """ }
+ * """ }.executeUpdate()
  * ```
  *
  * ### Read
@@ -86,12 +86,11 @@ import kotlin.reflect.KClass
  * underling JDBC or JPA system as variable. The results can also be retrieved as a stream of objects by using
  * [Query.getResultStream].
  * ```
- * val users: List<User> = ORM(dataSource).query { """
+ * val users = dataSource.orm.query { """
  *     SELECT ${t(User::class)}
  *     FROM ${t(User::class)}
- *     WHERE ${t(User::class)}.city_id = {1}"""
- * }
- * .getResultList(User::class);
+ *     WHERE ${t(User::class)}.city_id = ${t(1)}
+ * """ }.resultList<User>()
  * ```
  *
  * ### Update
@@ -100,11 +99,11 @@ import kotlin.reflect.KClass
  * array or list of objects. Alternatively, updates can be executed in batch mode by using [st.orm.BindVars].
  * ```
  * val user = ...
- * ORM(dataSource).query { """
+ * dataSource.orm.query { """
  *     UPDATE ${t(User::class)}
  *     SET ${t(user)}
  *     WHERE ${t(user)}
- * """ }
+ * """ }.executeUpdate()
  * ```
  *
  * ### Delete
@@ -114,10 +113,10 @@ import kotlin.reflect.KClass
  * [st.orm.BindVars].
  * ```
  * val user = ...
- * ORM(dataSource).query { """
+ * dataSource.orm.query { """
  *     DELETE FROM ${t(User::class)}
  *     WHERE ${t(user)}
- * """ }
+ * """ }.executeUpdate()
  * ```
  *
  * ## Howto start
