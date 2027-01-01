@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedCollection;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -137,10 +138,13 @@ final class AliasMapper {
      * @param table the query's own table.
      * @param referenced the type the foreign key refers to, which is the query's own table or another type that maps the
      *                   same table, and reads the same row.
+     * @param paths the paths of the query's own table that lead to the same tables from the referenced type.
      * @param alias the alias of the query's own table.
+     * @param conditionOnly whether only the paths in the condition of the join name the query's own table, and the other
+     *                      ones an occurrence of their own.
      */
-    private record Redirect(String origin, String prefix, Class<? extends Data> table,
-                            Class<? extends Data> referenced, String alias) {}
+    private record Redirect(String origin, String prefix, Class<? extends Data> table, Class<? extends Data> referenced,
+                            Set<String> paths, String alias, boolean conditionOnly) {}
 
     /**
      * An explicitly joined table whose condition is being resolved.
@@ -217,12 +221,13 @@ final class AliasMapper {
      * @param level the current nesting depth: 0=current, 1=parent, etc.
      */
     private Stream<AliasEntry> collectAliasEntries(Class<? extends Data> table, Place place, int level) {
-        // Current level matches.
-        var local = Stream.concat(
-                aliasMap.getOrDefault(table, List.of()).stream()
+        // Current level matches. A redirect says what the path names, also where the path has an occurrence of its own.
+        var redirected = redirectedAliasEntries(table, place, level).toList();
+        var local = !redirected.isEmpty()
+                ? redirected.stream()
+                : aliasMap.getOrDefault(table, List.of()).stream()
                         .filter(ta -> place.finds(ta.place()))
-                        .map(ta -> new AliasEntry(ta.alias(), ta.place(), level)),
-                redirectedAliasEntries(table, place, level));
+                        .map(ta -> new AliasEntry(ta.alias(), ta.place(), level));
         // Recurse to parent if present.
         var parentStream = parent == null
                 ? Stream.<AliasEntry>empty()
@@ -241,6 +246,8 @@ final class AliasMapper {
         }
         return redirects.stream()
                 .filter(redirect -> redirect.origin().equals(place.origin()))
+                .filter(redirect -> !redirect.conditionOnly()
+                        || (conditionOf != null && conditionOf.alias().equals(redirect.origin())))
                 .flatMap(redirect -> {
                     if (path.equals(redirect.prefix())) {
                         return redirect.table() == table || redirect.referenced() == table
@@ -251,6 +258,9 @@ final class AliasMapper {
                         return Stream.empty();
                     }
                     var rest = path.substring(redirect.prefix().length() + 1);
+                    if (!redirect.paths().contains(rest)) {
+                        return Stream.empty();
+                    }
                     return aliasMap.getOrDefault(table, List.of()).stream()
                             .filter(ta -> Place.at(rest).finds(ta.place()))
                             .map(ta -> new AliasEntry(ta.alias(), place, level));
@@ -739,7 +749,11 @@ final class AliasMapper {
         if (path.isEmpty()) {
             return findAlias(source, source, path);
         }
-        for (var held : aliasMap.keySet()) {
+        // A path that reads the row of the query's own table leads to the type that the key of a joined table refers to,
+        // which the query can hold as another type.
+        var types = new LinkedHashSet<>(aliasMap.keySet());
+        redirects.forEach(redirect -> types.add(redirect.referenced()));
+        for (var held : types) {
             if (ProjectionSource.sourceOf(held) == ProjectionSource.sourceOf(table)) {
                 var alias = findAlias(source, held, path);
                 if (alias.isPresent()) {
@@ -1009,10 +1023,32 @@ final class AliasMapper {
      * @param table the query's own table.
      * @param referenced the type the foreign key refers to: the query's own table, or another type of the same table.
      * @param alias the alias of the query's own table.
+     * @param conditionOnly whether this holds for the condition of the join only, which the matched rows have to meet.
      */
     public void addRedirect(String origin, String prefix, Class<? extends Data> table,
-                            Class<? extends Data> referenced, String alias) {
-        redirects.add(new Redirect(origin, prefix, table, referenced, alias));
+                            Class<? extends Data> referenced, String alias, boolean conditionOnly)
+            throws SqlTemplateException {
+        var paths = new HashSet<String>();
+        for (var aliases : aliasMap.values()) {
+            for (var registered : aliases) {
+                var path = registered.place().path();
+                if (registered.place().origin() == null && path != null && queryTables.ownTableReaches(referenced, path)) {
+                    paths.add(path);
+                }
+            }
+        }
+        redirects.add(new Redirect(origin, prefix, table, referenced, paths, alias, conditionOnly));
+    }
+
+    /**
+     * Returns whether a path from an explicitly joined table names an occurrence that the query's own paths reach.
+     *
+     * @param table the table at the path.
+     * @param origin the alias of the explicitly joined table.
+     * @param path the path from the joined table.
+     */
+    boolean isRedirected(Class<? extends Data> table, String origin, String path) {
+        return redirectedAliasEntries(table, new Place(path, origin, null), 0).findAny().isPresent();
     }
 
     private String generateAlias(Class<? extends Data> table,

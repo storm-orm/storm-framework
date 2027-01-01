@@ -237,7 +237,7 @@ final class GroupingCompletion {
             var heldPlace = queryTables.placeOf(held, "");
             for (var relative : nested ? selectedOccurrences(type).keySet() : Set.of("")) {
                 var table = queryTables.occurrenceAt(heldPlace.at(relative));
-                var key = targets.contains(table) ? keyOf(held, relative) : null;
+                var key = targets.contains(table) ? keyOf(held, heldPlace, relative) : null;
                 if (key != null) {
                     return new Target(table, key);
                 }
@@ -263,7 +263,7 @@ final class GroupingCompletion {
             var heldPlace = queryTables.placeOf(held, "");
             for (var occurrence : selectedOccurrences(type).entrySet()) {
                 var table = queryTables.occurrenceAt(heldPlace.at(occurrence.getKey()));
-                var key = named.contains(table) ? null : keyOf(held, occurrence.getKey());
+                var key = named.contains(table) ? null : keyOf(held, heldPlace, occurrence.getKey());
                 if (key == null) {
                     continue;
                 }
@@ -359,7 +359,17 @@ final class GroupingCompletion {
         return grouped.stream().allMatch(place -> related.contains(place.joined()));
     }
 
-    /** Returns the metamodel naming the key of the table at a path from the selected type, or {@code null} without one. */
+    /**
+     * Returns the metamodel naming the key of the table at a path from the selected type, or {@code null} without one.
+     * Where the query's own table leads to a type that a join names as well, the select list reads the one at that path,
+     * so the path names its key.
+     */
+    private @Nullable Metamodel<?, ?> keyOf(Class<? extends Data> selected, Place place, String path) {
+        return path.isEmpty() && place.joined() == null && !place.path().isEmpty() && queryTables.isNamed(selected)
+                ? keyOf(requireNonNull(queryTables.root()), place.path())
+                : keyOf(selected, path);
+    }
+
     private static @Nullable Metamodel<?, ?> keyOf(Class<? extends Data> selected, String path) {
         return path.isEmpty()
                 ? findPkField(selected).<Metamodel<?, ?>>map(key -> MetamodelFactory.of(selected, key.name())).orElse(null)

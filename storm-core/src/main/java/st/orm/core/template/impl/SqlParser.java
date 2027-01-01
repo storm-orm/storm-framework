@@ -310,14 +310,20 @@ final class SqlParser {
     }
 
     /**
-     * Returns whether the text of a statement asks for distinct rows itself, with {@code SELECT DISTINCT}.
+     * Returns whether the text of a statement asks for distinct rows itself, with {@code SELECT DISTINCT}. A statement
+     * with {@code DISTINCT ON} does not: it keeps one row for each value of the expressions it names itself, by which it
+     * has to be ordered as well.
      *
      * @param sql the text the statement starts with.
      * @param dialect the SQL dialect.
      */
     static boolean selectsDistinct(String sql, SqlDialect dialect) {
         String text = removeComments(sql, dialect).stripLeading();
-        return startsWithKeyword(text, "SELECT") && startsWithKeyword(text.substring(KEYWORD_LENGTH).stripLeading(), "DISTINCT");
+        if (!startsWithKeyword(text, "SELECT")) {
+            return false;
+        }
+        text = text.substring(KEYWORD_LENGTH).stripLeading();
+        return startsWithKeyword(text, "DISTINCT") && !startsWithKeyword(text.substring("DISTINCT".length()).stripLeading(), "ON");
     }
 
     /**

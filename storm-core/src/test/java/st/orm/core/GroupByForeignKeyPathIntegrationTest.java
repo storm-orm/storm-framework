@@ -647,6 +647,52 @@ public class GroupByForeignKeyPathIntegrationTest {
     }
 
     /**
+     * The query reads the owner of each pet, and joins the owners once more. The select list reads the owner of the pet,
+     * so the ordering and the grouping name the key of that one.
+     */
+    @Test
+    public void keyOfASelectedTableThatIsJoinedTooIsTheOneTheSelectListReads() {
+        record OwnerPetCount(Owner owner, int petCount) {}
+        var orm = ORMTemplate.of(dataSource);
+        var expected = orm.entity(Pet.class).select().where(Pet_.owner, IS_NOT_NULL).getResultList().stream()
+                .map(pet -> pet.owner().id()).distinct().sorted().toList();
+        var joined = orm.selectFrom(Pet.class, Owner.class).innerJoin(Owner.class).on(Pet.class);
+        var template = orm.selectFrom(Pet.class, Owner.class, raw("DISTINCT \0", Owner.class)).innerJoin(Owner.class).on(Pet.class);
+        for (var query : List.of(joined.distinct(), template)) {
+            var owners = new ArrayList<Owner>();
+            String sql = captureSql(() -> owners.addAll(query.orderBy(Pet_.owner).getResultList()));
+            assertTrue(sql.matches("(?is)SELECT DISTINCT (\\w+)\\.id.*ORDER BY \\1\\.id"), sql);
+            assertEquals(expected, owners.stream().map(Owner::id).toList());
+        }
+        var counts = new ArrayList<OwnerPetCount>();
+        String sql = captureSql(() -> counts.addAll(orm
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Owner.class).on(Pet.class)
+                .groupBy(Pet_.owner)
+                .orderBy(Pet_.owner)
+                .getResultList()));
+        assertTrue(sql.matches("(?is)SELECT (\\w+)\\.id.*GROUP BY \\1\\.id.*ORDER BY \\1\\.id"), sql);
+        assertEquals(expected, counts.stream().map(count -> count.owner().id()).toList());
+    }
+
+    /**
+     * {@code DISTINCT ON} keeps one row for each value of the columns it names, and the rows are ordered by the same
+     * columns. So the ordering is not that of a distinct query, and keeps the column of the path.
+     */
+    @Test
+    public void distinctOnOrdersByTheColumnItNames() {
+        var owners = new ArrayList<Owner>();
+        String sql = captureSql(() -> owners.addAll(ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, Owner.class, raw("DISTINCT ON (\0) \0", Pet_.owner, Owner.class))
+                .orderBy(Pet_.owner)
+                .getResultList()));
+        assertTrue(sql.matches("(?is)SELECT DISTINCT ON \\(p\\.owner_id\\) .*ORDER BY p\\.owner_id"), sql);
+        var ids = owners.stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().distinct().sorted().toList(), ids);
+    }
+
+    /**
      * The tenants are selected from the join that names them, with the foreign key column of their owner. The ordering
      * of the distinct query names that column, as the select list does.
      */

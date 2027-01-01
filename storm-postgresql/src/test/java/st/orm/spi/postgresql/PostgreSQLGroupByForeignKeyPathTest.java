@@ -400,6 +400,43 @@ public class PostgreSQLGroupByForeignKeyPathTest {
     }
 
     /**
+     * PostgreSQL has an ordering start with the columns that {@code DISTINCT ON} names, so it keeps the column of the
+     * path, in a template of the builder and in one of the whole query.
+     */
+    @Test
+    public void orderingByTheColumnOfDistinctOnIsAcceptedByPostgreSQL() {
+        var orm = ORMTemplate.of(dataSource);
+        var owner = Metamodel.<OwnedPet, Owner>of(OwnedPet.class, "owner");
+        var template = orm.selectFrom(OwnedPet.class, Owner.class, raw("DISTINCT ON (\0) \0", owner, Owner.class))
+                .orderBy(owner).getResultList();
+        var query = orm.query(raw("SELECT DISTINCT ON (\0) \0 FROM \0 ORDER BY \0", owner, Owner.class, OwnedPet.class, owner))
+                .getResultList(Owner.class);
+        var ids = template.stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().distinct().sorted().toList(), ids);
+        assertEquals(template, query);
+    }
+
+    /**
+     * The query joins the owners next to the owner of each pet. The select list reads the owner of the pet, whose key
+     * the ordering of the distinct rows and the grouping name.
+     */
+    @Test
+    public void keyOfAnOwnerThatIsJoinedTooIsAcceptedByPostgreSQL() {
+        var orm = ORMTemplate.of(dataSource);
+        var owner = Metamodel.<OwnedPet, Owner>of(OwnedPet.class, "owner");
+        var owners = orm.selectFrom(OwnedPet.class, Owner.class)
+                .innerJoin(Owner.class).on(OwnedPet.class)
+                .distinct().orderBy(owner).getResultList().stream().map(Owner::id).toList();
+        assertFalse(owners.isEmpty());
+        assertEquals(owners.stream().distinct().sorted().toList(), owners);
+        var counts = orm.selectFrom(OwnedPet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Owner.class).on(OwnedPet.class)
+                .groupBy(owner).orderBy(owner).getResultList();
+        assertEquals(owners, counts.stream().map(count -> count.owner().id()).toList());
+    }
+
+    /**
      * The rank of the rows that a condition puts first is read with the cursor, and names the column that is grouped.
      */
     @Test

@@ -1100,7 +1100,7 @@ var config = JSON.parse(readFileSync(configPath, 'utf-8'));
 
 // ─── Database ────────────────────────────────────────────
 
-var db, dbType, readOnlyError;
+var db, dbType;
 var dbReady = connectDatabase();
 
 async function connectDatabase() {
@@ -1117,13 +1117,6 @@ async function connectDatabase() {
     db = mysql.createPool({
       host: config.host, port: config.port, database: config.database,
       user: config.username, password: config.password,
-    });
-    // The setting belongs to the session, so every connection of the pool gets it before its first statement.
-    db.on('connection', function(connection) {
-      connection.query('SET SESSION TRANSACTION READ ONLY', function(error) {
-        readOnlyError = error || null;
-        if (error) connection.destroy();
-      });
     });
     dbType = 'mysql';
   } else if (config.dialect === 'mssqlserver') {
@@ -1155,13 +1148,15 @@ async function dbQuery(sql, params) {
     var result = await db.query(sql, params);
     return result.rows;
   } else if (dbType === 'mysql') {
+    var connection = await db.getConnection();
     try {
-      var response = await db.execute(sql, params);
+      // The setting belongs to the session, and the pool can hand out a new one for each statement. Where it fails, the
+      // statement does not run.
+      await connection.query('SET SESSION TRANSACTION READ ONLY');
+      var response = await connection.execute(sql, params);
       return response[0];
-    } catch (error) {
-      // A connection that could not be made read-only is closed, which fails the statement that waits for it.
-      if (readOnlyError) throw new Error('Could not make the connection read-only: ' + readOnlyError.message);
-      throw error;
+    } finally {
+      connection.release();
     }
   } else if (dbType === 'mssql') {
     var request = db.request();

@@ -231,7 +231,6 @@ public class GroupingIntegrationTest {
     void foreignKeyToTheSelectedTableIsGroupedByTheKeyOfThatTable() {
         assertGrouping(pets().innerJoin(Visit.class).on(Pet.class).groupBy(Visit_.pet), "p.id", "o.id", "c.id");
         assertGrouping(owners().innerJoin(Visit.class).on(Pet.class).groupBy(Visit_.pet.owner), "o.id", "c.id");
-        assertGrouping(owners().leftJoin(Visit.class).on(Pet.class).groupBy(Visit_.pet.owner), "o.id", "c.id");
     }
 
     @Test
@@ -270,6 +269,7 @@ public class GroupingIntegrationTest {
     void leftJoinDoesNotDetermineTheTableItIsJoinedOn() {
         assertRefused(() -> pets().leftJoin(Visit.class).on(Pet.class).groupBy(Visit_.id), "Pet", "Pet_.id", "Visit_.id");
         assertRefused(() -> pets().leftJoin(Visit.class).on(Pet.class).groupBy(Visit_.pet), "Pet", "Pet_.id", "Visit_.pet");
+        assertRefused(() -> owners().leftJoin(Visit.class).on(Pet.class).groupBy(Visit_.pet.owner), "Owner", "Pet_.owner", "Visit_.pet.owner");
         assertGrouping(pets().leftJoin(PetType.class).on(Pet.class).groupBy(Pet_.id, PetType_.id), "p.id", "pt.id", "o.id", "c.id");
     }
 

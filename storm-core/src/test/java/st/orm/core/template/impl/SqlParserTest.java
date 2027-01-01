@@ -243,6 +243,14 @@ public class SqlParserTest {
         assertFalse(SqlParser.selectsDistinct("", getSqlDialect()));
     }
 
+    /** {@code DISTINCT ON} names the columns the rows are distinct by, and the database orders by the same ones. */
+    @Test
+    public void testSelectsDistinctLeavesDistinctOnAsWritten() {
+        assertFalse(SqlParser.selectsDistinct("SELECT DISTINCT ON (", getSqlDialect()));
+        assertFalse(SqlParser.selectsDistinct("select distinct\n  on(", getSqlDialect()));
+        assertTrue(SqlParser.selectsDistinct("SELECT DISTINCT only_owner, ", getSqlDialect()));
+    }
+
     // parenthesisDepths
 
     @Test

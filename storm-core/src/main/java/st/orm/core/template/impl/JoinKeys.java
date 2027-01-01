@@ -46,8 +46,6 @@ import st.orm.core.template.impl.Elements.TableTarget;
 import st.orm.core.template.impl.PredicateNode.Group;
 import st.orm.core.template.impl.PredicateNode.Term;
 import st.orm.mapping.RecordField;
-import st.orm.mapping.SchemaResolver;
-import st.orm.mapping.TableNameResolver;
 
 /**
  * The keys a join relates the joined table by: those its predicate states, those it names, or the one foreign key
@@ -126,9 +124,6 @@ final class JoinKeys {
      */
     @FunctionalInterface
     interface TableNames {
-
-        /** Names the tables as a template does that has no resolvers of its own. */
-        TableNames DEFAULT = type -> getTableName(type, TableNameResolver.DEFAULT, SchemaResolver.DEFAULT);
 
         TableName of(Class<? extends Data> type) throws SqlTemplateException;
 

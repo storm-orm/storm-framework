@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IS_NOT_NULL;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 
@@ -29,19 +30,25 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.DbColumn;
 import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
+import st.orm.Inline;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projected;
 import st.orm.Projection;
+import st.orm.ProjectionOf;
+import st.orm.Ref;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
@@ -234,5 +241,119 @@ public class JoinedPathIntegrationTest {
                 .innerJoin(Pet.class).on(it -> it.where(Pet_.owner.id, EQUALS, id)).getResultList();
         assertEquals(12, pets.size());
         assertEquals(Set.copyOf(orm().entity(Pet.class).select().innerJoin(Owner.class).on(Pet.class).getResultList()), Set.copyOf(pets));
+    }
+
+    @DbTable("country_city")
+    public record Town(@PK Integer id, String name) implements Entity<Integer> {}
+
+    /** The countries with their capital. */
+    @DbTable("country")
+    public record Country(@PK Integer id, String name, @FK("capital_id") Town city) implements Entity<Integer> {}
+
+    /** The countries with their largest city, under the name that the entity has for the capital. */
+    @DbTable("country")
+    public record LargestCity(@PK Integer id, @FK("largest_city_id") Town city) implements Projection<Integer> {}
+
+    /** The countries with a reference to their capital, by the column of the entity. */
+    @DbTable("country")
+    public record CapitalReference(@PK Integer id, @FK("capital_id") Ref<Town> city) implements Projection<Integer> {}
+
+    @DbTable("app_user")
+    public record Resident(@PK Integer id, String name, @FK Country country) implements Entity<Integer> {}
+
+    /**
+     * Two types of a table can give one name to different columns. The path from the joined table leads through the
+     * column of its own type, so a table is shared only where both types reach it by the same column.
+     */
+    @Test
+    public void fieldOfTheSameNameOnAnotherColumnLeadsToAnotherRow() {
+        var cityName = Metamodel.<Resident, String>of(Resident.class, "country.city.name");
+        var residents = orm().entity(Resident.class).findAll();
+        assertEquals(Set.of("Amsterdam", "Brussels"), residents.stream().map(it -> it.country().city().name()).collect(Collectors.toSet()));
+        var largest = orm().selectFrom(LargestCity.class, Resident.class).innerJoin(Resident.class).on(LargestCity.class);
+        assertEquals(Set.copyOf(residents), Set.copyOf(capture(largest::getResultList)));
+        assertTrue(statement().contains(" ON lc.capital_id = "), statement());
+        assertEquals(1, largest.widen().where(cityName, EQUALS, "Amsterdam").getResultList().size());
+        assertEquals(0, largest.widen().where(cityName, EQUALS, "Rotterdam").getResultList().size());
+        var reference = orm().selectFrom(CapitalReference.class, Resident.class).innerJoin(Resident.class).on(CapitalReference.class);
+        assertEquals(Set.copyOf(residents), Set.copyOf(capture(reference::getResultList)));
+        assertEquals(2, statement().split("JOIN country_city ", -1).length, statement());
+        assertEquals(1, reference.widen().where(cityName, EQUALS, "Amsterdam").getResultList().size());
+    }
+
+    @DbTable("country_city")
+    public record TownName(@PK Integer id, String name) implements Projection<Integer> {}
+
+    /** The countries with the name of their capital, read by another type than that of the entity. */
+    @DbTable("country")
+    public record CapitalName(@PK Integer id, @FK("capital_id") TownName city) implements Projection<Integer> {}
+
+    /** The countries with the key of their capital as a number. */
+    @DbTable("country")
+    public record CapitalKey(@PK Integer id, @DbColumn("capital_id") Integer city) implements Projection<Integer> {}
+
+    @DbTable("app_user")
+    public record CapitalKeyResident(@PK Integer id, @FK("country_id") CapitalKey country) implements Entity<Integer> {}
+
+    /** The types of a table can differ in what they have at a path, and then the joined table keeps its own tables. */
+    @Test
+    public void tableIsSharedOnlyWhereBothTypesLeadToTheSameType() {
+        var cityName = Metamodel.<Resident, String>of(Resident.class, "country.city.name");
+        var names = orm().selectFrom(CapitalName.class, Resident.class).innerJoin(Resident.class).on(CapitalName.class);
+        assertEquals(Set.copyOf(orm().entity(Resident.class).findAll()), Set.copyOf(names.getResultList()));
+        assertEquals(1, names.widen().where(cityName, EQUALS, "Amsterdam").getResultList().size());
+        var keys = orm().selectFrom(Country.class, CapitalKeyResident.class).innerJoin(CapitalKeyResident.class).on(Country.class);
+        assertEquals(Set.copyOf(orm().entity(CapitalKeyResident.class).findAll()), Set.copyOf(keys.getResultList()));
+    }
+
+    /** The largest city of a country is not its capital, so a grouping by the one does not determine the other. */
+    @Test
+    public void groupingByAPathOnAnotherColumnDoesNotDetermineTheTable() {
+        var city = Metamodel.<Resident, Town>of(Resident.class, "country.city");
+        var query = orm().selectFrom(LargestCity.class, Town.class).innerJoin(Resident.class).on(LargestCity.class).widen();
+        var exception = assertThrows(PersistenceException.class, () -> query.groupBy(city).getResultList());
+        assertTrue(exception.getMessage().contains("Grouping does not determine Town"), exception.getMessage());
+    }
+
+    /** An owner with its address as text, where the entity has a record with a city. */
+    @DbTable("owner")
+    public record OwnerLine(@PK Integer id, String address) implements Projection<Integer> {}
+
+    @DbTable("pet")
+    public record AddressedPet(@PK Integer id, @Nullable @FK OwnerLine owner) implements Entity<Integer> {}
+
+    public record OwnerLink(@Nullable @FK Owner owner) {}
+
+    @DbTable("pet")
+    public record LinkedPet(@PK Integer id, @Inline OwnerLink link) implements Entity<Integer> {}
+
+    /** The key of an inline record is reached by a longer path, which has tables of its own. */
+    @Test
+    public void joinedTableWithAnotherShapeIsReadAsItsOwnType() {
+        long pets = orm().entity(Pet.class).select().where(Pet_.owner, IS_NOT_NULL).getResultCount();
+        var addressed = capture(() -> orm().selectFrom(Owner.class, AddressedPet.class)
+                .innerJoin(AddressedPet.class).on(Owner.class).getResultList());
+        assertEquals(pets, addressed.size());
+        assertTrue(addressed.stream().allMatch(pet -> pet.owner() != null && !pet.owner().address().isEmpty()));
+        var lastName = Metamodel.<LinkedPet, String>of(LinkedPet.class, "link.owner.lastName");
+        var linked = orm().selectFrom(Owner.class, LinkedPet.class).innerJoin(LinkedPet.class).on(Owner.class).widen();
+        assertEquals(pets, linked.getResultList().size());
+        assertEquals(orm().entity(Pet.class).select().where(Pet_.owner.lastName, EQUALS, "Davis").getResultCount(),
+                linked.where(lastName, EQUALS, "Davis").getResultCount());
+    }
+
+    /** A pet as its name and that of its owner. */
+    @ProjectionOf(Pet.class)
+    public record PetLine(@PK Integer id, String name, @Nullable @Projected("owner.lastName") String ownerName) implements Projection<Integer> {}
+
+    /** A projection of the joined table maps a column of the owner, which is read from the query's own table. */
+    @Test
+    public void projectionOfAJoinedTableMapsAColumnOfTheQueryTable() {
+        var expected = orm().entity(Pet.class).findAll().stream().filter(pet -> pet.owner() != null)
+                .map(pet -> new PetLine(pet.id(), pet.name(), pet.owner().lastName())).collect(Collectors.toSet());
+        var lines = capture(() -> orm().selectFrom(OwnerSummary.class, PetLine.class)
+                .innerJoin(Pet.class).on(OwnerSummary.class).getResultList());
+        assertEquals(expected, Set.copyOf(lines));
+        assertTrue(statement().endsWith("FROM owner os INNER JOIN pet p ON p.owner_id = os.id"), statement());
     }
 }
