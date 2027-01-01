@@ -810,9 +810,20 @@ A grouping states what one row stands for. `groupBy` accepts the entity you want
 
 The first three name an identity. The relationship, the key beyond it, and the query root's own key all say the same thing, and a reference says it too. The last names a value, and groups by that value literally.
 
-Selecting an entity selects the tables its foreign keys reach, so when the selected entity has foreign keys of its own the grouping has to cover those tables too. Storm adds their keys. Every foreign key is to-one, so a grouped key already fixes them, and naming them cannot move a row into a different group.
+**Group by each entity that the query selects.** Storm adds the other keys that the database asks for, such as the key of the city that an owner holds.
 
-A result can hold more than one entity. Group by each of them, and the order, a condition on the groups and the cursor of a scroll can name the same paths:
+What matters is how many rows of the selected entity one group has. Take a query for pets that selects the `Owner`:
+
+| `groupBy` | Owners per group | Result |
+|---|---|---|
+| `Pet_.owner` | One | The query runs |
+| `Pet_.id` | One: a pet has one owner | The query runs |
+| `Visit_.id`, with the visits joined | One: a visit has one pet | The query runs |
+| `Pet_.type` | Many | Storm refuses the query, and names the path to add: `Pet_.owner` |
+
+The order of the paths does not matter, and Storm never adds a key that gives you more rows than you asked for. For a join with a condition that you write as a template, Storm cannot tell how the rows relate. It then adds no key across that join, and the database decides.
+
+A query that selects two entities is grouped by both. The order, a condition on the groups and the cursor of a scroll can name the same paths:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -842,8 +853,6 @@ List<OwnerTypeCount> counts = orm.entity(Pet.class)
 
 </TabItem>
 </Tabs>
-
-An entity that the grouping does not fix has many rows per group, so Storm refuses the query and names the path to add.
 
 ### One query, every dialect
 
