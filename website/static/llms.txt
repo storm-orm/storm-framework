@@ -123,7 +123,7 @@ record User(@PK Integer id,
 - `@FK` - Foreign key. References another entity. Nullability determines JOIN type.
 - `@UK` - Unique key. Enables `findBy(UK)` lookups.
 - `@Version` - Optimistic locking version field.
-- `@Persist` - Marks fields that should be persisted but are not auto-detected.
+- `@Persist(insertable = false, updatable = false)` - Leaves a column out of inserts or updates, such as a column the database fills in.
 - `@DbTable("name")` - Override the default table name.
 - `@DbColumn("name")` - Override the default column name.
 - `@Inline` - Embeds fields of a nested type directly into the parent table.
@@ -132,7 +132,7 @@ record User(@PK Integer id,
 
 ### Composite Primary Keys
 
-For join/junction tables, wrap key columns in a separate data class with raw types only — never `@FK`, entity types, or `Ref<T>` inside the PK class. Declare `@FK` fields on the entity: the key writes their columns, so they need no `@Persist`.
+For join/junction tables, wrap the key columns in a separate data class with raw types. Declare the `@FK` fields on the entity: the key writes their columns, so they need no `@Persist`. A component of the key may also be a `@FK` with a `Ref`, never with an entity.
 
 ```kotlin
 data class UserRolePk(val userId: Int, val roleId: Int)
@@ -183,13 +183,13 @@ var orm = ORMTemplate.of(dataSource);
 var cities = orm.entity(City.class);
 
 // Insert
-City city = cities.insert(new City(0, "Sunnyvale", 161_884));
+City city = cities.insertAndFetch(City_.builder().name("Sunnyvale").population(161_884).build());
 
 // Find by ID
 Optional<City> found = cities.findById(city.id());
 
 // Update
-cities.update(new City(city.id(), "Sunnyvale", 160_000));
+cities.update(City_.builder(city).population(160_000).build());
 
 // Remove
 cities.remove(city);
@@ -295,7 +295,18 @@ data class PetView(val id: Int, val name: String, val owner: Ref<Owner>) : Proje
 val owners = orm.projection(OwnerView::class).findAll()
 ```
 
-The list follows the foreign key from `Pet` to `Owner`. Each list is read by one statement for all parents, an owner without pets has an empty list, and a page counts owners. A child can have a list of its own.
+Java:
+```java
+@ProjectionOf(Owner.class)
+record OwnerView(Integer id, String name, List<PetView> pets) implements Projection<Integer> {}
+
+@ProjectionOf(Pet.class)
+record PetView(Integer id, String name, Ref<Owner> owner) implements Projection<Integer> {}
+
+List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
+```
+
+The list follows the foreign key from `Pet` to `Owner`. Each list is read by one statement for up to 1,000 parents, an owner without pets has an empty list, and a page counts owners. A child can have a list of its own. A list holds all children, whatever the query filters on. A projection with a list works with `page`, `slice`, `scroll` and `windows(size)`, and cannot be streamed.
 
 Choose the type of each relationship by what the other row is to this one:
 - The children, which belong to this row: a list of their projection, `List<PetView>` in `OwnerView`. The entity `Pet` holds its `Owner`, which would be read and serialized again for every pet.
@@ -330,7 +341,7 @@ An element is in a list once, however many rows lead to it: a product with two r
 
 ### Dependencies (BOM)
 
-Kotlin (Gradle) — apply the Storm plugin (id "st.orm", Gradle 8.5+). It imports the BOM and adds storm-kotlin, storm-core, the KSP metamodel processor, and the compiler plugin, so no Storm dependencies are declared by hand. On Kotlin 2.2 and newer it also applies KSP itself, as long as the Kotlin plugin is declared before it; on Kotlin 2.0 and 2.1, add id("com.google.devtools.ksp") with the version paired to the Kotlin version (e.g. 2.0.21-1.0.28 for Kotlin 2.0.21):
+Kotlin (Gradle): apply the Storm plugin (id "st.orm", Gradle 8.5+). It imports the BOM and adds storm-kotlin, storm-core, the KSP metamodel processor, and the compiler plugin, so no Storm dependencies are declared by hand. On Kotlin 2.2 and newer it also applies KSP itself, as long as the Kotlin plugin is declared before it; on Kotlin 2.0 and 2.1, add id("com.google.devtools.ksp") with the version paired to the Kotlin version (e.g. 2.0.21-1.0.28 for Kotlin 2.0.21):
 ```kotlin
 plugins {
     kotlin("jvm") version "2.5.0"
@@ -364,9 +375,11 @@ Java (Maven):
 </dependencies>
 ```
 
+Add storm-metamodel-processor, which generates the metamodel (City_), and storm-java-compiler-plugin, which SQL templates need, to the annotationProcessorPaths of the maven-compiler-plugin. Both take their version from the BOM. See https://orm.st/docs/installation for the complete configuration.
+
 ### Spring Boot Starter
 
-Kotlin (Gradle) — apply the Storm plugin, then add the starter:
+Kotlin (Gradle): apply the Storm plugin, then add the starter:
 ```kotlin
 plugins {
     kotlin("jvm") version "2.5.0"
@@ -388,7 +401,7 @@ Java (Maven):
 
 ### Ktor Integration
 
-Kotlin (Gradle) — apply the Storm plugin, then add the Ktor module:
+Kotlin (Gradle): apply the Storm plugin, then add the Ktor module:
 ```kotlin
 plugins {
     kotlin("jvm") version "2.5.0"
@@ -406,12 +419,12 @@ Core: storm-core, storm-kotlin, storm-java
 Spring: storm-spring, storm-kotlin-spring, storm-spring-boot-starter, storm-kotlin-spring-boot-starter
 Ktor: storm-ktor, storm-ktor-test
 JSON: storm-jackson2, storm-jackson3, storm-kotlinx-serialization
-Dialects: storm-postgresql, storm-mysql, storm-mariadb, storm-oracle, storm-mssqlserver
-Build: storm-bom, storm-compiler-plugin-2.0, storm-compiler-plugin-2.1
-Gradle plugin: id "st.orm" (Gradle Plugin Portal) — one-line setup for Kotlin/Java, imports the BOM and wires metamodel + compiler plugin
+Dialects: storm-postgresql, storm-mysql, storm-mariadb, storm-oracle, storm-mssqlserver, storm-sqlite, storm-h2
+Metrics: storm-micrometer
+Build: storm-bom, storm-compiler-plugin-2.0 to storm-compiler-plugin-2.5 (Kotlin, one per Kotlin version), storm-java-compiler-plugin (Java)
+Gradle plugin: id "st.orm" (Gradle Plugin Portal), a one-line setup for Kotlin/Java, imports the BOM and wires metamodel + compiler plugin
 Metamodel: storm-metamodel-processor (Java), storm-metamodel-ksp (Kotlin)
-Testing: storm-test, storm-h2 (test runtime), com.h2database:h2 (test runtime — required, storm-h2 declares it as provided)
-Validation: storm-kotlin-validator
+Testing: storm-test, storm-kotlin-test, storm-spring-boot-test-autoconfigure, storm-h2 (test runtime), com.h2database:h2 (test runtime, required: storm-h2 declares it as provided)
 
 ## API Design: Prefer the Simplest Approach
 
@@ -430,22 +443,25 @@ Always use the simplest method that meets your needs. Escalate only when the sim
 
 | Level | Approach | Best for |
 |-------|----------|----------|
-| 1 | Convenience methods (`findBy`, `findAllBy`, `removeAllBy`, `countBy`, `existsBy`) | Simple lookups and operations |
+| 1 | Convenience methods (`findAll(where(...))`, `findBy`, `findAllBy`, `removeAllBy`, `countBy`, `existsBy`) | Simple lookups and operations |
 | 2 | Builder (`select().where()`, `delete().where()`) | Most queries needing ordering, pagination, or joins |
 | 3 | SQL Templates | CTEs, window functions, database-specific features |
 
-### When to use each — and when NOT to
+### When to use each, and when NOT to
 
 | Need | Use (simplest) | Don't use (unnecessarily complex) |
 |------|----------------|-----------------------------------|
 | All rows as list | `findAll()` | `select().resultList` |
 | Filter by single field | `findAllBy(field, value)` | `select().where(field eq value).resultList` |
-| Filter by predicate (Kotlin) | `findAll(predicate)` | `select(predicate).resultList` |
-| Single result by predicate (Kotlin) | `find(predicate)` | `select(predicate).optionalResult` |
-| Delete by predicate (Kotlin) | `removeAll(predicate)` | `delete(predicate).executeUpdate()` |
+| Filter by predicate | `findAll(predicate)` | `select(predicate).resultList` |
+| Single result by predicate | `find(predicate)` | `select(predicate).optionalResult` |
+| Delete by predicate | `removeAll(predicate)` | `delete(predicate).executeUpdate()` |
 | Delete by field | `removeAllBy(field, value)` | `delete().where(field eq value).executeUpdate()` |
 | Filtered + **ordering/pagination** | `select(predicate).orderBy(...)` | convenience methods (can't add ordering) |
+| Parents with their children, or the other side of a many-to-many | A projection with `@ProjectionOf` and a `List` | A query per parent in a loop, grouping the rows in code, JSON aggregation |
 | Aggregates, CTEs, window functions | SQL Template | QueryBuilder (can't express these) |
+
+A predicate in Java is a value made with `Predicates.where(...)`: `users.findAll(where(User_.email, EQUALS, email))`.
 
 ### SQL Template Escalation
 
@@ -456,7 +472,7 @@ SQL Templates are an escape hatch. Three rules:
 
 ### The delete/remove distinction
 
-- `remove` operates on entities or ids you already have (immediate execution): `remove(entity)`, `removeById(id)`, `removeAll()`, `removeAll(predicate)` (Kotlin).
+- `remove` operates on entities or ids you already have (immediate execution): `remove(entity)`, `removeById(id)`, `removeAll()`, `removeAll(predicate)`.
 - `delete` builds a query to find and delete rows by criteria (returns `QueryBuilder`): `delete().where(...).executeUpdate()`.
 
 ## Critical Gotchas
@@ -474,8 +490,9 @@ SQL Templates are an escape hatch. Three rules:
    ```
 
 2. **No proxies, no persistence context, explicit deferred loading.** Entities
-   are plain records/data classes. There is no managed state, no dirty tracking,
-   no automatic flush. You explicitly call insert/update/remove. A foreign key
+   are plain records/data classes. There is no managed state and no automatic
+   flush. You explicitly call insert/update/remove. An update of an entity that
+   the transaction read writes only the columns that changed. A foreign key
    declared as Ref<T> loads when you call fetch().
 
 3. **No collection fields on entities.** Storm entities cannot have List<Child>
@@ -528,12 +545,13 @@ SQL Templates are an escape hatch. Three rules:
    the root entity of a query and on an explicitly joined entity alike. A path
    from a joined table joins the tables it reaches on demand, at any depth.
 
-10. **Use `t()` for parameter binding in lambdas (Kotlin, requires compiler
-    plugin).** Inside `.having {}` and other lambda expressions, use the `t()`
-    function to ensure proper parameter binding and SQL injection protection:
+10. **Write templates with plain `${}` interpolation (Kotlin).** The Storm
+    compiler plugin, which the Gradle plugin adds, binds every interpolated
+    value as a parameter. Do not call `t()` with the plugin; it is only for a
+    build without it, where a plain interpolation is refused:
     ```kotlin
-    // CORRECT
-    .having { "COUNT(DISTINCT ${t(column)}) = ${t(numTypes)}" }
-    // WRONG - raw interpolation bypasses parameter binding
+    // With the compiler plugin
     .having { "COUNT(DISTINCT $column) = $numTypes" }
+    // Without the compiler plugin
+    .having { "COUNT(DISTINCT ${t(column)}) = ${t(numTypes)}" }
     ```

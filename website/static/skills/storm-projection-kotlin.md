@@ -19,9 +19,9 @@ Imports: `st.orm.Projection`, `st.orm.ProjectionOf`, `st.orm.Projected`, `st.orm
 |---|---|
 | A row and the rows it refers to, all of it or a few columns | The entity `Owner`. Columns that stay unused are no reason for a class |
 | A condition or an order on a column the class leaves out | The class as it is: the query takes every path of `Owner_` |
-| The children of one parent, or children by a condition, sorted or paged | A query for the child entity: `pets.findAllBy(Pet_.owner, owner)` |
+| Only the children of one parent, or children by a condition, sorted or paged | A query for the child entity: `pets.findAllBy(Pet_.owner, owner)` |
 | A `Ref` resolved, in code that works with the entity | `select().fetch(Pet_.owner)` on the query |
-| Parents with their children, or with the other side of a many-to-many | `OwnerView`, the one projection with the lists of `Owner`. Create it when it does not exist |
+| One or more parents together with their children, or with the other side of a many-to-many | `OwnerView`, the one projection with the lists of `Owner`. Create it when it does not exist |
 | A list that few readers need, or that can be long | A variation: `CityWithOwners` |
 | A foreign key inline that the entity holds as a `Ref`, in a result that is returned or serialized | A variation: `PetWithOwner` |
 | One flat row with columns of several tables, for an export or a response that has to be flat | A summary with paths: `PetSummary` |
@@ -32,7 +32,7 @@ Imports: `st.orm.Projection`, `st.orm.ProjectionOf`, `st.orm.Projected`, `st.orm
 | SQL that several queries read | A projection with `@ProjectionQuery` |
 
 - **Never add a class per screen, endpoint or query.** When `OwnerView` misses a column or a short list that almost every reader wants, add it there. When one read wants it, add a variation and leave `OwnerView` as it is.
-- **Never copy a projection into a DTO with the same fields.** Return the projection from the controller. Add a class of its own only for a response that others depend on and that has to keep its shape while the model changes.
+- **Never copy a projection into a DTO with the same fields.** Return the projection from the controller. A `Ref` in it needs Storm's JSON module (/storm-serialization-kotlin). Add a class of its own only for a response that others depend on and that has to keep its shape while the model changes.
 - **Evidence that the width costs time** is `wide-entity-read` advice, a performance log summary of a read that maps many columns for a call that uses few, a hot path or a large result the user names, or the user asking. Consider a `Ref` on the branch the reads do not need first: it narrows every read of the entity.
 
 ## Step 2: Name It
@@ -74,6 +74,8 @@ Imports: `st.orm.Projection`, `st.orm.ProjectionOf`, `st.orm.Projected`, `st.orm
 - **Never hold the parent as an entity or a projection in a child.** `owner: Owner` joins the owner and repeats it for every pet. `owner: OwnerView` is a compile error.
 - **Hold the parent as the entity only in a projection that no list holds**, and whose readers need more than the key: `customer: Customer` in an `OrderView` that always shows the customer's name. When `Customer` gets a list of orders later, leave `OrderView` and its readers as they are, and let the list hold a summary with the `Ref`: `orders: List<OrderSummary>` in `CustomerView`.
 - **Do not use the child entity as the element**, because `Pet` holds its `Owner`. The exceptions: the code changes the children and writes them back, or `Pet` holds its owner as a `Ref`.
+- **A projection never lists itself**, because such a read has no end. For a table that refers to itself, list a summary or the entity: `reports: List<EmployeeSummary>` in `EmployeeView`.
+- **Never use a sealed entity or one of its subtypes as the element.** Query them.
 - **Do not add a projection for a many-to-many element.** A `Role` does not refer to the user, so nothing repeats. An element with a list of its own is the exception, because an entity has no lists.
 - **Keep the entity for a row that describes this one**, also when another projection lists the rows from the other side. Use a projection of it only when that entity is wide or brings many joins.
 
@@ -108,7 +110,7 @@ interface OwnerRepository : EntityRepository<Owner, Int> {
 - **Build projections from each other.** Give `PetView` a `visits: List<VisitView>`, and the owners have the visits of their pets as well.
 - **A list is complete**, holds an element once and is ordered by its primary key. Sort or filter it where it is used: `pet.visits.sortedByDescending { it.visitDate }`.
 - **For a few of many children, query them.** For a few per parent over many parents, make a projection with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the element of the list, with its own `@PK` and `@FK val pet: Ref<Pet>`.
-- **Each list takes one statement for all parents.** `@Projected(joined = true)` on one list per projection reads it in the statement of the parents. Use it only for one row or a page with short lists.
+- **Each list takes one statement for up to 1,000 parents.** `@Projected(joined = true)` on one list per projection reads it in the statement of the parents. Use it only for one row or a page with short lists.
 
 ## Many-to-Many
 
@@ -135,7 +137,7 @@ orm insert UserRole(user, role)                          // the user has the rol
 orm remove UserRole(user, role)                          // the link ends, the user and the role stay
 ```
 
-With only the ids at hand, remove the link by its key: `userRoles.removeById(UserRolePk(userId, roleId))`.
+With only the ids at hand, remove the link by its key: `userRoles.removeById(UserRolePk(userId, roleId))`. To create it, read the two entities in the same transaction: `userRoles.insert(UserRole(users.getById(userId), roles.getById(roleId)))`.
 
 ## Naming the Connection of a List
 
@@ -143,7 +145,7 @@ With only the ids at hand, remove the link by its key: `userRoles.removeById(Use
 
 | The connection | Annotation |
 |---|---|
-| The child has two foreign keys to the parent, as in `Visit(vet, assistant)` | `@Projected("assistant") val assisted: List<VisitView>` |
+| The child has two foreign keys to the parent, as in `Visit(vet, assistant)`. Every list of visits names its key | `@Projected("vet") val visits: List<VisitView>` and `@Projected("assistant") val assisted: List<VisitView>` |
 | The rows are two foreign keys away: a visit has a pet, a pet has an owner | `@Projected("pet.owner") val visits: List<VisitView>` in a projection of `Owner` |
 | The entity between the two has a key of its own, or there are two such entities | `@Projected(through = Review::class) val reviewed: List<Product>` |
 | The entity between the two refers to one table twice, as in `Follow(follower, followed)` | `@Projected("followed", through = Follow::class) val followers: List<User>` |
@@ -180,9 +182,11 @@ The path is the one of the metamodel, `Pet_.owner.lastName`, also through a `Ref
 
 - **Select it in the repository of the entity**: `select(OwnerView::class)` in `OwnerRepository`. No repository of its own: that is for a projection without an entity.
 - **Conditions and order take the paths of the entity**, also for columns the projection leaves out: `select(OwnerView::class).where(Owner_.address.city eq city).orderBy(Owner_.lastName)`. Never add a component that only a condition needs.
-- **Filter parents by their children with a semi-join**: `select(OwnerView::class).semiJoin<Pet>().on<Owner>().where(Pet_.name eq "Leo")`. A list has no path.
+- **Filter parents by their children with a semi-join**: `select(OwnerView::class).semiJoin<Pet>().on<Owner>().where(Pet_.name eq "Leo")`. A list has no path. The semi-join selects parents and does not shorten the list, which still holds all pets of each owner found.
 - **`fetch` resolves a `Ref` only for the type the query starts from.** `select(PetView::class).fetch(Pet_.owner)` is refused. Start from the projection: `orm.projection(PetView::class).select().fetch(PetView_.owner)`. When every reader of the class needs the owner, hold it inline instead (Step 3).
-- **`resultFlow` and `resultStream` are refused with a list.** Use `resultList`, `page`, `slice` or `windows(size)`.
+- **`resultFlow` and `resultStream` are refused with a list.** Use `resultList`, `page`, `slice`, `scroll` or `windows(size)`.
+- **A projection with a list is read by itself or as the element of a list**, never as a field of a result class. In `OwnerWithPetCount`, hold `Owner` and not `OwnerView`.
+- **The statements of one read see one snapshot only at `REPEATABLE_READ`.** At `READ_COMMITTED` a list can hold a row that was added after its parents were read. Use `transaction(isolation = REPEATABLE_READ, readOnly = true) { }` where that matters.
 
 ## Projections Without an Entity
 
@@ -213,7 +217,7 @@ data class OwnerWithPetCount(@PK @FK val owner: Owner, val petCount: Int) : Proj
 4. Does any code read children in a loop, or group them with `groupBy` after the read? Use the list.
 5. Does any code build a DTO with the same fields? Return the projection.
 
-**Then write a `@StormTest`**: `orm.validateSchema(OwnerView::class, PetView::class)` returns no errors, and with `SqlCapture` the read takes one statement plus one per list, however many parents there are. A page can take one more, for its count:
+**Then write a `@StormTest`**: `orm.validateSchema(OwnerView::class, PetView::class)` returns no errors, and with `SqlCapture` the read takes one statement plus one per list, for up to 1,000 parents. A page can take one more, for its count:
 
 ```kotlin
 val owners = capture.execute { orm.repository<OwnerRepository>().findAllViewByCity(city.ref()) }

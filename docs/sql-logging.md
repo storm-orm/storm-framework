@@ -410,7 +410,7 @@ Since the endpoint reads and changes what a deployment reports, it belongs behin
 </TabItem>
 <TabItem value="jvm" label="Plain JVM">
 
-`SlowStatementLog.threshold(Duration)` and `SlowStatementLog.limit(int)` are safe to call at any time; the write lands on the next execution to return from the database. Wire them to whatever control surface the application already has.
+Without one of the integrations, the threshold and the limit are read at startup, from the `storm.sql_log.slow.*` settings.
 
 </TabItem>
 </Tabs>
@@ -488,7 +488,7 @@ Every piece of advice links to its section of [Statement Advice](advice.md), whi
 1. **Reach for `st.orm.sql` to see statements, a scope to judge a call, the slow log to catch the one execution.** One answers what ran, one what it cost, one which statement to look at first.
 2. **Keep `TRACE` out of production.** `DEBUG` gives you the statements on demand through log configuration alone; `TRACE` adds the parameter values, which are database values.
 3. **Scope with the type logger** (`st.orm.sql.Owner`) rather than raising the root, so narrowing the focus needs a config change rather than a redeploy.
-4. **Read the top row first.** It is the statement that cost the most in total, whether it was slow once or cheap many times. A `fetch` row is one you can often remove by naming the reference in the query's fetch plan.
+4. **Read the top row first.** It is the statement that cost the most in total, whether it was slow once or cheap many times. A `fetch` row is one you can often remove by naming the reference in the query's fetch plan. A row that reads the children of one parent at a time, such as `WHERE p.owner_id = ?`, is one you can remove with a [list in a projection](one-to-many.md).
 5. **Compare `in database` against `total`.** A large gap says the call is slow for reasons the query layer cannot fix.
 6. **Assert query counts in tests** with `SqlCapture` rather than reading logs. See [Testing](testing.md) for `count(Origin.FETCH)`.
 7. **Leave `slow.threshold` on in production**, at a threshold that means something for your database (200 ms is a common start). It costs a volatile read per execution until something is slow, and the line it writes is the one you would otherwise reconstruct from a metric spike, a request log and a guess. Where it has to stay off, expose the endpoint instead, so switching it on during an incident does not need a deploy.

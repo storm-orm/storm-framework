@@ -55,7 +55,7 @@ import st.orm.template.transaction
  *     }
  *
  *     // Reads that need one consistent snapshot across queries.
- *     transactional(readOnly = true) {
+ *     transactional(isolation = REPEATABLE_READ, readOnly = true) {
  *         get("/reports/summary") { ... }
  *     }
  *

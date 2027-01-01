@@ -73,7 +73,7 @@ ${navHtml('tutorials')}
   <p><code>EntityCallback&lt;E&gt;</code> is typed to the entity it applies to, with a hook before and after each insert, update, upsert and remove. The before-hooks for insert, update and upsert return the entity that is written:</p>
   ${editor({file: 'AuditCallback.kt', tag: 'Kotlin · Storm', code: CODE_CALLBACK,
     java: {file: 'AuditCallback.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'callback')}})}
-  <p><code>@Persist(updatable = false)</code> keeps <code>createdAt</code> out of every UPDATE, so an update from a form that does not carry it leaves the stored value alone. An upsert runs <code>beforeInsert</code> unless the callback overrides <code>beforeUpsert</code>, and its update branch skips <code>createdAt</code> for the same reason.</p>
+  <p><code>@Persist(updatable = false)</code> keeps <code>createdAt</code> out of every UPDATE, so an update from a form that does not carry it leaves the stored value alone. An upsert of an owner without an id runs <code>beforeInsert</code>, unless the callback overrides <code>beforeUpsert</code>. An owner with an id is updated, so it runs <code>beforeUpdate</code>. Neither changes the <code>createdAt</code> of a row that exists.</p>
 
   <h2><span class="hno">03</span>Registration</h2>
   <p>Register the callback on a template. <code>withEntityCallback</code> returns a new template that applies it; the original is unchanged:</p>

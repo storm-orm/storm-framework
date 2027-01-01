@@ -142,7 +142,7 @@ orm.entity(User.class).delete().unsafe().executeUpdate();
 
 ## Audit Trail Patterns
 
-Storm's `EntityCallback` interface provides lifecycle hooks that execute before and after every mutation. These hooks are ideal for building audit trails because they are invoked consistently regardless of which code path triggers the mutation.
+Storm's `EntityCallback` interface provides hooks that run before and after a write of an entity: `insert`, `update`, `upsert` and `remove`, also with a collection or a stream. A write without an entity runs none of them: `removeById`, `removeByRef`, `removeAll`, the `update()` and `delete()` query builders, and SQL templates. An audit trail that must hold those writes as well needs a trigger in the database, or a record written next to them. See [Entity Lifecycle](entity-lifecycle.md).
 
 ### Timestamped Auditing
 
@@ -391,7 +391,7 @@ public record OwnerSummary(
 
 ### Write Control via Callbacks
 
-Use an entity callback to enforce write-level access control by validating or rejecting mutations:
+Use an entity callback to validate or reject a write of an entity. It does not guard the [writes without an entity](#audit-trail-patterns): restrict those in the service, or with the rights of the database user.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

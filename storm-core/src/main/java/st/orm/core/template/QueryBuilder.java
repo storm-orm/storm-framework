@@ -1243,8 +1243,8 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      * cursor position, and under READ COMMITTED it sees rows committed since the previous window.</p>
      *
      * <p>Windows are keyset windows over the primary key, so the query must not carry an ORDER BY of its own. The
-     * key is read from each row alongside the result, so refs and custom select types iterate too; a compound
-     * primary key is read from the mapped record and needs the entity type as the result. The rows come in
+     * key is read from each row alongside the result, so refs, projections with lists and custom select types
+     * iterate too. The components of a compound primary key are columns or a {@code Ref}. The rows come in
      * ascending key order; pass {@code Scrollable.of(key, size).descending()} to {@link #windows(Scrollable)} for
      * descending order.</p>
      *

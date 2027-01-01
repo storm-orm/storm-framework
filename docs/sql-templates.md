@@ -261,9 +261,12 @@ Use `from(Class, autoJoin = false)` to disable automatic join generation:
 orm.query { """
     SELECT ${Owner::class}
     FROM ${from(Owner::class, autoJoin = false)}
-    JOIN ${table(City::class)} ON ${Owner_.address.city} = ${City_.id}
+    JOIN ${table(City::class, "c")} ON ${Owner_.address.city} = ${City_.id}
+    JOIN ${table(Country::class, "co")} ON ${City_.country} = ${Country_.id}
 """ }
 ```
+
+A selected type needs every table its columns come from, so the query joins the country of the city as well. Give each table an alias.
 
 ---
 
@@ -453,7 +456,7 @@ When auto-join does not produce the join type or condition you need, disable it 
 
 ```kotlin
 orm.query { """
-    SELECT ${User::class}, COUNT(${Order_.id})
+    SELECT ${User_.id}, COUNT(${Order_.id})
     FROM ${from(User::class, autoJoin = false)}
     LEFT JOIN ${table(Order::class)} ON ${Order_.userId} = ${User_.id}
     GROUP BY ${User_.id}

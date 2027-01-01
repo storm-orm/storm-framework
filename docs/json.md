@@ -224,9 +224,9 @@ A sealed type can be the type of the component, or of a field anywhere inside it
 
 To read parents with their children, use a [projection with a list](one-to-many.md), also for a [many-to-many relationship](many-to-many.md). It needs no SQL and no JSON library, reads every value with the type it has in the database, and includes the parents without children.
 
-JSON aggregation is for a collection that is not a list of child rows: values that a query collects across several tables, or computes. An SQL aggregation function like `JSON_ARRAYAGG` builds a JSON array per group, and Storm deserializes that array into a typed collection on the result object.
+JSON aggregation is for a collection of plain or computed values, which a query collects into one column. An SQL aggregation function like `JSON_ARRAYAGG` builds a JSON array per group, and Storm deserializes that array into a typed collection on the result object.
 
-The example below reads every city with the names of all pets that live there. A pet belongs to an owner and not to a city, so a projection would return the pets per owner. The query joins both tables and collects the names per city:
+The example below reads every city with the names of all pets that live there. The query joins both tables and collects the names per city. A city where no pet lives has no row, because the joins are inner joins:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
@@ -268,6 +268,8 @@ interface CityRepository extends EntityRepository<City, Integer> {
 
 </TabItem>
 </Tabs>
+
+When you need more of a pet than its name, read the pets as rows. A projection of `City` can hold them, although they are two relationships away: `@Projected("owner.address.city") val pets: List<PetSummary>`. See [Second-Level Relationships](one-to-many.md#second-level-relationships).
 
 A list of objects is built with `JSON_OBJECT` inside `JSON_ARRAYAGG`, one key per property. `JSON_OBJECTAGG` builds a single object of key/value pairs, which fits a `Map` field, not a list.
 

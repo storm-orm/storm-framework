@@ -169,7 +169,7 @@ Generation rules:
    ) : Entity<User>
    ```
 
-10. Naming: camelCase maps to snake_case automatically, and a FK appends `_id`.
+10. Naming: camelCase maps to snake_case automatically, and a FK appends `_id`. Storm escapes a name that the database reserves, such as `order`, so it needs no annotation.
    - **Override individual names** with `@DbTable("custom_name")` / `@DbColumn("custom_name")`. For a table in another schema: `@DbTable(name = "custom_name", schema = "other_schema")`.
    - **Configure database-wide conventions with a resolver instead of annotating every entity.** For UPPER_CASE, prefixed tables like `tbl_`, or non-standard FK naming, set a custom `TableNameResolver`, `ColumnNameResolver`, or `ForeignKeyResolver` through the `TemplateDecorator` on `ORMTemplate.of()`:
      ```kotlin

@@ -445,7 +445,8 @@ public class GlobalAuditCallback implements EntityCallback<Entity<?>> {
     @Override
     public Entity<?> beforeInsert(Entity<?> entity) {
         if (entity instanceof Auditable a) {
-            return (Entity<?>) a.withCreatedAt(Instant.now());
+            Instant now = Instant.now();
+            return (Entity<?>) a.withAudit(now, now);
         }
         return entity;
     }

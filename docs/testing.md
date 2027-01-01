@@ -117,6 +117,7 @@ Test methods can declare parameters of the following types, and Storm will resol
 |--------------------|---------------------------------------------------------------------------------|
 | `DataSource`       | The test database connection.                                                   |
 | `SqlCapture` | A fresh capture instance for recording SQL statements (see below).              |
+| `SchemaValidation` | Compares the entities and projections with the test database, also the SQL of every `@ProjectionQuery`. `validateOrThrow()` fails the test on a mismatch, and `validate()` returns the findings. |
 | Any type with a static `of(DataSource)` factory method | An instance created via that factory method. This covers `ORMTemplate` and custom types that follow the same pattern. |
 
 The factory method resolution also supports Kotlin companion objects. If a class has a `Companion` field with an `of(DataSource)` method, Storm will use it. This means `ORMTemplate` works seamlessly in both Kotlin and Java tests without any additional configuration.
@@ -600,7 +601,7 @@ A count assertion is the simplest and most common use of `SqlCapture`. It protec
 @Test
 fun `bulk insert should use single statement`(orm: ORMTemplate, capture: SqlCapture) {
     val items = listOf(Item(name = "A"), Item(name = "B"), Item(name = "C"))
-    capture.record { orm.entity(Item::class).insertAll(items) }
+    capture.record { orm.entity(Item::class).insert(items) }
 
     capture.count(Operation.INSERT) shouldBe 1
 }
@@ -616,7 +617,7 @@ void bulkInsertShouldUseSingleStatement(ORMTemplate orm, SqlCapture capture) {
         Item_.builder().name("A").build(),
         Item_.builder().name("B").build(),
         Item_.builder().name("C").build());
-    capture.record(() -> orm.entity(Item.class).insertAll(items));
+    capture.record(() -> orm.entity(Item.class).insert(items));
 
     assertEquals(1, capture.count(Operation.INSERT));
 }

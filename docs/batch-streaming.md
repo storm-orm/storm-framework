@@ -26,7 +26,7 @@ val users = listOf(
     User(email = "charlie@example.com", name = "Charlie", city = city)
 )
 
-orm insert users
+orm.entity(User::class).insert(users)
 ```
 
 </TabItem>
@@ -54,7 +54,7 @@ Pass a list of modified entities and Storm generates a batched UPDATE statement.
 
 ```kotlin
 val updatedUsers = users.map { it.copy(active = true) }
-orm update updatedUsers
+orm.entity(User::class).update(updatedUsers)
 ```
 
 </TabItem>
@@ -198,6 +198,8 @@ When a query returns thousands or millions of rows, loading them all into a `Lis
 
 - **A result stream** (`resultFlow`, `getResultStream()`) is one open statement. Rows are read from the database as they are consumed, so memory stays bounded, and the statement stays open until the stream is closed. Until the stream has been read to its end or closed, the connection it reads from is consume-only.
 - **Windows** (`windows(size)`) run one closed statement per window of rows. Between windows the connection is free, so the loop may query, fetch references and write. This is the shape for a loop that does more than consume.
+
+A [projection with lists](one-to-many.md) is read with windows. Its lists are read once the parents are known, so it cannot be a result stream, and Storm refuses that. Each window is complete, with the lists of its rows.
 
 ### Result streams
 
@@ -348,6 +350,7 @@ Windows are keyset windows, so the rules of [scrolling](pagination-and-scrolling
 | Connection while iterating | Consume-only | Free |
 | Snapshot | One, for the whole result | One per window |
 | Requires | Nothing; any query, including templates | A unique key and no `orderBy` of its own |
+| Projections with lists | Refused | Yes, each window with the lists of its rows |
 | Resource to close | The stream (Java); the Flow closes itself | None |
 | Resumable | No | Yes, from `window.next()` or a cursor string |
 

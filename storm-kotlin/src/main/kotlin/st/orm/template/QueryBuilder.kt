@@ -1242,10 +1242,10 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * runs the query's WHERE clause again from the cursor position, and under READ COMMITTED it sees rows committed
      * since the previous window.
      *
-     * Windows are keyset windows over the primary key, so the query must not carry an ORDER BY of its own, and the
-     * result type must be the entity type the key belongs to: `selectRef()` and custom select types are refused. A
-     * compound primary key is refused too; pass [windows] a [Scrollable] with a single-column unique key instead.
-     * The rows come in ascending key order; pass `Scrollable.of(key, size).descending()` for descending order.
+     * Windows are keyset windows over the primary key, so the query must not carry an ORDER BY of its own. The key is
+     * read from each row alongside the result, so refs, projections with lists and custom select types iterate too.
+     * The components of a compound primary key are columns or a `Ref`. The rows come in ascending key order; pass
+     * `Scrollable.of(key, size).descending()` for descending order.
      *
      * ```kotlin
      * users.select().where(User_.city eq city).windows(1000).collect { window ->
@@ -1259,8 +1259,7 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * @param size the maximum number of rows per window (must be positive).
      * @return a flow of windows; each window's [Window.next] resumes the iteration after that window.
      * @throws IllegalArgumentException if [size] is not positive.
-     * @throws PersistenceException if the query has no single-column primary key, carries an explicit ORDER BY, or
-     * does not select the entity type.
+     * @throws PersistenceException if the query has no primary key to iterate by, or carries an explicit ORDER BY.
      * @since 1.14
      */
     public abstract fun windows(size: Int): Flow<Window<R>>

@@ -166,7 +166,7 @@ public class StormProperties {
         /** The default update mode ({@code ENTITY}, {@code FIELD}, or {@code OFF}). */
         private String defaultMode;
 
-        /** The dirty-check strategy ({@code INSTANCE} or {@code FIELD}). */
+        /** The dirty-check strategy ({@code INSTANCE} or {@code VALUE}). */
         private String dirtyCheck;
 
         /** The maximum number of update shapes to cache. */

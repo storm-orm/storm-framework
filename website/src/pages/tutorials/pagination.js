@@ -52,7 +52,6 @@ const SQL_STORM_PAGE = [
   QC('-- the total, counted only when the page is full'), '\n',
   QK('SELECT COUNT'), '(*)\n',
   QK('FROM'), ' owner o\n',
-  QK('INNER JOIN'), ' city c ', QK('ON'), ' o.city_id = c.id\n',
   QK('WHERE'), ' o.city_id = ', QQ('?'),
 ].join('');
 

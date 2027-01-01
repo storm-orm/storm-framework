@@ -90,7 +90,7 @@ Not every query result maps to a full entity. Aggregate queries, reports, and ad
 
 ```kotlin
 data class MonthlySales(
-    val month: YearMonth,
+    val month: LocalDate,
     val orderCount: Long,
     val revenue: BigDecimal
 )
@@ -107,7 +107,7 @@ val sales = orm.query("""
 
 ```java
 record MonthlySales(
-    YearMonth month,
+    LocalDate month,
     long orderCount,
     BigDecimal revenue
 ) {}
@@ -301,7 +301,7 @@ When the result set includes both `User` and `City` columns, the layout is:
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
-Columns 1-2 contain `User` fields, while columns 3-5 contain all fields from the joined `City` entity. The foreign key column (`city_id`) is **not** included in the result. Storm reconstructs the relationship from the joined entity's primary key.
+Columns 1-2 contain `User` fields, while columns 3-5 contain all fields from the joined `City` entity. The key of the city is in the result once: a generated statement selects the foreign key column of the user, `city_id`, which holds the same value as the primary key of the city.
 
 ### Nullable FK
 
@@ -355,7 +355,7 @@ Column layout:
 Only three columns are hydrated. Column 3 contains just the foreign key value, which is wrapped in a `Ref<City>`. Call `fetch()` later to load the full entity:
 
 ```kotlin
-val user = users.findById(42)
+val user = users.getById(42)
 val city: City = user.city.fetch()  // Loads City from database
 ```
 
@@ -439,7 +439,7 @@ When a cache hit occurs, Storm skips the entire construction process for that en
 
 ```kotlin
 // Query returns 1000 users, but only 50 unique cities
-val users = orm.findAll(User_.city eq city)
+val users = orm.entity(User::class).findAll()
 ```
 
 Without early lookup, Storm would construct 1000 `City` objects and then deduplicate. With early lookup:
@@ -481,7 +481,7 @@ Query-level interning and the [entity cache](entity-cache.md) serve different pu
 |--------------------|----------------------------------|---------------------------------------|
 | Scope              | Single query                     | Transaction                           |
 | Purpose            | Deduplicate within result set    | Identity + dirty checking             |
-| Isolation level    | Any                              | `REPEATABLE_READ`+ or read-only       |
+| Isolation level    | Any                              | `REPEATABLE_READ` and above           |
 | Memory management  | Cleaned up when no longer used   | Configurable retention                |
 
 At `REPEATABLE_READ` and above, the entity cache extends query-level identity to the full transaction. The interner ensures correctness within each query regardless of cache settings.
@@ -510,9 +510,9 @@ This maps to a `user_role` table where `user_id` and `role` together form the pr
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │  Column:         1           2           3          4                  │
-│                ┌───────────┬────────────┬──────────┬───────────┐       │
-│                │  user_id  │    role    │granted_at│granted_by │       │
-│                └───────────┴────────────┴──────────┴───────────┘       │
+│                ┌───────────┬────────────┬──────────┬─────────────┐     │
+│                │  user_id  │    role    │granted_at│granted_by_id│     │
+│                └───────────┴────────────┴──────────┴─────────────┘     │
 │                 \___________ __________/                               │
 │                             v                                          │
 │                     composite primary key                              │
@@ -547,7 +547,7 @@ class DurationConverter : Converter<Long, DurationSeconds> {
 
 data class Task(
     @PK val id: Int,
-    @Convert(DurationConverter::class) val timeout: DurationSeconds
+    @Convert(converter = DurationConverter::class) val timeout: DurationSeconds
 ) : Entity<Int>
 ```
 

@@ -44,7 +44,7 @@ data class User(
 
 **Read parents with their children through a projection with a `List`, never through JSON aggregation, also through a join table (many-to-many).** See /storm-projection-kotlin.
 
-**Use JSON aggregation only for a collection that is not a list of child rows**: values a query collects across several tables, or computes.
+**Use JSON aggregation only for a collection of plain or computed values**, such as an array of names in one column. Rows that are further away, such as the pets of a city, are a list with a path: `@Projected("owner.address.city")`.
 
 ```kotlin
 /**

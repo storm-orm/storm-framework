@@ -85,8 +85,8 @@ Naming convention detection:
 - Use `@DbTable`/`@DbColumn` only for tables and columns that deviate from the global convention. The goal is clean entities with minimal annotations.
 
 SQL type mapping:
-- Kotlin: INTEGER->Int, BIGINT->Long, VARCHAR/TEXT->String, BOOLEAN->Boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID, BINARY(16) that holds a UUID->UUID with `@DbUuid(BINARY)`
-- Java: INTEGER->Integer(PK)/int, BIGINT->Long(PK)/long, VARCHAR/TEXT->String, BOOLEAN->Boolean/boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID, BINARY(16) that holds a UUID->UUID with `@DbUuid(BINARY)`
+- Kotlin: INTEGER->Int, BIGINT->Long, VARCHAR/TEXT->String, BOOLEAN->Boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID, BINARY(16) that holds a UUID->UUID with `@DbUuid(BINARY)`, CHAR(36) that holds a UUID->UUID, with `@DbUuid(TEXT)` where the database has a UUID type
+- Java: INTEGER->Integer(PK)/int, BIGINT->Long(PK)/long, VARCHAR/TEXT->String, BOOLEAN->Boolean/boolean, DECIMAL->BigDecimal, DATE->LocalDate, TIMESTAMP->Instant, UUID->UUID, BINARY(16) that holds a UUID->UUID with `@DbUuid(BINARY)`, CHAR(36) that holds a UUID->UUID, with `@DbUuid(TEXT)` where the database has a UUID type
 
 **Map a binary column (BINARY, VARBINARY, BLOB) to `ByteBuffer`** in both languages. Storm refuses `ByteArray` and `byte[]`.
 

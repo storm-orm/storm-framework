@@ -65,7 +65,7 @@ import java.lang.annotation.Target;
  * record OwnerView(Integer id, String firstName, List<PetView> pets) implements Projection<Integer> {}
  *
  * @ProjectionOf(Pet.class)
- * record PetView(Integer id, String name) implements Projection<Integer> {}
+ * record PetView(Integer id, String name, Ref<Owner> owner) implements Projection<Integer> {}
  *
  * List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
  * }</pre>
@@ -76,7 +76,7 @@ import java.lang.annotation.Target;
  * data class OwnerView(val id: Int, val firstName: String, val pets: List<PetView>) : Projection<Int>
  *
  * @ProjectionOf(Pet::class)
- * data class PetView(val id: Int, val name: String) : Projection<Int>
+ * data class PetView(val id: Int, val name: String, val owner: Ref<Owner>) : Projection<Int>
  *
  * val owners = orm.projection(OwnerView::class).findAll()
  * }</pre>

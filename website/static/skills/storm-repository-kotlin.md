@@ -55,7 +55,7 @@ interface OwnerRepository : EntityRepository<Owner, Int> {
 - Conditions and order take the paths of the entity (`Owner_`), also for tables the projection leaves out.
 - Name the shape before `By`, where `Ref` goes: `findAllByCity` returns `Owner`, `findAllViewByCity` returns `OwnerView`, `findAllSummaryByCity` returns `OwnerSummary`.
 - Before you add a projection for a method, load /storm-projection-kotlin: it says whether one is needed and how it is named.
-- Extend `ProjectionRepository` only for a projection without an entity (a database view, a `@ProjectionQuery`) or for code that must not write.
+- Extend `ProjectionRepository` only for a projection without an entity (a database view, a `@ProjectionQuery`).
 
 **Result types are plain data classes, never `Data`.** Custom query result types (aggregation DTOs, computed shapes) do NOT implement `Data`, which is reserved for table-backed types. Define them top-level in the repository file whose queries return them, not in the model package, and document each one as a query result shape:
 
@@ -139,8 +139,8 @@ Key rules:
 6. DELETE/UPDATE without WHERE throws. Use `unsafe()` for intentional bulk ops.
 7. Pagination: `page(0, 20)` for offset-based. `scroll(Scrollable.of(User_.id, 20))` for keyset on large tables (see Pagination and Scrolling).
 8. **Prefer entity/metamodel-based methods over templates.** For joins, use `innerJoin<Entity, OnEntity>()` in the block DSL, or `.innerJoin<Entity>().on<OnEntity>()` in the chained API. Fall back to template lambdas only when QueryBuilder cannot express the query.
-   - **Template joins are a code smell.** A template ON clause (`.innerJoin<T>().on { "..." }`) or a full `orm.query { }` for a join that follows a database FK constraint means the entity is missing an `@FK` annotation. Fix the entity first: add `@FK` (`Ref<T>` for PK fields, the full entity for non-PK fields), and the join becomes `.innerJoin<Entity>().on<OnEntity>()`, pure code with no templates. Template joins are justified only when the database genuinely has no FK constraint.
-   - **Projections join like entities.** `.on<ProjectionType>()` resolves the foreign key by matching the referenced entity's table against the projection's table. When multiple foreign keys reference that table, the join is ambiguous: Storm fails with an error naming the candidate fields. Disambiguate with a template ON clause.
+   - **Template joins are a code smell.** A template ON clause (`.innerJoin<T>().on { "..." }`) or a full `orm.query { }` for a join that follows a database FK constraint means the entity is missing an `@FK` annotation. Fix the entity first: add the `@FK` (/storm-entity-kotlin), and the join becomes `.innerJoin<Entity>().on<OnEntity>()`, pure code with no templates. Where the database has no FK constraint, state the condition as a predicate: `.on(Transfer_.to.id eq Owner_.id)`. A template is for a condition no predicate can express.
+   - **Projections join like entities.** `.on<ProjectionType>()` resolves the foreign key by matching the referenced entity's table against the projection's table. When multiple foreign keys reference that table, the join is ambiguous: Storm fails with an error naming the candidate fields. State the key as a predicate: `.innerJoin<Transfer>().on(Transfer_.to.id eq Owner_.id)`.
 9. **Use `Ref`, never a raw id, to refer to a row.** Map keys, set members, identity lookups, and every reference passed between services as a parameter or return value are `Ref<Entity>`: `.ref()`, or `refById<T>(id)` where an id enters the program. A `Ref` is type-safe where an id is not, and its `equals`/`hashCode` are on the type and primary key. When a projection already returns `Ref<T>`, use it directly without calling `.ref()` again.
 10. **Prefer typed parameters over raw IDs, full entities by default.**
    - Take the full entity for FK parameters when callers naturally hold one (the common case): predicates like `eq` and `inList` accept entities directly, so call sites need no `.ref()` conversion.
@@ -390,7 +390,7 @@ val cityFlow: Flow<User> = orm.select(User_.city eq city).resultFlow
 val refs: List<Ref<User>> = orm.findAllRef<User>()
 
 // Remove by field
-orm.removeBy(User_.city, city)
+orm.removeAllBy(User_.city, city)
 ```
 
 ## Ref-Based Operations
@@ -522,7 +522,7 @@ val upserted: List<User> = users.upsertAndFetch(listOf(user1, user2))
 
 **Inside a transaction, Storm drops updates that change nothing.** Storm observes entity state as it reads and compares against it when `update()` is called. The observed state lives in the transaction context, never on the entity, and is discarded at commit. For an entity read in the same transaction:
 
-- **Nothing changed: no SQL at all.** `orm update user` with an unmodified instance executes no statement, so read-modify-write code can pass entities back unconditionally.
+- **Nothing changed: no UPDATE.** `users.update(user)` with an unmodified instance executes no statement, so read-modify-write code can pass entities back unconditionally. `orm update user` returns the row as it is stored, so it reads the row back with a SELECT in every case.
 - **Anything changed: an UPDATE of the changed columns** (default `FIELD` mode). Two transactions that change different columns of a row both keep their change.
 
 **Treat this as an optimization, not a guarantee.** It applies inside a transaction, to entities read in that same transaction, through entity-repository updates. Outside a transaction, for an entity constructed rather than read, or once the observed state is gone, Storm writes the full row. To write only what a request changed, read the entity in the transaction and copy the new values into it. Joined-inheritance entities (`@Polymorphic(JOINED)` hierarchies) are checked per table: an unchanged entity writes nothing and a change in the base or the extension table writes that table only.
@@ -723,9 +723,9 @@ users.windows(Scrollable.of(User_.id, 1000).from(storedCursor)).collect { window
 ```
 
 Rules for `windows`:
-- The key is the primary key (or the `Scrollable`'s key), which must be a non-null single column.
+- The key is the primary key (or the `Scrollable`'s key), which must be unique and non-null. A compound key works when its components are columns or a `Ref`.
 - No `orderBy()` on the query.
-- The result type must be the entity; `selectRef()` and custom select types are refused.
+- Every result type works: the entity, a projection, also with lists, `selectRef()` or a result class. The key is read from the row.
 - Each window is its own statement and sees the committed state at that moment.
 
 **`windows(size).rows()` reads the windows as one `Flow<R>`**, for a loop that handles one row at a time. Each row comes from a window whose statement has already closed, so the connection is free at every row, memory stays bounded by the window size, and the rows arrive in key order. It is the one-token switch for a `resultFlow` loop the guard refuses. Where the loop writes, the per-window form above batches better:
@@ -790,8 +790,8 @@ val refSlice: Slice<Ref<User>> = users.sliceRef(0, 20)
 // Scrollable<T> takes a single type parameter (the entity type)
 // ⚠️ Scrollable manages ORDER BY internally: do NOT add orderBy() when using scroll(Scrollable)
 //    Rows a condition puts first go through orderFirst(), which scroll follows
-// ⚠️ The key must be a non-nullable unique key (e.g. @PK or @UK). A compound (inline record)
-//    key is read from the mapped record and needs the entity as the result type.
+// ⚠️ The key must be a non-nullable unique key (e.g. @PK or @UK). The components of a compound
+//    (inline record) key are columns or a Ref, never an entity.
 val window = users.scroll(Scrollable.of(User_.id, 20))
 
 // Sort fields before the key, in any number, each in its own direction; descending() flips the key
@@ -886,7 +886,7 @@ In Spring Boot, suspend mode requires disabling Storm's Spring transaction integ
 
 - It is NOT a method on `ORMTemplate`: never write `orm.transaction { }` or `call.orm.transaction { }`.
 - The lambda receiver is a `Transaction`, which does NOT provide `entity(...)`. Use repositories or `orm` captured from the enclosing scope.
-- Optional parameters: `propagation`, `isolation`, `timeoutSeconds`, `readOnly`, and `retries` (e.g. `transaction(readOnly = true) { }` around multi-query reads for a consistent snapshot on one connection).
+- Optional parameters: `propagation`, `isolation`, `timeoutSeconds`, `readOnly`, and `retries` (e.g. `transaction(isolation = REPEATABLE_READ, readOnly = true) { }` around a read of several statements that must see one snapshot, such as a projection with lists; `readOnly` alone gives no snapshot).
 
 Two placement rules apply, and they are separate concerns:
 
@@ -913,7 +913,7 @@ Two placement rules apply, and they are separate concerns:
 spring:
   autoconfigure:
     exclude:
-      - st.orm.spring.boot.autoconfigure.StormTransactionAutoConfiguration
+      - st.orm.spring.boot.StormTransactionAutoConfiguration
 ```
 
 ```kotlin
@@ -970,7 +970,7 @@ interface UserRepository : EntityRepository<User, Int> {
 }
 ```
 
-Pick the terminal: `.resultList`, `.singleResult`, `.optionalResult`, `.scroll(scrollable)`, `.page(0, 20)`, `.resultFlow`, `.resultCount` or `.exists()` (for select), or `.executeUpdate()` (for delete). **Do NOT combine `orderBy()` with `.scroll(Scrollable)`** (see Pagination and Scrolling).
+Pick the terminal: `.resultList`, `.singleResult`, `.optionalResult`, `.narrow<User>().scroll(scrollable)`, `.page(0, 20)`, `.resultFlow`, `.resultCount` or `.exists()` (for select), or `.executeUpdate()` (for delete). **Do NOT combine `orderBy()` with `.scroll(Scrollable)`** (see Pagination and Scrolling).
 
 **There is no `select(ResultType::class) { block }` form.** The block DSL always returns the root entity type; in `select(ResultType::class) { ... }` the trailing lambda is a SQL template for the SELECT clause, not a block DSL. To select a different result type, use the chained API:
 ```kotlin
@@ -990,7 +990,7 @@ fun findExampleCities(): List<City> = select(City::class)
 - It works for a type the query joins (e.g., `select(City::class)` from a `User` query), for a projection with `@ProjectionOf` the repository's entity or a joined one, and for any other class with a template (`select(Summary::class) { template }`), whose columns fill the class by position. `orm.selectFrom<User, City>()` follows the same rule.
 - A column subset of an entity is a `Projection<ID>` or `Data` type with `@ProjectionOf(User::class)`. A plain class with some of the `User` fields does not compile without a template.
 
-**Cross-entity pitfall:** selecting a different entity type from the wrong root repository can fail with "Cannot find alias for column" when both entities have columns with the same name (e.g., `id`). Put the query on the target entity's repository instead.
+**Select only a type that the query holds.** Any other entity or projection is refused: "Cannot select City: City is not part of this query rooted at Vet". Join it, or put the query on its own repository.
 
 **Conditional logic inside the block:** the block is a regular Kotlin lambda, so `if`, `when` and loops compose queries dynamically. Shared parts (ordering, pagination, terminals) stay in one place:
 ```kotlin

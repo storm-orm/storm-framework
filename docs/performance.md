@@ -29,7 +29,7 @@ When you execute a query through Storm, the framework performs these steps:
 
 Steps 1 and 2 are where Storm's compilation cache provides its largest performance benefit. Steps 4 and 5 are dominated by database I/O and are largely outside the framework's control.
 
-What you read does change steps 4 and 5. When the [slow statement log](sql-logging.md#the-slow-statement-log) shows that a read maps far more columns than its caller uses, read a [projection of the entity](projections.md#projection-of-an-entity) with fewer columns there. For parents with their children, a [projection with a list](one-to-many.md#how-lists-are-read) takes one statement per list, however many parents there are.
+What you read does change steps 4 and 5. When the [slow statement log](sql-logging.md#the-slow-statement-log) shows that a read maps far more columns than its caller uses, read a [projection of the entity](projections.md#projection-of-an-entity) with fewer columns there. For parents with their children, a [projection with a list](one-to-many.md#how-lists-are-read) takes one statement per list for up to 1,000 parents.
 
 ---
 
@@ -93,7 +93,7 @@ The cache behavior adapts to your transaction isolation level:
 
 | Isolation Level | Cache Behavior |
 |---|---|
-| `READ_UNCOMMITTED` | Observation is disabled by default. All entities are treated as dirty. |
+| `READ_UNCOMMITTED` | Same as `READ_COMMITTED`. |
 | `READ_COMMITTED` | Observation is enabled. Cache serves dirty checking. |
 | `REPEATABLE_READ` | Full caching. Returning cached instances matches database guarantees. |
 | `SERIALIZABLE` | Full caching. Same as `REPEATABLE_READ`. |
@@ -287,7 +287,7 @@ Storm registers three MXBeans that provide runtime visibility into template comp
 **Operation:** `reset()` clears all counters.
 
 **What to look for:**
-- High `Evictions` with `LIGHT` retention suggests the JVM is under memory pressure. Consider switching to `DEFAULT` retention or increasing heap size.
+- `Evictions` with `DEFAULT` retention mean that the JVM is short of memory. Consider a larger heap. With `LIGHT` retention they are normal: an entry goes at the first garbage collection after your code drops the entity.
 - High `GetHitRatioPercent` indicates the cache is working effectively for identity preservation and query optimization.
 
 ### Dirty Check Metrics

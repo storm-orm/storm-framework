@@ -9,7 +9,7 @@ Use the storm-schema MCP tools to inspect the database schema.
 2. Call `describe_table` for each table
 3. If `select_data` is available and columns are ambiguous (e.g., generic `VARCHAR`, `TEXT`, or `INT` columns whose purpose is unclear from the name and type alone), sample a few rows to clarify intent
 4. Present a schema summary
-5. Offer to generate Storm entities (ask Kotlin or Java, ask about loading preference)
+5. Offer to generate Storm entities with /storm-entity-from-schema (ask Kotlin or Java)
 
 Generation conventions:
 - snake_case table -> PascalCase class

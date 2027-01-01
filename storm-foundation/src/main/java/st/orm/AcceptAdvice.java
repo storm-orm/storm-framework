@@ -44,8 +44,8 @@ import java.lang.annotation.Target;
  *
  * interface OrderRepository extends EntityRepository<Order, Integer> {
  *
- *     // The admin screen shows the total.
- *     @AcceptAdvice("page-count")
+ *     // The admin screen lets the user open any page.
+ *     @AcceptAdvice("deep-offset")
  *     default Page<Order> adminOrders(Pageable pageable) {
  *         return select().page(pageable);
  *     }

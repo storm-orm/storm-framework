@@ -196,7 +196,7 @@ This pattern is useful for optional operations that shouldn't abort the main flo
 
 ```kotlin
 transaction {
-    val order = orderRepository.insert(newOrder)
+    val order = orderRepository.insertAndFetch(newOrder)
 
     transaction(propagation = NESTED) {
         val promo = promoRepository.findByCode(promoCode) ?: return@transaction
@@ -234,7 +234,7 @@ This pattern is useful for operations that must never run standalone. A fund tra
 
 ```kotlin
 // In a repository or service that must run within a transaction
-fun transferFunds(from: Account, to: Account, amount: BigDecimal) {
+suspend fun transferFunds(from: Account, to: Account, amount: BigDecimal) {
     transaction(propagation = MANDATORY) {
         // Guaranteed to be in a transaction. Fails fast if not.
         accountRepository.debit(from, amount)
@@ -264,7 +264,7 @@ Transaction active:
 This pattern is useful for read operations that don't require transactional guarantees but benefit from them when available:
 
 ```kotlin
-fun findUserById(id: Long): User? {
+suspend fun findUserById(id: Long): User? {
     return transaction(propagation = SUPPORTS) {
         // Benefits from transactional consistency if caller has a transaction,
         // but works fine standalone for simple lookups
@@ -329,7 +329,7 @@ Transaction active:
 This pattern is useful for operations that should never participate in a transaction, such as batch jobs that manage their own transaction boundaries:
 
 ```kotlin
-fun runBatchJob() {
+suspend fun runBatchJob() {
     transaction(propagation = NEVER) {
         // Ensures this is never accidentally called within another transaction
         // Each batch item will manage its own transaction
@@ -725,7 +725,7 @@ Register callbacks anywhere inside a `transaction` or `transactionBlocking` bloc
 
 ```kotlin
 transaction {
-    val order = orderRepository.insert(newOrder)
+    val order = orderRepository.insertAndFetch(newOrder)
     inventoryRepository.decrease(order.productId, order.quantity)
 
     onCommit {
@@ -816,8 +816,8 @@ You can register any number of callbacks. All three kinds share a single registr
 
 ```kotlin
 transaction {
-    val user = userRepository.insert(newUser)
-    val profile = profileRepository.insert(Profile(userId = user.id))
+    val user = userRepository.insertAndFetch(newUser)
+    profileRepository.insert(Profile(userId = user.id))
 
     onCommit { searchIndex.addUser(user) }         // 1st
     onCommit { cache.warm(user.id) }                // 2nd
@@ -1000,7 +1000,7 @@ The following table summarizes callback behavior across propagation modes:
 
 ```kotlin
 transaction {
-    val updatedProduct = productRepository.update(product)
+    val updatedProduct = productRepository.updateAndFetch(product)
 
     onCommit {
         // Only evict after the update is durable.
@@ -1015,7 +1015,7 @@ transaction {
 
 ```kotlin
 transaction {
-    val savedOrder = orderRepository.insert(order)
+    val savedOrder = orderRepository.insertAndFetch(order)
     paymentRepository.insert(Payment(orderId = savedOrder.id, amount = total))
 
     onCommit {
@@ -1594,12 +1594,12 @@ public class OrderService {
 
     @Transactional
     public void placeOrder(Order order) {
-        orm.entity(Order.class).insert(order);
+        Order saved = orm.entity(Order.class).insertAndFetch(order);
 
         // Audit log commits independently - survives even if outer transaction rolls back
-        auditService.logOrderCreated(order);
+        auditService.logOrderCreated(saved);
 
-        inventoryService.decreaseStock(order.getItems());
+        inventoryService.decreaseStock(saved.productId(), saved.quantity());
     }
 }
 
@@ -1608,7 +1608,7 @@ public class AuditService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void logOrderCreated(Order order) {
-        orm.entity(AuditLog.class).insert(new AuditLog("Order created: " + order.getId()));
+        orm.entity(AuditLog.class).insert(AuditLog_.builder().message("Order created: " + order.id()).build());
         // Commits in its own transaction
     }
 }
@@ -1642,7 +1642,7 @@ public class BatchService {
 
     public User createUserOrRollback(User user, boolean shouldRollback) {
         return transactionTemplate.execute(status -> {
-            User saved = orm.entity(User.class).insert(user);
+            User saved = orm.entity(User.class).insertAndFetch(user);
 
             if (shouldRollback) {
                 status.setRollbackOnly();  // Mark for rollback

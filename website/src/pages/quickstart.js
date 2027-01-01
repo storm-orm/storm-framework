@@ -74,20 +74,20 @@ function buildBody(version) {
     const strCol = (n) =>
       strLen ? T(strType) + P('(') + N(String(n)) + P(')') : T(strType);
     const fkLines = inlineFk
-      ? P('    director_id  ') + T(idType) + P(' ') + K('REFERENCES') + P(' director(id)\n')
-      : P('    director_id  ') + T(idType) + P(',\n') +
+      ? P('    director_id  ') + T(idType) + P(' ') + K('NOT NULL REFERENCES') + P(' director(id)\n')
+      : P('    director_id  ') + T(idType) + P(' ') + K('NOT NULL') + P(',\n') +
         P('    ') + K('FOREIGN KEY') + P(' (director_id) ') + K('REFERENCES') + P(' director(id)\n');
     return (
       C('-- create the tables with your migration tool, or run this once\n') +
       K('CREATE TABLE ') + P('director (\n') +
       P('    id    ') + T(idType) + P(' ') + K(idClause) + P(',\n') +
-      P('    name  ') + strCol(100) + P('\n') +
+      P('    name  ') + strCol(100) + P(' ') + K('NOT NULL') + P('\n') +
       P(');\n\n') +
       K('CREATE TABLE ') + P('movie (\n') +
       P('    id           ') + T(idType) + P(' ') + K(idClause) + P(',\n') +
-      P('    title        ') + strCol(200) + P(',\n') +
-      P('    release_year ') + T(intType) + P(',\n') +
-      P('    rating       ') + T(dblType) + P(',\n') +
+      P('    title        ') + strCol(200) + P(' ') + K('NOT NULL') + P(',\n') +
+      P('    release_year ') + T(intType) + P(' ') + K('NOT NULL') + P(',\n') +
+      P('    rating       ') + T(dblType) + P(' ') + K('NOT NULL') + P(',\n') +
       fkLines +
       P(');')
     );

@@ -32,7 +32,6 @@ body:
         - storm-jackson2
         - storm-jackson3
         - storm-kotlinx-serialization
-        - storm-kotlin-validator
         - storm-metamodel-processor
         - storm-java-compiler-plugin
         - storm-metamodel-ksp

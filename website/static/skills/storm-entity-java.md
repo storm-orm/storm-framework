@@ -86,7 +86,7 @@ Generation rules:
 
 6. NO COLLECTION FIELDS on an entity. A foreign key is declared once, on the entity whose table has the column. To read parents with their children, use a projection with a list: `List<PetView> pets` in `OwnerView` (/storm-projection-java). To filter, sort or page the children, query the child side: `pets.findAllBy(Pet_.owner, owner)`.
 
-7. Naming: camelCase maps to snake_case automatically, and a FK appends `_id`.
+7. Naming: camelCase maps to snake_case automatically, and a FK appends `_id`. Storm escapes a name that the database reserves, such as `order`, so it needs no annotation.
    - **Override individual names** with `@DbTable("custom_name")` / `@DbColumn("custom_name")`. For a table in another schema: `@DbTable(name = "custom_name", schema = "other_schema")`.
    - **Configure database-wide conventions with a resolver instead of annotating every entity.** For UPPER_CASE, prefixed tables like `tbl_`, or non-standard FK naming, set a custom `TableNameResolver`, `ColumnNameResolver`, or `ForeignKeyResolver` through the `TemplateDecorator` on `ORMTemplate.of()`:
      ```java
@@ -220,7 +220,7 @@ After generating, remind the user to rebuild for metamodel generation.
 
 **Reach for a hierarchy when:**
 - Each kind carries fields, and foreign keys, the other kinds do not have: a checkup and a surgery both name the pet, only the surgery names the surgeon.
-- A reference can point at rows of unrelated tables, such as comments on posts and on photos: a `sealed interface Commentable : Data` the target entities implement, and `@FK Ref<Commentable> target` on the comment. Storm writes the target's type beside its id.
+- A reference can point at rows of unrelated tables, such as comments on posts and on photos: a `sealed interface Commentable extends Data permits Post, Photo {}` that the target entities implement, and `@FK Ref<Commentable> target` on the comment. Storm writes the target's type beside its id.
 
 **Do not reach for one when:**
 - The kinds share every field: a status or category is an enum column on one entity, and a `switch` over the enum is as exhaustive.

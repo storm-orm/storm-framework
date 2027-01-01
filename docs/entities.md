@@ -238,7 +238,7 @@ data class Order(
 ) : Entity<Long>
 ```
 
-Storm fetches the next value from the sequence before inserting.
+The INSERT takes the next value from the sequence, so the key needs no statement of its own.
 
 **NONE:**
 
@@ -269,7 +269,7 @@ When inserting, Storm omits the PK column and retrieves the generated value:
 
 ```java
 var user = User_.builder().name("Alice").build();
-var inserted = orm.entity(User.class).insert(user);  // Returns User with generated id
+var inserted = orm.entity(User.class).insertAndFetch(user);  // Returns User with generated id
 ```
 
 **SEQUENCE:**
@@ -280,7 +280,7 @@ record Order(@PK(generation = SEQUENCE, sequence = "order_seq") Long id,
 ) implements Entity<Long> {}
 ```
 
-Storm fetches the next value from the sequence before inserting.
+The INSERT takes the next value from the sequence, so the key needs no statement of its own.
 
 **NONE:**
 
@@ -987,7 +987,7 @@ owners.update(Owner_.builder(owner).lastName(form.lastName()).version(form.versi
 </TabItem>
 </Tabs>
 
-An update writes only [the columns that changed](dirty-checking.md), so two transactions that change different columns of a row both keep their change. That narrows what a stale write overwrites, but does not prevent it: a column that both changed holds the last value, and columns that belong together, such as the start and the end of a period, can end up with one value of each writer. An entity no one edits concurrently, such as reference data or rows a single process owns, needs no `@Version`.
+An update of a row that the transaction read writes only [the columns that changed](dirty-checking.md), so two transactions that change different columns of a row both keep their change. That narrows what a stale write overwrites, but does not prevent it: a column that both changed holds the last value, and columns that belong together, such as the start and the end of a period, can end up with one value of each writer. An entity no one edits concurrently, such as reference data or rows a single process owns, needs no `@Version`.
 
 ---
 

@@ -123,7 +123,7 @@ public interface OrderRepository extends EntityRepository<Order, Long> {
 </TabItem>
 </Tabs>
 
-The orders are read by one statement and their line items by one more, however many orders there are. An order without line items has an empty list. A line holds its order as a `Ref`, which is the key alone. See [One-to-Many](one-to-many.md) for how to design such projections, and for reading both in one statement.
+The orders are read by one statement and their line items by one more, for up to 1,000 orders. An order without line items has an empty list. A line holds its order as a `Ref`, which is the key alone. See [One-to-Many](one-to-many.md) for how to design such projections, and for reading both in one statement.
 
 ### Querying the Children
 
@@ -194,8 +194,8 @@ public record Article(
     @PK Integer id,
     String title,
     String content,
-    Instant createdAt,
-    Instant updatedAt
+    @Nullable Instant createdAt,
+    @Nullable Instant updatedAt
 ) implements Entity<Integer> {}
 ```
 
@@ -304,7 +304,7 @@ public record Customer(
     @PK int id,
     String name,
     String email,
-    Instant deletedAt     // null means not deleted
+    @Nullable Instant deletedAt     // null means not deleted
 ) implements Entity<Integer> {}
 ```
 
@@ -351,13 +351,14 @@ public interface CustomerRepository extends EntityRepository<Customer, Integer> 
 
     /** Find only non-deleted customers. */
     default List<Customer> findActive() {
-        return findAll(Customer_.deletedAt.isNull());
+        return findAll(where(Customer_.deletedAt, IS_NULL));
     }
 
     /** Find a non-deleted customer by ID. */
     default Optional<Customer> findActiveById(int customerId) {
         return select()
-            .where(Customer_.id.eq(customerId).and(Customer_.deletedAt.isNull()))
+            .where(Customer_.id, EQUALS, customerId)
+            .where(Customer_.deletedAt, IS_NULL)
             .getOptionalResult();
     }
 
@@ -443,10 +444,8 @@ if (sortedPage.hasNext()) {
     val nextPage = users.page(sortedPage.next())
 }
 
-// Navigate backward
-if (sortedPage.hasPrevious()) {
-    val previousPage = users.page(sortedPage.previous())
-}
+// Navigate backward: previous() is null on the first page
+val previousPage = sortedPage.previous()?.let { users.page(it) }
 ```
 
 </TabItem>
@@ -516,13 +515,13 @@ Use the `scroll()` method on any entity repository with a `Scrollable` that capt
 // First page of 20 users ordered by ID
 val window: Window<User> = users.scroll(Scrollable.of(User_.id, 20))
 
-// Navigate forward: next() is non-null whenever the window has content.
+// Navigate forward: next() is null when the window is empty.
 // hasNext() is an informational flag indicating whether more rows existed at
 // query time, but the developer decides whether to follow the cursor.
-val next: Window<User> = users.scroll(window.next())
+val next = window.next<User>()?.let { users.scroll(it) }
 
 // Navigate backward
-val previous: Window<User> = users.scroll(window.previous())
+val previous = window.previous<User>()?.let { users.scroll(it) }
 ```
 
 </TabItem>
@@ -544,7 +543,7 @@ Window<User> previous = users.scroll(window.previous());
 </TabItem>
 </Tabs>
 
-Each method returns a `Window` containing the page content and navigation cursors for sequential traversal. The `hasNext()` and `hasPrevious()` flags reflect whether additional rows existed at query time, but they are not prerequisites for calling `next()` or `previous()`. Both methods return a non-null `Scrollable` whenever the window contains at least one element, and return `null` only when the window is empty. This means you can always follow the cursor if you choose to; for example, new rows may have been inserted after the original query. For REST APIs, `Window` also provides `nextCursor()` and `previousCursor()` to serialize the scroll position as an opaque string, and `Scrollable.fromCursor(key, cursor)` to reconstruct a `Scrollable` from a cursor string. See [Repositories: Scrolling](repositories.md#scrolling) for the full API, including sort overloads, filtering, and Ref variants.
+Each method returns a `Window` containing the page content and navigation cursors for sequential traversal. The `hasNext()` and `hasPrevious()` flags reflect whether additional rows existed at query time, but they are not prerequisites for calling `next()` or `previous()`. Both methods return a non-null `Scrollable` whenever the window contains at least one element, and return `null` only when the window is empty. This means you can always follow the cursor if you choose to; for example, new rows may have been inserted after the original query. For REST APIs, `Window` also provides `nextCursor()` and `previousCursor()` to serialize the scroll position as an opaque string, and `Scrollable.of(key, size).from(cursor)` puts a request at that position. See [Repositories: Scrolling](repositories.md#scrolling) for the full API, including sort overloads, filtering, and Ref variants.
 
 ### Choosing Between the Two
 
@@ -567,23 +566,24 @@ Use pagination when you need random page access or a total count (for example, d
 
 ## Bulk Import
 
-For large-scale data imports, use Storm's streaming batch methods. These process entities from a `Stream` in configurable batch sizes, keeping memory usage constant regardless of the total number of entities.
+For large-scale data imports, use Storm's streaming batch methods. These process entities from a Kotlin `Flow` or a Java `Stream` in configurable batch sizes, keeping memory usage constant regardless of the total number of entities.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
 // Read from a CSV file and insert in batches of 500.
-val entityStream = csvReader.lines()
+val users: Flow<User> = csvReader.lineSequence()
     .map { line -> parseUser(line) }
+    .asFlow()
 
-orm.entity(User::class).insert(entityStream, batchSize = 500)
+orm.entity(User::class).insert(users, batchSize = 500)
 ```
 
 For imports where auto-generated primary keys should be ignored (e.g., migrating data with existing IDs):
 
 ```kotlin
-orm.entity(User::class).insert(entityStream, batchSize = 500, ignoreAutoGenerate = true)
+orm.entity(User::class).insert(users, batchSize = 500, ignoreAutoGenerate = true)
 ```
 
 </TabItem>
@@ -616,7 +616,7 @@ Row-level security restricts which rows a user can access based on their identit
 
 ### Via Entity Callbacks
 
-Use a callback to enforce read-level security by filtering or rejecting unauthorized access:
+Use a callback to refuse writes of an entity that belongs to another tenant:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
