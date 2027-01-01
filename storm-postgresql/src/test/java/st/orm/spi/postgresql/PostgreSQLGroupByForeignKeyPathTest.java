@@ -3,10 +3,13 @@ package st.orm.spi.postgresql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,10 +18,12 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import st.orm.DbTable;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
+import st.orm.Scrollable;
 import st.orm.core.template.ORMTemplate;
 import st.orm.tck.ContainerDataSource;
 import st.orm.test.StormTest;
@@ -76,6 +81,13 @@ public class PostgreSQLGroupByForeignKeyPathTest {
             String name,
             @Nullable LocalDate birthDate,
             @Nullable @FK Owner owner
+    ) implements Entity<Integer> {}
+
+    /** A pet that has an owner, so that its owner is a key to scroll by. */
+    @DbTable("pet")
+    public record OwnedPet(
+            @PK Integer id,
+            @FK Owner owner
     ) implements Entity<Integer> {}
 
     private record OwnerPetCount(Owner owner, long petCount) {}
@@ -173,5 +185,68 @@ public class PostgreSQLGroupByForeignKeyPathTest {
                 .getResultList();
         assertFalse(counts.isEmpty());
         assertEquals(counts.size(), counts.stream().map(count -> count.owner().id()).distinct().count());
+    }
+
+    /**
+     * The ordering of the groups names the column that is grouped.
+     */
+    @Test
+    public void orderingByAProjectedOwnerIsAcceptedByPostgreSQL() {
+        var counts = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER_ID)
+                .orderByDescending(OWNER_ID)
+                .getResultList();
+        var ids = counts.stream().map(count -> count.owner().id()).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().sorted(Comparator.reverseOrder()).toList(), ids);
+    }
+
+    /**
+     * The scroll orders by the grouped owner and reads the cursor from it, so both name the column that is grouped.
+     */
+    @Test
+    public void scrollingByAProjectedOwnerIsAcceptedByPostgreSQL() {
+        var orm = ORMTemplate.of(dataSource);
+        var owner = Metamodel.<OwnedPet, Owner>of(OwnedPet.class, "owner");
+        var expected = orm.selectFrom(OwnedPet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(owner)
+                .orderBy(owner)
+                .getResultList();
+        var first = orm.selectFrom(OwnedPet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(owner)
+                .scroll(Scrollable.of(Metamodel.key(owner), 2));
+        var second = orm.selectFrom(OwnedPet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(owner)
+                .scroll(first.next());
+        assertEquals(expected.subList(0, 2), first.content());
+        assertEquals(expected.subList(2, 4), second.content());
+    }
+
+    /**
+     * A condition on the groups names the column that is grouped.
+     */
+    @Test
+    public void havingOnAProjectedOwnerIsAcceptedByPostgreSQL() {
+        var counts = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER_ID)
+                .having(OWNER_ID, EQUALS, 3)
+                .getResultList();
+        assertEquals(List.of(3), counts.stream().map(count -> count.owner().id()).toList());
+    }
+
+    /**
+     * A distinct query can only be ordered by what it selects.
+     */
+    @Test
+    public void orderingDistinctOwnersByTheirKeyIsAcceptedByPostgreSQL() {
+        var ids = ORMTemplate.of(dataSource)
+                .selectFrom(OwnedPet.class, Owner.class)
+                .distinct()
+                .orderBy(Metamodel.of(OwnedPet.class, "owner"))
+                .getResultList().stream().map(Owner::id).toList();
+        assertFalse(ids.isEmpty());
+        assertEquals(ids.stream().distinct().sorted().toList(), ids);
     }
 }

@@ -56,6 +56,7 @@ import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.DerivedSelect;
+import st.orm.core.template.impl.Elements.DistinctRows;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.JoinedTables;
 import st.orm.core.template.impl.Elements.ObjectExpression;
@@ -559,6 +560,9 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
             }
         }
         if (withOrderBy && !orderBy.isEmpty()) {
+            if (distinct) {
+                parts.add(wrap(new DistinctRows()));
+            }
             parts.add(TemplateString.of("\nORDER BY "));
             parts.add(TemplateString.join(", ", orderBy));
         }

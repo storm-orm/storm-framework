@@ -52,7 +52,7 @@ public interface Converter<D, E> {
      * @param value the entity value, possibly {@code null}.
      * @return the database-compatible value, possibly {@code null}.
      */
-    D toDatabase(@Nullable E value);
+    @Nullable D toDatabase(@Nullable E value);
 
     /**
      * Converts a database column value to an entity value.
@@ -64,5 +64,5 @@ public interface Converter<D, E> {
      * @param dbValue the column value read from the database, possibly {@code null}.
      * @return the converted entity value, possibly {@code null}; it must not change after it is returned.
      */
-    E fromDatabase(@Nullable D dbValue);
+    @Nullable E fromDatabase(@Nullable D dbValue);
 }

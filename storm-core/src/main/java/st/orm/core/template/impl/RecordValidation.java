@@ -369,16 +369,16 @@ final class RecordValidation {
                     // position. An entity or a projection maps a table, where rows of another table are a foreign key.
                     if (Entity.class.isAssignableFrom(dataType)) {
                         if (Entity.class.isAssignableFrom(field.type())) {
-                            return "Entities inside entities must be marked as @FK or @Inline: %s.%s.".formatted(dataType.getSimpleName(), field.name());
+                            return "Entities inside entities must be marked as @FK: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                         }
                         if (Projection.class.isAssignableFrom(field.type())) {
-                            return "Projections inside entities must be marked as @FK or @Inline: %s.%s.".formatted(dataType.getSimpleName(), field.name());
+                            return "Projections inside entities must be marked as @FK: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                         }
                         if (findPkField(field.type()).isPresent()) {
                             return "Inlined field must not have a primary key: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                         }
                     } else if (Projection.class.isAssignableFrom(dataType) && Projection.class.isAssignableFrom(field.type())) {
-                        return "Projections inside projections must be marked as @FK or @Inline: %s.%s.".formatted(dataType.getSimpleName(), field.name());
+                        return "Projections inside projections must be marked as @FK: %s.%s.".formatted(dataType.getSimpleName(), field.name());
                     }
                 }
             }

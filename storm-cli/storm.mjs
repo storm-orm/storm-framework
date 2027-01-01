@@ -1118,7 +1118,12 @@ async function connectDatabase() {
       host: config.host, port: config.port, database: config.database,
       user: config.username, password: config.password,
     });
-    await db.query('SET SESSION TRANSACTION READ ONLY');
+    // The setting belongs to the session, so every connection of the pool gets it before its first statement.
+    db.on('connection', function(connection) {
+      connection.query('SET SESSION TRANSACTION READ ONLY', function(error) {
+        if (error) connection.destroy();
+      });
+    });
     dbType = 'mysql';
   } else if (config.dialect === 'mssqlserver') {
     var mssql = require('mssql');

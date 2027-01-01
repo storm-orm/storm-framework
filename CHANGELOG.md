@@ -65,6 +65,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - `getResultCount()`, `page()` and `exists()` failed on a template whose columns share a name (#1076), and on a distinct query ordered by another column than its key.
 - `exists()` on distinct rows returned false where an offset left a row, and the total of a page kept the limit of the query that the page replaces.
 - An `EXISTS` subquery kept the order and the `DISTINCT` of its query, which a database can reject.
+- A query that groups by a foreign key and selects the entity it refers to, such as the number of pets per owner, failed on PostgreSQL when it was ordered or scrolled by that foreign key (#1155). The order and the cursor now name the key of the owner, as the grouping does. A `having` condition on that foreign key does so as well, and a distinct query of the owners is ordered by their key, which every database refused before (#1159).
 - `forUpdate()` and `forShare()` placed the lock hint of SQL Server after the joins instead of after the table.
 - A join on a subquery bound the values of its `ON` clause before the values of the subquery (#1108). With values in both, the query returned the wrong rows.
 - A join by a foreign key that only a subtype of a Joined Table hierarchy declares read the key from the base table, which the database rejected.
@@ -90,6 +91,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - Applications that share one Storm each have their own default converters, Jackson modules and serializable types (#1090). They all got those of the application that came first.
 - The Kotlin metamodel gives a `Ref` field its declared nullability (#1077), and compiles for a component declared through a type alias. Both processors take a foreign key to a type that another processor generates in the same build.
 - `model.values(record)[column]` returned null in Kotlin.
+- A converter that returns null did not compile with Kotlin 2.1 or higher (#1156). `Converter.toDatabase` and `Converter.fromDatabase` declare a nullable result, as their documentation says. A converter that declares a result that is never null compiles as before. Only code that calls these methods itself has to handle null.
 - The generated metamodel compiles for more models (#1079): a component or an entity can have a name that the generated code uses itself, such as `getter` or `Key`, a Kotlin class can be `internal`, a component can have a generic type such as `Range<Int>`, and a Java `Data` record can have a list that the caller fills.
 - A component with a Kotlin value class as its type is refused, by the compiler and at startup (#1079). Declare it with the type that the value class wraps. A value class inside a `@Json` value is supported. A record that a query returns is refused with the same message (#1100), where it failed with an `IndexOutOfBoundsException`.
 - A Java record component with a private type is refused with a message that names the type (#1100). The generated code did not compile.
@@ -117,6 +119,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - A `BigInteger` field could be written but not read.
 - A foreign key to a key with `@DbEnum(ORDINAL)` was written and compared as the name of the enum, which a number column does not hold. A `Ref` that was read for a key that is an enum had the text or the number as its id, instead of the constant.
 - A foreign key that declares another number of column names than its key has columns was accepted, and failed later in a join or a write. It is refused now, with the field and both numbers in the message.
+- The message for an entity or a projection inside another one without `@FK` also named `@Inline`, which is refused in the same way (#1157). It names `@FK` alone.
 - A foreign key to a sealed type whose subtypes have a compound key kept only one column of that key, so it could refer to the wrong row. Such a type is refused at startup now, as the foreign key stores the type of the row and one key column.
 - An enum could not be read from a `CHAR` column that is longer than its name, and an enum by ordinal not from a column with decimals.
 - A null in a binary column could not be written on SQL Server.
@@ -124,6 +127,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - A condition on a `LocalTime` failed on SQL Server, unless the driver was set to `sendTimeAsDatetime=false`.
 - `@DbIgnore` on a field of an inline record had no effect on schema validation (#1137).
 - On SQLite, a date that a query computes, such as `MIN(visit_date)`, could not be read as a `LocalDate` where the column stores it as text (#1137).
+- The MCP server of the CLI opened only one of its connections to MySQL or MariaDB read-only (#1158). Every connection is read-only now, before its first statement. The server itself only writes `SELECT` statements. Run `npx @storm-orm/cli` again to update an installed server.
 - A warning of schema validation, such as a missing foreign key constraint, stopped a Spring Boot application from starting. It is logged now, as in Ktor, and stops the application only with `storm.validation.strict`.
 - H2 and Oracle stored another point in time than an `Instant` holds in a `TIMESTAMP WITH TIME ZONE` column, unless the JVM ran at UTC: they take the UTC time that Storm writes to be in the time zone of the session. Schema validation refuses such a column now. Use a `TIMESTAMP` column, or run the JVM with `-Duser.timezone=UTC`.
 

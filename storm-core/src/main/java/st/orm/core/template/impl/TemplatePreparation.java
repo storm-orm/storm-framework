@@ -98,12 +98,12 @@ import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.AliasMapper.Place;
 import st.orm.core.template.impl.Elements.Alias;
-import st.orm.core.template.impl.Elements.Clause;
 import st.orm.core.template.impl.Elements.Column;
 import st.orm.core.template.impl.Elements.Columns;
 import st.orm.core.template.impl.Elements.Cursor;
 import st.orm.core.template.impl.Elements.Delete;
 import st.orm.core.template.impl.Elements.DerivedSelect;
+import st.orm.core.template.impl.Elements.DistinctRows;
 import st.orm.core.template.impl.Elements.Expression;
 import st.orm.core.template.impl.Elements.Fetch;
 import st.orm.core.template.impl.Elements.From;
@@ -741,7 +741,7 @@ class TemplatePreparation {
     }
 
     /**
-     * Resolves each {@link Columns} element to the metamodel its columns are read from.
+     * Resolves each {@link Columns} and {@link Cursor} element to the metamodels its columns are read from.
      *
      * <p>A path naming the key of a table reached through a foreign key normally collapses to the foreign key field,
      * so it resolves to the foreign key column on the referencing table and no join is needed. The two columns hold
@@ -753,6 +753,9 @@ class TemplatePreparation {
      * selecting the referenced table's key leaves that key ungrouped, and grouping the referenced key while selecting
      * the foreign key column leaves that column ungrouped. Either way a strict dialect rejects it. So a grouped path
      * stays uncollapsed exactly when the select list carries the referenced table.</p>
+     *
+     * <p>What is computed for a group names the same column: the ordering, the cursor of a scroll and a condition of
+     * HAVING. The ordering of a distinct select names the column of the select list, as it can name no other.</p>
      *
      * <p>This runs over the whole element list, where the select list is known and fixed, rather than while an
      * individual element renders: the choice is a property of the statement, and asking for it during rendering
@@ -767,18 +770,42 @@ class TemplatePreparation {
                 .findFirst()
                 .orElse(null);
         int lastGrouping = -1;
+        boolean distinct = false;
         var grouped = new ArrayList<Metamodel<?, ?>>();
+        var keys = new HashMap<GroupedKeys.Path, Metamodel<?, ?>>();
         for (int i = 0; i < mutableElements.size(); i++) {
-            if (mutableElements.get(i) instanceof Columns columns) {
+            if (mutableElements.get(i) instanceof Columns columns && columns.clause() == GROUP_BY) {
                 var resolved = new ArrayList<Metamodel<?, ?>>();
                 for (var field : columns.fields()) {
-                    resolved.add(resolveColumnsField(field, columns.clause(), selected));
+                    var collapsed = collapse(field);
+                    var key = selected == null ? null : selectedKey(collapsed, selected);
+                    if (key != null) {
+                        keys.put(GroupedKeys.Path.of(collapsed), key);
+                    }
+                    resolved.add(key == null ? collapsed : key);
                 }
-                mutableElements.set(i, new Columns(resolved, columns.scope(), columns.clause()));
-                if (columns.clause() == GROUP_BY) {
-                    lastGrouping = i;
-                    grouped.addAll(resolved);
-                }
+                mutableElements.set(i, new Columns(resolved, columns.scope(), GROUP_BY));
+                lastGrouping = i;
+                grouped.addAll(resolved);
+            } else if (mutableElements.get(i) instanceof DistinctRows) {
+                distinct = true;
+            }
+        }
+        if (distinct && selected != null) {
+            addDistinctKeys(mutableElements, selected, queryTables, keys);
+        }
+        var groupedKeys = keys.isEmpty() ? GroupedKeys.NONE : new GroupedKeys(keys);
+        for (int i = 0; i < mutableElements.size(); i++) {
+            var element = mutableElements.get(i);
+            if (element instanceof Columns columns && columns.clause() != GROUP_BY) {
+                mutableElements.set(i,
+                        new Columns(resolve(columns.fields(), groupedKeys), columns.scope(), columns.clause()));
+            } else if (element instanceof Cursor cursor) {
+                mutableElements.set(i, new Cursor(resolve(cursor.fields(), groupedKeys), cursor.expressions()));
+            } else if (element instanceof Cacheable cacheable && lastGrouping >= 0 && i > lastGrouping) {
+                // An expression that follows the grouping is computed for a group: a condition of HAVING, or a
+                // condition the groups are ordered by.
+                mutableElements.set(i, new Cacheable(cacheable.expression(), groupedKeys));
             }
         }
         if (lastGrouping >= 0 && selected != null) {
@@ -916,26 +943,63 @@ class TemplatePreparation {
     }
 
     /**
-     * Returns the metamodel the given element's columns are read from.
+     * Adds the keys that a distinct select list names in place of a foreign key column. That is the key of the selected
+     * table itself: a table the selected one refers to is selected with the foreign key column of the selected one.
      */
-    private static Metamodel<?, ?> resolveColumnsField(Metamodel<?, ?> field, Clause clause,
-                                                      @Nullable Class<? extends Data> selected)
-            throws SqlTemplateException {
-        if (field instanceof SqlFunction.Call<?, ?>) {
-            // A function call groups and orders by the value it computes, never by an identity.
-            return FunctionCalls.map(field, MetamodelFactory::canonical);
+    private static void addDistinctKeys(List<Element> elements, Class<? extends Data> selected, QueryTables queryTables,
+                                        Map<GroupedKeys.Path, Metamodel<?, ?>> keys) throws SqlTemplateException {
+        for (var element : elements) {
+            if (!(element instanceof Columns columns) || columns.clause() == GROUP_BY) {
+                continue;
+            }
+            for (var field : columns.fields()) {
+                var collapsed = collapse(field);
+                var key = selectedKey(collapsed, selected);
+                if (key != null && collapsed.fieldPath().equals(selectedPathOf(collapsed.root(), selected, queryTables))) {
+                    keys.put(GroupedKeys.Path.of(collapsed), key);
+                }
+            }
         }
-        var collapsed = MetamodelFactory.canonical(field);
-        if (clause != GROUP_BY || selected == null) {
-            return collapsed;
+    }
+
+    /**
+     * Resolves the fields that an ordering or a cursor names.
+     */
+    private static List<Metamodel<?, ?>> resolve(List<Metamodel<?, ?>> fields, GroupedKeys groupedKeys)
+            throws SqlTemplateException {
+        var resolved = new ArrayList<Metamodel<?, ?>>();
+        for (var field : fields) {
+            var collapsed = collapse(field);
+            // A function call orders by the value it computes, never by an identity.
+            resolved.add(collapsed instanceof SqlFunction.Call<?, ?> ? collapsed : groupedKeys.resolve(collapsed));
+        }
+        return resolved;
+    }
+
+    /**
+     * Returns the metamodel the given field's columns are read from, where the key of a table reached through a
+     * foreign key is the foreign key field.
+     */
+    private static Metamodel<?, ?> collapse(Metamodel<?, ?> field) throws SqlTemplateException {
+        return field instanceof SqlFunction.Call<?, ?>
+                ? FunctionCalls.map(field, MetamodelFactory::canonical)
+                : MetamodelFactory.canonical(field);
+    }
+
+    /**
+     * Returns the key of the table the given field refers to, or {@code null} when the field is no foreign key or the
+     * select list does not carry that table.
+     */
+    private static @Nullable Metamodel<?, ?> selectedKey(Metamodel<?, ?> collapsed, Class<? extends Data> selected)
+            throws SqlTemplateException {
+        if (collapsed instanceof SqlFunction.Call<?, ?>) {
+            // A function call groups by the value it computes, never by an identity.
+            return null;
         }
         // Asked of the relationship, not of how the path was written: groupBy(Pet_.owner) and
         // groupBy(Pet_.owner.id) name the same thing and have to resolve to the same column.
         var referencedKey = MetamodelFactory.referencedKey(collapsed);
-        if (referencedKey == null) {
-            return collapsed;
-        }
-        return isTypeSelected(selected, referencedKey.tableType()) ? referencedKey : collapsed;
+        return referencedKey != null && isTypeSelected(selected, referencedKey.tableType()) ? referencedKey : null;
     }
 
     /**

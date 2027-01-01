@@ -33,7 +33,8 @@ import st.orm.core.template.impl.Elements.TemplateExpression;
  * <p>A cursor field resolves the way a select-list column does, so an equal rendering is the same column: it is
  * read at the position the select list gives it and nothing is appended for it. The select list is known for a
  * select the query model generated; a cursor over a select list the caller wrote appends every column. Resolution
- * matches {@link ColumnsProcessor}, so an inline record expands to each of its columns.</p>
+ * matches {@link ColumnsProcessor}, so an inline record expands to each of its columns, and the preparation of the
+ * statement has chosen the column of a path to a referenced key.</p>
  *
  * @since 1.15
  */
@@ -89,8 +90,7 @@ final class CursorProcessor implements ElementProcessor<Cursor> {
         var positions = new ArrayList<List<Integer>>(cursor.fields().size());
         var appended = new StringBuilder();
         int appendedCount = 0;
-        for (var field : cursor.fields()) {
-            var metamodel = MetamodelFactory.canonical(field);
+        for (var metamodel : cursor.fields()) {
             String prefix = ColumnProcessor.aliasPrefix(metamodel, CASCADE, compiler);
             var fieldPositions = new ArrayList<Integer>();
             for (var column : ColumnsProcessor.resolve(metamodel, compiler)) {

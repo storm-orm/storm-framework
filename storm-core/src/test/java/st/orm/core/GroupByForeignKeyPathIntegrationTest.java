@@ -4,10 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static st.orm.Operator.EQUALS;
+import static st.orm.Operator.IS_NOT_NULL;
 import static st.orm.core.template.TemplateString.raw;
+import static st.orm.core.template.impl.PredicateBuilderFactory.create;
+import static st.orm.core.template.impl.PredicateBuilderFactory.createRef;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -16,14 +22,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.Metamodel;
 import st.orm.PersistenceException;
+import st.orm.Ref;
+import st.orm.Scrollable;
+import st.orm.SqlFunction;
+import st.orm.Window;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Pet;
+import st.orm.core.model.PetType;
 import st.orm.core.model.Pet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
 import st.orm.core.template.SqlInterceptor;
+import st.orm.core.template.impl.PredicateBuilderFactory;
 
 /**
  * A path naming the key of a table reached through a foreign key resolves to the foreign key column on the
@@ -179,6 +193,177 @@ public class GroupByForeignKeyPathIntegrationTest {
         String groupBy = sql.substring(sql.toUpperCase().indexOf("GROUP BY"));
         assertTrue(groupBy.contains("pet_id"), "GROUP BY should name the reference column: " + sql);
         assertFalse(results.isEmpty());
+    }
+
+    /**
+     * The ordering of the groups names the column the grouping names, in both spellings of the relationship.
+     */
+    @Test
+    public void orderByAGroupedForeignKeyNamesTheReferencedKeyWhenTheTableIsSelected() {
+        for (var path : List.<Metamodel<Pet, ?>>of(Pet_.owner, Pet_.owner.id)) {
+            var results = new ArrayList<OwnerPetCount>();
+            String sql = captureSql(() -> results.addAll(ORMTemplate.of(dataSource)
+                    .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                    .groupBy(Pet_.owner)
+                    .orderByDescending(path)
+                    .getResultList()));
+            String orderBy = sql.substring(sql.toUpperCase().indexOf("ORDER BY"));
+            assertTrue(orderBy.matches("(?i)ORDER BY \\w+\\.id DESC"),
+                    "ORDER BY must name the key the grouping names: " + sql);
+            var ids = results.stream().map(result -> result.owner().id()).toList();
+            assertEquals(ids.stream().sorted(Comparator.reverseOrder()).toList(), ids);
+        }
+    }
+
+    /**
+     * The grouping determines the city of the owner, so an ordering by it keeps the column on the owner's table.
+     */
+    @Test
+    public void orderByAForeignKeyTheGroupingDoesNotNameKeepsItsColumn() {
+        String sql = captureSql(() -> ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(Pet_.owner)
+                .orderBy(Pet_.owner.address.city)
+                .getResultList());
+        String orderBy = sql.substring(sql.toUpperCase().indexOf("ORDER BY"));
+        assertTrue(orderBy.contains("city_id"), "ORDER BY should keep naming the foreign key column: " + sql);
+    }
+
+    /**
+     * Nothing selects the referenced table, so the ordering keeps the foreign key column the grouping names.
+     */
+    @Test
+    public void orderByAGroupedForeignKeyKeepsItsColumnWhenTheTableIsNotSelected() {
+        record OwnerIdCount(@Nullable Integer ownerId, int petCount) {}
+        String sql = captureSql(() -> ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerIdCount.class, raw("\0, COUNT(*)", Pet_.owner))
+                .groupBy(Pet_.owner)
+                .orderBy(Pet_.owner)
+                .getResultList());
+        String orderBy = sql.substring(sql.toUpperCase().indexOf("ORDER BY"));
+        assertTrue(orderBy.contains("owner_id"), "ORDER BY should name the foreign key column: " + sql);
+    }
+
+    /**
+     * A function call orders by the value it computes, so the grouping does not change the column it reads.
+     */
+    @Test
+    public void orderByAFunctionOfAGroupedValueKeepsItsColumn() {
+        var lower = SqlFunction.<String>of("lower");
+        String sql = captureSql(() -> ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(Pet_.owner)
+                .orderBy(lower.apply(Pet_.owner.lastName))
+                .getResultList());
+        String orderBy = sql.substring(sql.toUpperCase().indexOf("ORDER BY"));
+        assertTrue(orderBy.matches("(?i)ORDER BY LOWER\\(\\w+\\.last_name\\)"), sql);
+    }
+
+    /**
+     * A scroll orders by the grouped type and reads the cursor from it, so neither names the foreign key column.
+     */
+    @Test
+    public void scrollByAGroupedForeignKeyNamesTheReferencedKeyWhenTheTableIsSelected() {
+        record TypePetCount(PetType type, int petCount) {}
+        var orm = ORMTemplate.of(dataSource);
+        var windows = new ArrayList<Window<TypePetCount>>();
+        String sql = captureSql(() -> windows.add(orm
+                .selectFrom(Pet.class, TypePetCount.class, raw("\0, COUNT(*)", PetType.class))
+                .groupBy(Pet_.type)
+                .scroll(Scrollable.of(Metamodel.key(Pet_.type), 2))));
+        assertFalse(sql.substring(0, sql.toUpperCase().indexOf("FROM")).contains("type_id"),
+                "The cursor must read the key the grouping names: " + sql);
+        assertTrue(sql.matches("(?is).*ORDER BY \\w+\\.id\\b.*"), "ORDER BY must name the grouped key: " + sql);
+        var first = windows.getFirst();
+        var second = orm.selectFrom(Pet.class, TypePetCount.class, raw("\0, COUNT(*)", PetType.class))
+                .groupBy(Pet_.type)
+                .scroll(first.next());
+        var expected = orm.selectFrom(Pet.class, TypePetCount.class, raw("\0, COUNT(*)", PetType.class))
+                .groupBy(Pet_.type)
+                .orderBy(Pet_.type)
+                .getResultList();
+        assertEquals(expected.subList(0, 2), first.content());
+        assertEquals(expected.subList(2, 4), second.content());
+    }
+
+    /**
+     * A condition on the groups names the column the grouping names, by itself, within a compound condition and where it
+     * compares with a column.
+     */
+    @Test
+    public void havingOnAGroupedForeignKeyNamesTheReferencedKeyWhenTheTableIsSelected() {
+        var owner = ORMTemplate.of(dataSource).entity(Owner.class).getById(3);
+        var conditions = List.<Function<QueryBuilder<Pet, OwnerPetCount, ?>, QueryBuilder<Pet, OwnerPetCount, ?>>>of(
+                query -> query.having(Pet_.owner, EQUALS, owner),
+                query -> query.having(Pet_.owner.id, EQUALS, 3),
+                query -> query.having(createRef(Pet_.owner, EQUALS, List.of(Ref.of(owner)))),
+                query -> query.having(PredicateBuilderFactory.<Pet, Object, Integer>create(Pet_.owner.id, EQUALS, List.of(3))
+                        .or(create(Pet_.owner.id, EQUALS, List.of(3)))),
+                query -> query.having(Pet_.owner, EQUALS, Pet_.owner).having(Pet_.owner.id, EQUALS, 3));
+        for (var condition : conditions) {
+            var results = new ArrayList<OwnerPetCount>();
+            String sql = captureSql(() -> results.addAll(condition.apply(ORMTemplate.of(dataSource)
+                    .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                    .where(Pet_.owner, IS_NOT_NULL)
+                    .groupBy(Pet_.owner)).getResultList()));
+            String upper = sql.toUpperCase();
+            assertTrue(sql.substring(upper.indexOf("WHERE"), upper.indexOf("GROUP BY")).contains("owner_id"),
+                    "WHERE should keep naming the foreign key column: " + sql);
+            assertFalse(sql.substring(upper.indexOf("HAVING")).contains("owner_id"),
+                    "HAVING must name the key the grouping names: " + sql);
+            assertEquals(List.of(3), results.stream().map(result -> result.owner().id()).toList());
+        }
+    }
+
+    /**
+     * Nothing selects the referenced table, so a condition on the groups keeps the foreign key column.
+     */
+    @Test
+    public void havingOnAGroupedForeignKeyKeepsItsColumnWhenTheTableIsNotSelected() {
+        record OwnerIdCount(@Nullable Integer ownerId, int petCount) {}
+        String sql = captureSql(() -> ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerIdCount.class, raw("\0, COUNT(*)", Pet_.owner))
+                .groupBy(Pet_.owner)
+                .having(Pet_.owner.id, EQUALS, 3)
+                .getResultList());
+        assertTrue(sql.substring(sql.toUpperCase().indexOf("HAVING")).contains("owner_id"), sql);
+    }
+
+    /**
+     * A distinct query can only be ordered by what it selects: the key of the owner, not the column of the pet.
+     */
+    @Test
+    public void distinctQueryOrdersByTheKeyOfTheSelectedTable() {
+        var results = new ArrayList<Owner>();
+        String sql = captureSql(() -> results.addAll(ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, Owner.class)
+                .where(Pet_.owner, IS_NOT_NULL)
+                .distinct()
+                .orderByDescending(Pet_.owner)
+                .getResultList()));
+        assertTrue(sql.matches("(?is).*ORDER BY \\w+\\.id DESC.*"), sql);
+        var ids = results.stream().map(Owner::id).toList();
+        assertEquals(ids.stream().distinct().sorted(Comparator.reverseOrder()).toList(), ids);
+    }
+
+    /**
+     * The pet is selected with its foreign key column, which a distinct query is ordered by, and so is the city of a
+     * selected owner.
+     */
+    @Test
+    public void distinctQueryKeepsTheForeignKeyColumnTheSelectListNames() {
+        String pets = captureSql(() -> ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class)
+                .distinct()
+                .orderBy(Pet_.owner)
+                .getResultList());
+        assertTrue(pets.substring(pets.toUpperCase().indexOf("ORDER BY")).contains("owner_id"), pets);
+        String owners = captureSql(() -> ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, Owner.class)
+                .distinct()
+                .orderBy(Pet_.owner.address.city)
+                .getResultList());
+        assertTrue(owners.substring(owners.toUpperCase().indexOf("ORDER BY")).contains("city_id"), owners);
     }
 
     /**

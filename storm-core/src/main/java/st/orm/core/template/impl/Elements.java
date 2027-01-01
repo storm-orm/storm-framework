@@ -371,6 +371,14 @@ public final class Elements {
     public record JoinedTables() implements Element {}
 
     /**
+     * States that the rows of the statement are distinct, and renders nothing. The ordering that follows can then only
+     * name columns of the select list.
+     *
+     * @since 1.18
+     */
+    public record DistinctRows() implements Element {}
+
+    /**
      * Renders a WHERE condition from the expression, or from {@code bindVars} placeholders for batch execution.
      *
      * <p>{@code bindVarsKey} compiles the bind-vars condition for a specific key, so a raw key value can supply
@@ -593,7 +601,8 @@ public final class Elements {
         /**
          * ORDER BY, ascending. Ordering places no requirement on which of two equal columns is named, so the
          * foreign key column on the referencing table is used, sparing a join where the referenced table is not
-         * otherwise part of the query.
+         * otherwise part of the query. Where the rows are grouped or distinct, it names the column that the grouping or
+         * the select list names.
          */
         ORDER_BY_ASCENDING,
 

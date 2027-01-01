@@ -267,18 +267,15 @@ Enabling data access does not give the AI the ability to write, modify, or delet
 
 **2. Schema validation.** Every table and column name in a `select_data` request is validated against the actual database schema before any query is executed (case-insensitive; the server resolves the correct casing automatically). Unknown tables and columns are rejected. Filter operators are restricted to a fixed whitelist (`=`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `IN`, `IS NULL`, `IS NOT NULL`). Values are always parameterized, so they never appear in the SQL string.
 
-**3. Read-only database connections.** Independent of the query builder, the database connection itself is configured to reject writes at the driver or protocol level:
+**3. Read-only database connections.** Where the database supports it, the connection itself refuses a write, independent of the query builder:
 
 | Database | Read-only mechanism |
 |----------|-------------------|
-| PostgreSQL | `default_transaction_read_only = on`, the server rejects any write statement |
-| MySQL / MariaDB | `SET SESSION TRANSACTION READ ONLY`, session-level write rejection |
-| SQL Server | `readOnlyIntent: true`, connection-level read-only intent |
-| SQLite | `readonly: true`, OS-level read-only file handle |
-| H2 | `default_transaction_read_only = on` (via PG wire protocol) |
-| Oracle | Relies on the structured query builder (Oracle has no session-level read-only setting) |
+| PostgreSQL | `default_transaction_read_only = on`, the server refuses a write |
+| MySQL / MariaDB | `SET SESSION TRANSACTION READ ONLY` on every connection, the server refuses a write |
+| SQLite | `readonly: true`, the file is opened read-only |
 
-Even if the structured query builder had a bug that somehow produced a write statement, the database would reject it. These are independent safety layers.
+H2, Oracle and SQL Server have no such setting for a connection. There the query builder is the protection, so let the MCP server connect as a database user that can only read. On SQL Server the connection declares `readOnlyIntent`, which routes it to a readable secondary where there is one. It does not refuse a write.
 
 **4. Row and cell limits.** Results default to 50 rows per query (configurable up to 500). Individual cell values are truncated at 200 characters to prevent JSON blobs or large text fields from overloading the AI's context window. Pagination is supported via `offset` and `limit` for all database dialects.
 
@@ -289,7 +286,7 @@ Even if the structured query builder had a bug that somehow produced a write sta
 | **Credentials** | Stored in `~/.storm/`, never sent to the AI |
 | **Data visibility** | Off by default. Opt-in per connection. Developer's choice. |
 | **Sensitive tables** | `storm db config` hides specific tables from data queries while keeping their schema visible |
-| **Write protection** | Read-only by construction (structured queries) + read-only database connections (driver-level). Two independent layers. |
+| **Write protection** | Read-only by construction (structured queries). On PostgreSQL, MySQL, MariaDB and SQLite the connection refuses a write as well. |
 | **SQL injection** | Not possible. Values are parameterized. Table/column names are validated against the schema. |
 | **Unbounded queries** | Default 50 rows, max 500. Cell values truncated at 200 characters. Pagination via offset + limit. |
 

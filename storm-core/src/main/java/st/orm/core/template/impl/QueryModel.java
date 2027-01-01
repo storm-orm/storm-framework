@@ -107,6 +107,17 @@ interface QueryModel {
     String compileExpression(Expression expression, TemplateCompiler compiler);
 
     /**
+     * Compiles the given expression into its SQL representation, where a path to a foreign key names the key that the
+     * statement names in its place.
+     *
+     * @param expression  the expression to compile.
+     * @param groupedKeys the keys to name in place of a foreign key column.
+     * @param compiler    the compiler responsible for producing SQL fragments.
+     * @return the compiled SQL fragment representing the expression.
+     */
+    String compileExpression(Expression expression, GroupedKeys groupedKeys, TemplateCompiler compiler);
+
+    /**
      * Compiles the condition of an explicit join of a table. The condition says which rows the join adds, so a path
      * rooted at the joined table names those rows, also where the query holds the table at another place.
      *
