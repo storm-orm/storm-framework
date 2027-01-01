@@ -628,7 +628,7 @@ List<OwnerWithPetCount> owners = orm.projection(OwnerWithPetCount.class)
 
 Where the entity has [more than one foreign key](#two-foreign-keys-to-the-parent) to the entity of the projection, or [reaches it over other tables](#second-level-relationships), the path of `@Projected` names the one to follow.
 
-**How a row finds its parent.** Storm compares the foreign key of the row with the primary key of the parent. With a collation that ignores case, the database can match a foreign key `abc` to a primary key `ABC`. Storm then refuses the read with a message that names both, because the list would miss the row. Write the two alike, or read the list as a [joined list](#joined-lists), which leaves the match to the database.
+**How a row finds its parent.** Storm compares the foreign key of the row with the primary key of the parent. With a collation that ignores case, the database can match a foreign key `abc` to a primary key `ABC`. Storm then refuses the read with a message that names the foreign key and its value, because the list would miss the row. Write the two alike, or read the list as a [joined list](#joined-lists), which leaves the match to the database.
 
 ### Joined Lists
 

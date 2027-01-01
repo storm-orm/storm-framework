@@ -34,7 +34,7 @@ import java.lang.annotation.Target;
  * entity's own design advice, are accepted on the entity. The slow statement log still shows accepted advice.</p>
  *
  * <p>Without values, every piece of advice is accepted. With values, only the advice they name is accepted, by the
- * anchor its log line links to, such as {@code page-count} in {@code https://orm.st/docs/advice#page-count}. A value
+ * anchor its log line links to, such as {@code deep-offset} in {@code https://orm.st/docs/advice#deep-offset}. A value
  * that names no advice is ignored.</p>
  *
  * <pre>{@code
@@ -59,7 +59,7 @@ import java.lang.annotation.Target;
 public @interface AcceptAdvice {
 
     /**
-     * The anchors of the advice to accept, such as {@code page-count}; empty to accept every piece of advice.
+     * The anchors of the advice to accept, such as {@code deep-offset}; empty to accept every piece of advice.
      *
      * @return the anchors of the accepted advice.
      */

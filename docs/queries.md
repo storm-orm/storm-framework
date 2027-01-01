@@ -818,7 +818,7 @@ What matters is how many rows of the selected entity one group has. Take a query
 |---|---|---|
 | `Pet_.owner` | One | The query runs |
 | `Pet_.id` | One: a pet has one owner | The query runs |
-| `Visit_.id`, with the visits joined | One: a visit has one pet | The query runs |
+| `Visit_.id`, with an inner join of the visits | One: a visit has one pet | The query runs |
 | `Pet_.type` | Many | Storm refuses the query, and names the path to add: `Pet_.owner` |
 
 The order of the paths does not matter, and Storm never adds a key that gives you more rows than you asked for. For a join with a condition that you write as a template, Storm cannot tell how the rows relate. It then adds no key across that join, and the database decides.

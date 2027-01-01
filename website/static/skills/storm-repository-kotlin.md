@@ -522,7 +522,7 @@ val upserted: List<User> = users.upsertAndFetch(listOf(user1, user2))
 
 **Inside a transaction, Storm drops updates that change nothing.** Storm observes entity state as it reads and compares against it when `update()` is called. The observed state lives in the transaction context, never on the entity, and is discarded at commit. For an entity read in the same transaction:
 
-- **Nothing changed: no UPDATE.** `users.update(user)` with an unmodified instance executes no statement, so read-modify-write code can pass entities back unconditionally. `orm update user` returns the row as it is stored, so it reads the row back with a SELECT in every case.
+- **Nothing changed: no UPDATE.** `users.update(user)` with an unmodified instance executes no statement, so read-modify-write code can pass entities back unconditionally. `orm update user` returns the row as it is stored, so it reads the row back. That is a SELECT, unless nothing changed and the transaction runs at `REPEATABLE_READ` or higher.
 - **Anything changed: an UPDATE of the changed columns** (default `FIELD` mode). Two transactions that change different columns of a row both keep their change.
 
 **Treat this as an optimization, not a guarantee.** It applies inside a transaction, to entities read in that same transaction, through entity-repository updates. Outside a transaction, for an entity constructed rather than read, or once the observed state is gone, Storm writes the full row. To write only what a request changed, read the entity in the transaction and copy the new values into it. Joined-inheritance entities (`@Polymorphic(JOINED)` hierarchies) are checked per table: an unchanged entity writes nothing and a change in the base or the extension table writes that table only.

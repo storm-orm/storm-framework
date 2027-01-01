@@ -581,7 +581,7 @@ List<Owner> found = owners.findAllById(ids);
 
 The `at:` line names your code first and the repository method it called second, `ReminderService.kt:52 -> VisitRepository.findByPet`. The loop at the caller is what to change, and the repository is where a list variant such as `findByPets` would go.
 
-**A loop that reads the children of each row is a list in a projection.** To read pets with their visits, declare `val visits: List<VisitView>` in a projection of `Pet`. One statement then reads the visits of all pets. See [One-to-Many](one-to-many.md).
+**A loop that reads the children of each row is a list in a projection.** To read pets with their visits, declare `val visits: List<VisitView>` in a projection of `Pet`. One statement then reads the visits of up to 1,000 pets. See [One-to-Many](one-to-many.md).
 
 A read of computed values, such as a count per pet, is not a lookup of rows. The advice then suggests one query with a `where` with `IN` over the values the loop varies, grouped by that column if the loop uses the counts.
 

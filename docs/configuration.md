@@ -17,7 +17,7 @@ Storm can be configured through `StormConfig`, system properties, Spring Boot's 
 | `storm.entity_cache.retention` | `default` | Cache retention mode: `default` or `light` |
 | `storm.template_cache.size` | `2048` | Maximum number of compiled templates to cache |
 | `storm.in_list` | `auto` | How an `IN` list renders: `auto` binds the list as one array parameter where the dialect does (PostgreSQL), one statement for every length, and renders a placeholder per value elsewhere; `padded` renders a placeholder per value everywhere, padded to the next power of two, for a database whose plan cache fills with the lengths; `exact` renders a placeholder per value everywhere (see [IN Lists](queries.md#in-lists)) |
-| `storm.ansi_escaping` | `false` | Escape identifiers with the double quotes of the SQL standard instead of the quotes of the dialect |
+| `storm.ansi_escaping` | `false` | For a database without a dialect module: escape identifiers with the double quotes of the SQL standard. By default they are not escaped there. A dialect module escapes in the way of its database, whatever this setting |
 | `storm.validation.record_mode` | `fail` | Record validation mode: `fail`, `warn`, or `none` |
 | `storm.validation.schema_mode` | `fail` | Schema validation mode: `none`, `load`, `warn`, or `fail` (Spring Boot and Ktor) |
 | `storm.validation.strict` | `false` | Treat schema validation warnings as errors |

@@ -44,7 +44,7 @@ Storm finds the types to check at startup in the type index the metamodel proces
 - A list is connected to the projection that holds it: by a foreign key of its elements, by one coupling table between the two, or by the type `@Projected(through = ...)` names. Where there is more than one foreign key to the projection, the path of `@Projected` names the one to follow.
 - Only a projection with `@ProjectionOf` holds rows of another table, and only in a `List`. An entity with such a component is refused.
 - A projection with a list maps its primary key, joins at most one list, and does not reach itself again through its lists. Its elements are records or data classes, and not the types of a sealed hierarchy.
-- A projection with a list is read by itself or as the element of a list. It is not the type of a foreign key, and not a part of another class.
+- A projection with a list is read by itself or as the element of a list. A foreign key refers to it as a `Ref` and does not hold the record itself. It is not a part of another class.
 
 The metamodel processor reports a violation of these rules as a compile error wherever the declarations alone show it.
 

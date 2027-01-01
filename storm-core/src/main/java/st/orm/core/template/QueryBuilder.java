@@ -1225,8 +1225,8 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      *
      * @param scrollable the scroll request: ordering, size and position.
      * @return a window containing the results and navigation tokens.
-     * @throws PersistenceException if the query carries an explicit ORDER BY, the key is compound or nullable, or a
-     *                              sort field is nullable.
+     * @throws PersistenceException if the query carries an explicit ORDER BY, the key is nullable or has an entity
+     *                              as a component, or a sort field is nullable.
      * @since 1.11
      */
     public abstract Window<R> scroll(Scrollable<T> scrollable);

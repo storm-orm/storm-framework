@@ -74,7 +74,7 @@ val json = Json {
 }
 ```
 
-**Annotate every `Ref` field in a `@Serializable` class with `@Contextual`.** Without it the code compiles, and the first `Ref` that is written fails at run time with "Serializer for subclass 'DetachedRef' is not found in the polymorphic scope of 'Ref'".
+**Annotate every `Ref` field in a `@Serializable` class with `@Contextual`.** Without it the code compiles, and the first `Ref` that is written fails at run time with "Serializer for subclass 'RefImpl' is not found in the polymorphic scope of 'Ref'". The subclass is 'DetachedRef' for a `Ref` made from an id.
 ```kotlin
 @Serializable
 data class User(

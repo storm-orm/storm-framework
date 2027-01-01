@@ -180,7 +180,7 @@ Understanding how upserts fail helps you diagnose issues quickly and design your
 
 In all cases, Storm does **not** fall back to a plain insert. It always generates the upsert SQL for the configured dialect. If the SQL fails at the database level, the exception propagates to the caller.
 
-**Joined sealed entities:** Upsert is not supported for [Joined Table](polymorphism.md#joined-table-inheritance) polymorphic entities. SQL-level upsert constructs (`ON CONFLICT`, `MERGE`) are fundamentally single-table operations. Such an upsert throws a `PersistenceException`. Use `insert()` and `update()` separately instead. An upsert of one entity with a [generated key](#generated-primary-keys) is an insert or an update already, and works.
+**Joined sealed entities:** Upsert is not supported for [Joined Table](polymorphism.md#joined-table-inheritance) polymorphic entities. SQL-level upsert constructs (`ON CONFLICT`, `MERGE`) are fundamentally single-table operations. Such an upsert throws a `PersistenceException`. Use `insert()` and `update()` separately instead. An upsert of one entity with a [generated key](#generated-primary-keys) and its id set is an update already, and works. With the default id it is an insert on Oracle, SQL Server and H2, and works there. On the other databases it throws as well.
 
 ## Requirements
 

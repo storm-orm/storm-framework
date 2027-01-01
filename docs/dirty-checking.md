@@ -94,7 +94,7 @@ owners.update(owner.copy(telephone = "555-0101"))
 // UPDATE owner SET telephone=? WHERE id=?
 ```
 
-The short form `orm update owner` returns the row as the database holds it, like `updateAndFetch`. It reads the row after the update, also when nothing changed.
+The short form `orm update owner` returns the row as the database holds it, like `updateAndFetch`. It reads the row after the update, also when nothing changed. In a transaction at `REPEATABLE_READ` or higher, the [entity cache](entity-cache.md) answers that read when nothing changed.
 
 Unchanged columns are not sent to the database. That matters most for a table with many columns, or with a large text or JSON column:
 
