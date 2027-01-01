@@ -27,6 +27,7 @@ import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projection;
 import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.SqlFunction;
@@ -445,5 +446,33 @@ public class PostgreSQLGroupByForeignKeyPathTest {
         // The refusal ends the transaction, so it comes last.
         var exception = assertThrows(PersistenceException.class, () -> owners.groupBy(visitId).getResultList());
         assertTrue(String.valueOf(exception.getCause()).contains("must appear in the GROUP BY clause"), exception.toString());
+    }
+
+    /** A projection that maps the table of the owner. */
+    @DbTable("owner")
+    public record OwnerSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    private record OwnerSummaryCount(OwnerSummary owner, long petCount) {}
+
+    /**
+     * A foreign key refers to an entity, and matches a projection that maps the same table.
+     */
+    @Test
+    public void groupingWithAProjectionOfTheReferencedTableIsAcceptedByPostgreSQL() {
+        var petId = Metamodel.<Pet, Integer>of(Pet.class, "id");
+        var owner = Metamodel.<Pet, Owner>of(Pet.class, "owner");
+        var orm = ORMTemplate.of(dataSource);
+        var joined = orm.selectFrom(Pet.class, OwnerSummaryCount.class, raw("\0, COUNT(*)", OwnerSummary.class))
+                .innerJoin(OwnerSummary.class).on(Pet.class)
+                .widen();
+        var own = orm.selectFrom(OwnerSummary.class, OwnerSummaryCount.class, raw("\0, COUNT(*)", OwnerSummary.class))
+                .innerJoin(Pet.class).on(OwnerSummary.class)
+                .widen();
+        for (var query : List.of(joined, own)) {
+            var byPet = query.groupBy(petId).getResultList();
+            var byOwner = query.groupBy(owner).getResultList();
+            assertFalse(byOwner.isEmpty());
+            assertEquals(byPet.size(), byOwner.stream().mapToLong(OwnerSummaryCount::petCount).sum());
+        }
     }
 }

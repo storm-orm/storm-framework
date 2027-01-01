@@ -16,11 +16,11 @@
 package st.orm.core.template.impl;
 
 import static java.util.List.copyOf;
+import static java.util.Objects.requireNonNull;
 import static st.orm.core.spi.Providers.getORMConverter;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
-import static st.orm.core.template.impl.RecordReflection.getFkFields;
 import static st.orm.core.template.impl.RecordReflection.getRecordType;
 import static st.orm.core.template.impl.RecordReflection.getRefDataType;
 import static st.orm.core.template.impl.RecordReflection.getSealedFields;
@@ -54,6 +54,7 @@ import st.orm.core.template.impl.Elements.WrittenTable;
 import st.orm.core.template.impl.RecordReflection.SealedField;
 import st.orm.mapping.RecordField;
 import st.orm.mapping.RecordType;
+import st.orm.mapping.TableNameResolver;
 
 /**
  * The tables a query holds: its own table, the tables the foreign keys of that table lead to, and the tables the query
@@ -70,16 +71,19 @@ final class QueryTables {
     private final Set<Class<? extends Data>> named;
     private final Set<Class<? extends Data>> linked;
     private final Map<Class<? extends Data>, List<Join>> joins;
+    private final TableNameResolver tableNameResolver;
     private final Map<Class<? extends Data>, Class<? extends Data>> heldTypes = new ConcurrentHashMap<>();
     private final Map<Class<? extends Data>, Set<String>> selectedPaths = new ConcurrentHashMap<>();
 
     private QueryTables(@Nullable Class<? extends Data> root, boolean autoJoin, Set<Class<? extends Data>> named,
-                        Set<Class<? extends Data>> linked, Map<Class<? extends Data>, List<Join>> joins) {
+                        Set<Class<? extends Data>> linked, Map<Class<? extends Data>, List<Join>> joins,
+                        TableNameResolver tableNameResolver) {
         this.root = root;
         this.autoJoin = autoJoin;
         this.named = named;
         this.linked = linked;
         this.joins = joins;
+        this.tableNameResolver = tableNameResolver;
     }
 
     /**
@@ -88,15 +92,16 @@ final class QueryTables {
      * @param root the query's own table.
      */
     static QueryTables of(Class<? extends Data> root) {
-        return new QueryTables(root, true, Set.of(), Set.of(), Map.of());
+        return new QueryTables(root, true, Set.of(), Set.of(), Map.of(), TableNameResolver.DEFAULT);
     }
 
     /**
      * Returns the tables of a statement.
      *
      * @param elements the elements of the statement, in which the joins are at the place they were written.
+     * @param tableNameResolver the resolver the names of the tables follow from, by which a join can match a key.
      */
-    static QueryTables of(List<Element> elements) {
+    static QueryTables of(List<Element> elements, TableNameResolver tableNameResolver) {
         Class<? extends Data> root = null;
         boolean autoJoin = false;
         Set<Class<? extends Data>> named = new HashSet<>();
@@ -121,7 +126,7 @@ final class QueryTables {
                 }
             }
         }
-        return new QueryTables(root, autoJoin, named, linked, joins);
+        return new QueryTables(root, autoJoin, named, linked, joins, tableNameResolver);
     }
 
     /**
@@ -299,7 +304,7 @@ final class QueryTables {
      */
     Place occurrenceAt(Place place) throws SqlTemplateException {
         var join = place.joined() == null ? null : joinOf(place.joined());
-        var key = join == null || root == null || !autoJoin ? null : reusedKey(place.joined(), root, join);
+        var key = join == null ? null : reusedKey(place.joined(), join);
         if (key == null || !(place.path() + ".").startsWith(key.name() + ".")) {
             return place;
         }
@@ -332,8 +337,8 @@ final class QueryTables {
 
     /**
      * Returns the joins of the query that match a foreign key with the key of the table it refers to. A join on a
-     * condition of its own is not among them, nor is a join of a table that the query holds elsewhere too, as a path to
-     * that table does not lead to the joined rows.
+     * condition of its own is not among them, nor is a join that matches a key of each table with the other, nor a join
+     * of a table that the query holds elsewhere too, as a path to that table does not lead to the joined rows.
      *
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
      */
@@ -341,20 +346,22 @@ final class QueryTables {
         var keyJoins = new ArrayList<KeyJoin>();
         for (var table : joins.keySet()) {
             var join = joinOf(table);
-            if (join == null || !(join.type() instanceof DefaultJoinType)) {
+            if (join == null || !(join.type() instanceof DefaultJoinType) || !(join.target() instanceof TableTarget target)) {
                 continue;
             }
-            var joinKey = keyOf(table, join);
+            var keys = JoinKeys.keysOf(table, target, tableNameResolver);
             var joined = placeOf(table, "");
-            if (joinKey == null || joined.joined() != table) {
+            if (keys == null || (keys.sourceKey() != null && keys.targetKey() != null) || joined.joined() != table) {
                 continue;
             }
-            var on = placeOf(joinKey.on(), "");
-            var holder = joinKey.joined() ? joined : on;
-            var path = pathOf(joinKey.joined() ? table : joinKey.on(), joinKey.field());
+            boolean holderJoined = keys.sourceKey() != null;
+            var key = requireNonNull(holderJoined ? keys.sourceKey() : keys.targetKey());
+            var on = placeOf(target.table(), "");
+            var holder = holderJoined ? joined : on;
+            var path = pathOf(holderJoined ? table : target.table(), key);
             if (path != null) {
-                keyJoins.add(new KeyJoin(join.type(), joinKey.conditional(), holder.at(path), joinKey.joined() ? on : joined,
-                        holder, isUnique(joinKey.field()), joinKey.joined()));
+                keyJoins.add(new KeyJoin(join.type(), target.condition() != null, holder.at(path), holderJoined ? on : joined,
+                        holder, isUnique(key), holderJoined));
             }
         }
         return keyJoins;
@@ -376,55 +383,26 @@ final class QueryTables {
     }
 
     /**
-     * Returns the foreign key of the joined table the join equates to the query's own table: the key the join names,
-     * or the one key of the joined table referencing the query's own table when the join resolves its keys from the
-     * types and the query's own table holds no key referencing the joined table, which the join would match first.
-     * Only a key the joined table declares itself is returned: a key of an inline record is reached by a longer path.
+     * Returns the foreign key by which a joined table refers to the query's own table, where its paths reach that table
+     * and the ones beyond it, so that they are not joined again. It is the key the join matches, if that key references
+     * the type of the query's own table. A key that references another type of the same table, such as the entity where
+     * the query reads a projection, leads to columns that the query's own type may not have. Only a key the joined table
+     * declares itself is returned: a key of an inline record is reached by a longer path.
      *
      * @param table the joined table.
-     * @param fromTable the root FROM table.
      * @param join the explicit join.
-     * @return the key, or {@code null} when the join matches the tables otherwise.
+     * @return the key, or {@code null} when the paths through the joined table have tables of their own.
      * @throws SqlTemplateException if the keys of the join cannot be resolved.
      */
-    static @Nullable RecordField reusedKey(Class<? extends Data> table, Class<? extends Data> fromTable, Join join)
-            throws SqlTemplateException {
-        var key = keyOf(table, join);
-        return key != null && key.on() == fromTable && key.joined() && key.field().name().equals(pathOf(table, key.field())) ? key.field() : null;
-    }
-
-    /**
-     * The foreign key that a join matches with the key of the table it refers to.
-     *
-     * @param field the foreign key.
-     * @param joined whether the joined table holds the key, and not the table it is joined on.
-     * @param on the table it is joined on.
-     * @param conditional whether the join has a condition next to the key.
-     */
-    private record JoinKey(RecordField field, boolean joined, Class<? extends Data> on, boolean conditional) {}
-
-    /**
-     * Returns the foreign key that a join matches: the key the join names, or the one key between the two types. A key
-     * of the table joined on comes first, as it does in the condition of the join. There is none for a join on a
-     * condition of its own, and for a join that matches a key of each table with the other.
-     */
-    private static @Nullable JoinKey keyOf(Class<? extends Data> table, Join join) throws SqlTemplateException {
-        if (!(join.target() instanceof TableTarget(var on, var joinedKey, var targetKey, var condition))
-                || (joinedKey != null && targetKey != null)) {
+    @Nullable RecordField reusedKey(Class<? extends Data> table, Join join) throws SqlTemplateException {
+        if (root == null || !autoJoin || !(join.target() instanceof TableTarget target) || target.table() != root) {
             return null;
         }
-        if (joinedKey != null) {
-            return new JoinKey(joinedKey, true, on, condition != null);
-        }
-        if (targetKey != null) {
-            return new JoinKey(targetKey, false, on, condition != null);
-        }
-        var keys = findRecordFields(getFkFields(on).toList(), table);
-        boolean joined = keys.isEmpty();
-        if (joined) {
-            keys = findRecordFields(getFkFields(table).toList(), on);
-        }
-        return keys.size() == 1 ? new JoinKey(keys.getFirst(), joined, on, condition != null) : null;
+        var keys = JoinKeys.keysOf(table, target, tableNameResolver);
+        var key = keys == null || keys.targetKey() != null ? null : keys.sourceKey();
+        return key != null && !findRecordFields(List.of(key), root).isEmpty() && key.name().equals(pathOf(table, key))
+                ? key
+                : null;
     }
 
     /**

@@ -301,7 +301,7 @@ class TemplatePreparation {
         assert !correlate || parentProcessor != null;
         var tableUse = new TableUse();
         var tableMapper = new TableMapper();
-        var queryTables = QueryTables.of(bindingContext.elements());
+        var queryTables = QueryTables.of(bindingContext.elements(), template.tableNameResolver());
         var aliasMapper = new AliasMapper(
                 tableUse,
                 queryTables,
@@ -1156,7 +1156,7 @@ class TemplatePreparation {
         }
         List<Join> joins = new ArrayList<>();
         ReferencedPaths referenced = collectReferencedTablePaths(fromTable, mutableElements, customJoins, queryTables);
-        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, queryTables, from.autoJoin());
+        var joinedPaths = collectJoinedPaths(fromTable, mutableElements, customJoins, queryTables);
         // Always ensure joins exist for referenced metamodel paths (in SELECT, WHERE, ORDER BY, ...). With auto-join the
         // whole hydrated entity graph is joined eagerly; without it only the referenced foreign keys are joined on
         // demand, so a selected or filtered column beyond the root's own columns (in particular beyond a reference)
@@ -1323,7 +1323,6 @@ class TemplatePreparation {
      * @param elements the statement elements, whose metamodels rooted at a joined table name the paths.
      * @param customJoins the explicit joins, with their aliases assigned.
      * @param queryTables the tables the statement holds.
-     * @param autoJoin whether the root's foreign key graph is derived in full.
      * @return the demand per explicitly joined table the query names a path from or selects.
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
      */
@@ -1331,8 +1330,7 @@ class TemplatePreparation {
             Class<? extends Data> fromTable,
             List<Element> elements,
             List<Join> customJoins,
-            QueryTables queryTables,
-            boolean autoJoin
+            QueryTables queryTables
     ) throws SqlTemplateException {
         var joinedPaths = new ArrayList<JoinedPaths>();
         for (Join join : customJoins) {
@@ -1356,7 +1354,7 @@ class TemplatePreparation {
             if (paths.isEmpty() && !hydrated && !isJoinedEntity(table)) {
                 continue;
             }
-            joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, autoJoin ? QueryTables.reusedKey(table, fromTable, join) : null));
+            joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, queryTables.reusedKey(table, join)));
         }
         return joinedPaths;
     }

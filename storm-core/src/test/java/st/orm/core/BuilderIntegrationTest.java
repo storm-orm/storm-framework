@@ -309,6 +309,16 @@ public class BuilderIntegrationTest {
     }
 
     @Test
+    public void testInnerJoinWithoutForeignKeyFails() {
+        // Neither a vet nor an owner references the other, so the join has no key to match.
+        var exception = assertThrows(PersistenceException.class, () -> ORMTemplate.of(dataSource)
+                .selectFrom(Vet.class)
+                .innerJoin(Owner.class).on(Vet.class)
+                .getResultList());
+        assertTrue(exception.getMessage().contains("Failed to join Owner with Vet: no matching foreign key relationship found."), exception.getMessage());
+    }
+
+    @Test
     public void testInnerJoinDataWithoutPrimaryKeyFails() {
         // A record without a primary key exposes no key column to join on: it must
         // not silently match by table.

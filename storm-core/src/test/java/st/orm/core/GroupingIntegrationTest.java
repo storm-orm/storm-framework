@@ -28,6 +28,8 @@ import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projection;
+import st.orm.ProjectionOf;
 import st.orm.UK;
 import st.orm.core.model.City;
 import st.orm.core.model.City_;
@@ -315,5 +317,43 @@ public class GroupingIntegrationTest {
         var planned = orm.selectFrom(PlannedCheckup.class, PlannedCheckupCount.class, raw("\0, COUNT(*)", PlannedCheckup.class));
         assertRefused(() -> planned.groupBy(Metamodel.<PlannedCheckup, Pet>of(PlannedCheckup.class, "pet")),
                 "PlannedCheckup", "GroupingIntegrationTest_.PlannedCheckup_.id", "GroupingIntegrationTest_.PlannedCheckup_.pet");
+    }
+
+    /** A projection that maps the table of the owner, to which the keys of the other tables refer. */
+    @DbTable("owner")
+    public record OwnerSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    @ProjectionOf(Owner.class)
+    public record OwnerCard(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    public record OwnerSummaryCount(OwnerSummary owner, long count) {}
+
+    public record OwnerCardCount(OwnerCard owner, long count) {}
+
+    @Test
+    void projectionOfTheReferencedTableIsGroupedAsTheEntityIs() {
+        var summaries = orm.selectFrom(Pet.class, OwnerSummaryCount.class, raw("\0, COUNT(*)", OwnerSummary.class))
+                .innerJoin(OwnerSummary.class).on(Pet.class);
+        assertGrouping(summaries.groupBy(Pet_.id), "p.id", "os.id");
+        assertGrouping(summaries.groupBy(Pet_.owner), "os.id");
+        assertRefused(() -> summaries.groupBy(Pet_.type), "OwnerSummary", "GroupingIntegrationTest_.OwnerSummary_.id", "Pet_.type");
+        var names = orm.selectFrom(Pet.class, OwnerCardCount.class, raw("\0, COUNT(*)", OwnerCard.class))
+                .innerJoin(OwnerCard.class).on(Pet.class);
+        assertGrouping(names.groupBy(Pet_.id), "p.id", "oc.id");
+        assertGrouping(names.groupBy(Pet_.owner), "oc.id");
+        assertRefused(() -> names.groupBy(Pet_.type), "OwnerCard", "GroupingIntegrationTest_.OwnerCard_.id", "Pet_.type");
+    }
+
+    @Test
+    void tableThatIsJoinedOnAProjectionDeterminesIt() {
+        var id = Metamodel.<OwnerSummary, Integer>of(OwnerSummary.class, "id");
+        var owners = orm.selectFrom(OwnerSummary.class, OwnerSummaryCount.class, raw("\0, COUNT(*)", OwnerSummary.class));
+        var derived = owners.innerJoin(Pet.class).on(OwnerSummary.class).widen();
+        var named = owners.innerJoin(Pet.class).on(it -> it.where(Pet_.owner.id, EQUALS, id)).widen();
+        for (var query : List.of(derived, named)) {
+            assertGrouping(query.groupBy(Pet_.id), "p.id", "os.id");
+            assertGrouping(query.groupBy(Pet_.owner), "os.id");
+            assertRefused(() -> query.groupBy(Pet_.type), "OwnerSummary", "GroupingIntegrationTest_.OwnerSummary_.id", "Pet_.type");
+        }
     }
 }

@@ -35,7 +35,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import st.orm.DbTable;
+import st.orm.Metamodel;
+import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Projection;
 import st.orm.core.model.Owner;
 import st.orm.core.model.Owner_;
 import st.orm.core.model.Pet;
@@ -172,5 +176,28 @@ public class JoinedPathIntegrationTest {
                 .getResultList());
         var message = e.getCause().getMessage();
         assertTrue(message.contains("Multiple joins found for Pet: p, p1"), message);
+    }
+
+    /** A projection that leaves out most columns of the owner, and the foreign key to the city. */
+    @DbTable("owner")
+    public record OwnerSummary(@PK Integer id, String firstName) implements Projection<Integer> {}
+
+    /** The query's own table is that of the owner, but its type does not have what the paths through the pet name. */
+    @Test
+    public void keyEquatedToAProjectionOfTheQueryTableLeadsToTheEntity() {
+        var id = Metamodel.<OwnerSummary, Integer>of(OwnerSummary.class, "id");
+        var derived = orm().selectFrom(OwnerSummary.class).innerJoin(Pet.class).on(OwnerSummary.class).widen();
+        var named = orm().selectFrom(OwnerSummary.class).innerJoin(Pet.class).on(it -> it.where(Pet_.owner.id, EQUALS, id)).widen();
+        for (var query : List.of(derived, named)) {
+            var owners = capture(() -> query.where(Pet_.owner.lastName, EQUALS, "Davis").getResultList());
+            assertEquals(2, owners.size());
+            assertTrue(statement().contains("FROM owner os INNER JOIN pet p ON p.owner_id = os.id LEFT JOIN owner o ON p.owner_id = o.id WHERE o.last_name = ?"), statement());
+            assertEquals(12, capture(() -> query.orderBy(Pet_.owner.address.city.name).getResultList()).size());
+            assertTrue(statement().endsWith("LEFT JOIN city c ON o.city_id = c.id ORDER BY c.name"), statement());
+        }
+        var pets = orm().selectFrom(OwnerSummary.class, Pet.class)
+                .innerJoin(Pet.class).on(it -> it.where(Pet_.owner.id, EQUALS, id)).getResultList();
+        assertEquals(12, pets.size());
+        assertEquals(Set.copyOf(orm().entity(Pet.class).select().innerJoin(Owner.class).on(Pet.class).getResultList()), Set.copyOf(pets));
     }
 }

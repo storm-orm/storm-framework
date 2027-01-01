@@ -36,7 +36,7 @@ import st.orm.mapping.TableNameResolver;
 public class AliasMapperSelfReferenceTest {
 
     private static AliasMapper aliasMapper() {
-        return new AliasMapper(new TableUse(), QueryTables.of(List.of()), TableAliasResolver.DEFAULT, TableNameResolver.DEFAULT, SchemaResolver.DEFAULT, null);
+        return new AliasMapper(new TableUse(), QueryTables.of(List.of(), TableNameResolver.DEFAULT), TableAliasResolver.DEFAULT, TableNameResolver.DEFAULT, SchemaResolver.DEFAULT, null);
     }
 
     @Test
