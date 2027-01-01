@@ -168,7 +168,7 @@ Id-only refs such as `Ref.of(Owner::class, 42)` are pointers to known rows: they
 
 ## Junction Tables
 
-The [many-to-many pattern](relationships.md#many-to-many) models a junction table with a composite primary key holding the key columns, and foreign key fields on the same columns that load the related entities:
+The [many-to-many pattern](many-to-many.md) models a junction table with a composite primary key holding the key columns, and foreign key fields on the same columns that load the related entities:
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>

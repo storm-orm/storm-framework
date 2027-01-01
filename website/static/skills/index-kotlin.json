@@ -3,6 +3,7 @@
     "storm-setup",
     "storm-docs",
     "storm-entity-kotlin",
+    "storm-projection-kotlin",
     "storm-repository-kotlin",
     "storm-query-kotlin",
     "storm-sql-kotlin",

@@ -126,7 +126,7 @@ Three further properties shape day-to-day use:
 |---|---|---|
 | 1. [Entity](entities.md) | One immutable class per table. A foreign key is a field with the type it refers to | Every write, and most reads: a row together with the rows it refers to |
 | 2. [Projection](projections.md) | A read-only class that names an entity and the fields to read | A read in the shape a screen or an endpoint needs. It can also map a database view |
-| 3. [One-to-many and many-to-many](projections.md#projection-with-lists) | A `List` in a projection | The rows that refer to a row, such as the pets of an owner or the roles of a user |
+| 3. [One-to-many](one-to-many.md) and [many-to-many](many-to-many.md) | A `List` in a projection | The rows that refer to a row, such as the pets of an owner or the roles of a user |
 
 Most tables need step 1 alone. Add a projection where a read needs another shape, and a list where it needs the rows on the other side.
 
@@ -147,11 +147,13 @@ Follow these guides in order to build a solid foundation:
 3. [First Entity](first-entity.md) -- define entities, insert and fetch records
 4. [First Query](first-query.md) -- filtering, repositories, and streaming
 5. [Entities](entities.md) -- annotations, nullability, naming conventions
-6. [Projections](projections.md) -- read an entity in the shape a screen needs, with lists of its children
-7. [Relationships](relationships.md) -- foreign keys, entity graphs, one-to-many and many-to-many
-8. [Queries](queries.md) -- the full query DSL and builder reference
-9. [Repositories](repositories.md) -- the repository pattern and custom query methods
-10. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref
+6. [Projections](projections.md) -- read an entity in the shape a screen needs
+7. [One-to-Many](one-to-many.md) -- owners with their pets: lists of children, and how to design them
+8. [Many-to-Many](many-to-many.md) -- users with their roles: the join entity, and the lists that read through it
+9. [Relationships](relationships.md) -- every kind of foreign key, how Storm loads them, and the statements a call takes
+10. [Repositories](repositories.md) -- the repository pattern and custom query methods
+11. [Queries](queries.md) -- the full query DSL and builder reference
+12. [Entity Design](entity-design.md) -- when to inline a foreign key and when to reach for a Ref
 
 ### Migrating from JPA
 
@@ -160,11 +162,12 @@ If you are coming from JPA or Hibernate, these pages explain the key differences
 1. [Migration from JPA](migration-from-jpa.md) -- annotation mapping, concept translation, coexistence strategy
 2. [Storm vs Other Frameworks](comparison.md) -- feature comparison with JPA, jOOQ, MyBatis, and others
 3. [Entities](entities.md) -- how Storm entities differ from JPA entities
-4. [Projections](projections.md) -- DTOs, a few columns of an entity, and parents with lists of their children
-5. [Relationships](relationships.md) -- what takes the place of `@OneToMany` and `@ManyToMany`
-6. [Repositories](repositories.md) -- Storm repositories vs. Spring Data repositories
-7. [Transactions](transactions.md) -- transaction management without an EntityManager
-8. [Spring Integration](spring-integration.md) -- Spring Boot Starter and auto-configuration
+4. [Projections](projections.md) -- DTOs, and a few columns of an entity
+5. [One-to-Many](one-to-many.md) -- what takes the place of `@OneToMany`
+6. [Many-to-Many](many-to-many.md) -- what takes the place of `@ManyToMany` and `@JoinTable`
+7. [Repositories](repositories.md) -- Storm repositories vs. Spring Data repositories
+8. [Transactions](transactions.md) -- transaction management without an EntityManager
+9. [Spring Integration](spring-integration.md) -- Spring Boot Starter and auto-configuration
 
 ### Evaluating for Production
 

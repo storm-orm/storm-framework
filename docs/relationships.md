@@ -3,12 +3,22 @@
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-A relationship has two directions, and Storm reads both. The database owns your data model, and your entities capture it as immutable classes:
+A relationship is a foreign key, and the entity whose table has the column declares it with `@FK`. It has two directions, and Storm reads both:
 
 - **The row you refer to.** A `User` declares its `City` with `@FK`. Every read of a user joins the city and returns it with the user, fully populated.
-- **The rows that refer to you.** The pets of an owner are a `List` in a projection of `Owner`. Storm finds them by the foreign key that `Pet` declares, for all owners of the result at once. See [One-to-Many](#one-to-many).
+- **The rows that refer to you.** The pets of an owner are a `List` in a projection of `Owner`. Storm finds them by the foreign key that `Pet` declares, for all owners of the result at once.
 
-Both are ways to read. A relationship is always **written through one entity: the one that holds the foreign key**. A pet is linked to an owner by writing the `Pet`, and a role to a user by writing a `UserRole`. See [Creating and Removing Links](#creating-links).
+| Relationship | Example | Declared as |
+|---|---|---|
+| [Many-to-one](#one-to-one--many-to-one) | A user lives in a city | `city: City` with `@FK`, in the entity `User` |
+| [One-to-one](#primary-key-as-foreign-key) | A user has a profile | `user: User` with `@PK` and `@FK`, in the entity `UserProfile` |
+| [One-to-many](one-to-many.md) | An owner has pets | `pets: List<PetView>` in a projection of `Owner` |
+| [Many-to-many](many-to-many.md) | Users have roles | The entity `UserRole`, and `roles: List<Role>` in a projection of `User` |
+| [To the same table](#self-referential-relationships) | An employee has a manager | `manager: Ref<Employee>` with `@FK`, in the entity `Employee` |
+
+[One-to-many](one-to-many.md) and [many-to-many](many-to-many.md) each have a page of their own. This page is about the foreign keys of an entity, how Storm loads them, and how many statements a call takes.
+
+Both directions are ways to read. A relationship is always **written through one entity: the one that holds the foreign key**. See [Creating and Removing Links](#creating-links).
 
 This design enables:
 
@@ -144,266 +154,13 @@ record User(@PK Integer id,
 
 ## One-to-Many
 
-An entity holds no collection on the "one" side of a relationship, which keeps entities stateless and avoids the lazy-loading pitfalls found in traditional ORMs. The read decides instead:
-
-| You want | Read |
-|---|---|
-| The children of one parent | The "many" side, filtered by the parent |
-| Parents with their children | A [projection with a list](projections.md#projection-with-lists) |
-| The children you query, grouped by their parent | The "many" side, grouped by the path to the parent |
-
-### The Children of a Parent
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-// Find all users in a city
-val usersInCity: List<User> = orm.findAll(User_.city eq city)
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-// Find all users in a city
-List<User> usersInCity = orm.entity(User.class)
-    .select()
-    .where(User_.city, EQUALS, city)
-    .getResultList();
-```
-
-</TabItem>
-</Tabs>
-
-This is a query like any other, so it takes conditions, an order and a limit.
-
-### Parents with Their Children
-
-A [projection of an entity](projections.md#projection-of-an-entity) describes what a read returns, and can hold a `List` of the children. A `Pet` declares `@FK val owner: Owner`, and that foreign key connects the list:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-@ProjectionOf(Owner::class)
-data class OwnerView(
-    val id: Int,
-    val name: String,
-    val pets: List<PetView>
-) : Projection<Int>
-
-@ProjectionOf(Pet::class)
-data class PetView(
-    val id: Int,
-    val name: String,
-    val owner: Ref<Owner>
-) : Projection<Int>
-
-val owners: List<OwnerView> = orm.projection(OwnerView::class).findAll()
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-@ProjectionOf(Owner.class)
-record OwnerView(Integer id,
-                 String name,
-                 List<PetView> pets
-) implements Projection<Integer> {}
-
-@ProjectionOf(Pet.class)
-record PetView(Integer id,
-               String name,
-               Ref<Owner> owner
-) implements Projection<Integer> {}
-
-List<OwnerView> owners = orm.projection(OwnerView.class).findAll();
-```
-
-</TabItem>
-</Tabs>
-
-An owner without pets is part of the result, with an empty list. The pets of all owners are read by one statement, so there is no N+1.
-
-**The parent holds its children as a list, and a child holds its parent as a `Ref`.** The `Ref` is the key of the owner, which the list reads in any case. A page about one pet reads the same `PetView` and knows its owner. With the whole `Owner` there, every pet would read and repeat it.
-
-**A list is for rows that belong to the parent.** The pets of an owner are few, and a reader of an owner wants to see them. The users of a city are many, and a user does not belong to a city: the city is a property of the user. Query them [by their city](#the-children-of-a-parent), or add a variation such as `CityWithUsers` for the one read that shows them. [Designing Projections with Lists](projections.md#projections-or-entities-in-a-list) has the choice for each relationship.
-
-A list can also hold rows that are two or more relationships away, such as the visits of the pets of an owner. See [Second-Level Relationships](projections.md#second-level-relationships) for the path, and [One-to-Many and Many-to-Many](projections.md#projection-with-lists) for pages of parents, more than one level, and sorting or limiting a list.
-
-### Children Grouped by Their Parent
-
-A query for the children can return them grouped. It keeps the entities, and the condition of the query decides which children are part of a group:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-// The users of a domain, by city
-val usersByCity: Map<City, List<User>> = orm.entity(User::class)
-    .select()
-    .where(User_.email like "%@example.com")
-    .resultGroupedBy(User_.city)
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-// The users of a domain, by city
-Map<City, List<User>> usersByCity = orm.entity(User.class)
-    .select()
-    .where(User_.email, LIKE, "%@example.com")
-    .getResultGroupedBy(User_.city);
-```
-
-</TabItem>
-</Tabs>
-
-The grouping starts from the children, so a city without a matching user is not part of the map. The select is the same as without the grouping, and the cities are read by the join it already has. See [Grouped Results](queries.md#grouped-results) for the order of the map and for grouping by a `Ref`.
+The pets of an owner are the other direction of the foreign key in `Pet`. A projection of `Owner` holds them as a `List`, and a query for pets finds those of one owner. An entity holds no collection, which keeps it stateless and avoids the lazy-loading pitfalls found in traditional ORMs. See [One-to-Many](one-to-many.md).
 
 ---
 
 ## Many-to-Many
 
-Use a join entity with composite primary key. Each of its rows is one link between a user and a role:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-data class UserRolePk(
-    val userId: Int,
-    val roleId: Int
-)
-
-data class UserRole(
-    @PK val userRolePk: UserRolePk,
-    @FK val user: User,
-    @FK val role: Role
-) : Entity<UserRolePk> {
-    constructor(user: User, role: Role) : this(UserRolePk(user.id, role.id), user, role)
-}
-```
-
-The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities. The second constructor takes the two entities and derives the key from them. Use it wherever you [create a link](#linking-through-a-join-entity).
-
-Query through the join entity:
-
-```kotlin
-// Find all roles for a user
-val userRoles: List<UserRole> = orm.findAll(UserRole_.user eq user)
-val roles: List<Role> = userRoles.map { it.role }
-
-// Find all users with a specific role
-val userRoles: List<UserRole> = orm.findAll(UserRole_.role eq role)
-val users: List<User> = userRoles.map { it.user }
-
-// Find roles for many users at once, grouped per user
-val rolesByUser: Map<User, List<Role>> = orm.entity(UserRole::class)
-    .select()
-    .where(UserRole_.user inList users)
-    .resultGroupedBy(UserRole_.user)
-    .mapValues { (_, userRoles) -> userRoles.map { it.role } }
-```
-
-For more control, use explicit join queries:
-
-```kotlin
-val roles: List<Role> = orm.entity(Role::class)
-    .select()
-    .innerJoin<UserRole>().on<Role>()
-    .where(UserRole_.user eq user)
-    .resultList
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-record UserRolePk(Integer userId, Integer roleId) {}
-
-record UserRole(@PK UserRolePk userRolePk,
-                @FK User user,
-                @FK Role role
-) implements Entity<UserRolePk> {
-
-    public UserRole(User user, Role role) {
-        this(new UserRolePk(user.id(), role.id()), user, role);
-    }
-}
-```
-
-The columns of the foreign keys are part of the primary key. The primary key writes them, and the foreign keys load the related entities. The second constructor takes the two entities and derives the key from them. Use it wherever you [create a link](#linking-through-a-join-entity).
-
-Query through the join entity:
-
-```java
-// Find all roles for a user
-List<UserRole> userRoles = orm.entity(UserRole.class)
-    .select()
-    .where(UserRole_.user, EQUALS, user)
-    .getResultList();
-
-List<Role> roles = userRoles.stream()
-    .map(UserRole::role)
-    .toList();
-
-// Find roles for many users at once, grouped per user
-Map<User, List<UserRole>> rolesByUser = orm.entity(UserRole.class)
-    .select()
-    .where(UserRole_.user, IN, users)
-    .getResultGroupedBy(UserRole_.user);
-```
-
-For more control, use explicit join queries:
-
-```java
-List<Role> roles = orm.entity(Role.class)
-    .select()
-    .innerJoin(UserRole.class).on(Role.class)
-    .where(UserRole_.user, EQUALS, user)
-    .getResultList();
-```
-
-</TabItem>
-</Tabs>
-
-To read users together with their roles, use a [projection with a list](projections.md#many-to-many-lists). Storm finds the join entity itself, because its primary key is its two foreign keys, and the list holds the roles. A `Role` does not refer to a user, so the list can hold the entity itself. A user without roles is part of the result:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-@ProjectionOf(User::class)
-data class UserView(
-    val id: Int,
-    val name: String,
-    val roles: List<Role>
-) : Projection<Int>
-
-val users: List<UserView> = orm.projection(UserView::class).findAll()
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-@ProjectionOf(User.class)
-record UserView(Integer id,
-                String name,
-                List<Role> roles
-) implements Projection<Integer> {}
-
-List<UserView> users = orm.projection(UserView.class).findAll();
-```
-
-</TabItem>
-</Tabs>
-
-The columns of the join entity itself, such as the time a role was granted, are read with a [list of the join entity](projections.md#many-to-many-lists). A join entity with a key of its own, or one between rows of the same table, is named with `@Projected(through = ...)`.
+Users and roles are connected by an entity of their own, `UserRole`, with a foreign key to each. Each of its rows is one link. A projection of `User` holds the roles as a `List`, and Storm finds the entity between the two itself. See [Many-to-Many](many-to-many.md).
 
 ---
 
@@ -420,102 +177,29 @@ In the database, a link between two rows is a foreign key, and one table holds i
 
 **A list never writes.** `OwnerView.pets` and `UserView.roles` show the links that exist. A projection is read-only, and its repository has no `insert` or `update`. There is one place to write a link, so there are no two sides to keep in step, and no rule about which side wins.
 
-### Linking a Child to Its Parent
-
-The child names its parent:
-
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-// Create the link: insert the pet with its owner
-val pet = orm insert Pet(name = "Rex", owner = owner)
-
-// Change the link: update the pet with another owner
-orm update pet.copy(owner = newOwner)
+orm insert Pet(name = "Rex", type = dog, owner = owner)  // The owner has one more pet
+orm insert UserRole(user, role)                          // The user has the role
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-// Create the link: insert the pet with its owner
-var pet = orm.entity(Pet.class)
-    .insertAndFetch(Pet_.builder().name("Rex").owner(owner).build());
+// The owner has one more pet
+orm.entity(Pet.class).insert(Pet_.builder().name("Rex").type(dog).owner(owner).build());
 
-// Change the link: update the pet with another owner
-orm.entity(Pet.class).update(Pet_.builder(pet).owner(newOwner).build());
+// The user has the role
+orm.entity(UserRole.class).insert(new UserRole(user, role));
 ```
 
 </TabItem>
 </Tabs>
 
-### Linking Through a Join Entity
-
-A row of the join entity names both sides. Its constructor takes the two entities, so the code never writes the key itself:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-// Create the link: the user has the role
-orm insert UserRole(user, role)
-
-// Remove the link: the user and the role stay
-orm remove UserRole(user, role)
-
-// Remove every role of a user
-orm.removeAllBy(UserRole_.user, user)
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-var userRoles = orm.entity(UserRole.class);
-
-// Create the link: the user has the role
-userRoles.insert(new UserRole(user, role));
-
-// Remove the link: the user and the role stay
-userRoles.remove(new UserRole(user, role));
-
-// Remove every role of a user
-userRoles.removeAllBy(UserRole_.user, user);
-```
-
-</TabItem>
-</Tabs>
-
-- **The constructor keeps the key and the foreign keys equal.** The key and the foreign keys share their columns. Passing them separately states each value twice, and where they differ, the row gets the value of the key. Storm reads rows through the primary constructor in Kotlin and the canonical constructor in Java, so the second one is only for your own code.
-- **To replace a role, remove one row and insert another**, in one [transaction](transactions.md). The two foreign keys are the key of the row, so an `update` of a `UserRole` with another role writes nothing.
-- **A link exists once.** Inserting the same pair again is refused by the primary key with an `IntegrityViolationException`.
-- **A column of the link itself is one more parameter.** A `UserRole` with a `grantedAt` takes the user, the role and the time.
-
-When the user is new as well, a [write set](write-sets.md#junction-tables) inserts the user and the links in one call:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-val alice = User(name = "Alice")   // not in the database yet
-
-// Inserts the user first, then the two links with the generated key
-orm.writeSet().insert(UserRole(alice, admin), UserRole(alice, editor))
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-var alice = User_.builder().name("Alice").build();   // not in the database yet
-
-// Inserts the user first, then the two links with the generated key
-orm.writeSet().insert(new UserRole(alice, admin), new UserRole(alice, editor));
-```
-
-</TabItem>
-</Tabs>
+See [Creating and Removing the Link](one-to-many.md#creating-and-removing-the-link) for a child and its parent, and [Creating and Removing a Link](many-to-many.md#creating-and-removing-a-link) for the join entity and its constructor.
 
 ---
 
@@ -889,7 +573,7 @@ Every database call is a line of code you can see. The types you read decide how
 | Call | Statements |
 |---|---|
 | A read of entities or projections, with everything behind their foreign keys | One |
-| A read of a [projection with lists](projections.md#how-lists-are-read) | One for the parents, and one per list for all parents together. A [joined list](projections.md#joined-lists) is part of the statement of its parents |
+| A read of a [projection with lists](one-to-many.md#how-lists-are-read) | One for the parents, and one per list for all parents together. A [joined list](one-to-many.md#joined-lists) is part of the statement of its parents |
 | [`page`](pagination-and-scrolling.md) | One for the rows, and one for the total when the page is full |
 | [`fetch()`](refs.md) on a `Ref` | One, or none where the [entity cache](entity-cache.md) of the transaction has the row |
 | An insert, update or remove of a collection | One, [sent in batches](batch-streaming.md#batch-size). An update has [one per set of changed columns](dirty-checking.md#changes-in-a-batch), and at most six |
@@ -904,7 +588,7 @@ A test can hold you to these numbers: [`SqlCapture`](testing.md#verifying-query-
 ## Tips
 
 1. **Model foreign keys as direct types by default.** A join on a primary key is cheap, and one query beats several. Reach for `Ref` when an edge lets the graph grow, not because a join exists. See [Entity Design](entity-design.md).
-2. **Let the read decide for one-to-many.** Query the child entity for the children of one parent, and read a [projection with a list](projections.md#projection-with-lists) for parents with their children. In that projection the parent holds a list, and the child holds its parent as a `Ref`.
-3. **Use join entities for many-to-many.** Explicit join tables give you control over the relationship.
+2. **Let the read decide for one-to-many.** Query the child entity for the children of one parent, and read a [projection with a list](one-to-many.md) for parents with their children. In that projection the parent holds a list, and the child holds its parent as a `Ref`.
+3. **Use join entities for many-to-many.** An entity of its own gives you control over the relationship. See [Many-to-Many](many-to-many.md).
 4. **Match nullability to your schema.** Use nullable FKs only when the database column allows NULL.
 5. **Use Ref for circular references.** Prevents infinite recursion in self-referential entities.

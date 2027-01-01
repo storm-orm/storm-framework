@@ -227,8 +227,8 @@ ${navHtml('tutorials')}
   ${editor({file: 'UserView.kt', tag: 'Kotlin · Storm', code: CODE_STORM_JOIN_ENTITY + CODE_STORM_USERS_WITH_ROLES, sql: SQL_STORM_USERS_WITH_ROLES,
     java: {file: 'UserView.java', tag: 'Java · Storm', source: javaSnippet(JAVA, 'many-to-many') + '\n\n' + javaSnippet(JAVA, 'users-with-roles') + '\n\n' + javaSnippet(JAVA, 'users-with-roles-use')}})}
   <p>The join entity is more code than <code>@ManyToMany</code> with <code>@JoinTable</code>. In return, a link is a row that you <a class="tlink" href="#creating-links">insert and remove</a>, with no cascade settings involved. And the join table is a type from the start, so when it gets columns such as <code>grantedAt</code> or <code>grantedBy</code>, you add fields to an existing entity. In JPA, that is the point where a <code>@ManyToMany</code> is usually rewritten as an entity of this shape.</p>
-  <p>An entity between two tables can also have a key of its own, such as a <code>Review</code> of a product by a user. The list then names it: <code class="only-kotlin">@Projected(through = Review::class)</code><code class="only-java">@Projected(through = Review.class)</code>. See <a class="tlink" href="/docs/projections#many-to-many-lists">Many-to-Many Lists</a>.</p>
-  <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/projections#projection-with-lists">One-to-Many and Many-to-Many</a> for paging, for sorting or limiting a list, and for reading a list in the statement of its parents.</p>
+  <p>An entity between two tables can also have a key of its own, such as a <code>Review</code> of a product by a user. The list then names it: <code class="only-kotlin">@Projected(through = Review::class)</code><code class="only-java">@Projected(through = Review.class)</code>. See <a class="tlink" href="/docs/many-to-many#another-entity-between-the-two">Many-to-Many</a>.</p>
+  <p>A child can have a list of its own, so an owner can bring the pets and each pet its visits. See <a class="tlink" href="/docs/one-to-many">One-to-Many</a> for paging, for sorting or limiting a list, and for reading a list in the statement of its parents.</p>
 
   <h2 id="creating-links"><span class="hno">05</span>Creating and removing links</h2>
   <p>A list only reads. A link between two rows is always written through one entity: the one that holds the foreign key. That is <code>Pet</code> for the pets of an owner, and <code>UserRole</code> for the roles of a user. A pet names its owner:</p>
@@ -251,7 +251,7 @@ ${navHtml('tutorials')}
     <tr><td>Only refers to this one, and there can be many</td><td>Leave it out, and query it</td><td>The owners of a <code>City</code></td></tr>
   </table>
   <p>The <code>Ref</code> makes <code>PetView</code> useful by itself. A page about one pet reads the same class, knows the owner, and can <code>fetch()</code> it. In the list it costs nothing, because the list reads the key of the owner in any case. With the whole <code>Owner</code> there, every pet would read and repeat it. An <code>OwnerView</code> there does not compile: it holds pets, which would hold their owner, and so on.</p>
-  <p>A city is not the parent of its owners. For an owner, the city is a property, as the name is. When one screen shows a city with its owners, add a projection for that screen, <code>CityWithOwners</code>, and leave <code>OwnerView</code> as it is. See <a class="tlink" href="/docs/projections#projections-or-entities-in-a-list">Designing Projections with Lists</a>.</p>
+  <p>A city is not the parent of its owners. For an owner, the city is a property, as the name is. When one screen shows a city with its owners, add a projection for that screen, <code>CityWithOwners</code>, and leave <code>OwnerView</code> as it is. See <a class="tlink" href="/docs/one-to-many#designing-projections-with-lists">Designing Projections with Lists</a>.</p>
 
   <h2><span class="hno">07</span>The children of one parent</h2>
   <p>A page about one owner that pages through the pets needs a query, not a list. The query is on the child side, and it returns entities that you can change and write back:</p>
@@ -280,7 +280,8 @@ ${navHtml('tutorials')}
   <h2><span class="hno">09</span>Keep going</h2>
   <p>The reference documentation covers the mechanics in depth:</p>
   <div class="refs">
-    <a href="/docs/relationships">Relationships</a>
+    <a href="/docs/one-to-many">One-to-Many</a>
+    <a href="/docs/many-to-many">Many-to-Many</a>
     <a href="/docs/relationships#creating-links">Creating and Removing Links</a>
     <a href="/docs/relationships#statements-per-call">Statements per Call</a>
     <a href="/docs/projections">Projections</a>

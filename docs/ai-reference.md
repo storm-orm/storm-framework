@@ -28,6 +28,8 @@ Skills are per-topic guides that the AI loads on demand when working on a specif
 | storm-docs | Load full Storm documentation |
 | storm-entity-kotlin | Create Kotlin entities |
 | storm-entity-java | Create Java entities |
+| storm-projection-kotlin | Decide on, name and write Kotlin projections, with their one-to-many and many-to-many lists |
+| storm-projection-java | Decide on, name and write Java projections, with their one-to-many and many-to-many lists |
 | storm-repository-kotlin | Write Kotlin repositories (framework-aware: Spring Boot, Ktor, standalone) |
 | storm-repository-java | Write Java repositories |
 | storm-query-kotlin | Kotlin QueryBuilder queries |

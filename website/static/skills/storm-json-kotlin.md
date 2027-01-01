@@ -42,7 +42,7 @@ data class User(
 
 ## JSON Aggregation
 
-**Read parents with their children through a projection with a `List`, never through JSON aggregation, also through a join table (many-to-many).** See /storm-query-kotlin.
+**Read parents with their children through a projection with a `List`, never through JSON aggregation, also through a join table (many-to-many).** See /storm-projection-kotlin.
 
 **Use JSON aggregation only for a collection that is not a list of child rows**: values a query collects across several tables, or computes.
 

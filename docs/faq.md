@@ -213,7 +213,7 @@ Every database call is a line of code you can see, and the types you read decide
 
 **The graph you declared travels with the read.** Relationships declared with `@FK` are joined into the same statement and hydrated from one result set, so for those the problem never arises. That join is cheap: it is the join you would otherwise write by hand, across indexed foreign keys, and it replaces N round trips with one.
 
-What Storm does not do is stop you writing a loop. Calling a repository once per record still issues one statement per record. The difference is that the loop is in your code, where you can read it, rather than in the framework. Batch it with `findAllById` or an `inList` predicate (`IN` in Java), and read parents with their children as a [projection with a list](projections.md#projection-with-lists), which takes one statement for the children of all parents; raising the `st.orm.sql.perf` logger shows the repetition as a row with a high execution multiplier in the [per-call summary](sql-logging.md#the-performance-log).
+What Storm does not do is stop you writing a loop. Calling a repository once per record still issues one statement per record. The difference is that the loop is in your code, where you can read it, rather than in the framework. Batch it with `findAllById` or an `inList` predicate (`IN` in Java), and read parents with their children as a [projection with a list](one-to-many.md), which takes one statement for the children of all parents; raising the `st.orm.sql.perf` logger shows the repetition as a row with a high execution multiplier in the [per-call summary](sql-logging.md#the-performance-log).
 
 If you want a relationship that does *not* travel with the entity, declare it `Ref<T>` and resolve it deliberately: `fetch()` on the reference, or [`fetch(User_.city)`](refs.md#resolving-a-ref-as-part-of-the-query) on the query when the read already knows it needs the record, which brings it back in the same statement.
 
@@ -460,7 +460,7 @@ data class OrderView(val id: Int, val status: String, val user: Ref<User>) : Pro
 val users = orm.projection(UserWithOrders::class).findAll()
 ```
 
-The user holds the orders as a list, and an order holds its user as a `Ref`. See [Designing Projections with Lists](projections.md#projections-or-entities-in-a-list) for the type to choose for each relationship, and [One Projection per Entity](projections.md#one-projection-per-entity) for keeping the number of classes small.
+The user holds the orders as a list, and an order holds its user as a `Ref`. See [Designing Projections with Lists](one-to-many.md#designing-projections-with-lists) for the type to choose for each relationship, and [One Projection per Entity](projections.md#one-projection-per-entity) for keeping the number of classes small.
 
 ### How do I add a child to a parent, or a role to a user?
 

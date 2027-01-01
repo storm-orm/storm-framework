@@ -32,14 +32,16 @@ DOCS=(
   # Core Concepts
   entities.md
   projections.md
+  one-to-many.md
+  many-to-many.md
   relationships.md
+  refs.md
+  entity-design.md
   repositories.md
   queries.md
   search.md
   pagination-and-scrolling.md
   metamodel.md
-  refs.md
-  entity-design.md
   transactions.md
   spring-integration.md
   ktor-integration.md

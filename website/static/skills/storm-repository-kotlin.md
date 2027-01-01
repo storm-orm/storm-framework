@@ -43,7 +43,7 @@ Absent a clear stance (new code, greenfield), promote controller → service →
 
 ```kotlin
 interface OwnerRepository : EntityRepository<Owner, Int> {
-    fun findViewById(id: Int): OwnerView? = select(OwnerView::class).where(id).optionalResult
+    fun findViewByRef(owner: Ref<Owner>): OwnerView? = select(OwnerView::class).where(owner).optionalResult
 
     fun findAllViewByCity(city: Ref<City>): List<OwnerView> = select(OwnerView::class)
         .where(Owner_.address.city eq city)
@@ -53,7 +53,8 @@ interface OwnerRepository : EntityRepository<Owner, Int> {
 ```
 
 - Conditions and order take the paths of the entity (`Owner_`), also for tables the projection leaves out.
-- Name the shape before `By`, where `Ref` goes: `findAllByCity` returns `Owner`, `findAllViewByCity` returns `OwnerView`.
+- Name the shape before `By`, where `Ref` goes: `findAllByCity` returns `Owner`, `findAllViewByCity` returns `OwnerView`, `findAllSummaryByCity` returns `OwnerSummary`.
+- Before you add a projection for a method, load /storm-projection-kotlin: it says whether one is needed and how it is named.
 - Extend `ProjectionRepository` only for a projection without an entity (a database view, a `@ProjectionQuery`) or for code that must not write.
 
 **Result types are plain data classes, never `Data`.** Custom query result types (aggregation DTOs, computed shapes) do NOT implement `Data`, which is reserved for table-backed types. Define them top-level in the repository file whose queries return them, not in the model package, and document each one as a query result shape:
@@ -301,7 +302,7 @@ val perCity = users.select(UsersPerCity::class) { "${User_.city}, COUNT(*)" }
 ```
 
 - `orderBy`, `orderByDescending` and `orderFirst` each append a sort key, so they apply in the order they are called. `orderFirst` takes any predicate `where` takes; keyset `scroll` follows it (see /storm-query-kotlin under **Search**).
-- A parent with its children, an owner with their pets, is a projection of the parent, `OwnerView`, with `@ProjectionOf` and a `List` (/storm-query-kotlin) that every such read reuses. It is not JSON aggregation, and not a read of the parents and a `groupBy` over a read of the children.
+- A parent with its children, an owner with their pets, is a projection of the parent, `OwnerView`, with `@ProjectionOf` and a `List` (/storm-projection-kotlin) that every such read reuses. It is not JSON aggregation, and not a read of the parents and a `groupBy` over a read of the children.
 - A count or another aggregate per group is `groupBy` with a plain result data class (/storm-query-kotlin under **Aggregation**).
 - Leave it in code only for a good reason, and state it in a comment: an order or grouping no column, `SqlFunction` or template can express, a result already in memory for another reason, or a shape one statement cannot give without a worse plan.
 

@@ -3,7 +3,9 @@
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-Storm entities are simple data classes that map to database tables. By default, Storm applies sensible naming conventions to map entity fields to database columns automatically.
+An entity is an immutable class that maps one table: a data class in Kotlin, a record in Java. It serves every write and most reads. Storm derives the names of the table and its columns from the class.
+
+An entity holds the columns of its row, and the rows its foreign keys refer to. For a read in another shape, or with the rows that refer to an entity, see [Projections](projections.md), [One-to-Many](one-to-many.md) and [Many-to-Many](many-to-many.md).
 
 ---
 
@@ -94,6 +96,102 @@ record User(@PK Integer id,
             LocalDate birthDate,          // Non-nullable (default)
             @Nullable String postalCode,  // Nullable
             @Nullable @FK City city       // Nullable (results in LEFT JOIN)
+) implements Entity<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+---
+
+## Naming Conventions
+
+Storm uses pluggable name resolvers to convert Kotlin/Java names to database identifiers. By default, camelCase names are converted to snake_case, and foreign key fields append `_id`.
+
+### Default Conversion: CamelCase to Snake_Case
+
+The default resolver converts camelCase to snake_case:
+
+1. Convert the first character to lowercase
+2. Insert an underscore before each uppercase letter and convert it to lowercase
+
+| Field/Class | Resolved Name |
+|-------------|---------------|
+| `id` | `id` |
+| `email` | `email` |
+| `birthDate` | `birth_date` |
+| `postalCode` | `postal_code` |
+| `firstName` | `first_name` |
+| `UserRole` | `user_role` |
+
+For foreign keys, `_id` is appended after the conversion:
+
+| FK Field | Resolved Column |
+|----------|-----------------|
+| `city` | `city_id` |
+| `petType` | `pet_type_id` |
+| `homeAddress` | `home_address_id` |
+
+For details on customizing name resolution (uppercase conversion, custom resolvers, composable wrappers), see [Naming Conventions](configuration.md#naming-conventions).
+
+### Per-Entity and Per-Field Overrides
+
+Annotation overrides (`@DbTable`, `@DbColumn`, and the string parameters on `@PK` and `@FK`) always take precedence over configured resolvers. See [Custom Table and Column Names](#custom-table-and-column-names) for details and examples.
+
+### Identifier Escaping
+
+Storm automatically escapes a name that the database reserves or that holds special characters, and leaves every other name unescaped. On H2 and Oracle an escaped name is case-sensitive, so this keeps a column created without quotes matching. To escape a name Storm leaves alone, such as one created in quotes to keep its case, use the `escape` parameter:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@DbTable("PetType", escape = true)  // created as "PetType"
+data class PetType(
+    @PK val id: Int = 0,
+    @DbColumn("typeName", escape = true) val name: String  // created as "typeName"
+) : Entity<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@DbTable(value = "PetType", escape = true)  // created as "PetType"
+record PetType(@PK Integer id,
+               @DbColumn(value = "typeName", escape = true) String name  // created as "typeName"
+) implements Entity<Integer> {}
+```
+
+</TabItem>
+</Tabs>
+
+---
+
+## Custom Table and Column Names
+
+When the database schema does not follow Storm's default camelCase-to-snake_case convention, use annotations to specify the exact names. `@DbTable` overrides the table name, `@DbColumn` overrides a column name, and the string parameter on `@PK` or `@FK` overrides their respective column names. These annotations take precedence over any configured name resolver.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@DbTable("app_users")
+data class User(
+    @PK("user_id") val id: Int = 0,
+    @DbColumn("email_address") val email: String,
+    @FK("home_city_id") val city: City
+) : Entity<Int>
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@DbTable("app_users")
+record User(@PK("user_id") Integer id,
+            @DbColumn("email_address") String email,
+            @FK("home_city_id") City city
 ) implements Entity<Integer> {}
 ```
 
@@ -246,7 +344,7 @@ record UserRole(@PK UserRolePk userRolePk,
 
 **Give the entity a constructor that takes only the related entities**, as above. It derives the key, so the code that creates a row passes the user and the role once: `UserRole(user, role)`. Without it, every caller passes the key and the entities, and has to keep the two equal. Storm reads rows through the primary constructor in Kotlin and the canonical constructor in Java, so the second one is only for your own code.
 
-The foreign keys share their columns with the key. The key writes these columns, and the foreign keys load the related entities. When a foreign key shares only some of its columns with the key, it writes the others itself. If the two hold different values, the row gets the value of the key. A row like this one, with no column outside its key, has nothing to update, so `update` sends no statement for it. See [Many-to-Many](relationships.md#many-to-many) for how to query such an entity, and [Creating and Removing Links](relationships.md#creating-links) for how to write it.
+The foreign keys share their columns with the key. The key writes these columns, and the foreign keys load the related entities. When a foreign key shares only some of its columns with the key, it writes the others itself. If the two hold different values, the row gets the value of the key. A row like this one, with no column outside its key, has nothing to update, so `update` sends no statement for it. See [Many-to-Many](many-to-many.md) for how to write and query such an entity.
 
 ---
 
@@ -277,6 +375,13 @@ record User(@PK Integer id,
 
 </TabItem>
 </Tabs>
+
+Nullability decides how the related entity is joined:
+
+- **Non-nullable FK:** INNER JOIN (referenced entity must exist)
+- **Nullable FK:** LEFT JOIN (referenced entity may be null)
+
+Foreign keys are joined transitively, so an entity's reads carry the columns of everything its graph reaches. See [Relationships](relationships.md) for every kind of foreign key and how Storm loads them.
 
 :::tip When to use `Ref<T>` vs the full entity type
 Use the full entity type (e.g., `@FK val city: City`) when you always want the related entity loaded. Use `Ref<T>` (e.g., `@FK val city: Ref<City>`) when you only sometimes need the related entity, when the relationship is optional, or to prevent circular dependencies. A read that needs the related entity anyway names it with `fetch(...)`, or declares a [projection](projections.md#projection-with-foreign-keys) that holds it inline. See [Refs](refs.md) for details.
@@ -602,163 +707,6 @@ See [Converters](converters.md) for the full `Converter<D, E>` interface, auto-a
 
 ---
 
-## Versioning (Optimistic Locking)
-
-Optimistic locking prevents lost updates when multiple users or threads modify the same record concurrently. Storm checks the version value during updates: if another transaction has already changed the row, the update fails with an exception rather than silently overwriting the other change. You can use either an integer counter or a timestamp.
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-Use `@Version` for optimistic locking:
-
-```kotlin
-data class Owner(
-    @PK val id: Int = 0,
-    val firstName: String,
-    val lastName: String,
-    @Version val version: Int
-) : Entity<Int>
-```
-
-Timestamps are also supported:
-
-```kotlin
-data class Visit(
-    @PK val id: Int = 0,
-    val visitDate: LocalDate,
-    val description: String? = null,
-    @FK val pet: Pet,
-    @Version val timestamp: Instant?
-) : Entity<Int>
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-Use `@Version` for optimistic locking:
-
-```java
-record Owner(@PK Integer id,
-             String firstName,
-             String lastName,
-             @Version int version
-) implements Entity<Integer> {}
-```
-
-Timestamps are also supported:
-
-```java
-record Visit(@PK Integer id,
-             LocalDate visitDate,
-             @Nullable String description,
-             @FK Pet pet,
-             @Nullable @Version Instant timestamp
-) implements Entity<Integer> {}
-```
-
-</TabItem>
-</Tabs>
-
-### Choosing the Remedy for a Lost Update {#lost-updates}
-
-A lost update needs no bug in any single statement: two writers read the same row, and the one that writes last overwrites the other's change without notice. A whole-entity update overwrites the columns the writer never touched as well. Two shapes cause nearly all of them, and each has its own remedy.
-
-**A change computed from the old value**, such as a stock level, a balance or a counter, read and written back in one transaction. Compute the change in the database instead, in one statement that reads nothing first: the [`update()` builder](queries.md#updating-rows-by-condition) with the computation in `set`. It cannot lose a concurrent change and never needs a retry. `@Version` would turn every conflict on a hot row into an exception to retry.
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-// Not: read the product, subtract one in code, update(product).
-products.update {
-    set(Product_.stock) { "${Product_.stock} - 1" }
-    where(Product_.id eq productId)
-}.executeUpdate()
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-// Not: read the product, subtract one in code, update(product).
-products.update()
-    .set(Product_.stock, sql("${Product_.stock} - 1"))
-    .where(Product_.id, EQUALS, productId)
-    .executeUpdate();
-```
-
-</TabItem>
-</Tabs>
-
-**An edited record**, read in one request and written back in another, such as an edit form or an endpoint that takes the full object. No transaction spans the two, so no isolation level and no lock helps. `@Version` does: the version travels to the client with the record and comes back with the edit, so the later of two writes fails with an `OptimisticLockException` instead of overwriting the earlier one. See [Error Handling](error-handling.md) for how to respond to it.
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-// GET: the version leaves with the record.
-val owner = owners.getById(ownerId)
-
-// PUT: the version comes back with the edit, and a stale one fails.
-owners.update(owner.copy(lastName = form.lastName, version = form.version))
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-// GET: the version leaves with the record.
-Owner owner = owners.getById(ownerId);
-
-// PUT: the version comes back with the edit, and a stale one fails.
-owners.update(Owner_.builder(owner).lastName(form.lastName()).version(form.version()).build());
-```
-
-</TabItem>
-</Tabs>
-
-An update writes only [the columns that changed](dirty-checking.md), so two transactions that change different columns of a row both keep their change. That narrows what a stale write overwrites, but does not prevent it: a column that both changed holds the last value, and columns that belong together, such as the start and the end of a period, can end up with one value of each writer. An entity no one edits concurrently, such as reference data or rows a single process owns, needs no `@Version`.
-
----
-
-## Non-Updatable Fields
-
-Some fields should be set once at creation and never changed by the application, such as creation timestamps, entity types, or references that define an object's identity. Marking a field with `@Persist(updatable = false)` tells Storm to include it in INSERT statements but exclude it from UPDATE statements.
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-Use `@Persist(updatable = false)` for fields that should only be set on insert:
-
-```kotlin
-data class Pet(
-    @PK val id: Int = 0,
-    val name: String,
-    @Persist(updatable = false) val birthDate: LocalDate,
-    @FK @Persist(updatable = false) val type: PetType,
-    @FK val owner: Owner? = null
-) : Entity<Int>
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-Use `@Persist(updatable = false)` for fields that should only be set on insert:
-
-```java
-record Pet(@PK Integer id,
-           String name,
-           @Persist(updatable = false) LocalDate birthDate,
-           @FK @Persist(updatable = false) PetType type,
-           @Nullable @FK Owner owner
-) implements Entity<Integer> {}
-```
-
-</TabItem>
-</Tabs>
-
----
-
 ## Query Columns
 
 A query can only name a column that a field maps, and every field is selected, inserted and updated. Some columns exist only to be queried: a generated column that stores a derived form of another column, which a search matches and an index is built on, but which no caller reads and the database computes. Mapped as a field it sits in every SELECT, needs `@Persist(insertable = false, updatable = false)`, and makes every caller that constructs the entity supply a value the database overwrites. The same holds for a `tsvector` column for full-text search, a normalized or hashed copy of a column, a computed sort key, and a large column a query filters on but should not load.
@@ -886,62 +834,36 @@ Storm reads and writes records however they are created, so the generated builde
 
 ---
 
-## Naming Conventions
+## Non-Updatable Fields
 
-Storm uses pluggable name resolvers to convert Kotlin/Java names to database identifiers. By default, camelCase names are converted to snake_case, and foreign key fields append `_id`.
-
-### Default Conversion: CamelCase to Snake_Case
-
-The default resolver converts camelCase to snake_case:
-
-1. Convert the first character to lowercase
-2. Insert an underscore before each uppercase letter and convert it to lowercase
-
-| Field/Class | Resolved Name |
-|-------------|---------------|
-| `id` | `id` |
-| `email` | `email` |
-| `birthDate` | `birth_date` |
-| `postalCode` | `postal_code` |
-| `firstName` | `first_name` |
-| `UserRole` | `user_role` |
-
-For foreign keys, `_id` is appended after the conversion:
-
-| FK Field | Resolved Column |
-|----------|-----------------|
-| `city` | `city_id` |
-| `petType` | `pet_type_id` |
-| `homeAddress` | `home_address_id` |
-
-For details on customizing name resolution (uppercase conversion, custom resolvers, composable wrappers), see [Naming Conventions](configuration.md#naming-conventions).
-
-### Per-Entity and Per-Field Overrides
-
-Annotation overrides (`@DbTable`, `@DbColumn`, and the string parameters on `@PK` and `@FK`) always take precedence over configured resolvers. See [Custom Table and Column Names](#custom-table-and-column-names) for details and examples.
-
-### Identifier Escaping
-
-Storm automatically escapes a name that the database reserves or that holds special characters, and leaves every other name unescaped. On H2 and Oracle an escaped name is case-sensitive, so this keeps a column created without quotes matching. To escape a name Storm leaves alone, such as one created in quotes to keep its case, use the `escape` parameter:
+Some fields should be set once at creation and never changed by the application, such as creation timestamps, entity types, or references that define an object's identity. Marking a field with `@Persist(updatable = false)` tells Storm to include it in INSERT statements but exclude it from UPDATE statements.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
+Use `@Persist(updatable = false)` for fields that should only be set on insert:
+
 ```kotlin
-@DbTable("PetType", escape = true)  // created as "PetType"
-data class PetType(
+data class Pet(
     @PK val id: Int = 0,
-    @DbColumn("typeName", escape = true) val name: String  // created as "typeName"
+    val name: String,
+    @Persist(updatable = false) val birthDate: LocalDate,
+    @FK @Persist(updatable = false) val type: PetType,
+    @FK val owner: Owner? = null
 ) : Entity<Int>
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
+Use `@Persist(updatable = false)` for fields that should only be set on insert:
+
 ```java
-@DbTable(value = "PetType", escape = true)  // created as "PetType"
-record PetType(@PK Integer id,
-               @DbColumn(value = "typeName", escape = true) String name  // created as "typeName"
+record Pet(@PK Integer id,
+           String name,
+           @Persist(updatable = false) LocalDate birthDate,
+           @FK @Persist(updatable = false) PetType type,
+           @Nullable @FK Owner owner
 ) implements Entity<Integer> {}
 ```
 
@@ -950,104 +872,122 @@ record PetType(@PK Integer id,
 
 ---
 
-## Custom Table and Column Names
+## Versioning (Optimistic Locking)
 
-When the database schema does not follow Storm's default camelCase-to-snake_case convention, use annotations to specify the exact names. `@DbTable` overrides the table name, `@DbColumn` overrides a column name, and the string parameter on `@PK` or `@FK` overrides their respective column names. These annotations take precedence over any configured name resolver.
+Optimistic locking prevents lost updates when multiple users or threads modify the same record concurrently. Storm checks the version value during updates: if another transaction has already changed the row, the update fails with an exception rather than silently overwriting the other change. You can use either an integer counter or a timestamp.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
+Use `@Version` for optimistic locking:
+
 ```kotlin
-@DbTable("app_users")
-data class User(
-    @PK("user_id") val id: Int = 0,
-    @DbColumn("email_address") val email: String,
-    @FK("home_city_id") val city: City
+data class Owner(
+    @PK val id: Int = 0,
+    val firstName: String,
+    val lastName: String,
+    @Version val version: Int
+) : Entity<Int>
+```
+
+Timestamps are also supported:
+
+```kotlin
+data class Visit(
+    @PK val id: Int = 0,
+    val visitDate: LocalDate,
+    val description: String? = null,
+    @FK val pet: Pet,
+    @Version val timestamp: Instant?
 ) : Entity<Int>
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
+Use `@Version` for optimistic locking:
+
 ```java
-@DbTable("app_users")
-record User(@PK("user_id") Integer id,
-            @DbColumn("email_address") String email,
-            @FK("home_city_id") City city
+record Owner(@PK Integer id,
+             String firstName,
+             String lastName,
+             @Version int version
+) implements Entity<Integer> {}
+```
+
+Timestamps are also supported:
+
+```java
+record Visit(@PK Integer id,
+             LocalDate visitDate,
+             @Nullable String description,
+             @FK Pet pet,
+             @Nullable @Version Instant timestamp
 ) implements Entity<Integer> {}
 ```
 
 </TabItem>
 </Tabs>
 
----
+### Choosing the Remedy for a Lost Update {#lost-updates}
 
-## Column Mapping
+A lost update needs no bug in any single statement: two writers read the same row, and the one that writes last overwrites the other's change without notice. A whole-entity update overwrites the columns the writer never touched as well. Two shapes cause nearly all of them, and each has its own remedy.
 
-Storm automatically maps fields to columns using these conventions:
-
-| Entity Field | Database Column |
-|--------------|-----------------|
-| `id` | `id` |
-| `email` | `email` |
-| `birthDate` | `birth_date` |
-| `postalCode` | `postal_code` |
-| `city` (FK) | `city_id` |
-
-CamelCase field names are converted to snake_case column names. Foreign keys automatically append `_id` and reference the primary key of the related entity.
-
----
-
-## Join Behavior
-
-Nullability affects how relationships are loaded:
-
-- **Non-nullable FK:** INNER JOIN (referenced entity must exist)
-- **Nullable FK:** LEFT JOIN (referenced entity may be null)
-
-Foreign keys are joined transitively, so an entity's reads carry the columns of everything its graph reaches. Declaring a foreign key as [`Ref`](refs.md) stores the key and leaves the join to the queries that ask for it. See [Entity Design](entity-design.md) for when that is worth doing.
-
----
-
-## Reading Another Shape
-
-An entity describes its table once, for reading and for writing. A read that needs another shape declares a [projection](projections.md) of the entity. It names the fields to read, also those of related rows by their path, and takes the table, the column names, the converters and the keys from the entity:
+**A change computed from the old value**, such as a stock level, a balance or a counter, read and written back in one transaction. Compute the change in the database instead, in one statement that reads nothing first: the [`update()` builder](queries.md#updating-rows-by-condition) with the computation in `set`. It cannot lose a concurrent change and never needs a retry. `@Version` would turn every conflict on a hot row into an exception to retry.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-@ProjectionOf(User::class)
-data class UserLine(
-    val id: Int,
-    val email: String,
-    @Projected("city.name") val cityName: String
-) : Projection<Int>
-
-val users = orm.projection(UserLine::class).findAll()
+// Not: read the product, subtract one in code, update(product).
+products.update {
+    set(Product_.stock) { "${Product_.stock} - 1" }
+    where(Product_.id eq productId)
+}.executeUpdate()
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-@ProjectionOf(User.class)
-record UserLine(Integer id,
-                String email,
-                @Projected("city.name") String cityName
-) implements Projection<Integer> {}
-
-var users = orm.projection(UserLine.class).findAll();
+// Not: read the product, subtract one in code, update(product).
+products.update()
+    .set(Product_.stock, sql("${Product_.stock} - 1"))
+    .where(Product_.id, EQUALS, productId)
+    .executeUpdate();
 ```
 
 </TabItem>
 </Tabs>
 
-- **Checked against the entity.** The [metamodel processor](metamodel.md#installation) reports a wrong name, type or path as a compile error. In a build without it, Storm reports the mistake when the projection is first used.
-- **One-to-many and many-to-many relationships.** A projection holds the many side as a `List`, such as the [pets of an owner](projections.md#projection-with-lists) or the [roles of a user](projections.md#many-to-many-lists). An entity holds only the relationships its own foreign keys declare.
-- **Read-only.** Writes go through the entity.
+**An edited record**, read in one request and written back in another, such as an edit form or an endpoint that takes the full object. No transaction spans the two, so no isolation level and no lock helps. `@Version` does: the version travels to the client with the record and comes back with the edit, so the later of two writes fails with an `OptimisticLockException` instead of overwriting the earlier one. See [Error Handling](error-handling.md) for how to respond to it.
 
-Start with the entity, and add a projection where a read needs one.
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+// GET: the version leaves with the record.
+val owner = owners.getById(ownerId)
+
+// PUT: the version comes back with the edit, and a stale one fails.
+owners.update(owner.copy(lastName = form.lastName, version = form.version))
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+// GET: the version leaves with the record.
+Owner owner = owners.getById(ownerId);
+
+// PUT: the version comes back with the edit, and a stale one fails.
+owners.update(Owner_.builder(owner).lastName(form.lastName()).version(form.version()).build());
+```
+
+</TabItem>
+</Tabs>
+
+An update writes only [the columns that changed](dirty-checking.md), so two transactions that change different columns of a row both keep their change. That narrows what a stale write overwrites, but does not prevent it: a column that both changed holds the last value, and columns that belong together, such as the start and the end of a period, can end up with one value of each writer. An entity no one edits concurrently, such as reference data or rows a single process owns, needs no `@Version`.
 
 ---
 
@@ -1099,3 +1039,45 @@ record User(@PK Integer id,
 </Tabs>
 
 The optional `value` parameter documents why the mismatch is acceptable. When placed on an embedded component field, `@DbIgnore` suppresses validation for all columns within that component.
+
+---
+
+## Reading Another Shape
+
+An entity describes its table once, for reading and for writing. A read that needs another shape declares a [projection](projections.md) of the entity. It names the fields to read, also those of related rows by their path, and takes the table, the column names, the converters and the keys from the entity:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+@ProjectionOf(User::class)
+data class UserSummary(
+    val id: Int,
+    val email: String,
+    @Projected("city.name") val cityName: String
+) : Projection<Int>
+
+val users = orm.projection(UserSummary::class).findAll()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+@ProjectionOf(User.class)
+record UserSummary(Integer id,
+                   String email,
+                   @Projected("city.name") String cityName
+) implements Projection<Integer> {}
+
+var users = orm.projection(UserSummary.class).findAll();
+```
+
+</TabItem>
+</Tabs>
+
+- **Checked against the entity.** The [metamodel processor](metamodel.md#installation) reports a wrong name, type or path as a compile error. In a build without it, Storm reports the mistake when the projection is first used.
+- **One-to-many and many-to-many relationships.** A projection holds the many side as a `List`, such as the [pets of an owner](one-to-many.md) or the [roles of a user](many-to-many.md). An entity holds only the relationships its own foreign keys declare.
+- **Read-only.** Writes go through the entity.
+
+Start with the entity, and add a projection where a read needs one.

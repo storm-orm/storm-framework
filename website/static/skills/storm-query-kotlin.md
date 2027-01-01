@@ -57,40 +57,19 @@ Repository/entity methods fall into two categories.
 
 Terminal operations: `.resultList`, `.singleResult`, `.optionalResult`, `.resultFlow`, `.resultStream`, `.windows(size)`, `.resultCount`, `.exists()`, `.resultGroupedBy(path)`, `.resultGroupedByRef(path)`, `.page()`, `.scroll()`, `.executeUpdate()`
 
-**Load parents with their children (one-to-many) as a projection with `@ProjectionOf` and a `List`.** An entity describes a table; a projection of it describes what a read returns, is read-only and takes its mapping from the entity. Parents without children are part of the result, the parents can be paged, and a child can have a list of its own:
+**Read parents with their children, or with the other side of a many-to-many, by selecting a projection with a `List`.** Load /storm-projection-kotlin before you create, change or name one:
 ```kotlin
-@ProjectionOf(Owner::class)
-data class OwnerView(val id: Int, val lastName: String, val pets: List<PetView>) : Projection<Int>
-
-@ProjectionOf(Pet::class)
-data class PetView(val id: Int, val name: String, val owner: Ref<Owner>) : Projection<Int>
-
-// In the repository of Owner
-fun pageView(): Page<OwnerView> = select(OwnerView::class).page(Pageable.ofSize(20).sortBy(Owner_.lastName))
+// In the repository of Owner: the owners with their pets, in two statements
+fun findAllViewByCity(city: Ref<City>): List<OwnerView> = select(OwnerView::class)
+    .where(Owner_.address.city eq city)
+    .orderBy(Owner_.lastName)
+    .resultList
 ```
-- Reuse the projection the parent already has. There is at most one `OwnerView` for `Owner`, declared next to the entity, and projections are built from each other. A long list, or one that few reads need, goes in a variation named after it, `CityWithOwners`. See **One Entity per Table, One Projection for Its Lists** in the Storm rules before adding a class.
-- `@ProjectionOf` takes the table and the columns from the entity: every component except a list has the name of a component of the entity or names its path, and there is no `@DbTable` or column name. A name the entity does not have is a compile error. A component is a primary, foreign or unique key where the entity's is, so leave out `@PK`, `@FK` and `@UK`.
-- A component with another name, or a column of a table the entity refers to, names its path: `@Projected("owner.lastName") val ownerLastName: String?`. The path is the one of the metamodel, `Pet_.owner.lastName`, also through a `Ref`, and the component is nullable where a foreign key on the path is. Use it for a flat row instead of a class with a select template, and leave the annotation out where the name is the same. Such a projection is the foreign key of another projection with `@ProjectionOf` only; elsewhere refer to it as a `Ref`.
-- The source can also be a `Projection` or `Data` type that maps a table or view, or a `Projection` with `@ProjectionQuery`, such as one that counts per parent. It is never a type with `@ProjectionOf` itself.
-- The list needs a mapped `@PK` on the projection that declares it. It holds the rows that refer to the projection: the child entity has an `@FK` to the parent entity, which the child projection holds as a `Ref`.
-- Many-to-many needs no annotation: `roles: List<Role>` in `UserView` reads through the join entity when that entity's primary key is its two foreign keys (`UserRole` in /storm-entity-kotlin).
-- `@Projected` names the connection where the rules above give no single answer. `through` is the entity whose rows connect the list: a join entity with a key of its own (`@Projected(through = Review::class) val reviewed: List<Product>`), or one of two join entities. The path is the foreign key to follow, from the elements or from the `through` entity: for `Visit(vet, assistant)`, `@Projected("assistant") val assisted: List<VisitView>`, for `Follow(follower, followed)`, `@Projected("followed", through = Follow::class) val followers: List<User>`, and for rows two foreign keys away, `@Projected("pet.owner") val visits: List<VisitView>` in a projection of `Owner`. An element is in the list once, however many rows lead to it. To get one element for every connecting row, list the connecting rows themselves.
-- To read the columns of a join entity itself, list it: `grants: List<GrantedRole>` with `data class GrantedRole(val role: Role, val grantedAt: Instant) : Data` as a projection of `UserRole`.
-- **A list only reads.** Create, change or remove a link by writing the entity that holds the foreign key: `orm insert Pet(name = "Rex", owner = owner)`, `orm insert UserRole(user, role)`, `orm remove UserRole(user, role)`. Never add to a list to write.
-- Choose the type of each relationship by what the other row is to this one. A foreign key alone does not tell: a pet belongs to its owner, while a city is a property of an owner.
-  - The children, which belong to this row: a list of their projection, `pets: List<PetView>` in `OwnerView`. The entity `Pet` holds its `Owner`, which is then read and serialized again for every pet. Use the entity only when the children are changed and written back, or when it holds the parent as a `Ref`. An entity has no lists, so an element with a list of its own is always a projection.
-  - The parent, which this row belongs to: a `Ref` to the entity, `owner: Ref<Owner>` in `PetView`. The list reads that key in any case, and a read of one pet knows its owner. `Owner` there is joined and repeated for every pet, and `OwnerView` there is a compile error.
-  - A row that describes this one, such as the `City` of an owner: the entity, also when another projection lists the owners. Use a projection only when the related entity is wide or brings many joins.
-  - Many-to-many: a list of the entity, `roles: List<Role>`. A `Role` does not refer to the user, so nothing repeats. Do not add a projection for it.
-  - Rows that only refer to this one and can be many, such as the owners of a city: no list. Query them, or add a variation for the one read that shows them, `CityWithOwners` with `owners: List<OwnerView>`. `OwnerView` stays as it is.
-- The component is a `List`, not a `MutableList`, `Set` or `Map`.
-- A type with `@ProjectionOf` implements `Projection<ID>`. One that no foreign key or `Ref` refers to and no `ProjectionRepository` reads, such as the element of a list, can implement `Data` and leave out a primary key that nothing uses.
-- A list is complete, holds an element once, and is ordered by the primary key of its elements. Sort or filter it where you use it: `pet.visits.sortedByDescending { it.visitDate }`. For the first few of many children, or a condition that changes per call, query the children. For a few per parent over many parents, make a `Projection` with `@ProjectionQuery` (`ROW_NUMBER()`, or a fixed `WHERE`) the source of the elements.
-- `resultFlow` and `resultStream` are refused; use `resultList`, `page`, `slice` or `windows`.
-- A list has no metamodel path. Filter parents by their children with a semi-join: `select(OwnerView::class).semiJoin<Pet>().on<Owner>()` and conditions on `Pet_`.
-- A query that needs only the fields of the projection can start from it: `orm.projection(OwnerView::class).findAll(OwnerView_.lastName eq "Davis")`. In the repository of the entity, select it: `select(OwnerView::class)`.
-- A query can filter and sort by columns the projection leaves out: `owners.select(OwnerView::class).where(Owner_.telephone.isNotNull())` in the repository of the entity takes every path of the entity. A query that starts from the projection takes `Owner_` paths in a `select { }` block or after `widen()`, but only for columns of the entity's own table: `Owner_.address.city.name` fails there unless the projection reads the city. Do not add a component for a column that only a condition needs.
-- Each list is read by one statement for all parents. `@Projected(joined = true) val pets: List<PetView>` reads it in the statement of its parents instead, which saves a round trip. Use it only for a projection read a few rows at a time (one row, a page) with short lists; a read of many parents is slower with it. One list per projection can carry it.
+- **Conditions and order take every path of the entity**, also for columns the projection leaves out. Do not add a component that only a condition needs.
+- **Filter parents by their children with a semi-join**: `select(OwnerView::class).semiJoin<Pet>().on<Owner>()` and conditions on `Pet_`. A list has no metamodel path.
+- **`resultFlow` and `resultStream` are refused** for a projection with a list. Use `resultList`, `page`, `slice` or `windows`.
+- **Query the child entity for the children of one parent**, and for children that a condition selects, sorts or limits: `pets.findAllBy(Pet_.owner, owner)`.
+- **A query that needs only the fields of the projection can start from it**: `orm.projection(OwnerView::class).findAll(OwnerView_.lastName eq "Davis")`. It takes `Owner_` paths in a `select { }` block or after `widen()`, but only for columns of the entity's own table: `Owner_.address.city.name` fails there unless the projection reads the city.
 
 **Group the children you query with `resultGroupedBy(path)`.** It groups the results by a related record, typically the parent entity of a foreign key, into an unmodifiable, insertion-ordered `Map<Parent, List<T>>`. Use it for children that a condition selects, or that are needed as entities. A parent without a matching child is not in the map.
 - The same select runs (single query, no SQL change); the grouping happens during hydration.
@@ -1069,7 +1048,7 @@ select(City::class)
 - **A type of the query**, e.g., `select(City::class)` from a `User` query: an entity or projection the query joins, by a foreign key or an explicit join, or a projection with `@ProjectionOf` the root entity or a joined one. Storm selects its columns. It returns one row per row of the query, so add `.distinct()` for each city once.
 - **Any other class, with a template**, e.g., `select(Summary::class) { template }`: the columns of the template fill the class by position, so keep them in the order of its properties. Without the template a plain class does not compile.
 
-Neither matches a class by its property names: a `UserSummary` with only `id` and `name` from `User` is not part of the query. Read the entity itself. Where the column subset matters for performance or the read needs a shape the entity cannot give, declare it with `@ProjectionOf(User::class)` and select it in the repository of the entity (see **One Entity per Table, One Projection for Its Lists** in the Storm rules).
+Neither matches a class by its property names: a `UserSummary` with only `id` and `name` from `User` is not part of the query. Read the entity itself. Where the column subset matters for performance or the read needs a shape the entity cannot give, declare it with `@ProjectionOf(User::class)` and select it in the repository of the entity (/storm-projection-kotlin).
 
 **Cross-entity pitfall: put the query on the target entity's repository.** Selecting a different entity type from the wrong root repository can fail with "Cannot find alias for column" when both entities have columns with the same name (e.g., `id`).
 

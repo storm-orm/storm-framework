@@ -114,6 +114,8 @@ City city = users.getFirst().city().getOrThrow();   // no query, and the code sh
 
 The entity is unchanged: the field stays `Ref<City>`, so the same record type serves queries that resolve the reference and queries that do not. What changes is the state of the reference in the result. `isLoaded()` returns `true`, `fetch()` returns without querying, and `getOrNull()` returns the record. Identity and equality are untouched, since a reference is compared by its type and key, and `unload()` returns to a reference that carries the key alone.
 
+The paths start at the type the query starts from, and that type has to be the one it returns. A projection resolves its own references in a query that starts from it: `orm.projection(PetView::class).select().fetch(PetView_.owner)`. A query for the entity that selects a projection, `select(PetView::class)`, refuses `fetch`.
+
 The plan is prefix-closed. Naming `User_.city.country` resolves `User_.city` as well, because the city record is what holds the country reference, so the deeper path is the only one you need to write:
 
 ```java

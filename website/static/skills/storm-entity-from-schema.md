@@ -53,6 +53,7 @@ Nothing is exempt from the budget, including tiers 1 and 2. The ranking gives th
 **Confirm with Storm's design advice.** In development and under `@StormTest`, Storm runs the same budget check when the application's first template is created. Each entity past the budget is logged once at `INFO` as `SQL advice (design ...)` under `st.orm.sql.advice.entity-budget`, with the field a `Ref<T>` would cut. After generating, run a test or start the application in development, and confirm no such line names a generated entity. A line for an existing entity is the report above: leave the code as written and tell the user.
 
 Generation/update rules:
+- **Generate one entity per table, and no projections.** A foreign key that points at a table adds nothing to the entity of that table: no list, no second class. Where a read needs the children or another shape, load /storm-projection-kotlin or /storm-projection-java, which says whether a class is needed and how it is named.
 - snake_case table -> PascalCase class, snake_case column -> camelCase field
 - Remove _id from FK fields (city_id -> city)
 - **Model every column with a FK constraint with `@FK`.** Without `@FK`, Storm cannot resolve joins automatically. The foreign key modeling algorithm above, not judgement, decides whether the field is a full entity type (`@FK val city: City` / `@FK City city`) or a `Ref<T>`.

@@ -38,16 +38,20 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Core Concepts',
       items: [
+        // The model, in the order the homepage presents it.
         'entities',
         'projections',
+        'one-to-many',
+        'many-to-many',
         'relationships',
+        'refs',
+        'entity-design',
+        // Reading and writing with it.
         'repositories',
         'queries',
         'search',
         'pagination-and-scrolling',
         'metamodel',
-        'refs',
-        'entity-design',
         'transactions',
         'spring-integration',
         'ktor-integration',

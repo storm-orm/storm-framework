@@ -228,7 +228,7 @@ ${navHtml('tutorials')}
     java: {file: 'PetService.java', tag: 'Java · Storm', source: javaSnippet(JAVA_REF, 'fetch-plan')}})}
   <p>Read a resolved ref with <code>getOrThrow()</code>. It never queries, so if someone removes the <code>fetch(...)</code>, the code fails at that line instead of turning into one query per row. In development, Storm also reports the loop itself: a transaction that fetches ten or more references of one type one at a time, for 50 ms or more in total, draws <code>repeated-fetch</code> advice in the log, with the call site and the time the fetches took. See <a class="tlink" href="/tutorials/advice">Statement advice</a>.</p>
 
-  <p>The other direction, a list of owners with the pets of each, is where JPA code meets the N+1 through <code>owner.pets</code>. A Storm entity holds no collection to loop over. A <a class="tlink" href="/docs/projections#projection-with-lists">projection with a list</a> declares that read, and takes one statement for the owners and one for the pets of all of them. The <a class="tlink" href="/tutorials/mapped-collections">tutorial on collections</a> shows it.</p>
+  <p>The other direction, a list of owners with the pets of each, is where JPA code meets the N+1 through <code>owner.pets</code>. A Storm entity holds no collection to loop over. A <a class="tlink" href="/docs/one-to-many">projection with a list</a> declares that read, and takes one statement for the owners and one for the pets of all of them. The <a class="tlink" href="/tutorials/mapped-collections">tutorial on collections</a> shows it.</p>
 
   <h2><span class="hno">06</span>Prove it in a test</h2>
   <p>A query count is something a test can assert. Storm's test module captures the SQL a block runs, so a change that adds a query fails the build:</p>
@@ -251,6 +251,7 @@ ${navHtml('tutorials')}
   <div class="refs">
     <a href="/docs/refs">Refs</a>
     <a href="/docs/projections">Projections</a>
+    <a href="/docs/one-to-many">One-to-Many</a>
     <a href="/docs/relationships">Relationships</a>
     <a href="/docs/entity-design">Entity Design</a>
     <a href="/docs/advice">Statement Advice</a>

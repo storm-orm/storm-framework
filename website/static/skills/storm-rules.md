@@ -18,7 +18,8 @@ memory or by copying the nearest code in the project: both miss the shorter form
 
 | Before you write or change | Load |
 |---|---|
-| An entity, a projection or a field of one | /storm-entity-kotlin or /storm-entity-java |
+| An entity or a field of one | /storm-entity-kotlin or /storm-entity-java |
+| A projection, a list of related rows, a DTO, or any class that holds what a read returns | /storm-projection-kotlin or /storm-projection-java |
 | A repository, a repository method, a transaction or an entity callback | /storm-repository-kotlin or /storm-repository-java |
 | A query: joins, predicates, ordering, paging, scrolling | /storm-query-kotlin or /storm-query-java |
 | A SQL template, where the QueryBuilder cannot express the query | /storm-sql-kotlin or /storm-sql-java |
@@ -28,7 +29,7 @@ memory or by copying the nearest code in the project: both miss the shorter form
 | Build configuration, or a project with no Storm dependencies yet | /storm-setup |
 | Anything the skills above leave open | /storm-docs, the full documentation |
 
-A task that touches several kinds loads each: a new table is the migration, the entity and the repository skill. When
+A task that touches several kinds loads each: a new table is the migration, the entity and the repository skill, and a page that shows owners with their pets is the projection and the repository skill. When
 the user asks about a Storm topic, answer from the skill and name it.
 
 ### Storm Annotations and API
@@ -75,19 +76,27 @@ This is the default. Where the developer says otherwise, follow that.
 - **Build the model in three steps.** First the entities, one per table. Then a projection of an entity, where a read needs another shape. Then a list in a projection, where a read needs the other side of a one-to-many or many-to-many relationship. Most tables stop at the first step.
 - **One type per table.** A second entity, or a partial entity over some columns, for a table that already has one is discouraged, for reads and for writes. Add one only for a good reason, and state it. Writing a few columns is not one: the update builder does that through the table's own entity. One type per table keeps the model small: queries, repositories, `Ref`s and tests all work with the same type, and the table has one mapping to keep in step with its schema.
 - **Read with the entity the table already has**, even where a screen or endpoint uses only a few of its columns. Every entity is checked against the design budget (10 joins and 96 columns beyond its own by default, configurable by the application, reported as design advice), so its read is already bounded.
-- **Add at most one projection per entity for the lists that belong to it.** An entity describes a table and holds no lists; a projection of it describes what a read returns. Where reads need them, as an order with its lines or an owner with the pets, declare one projection with `@ProjectionOf` next to the entity, name it `<Entity>View` (`OrderView`, `OwnerView`), and use it in every read that needs those children. A projection of a database view is named as that view is named: `OwnerAddressView` for `owner_address_view`, `OwnerDirectory` for `owner_directory`.
-  - Build these projections from each other: `OwnerView` holds a `List<PetView>`, and a read of one pet uses the same `PetView`.
-  - The parent holds its children as a list of their projection, and a child holds its parent as a `Ref` to the entity: `List<PetView>` in `OwnerView`, `Ref<Owner>` in `PetView`. The entity `Pet` would read its `Owner` again for every pet. Where the element does not refer back, as in the `List<Role>` of a user, use the entity and add no class.
-  - Ask what belongs to what, not where the foreign key is. A pet belongs to its owner. A city is a property of an owner, so `OwnerView` holds the `City` itself, and `City` gets no list of its owners.
-  - A list belongs in `OwnerView` when almost every reader of `OwnerView` needs it and it stays short, because it is read wherever the projection is read. A long list, or one that few reads need, goes in a variation or in a query for the children.
+- **Add at most one projection per entity for the lists that belong to it.** An entity describes a table and holds no lists; a projection of it describes what a read returns. Where reads need the children, as an order with its lines or an owner with the pets, declare `OwnerView` with `@ProjectionOf` next to the entity, and use it in every read that needs them. Build these projections from each other: `OwnerView` holds a `List<PetView>`, and a read of one pet uses the same `PetView`.
+- **Name a projection after the entity and what it does with it**, never after a screen, an endpoint or a layer:
+
+  | The projection reads | Name | Example |
+  |---|---|---|
+  | The entity as most readers want it, with the lists that belong to it | `<Entity>View` | `OwnerView` |
+  | One thing more than other readers need | `<Entity>With<Addition>` | `CityWithOwners`, `PetWithOwner` |
+  | Fewer columns, or a flat row with columns of related rows | `<Entity>Summary` | `OwnerSummary` |
+  | A database view | The name of that view | `OwnerAddressView` for `owner_address_view` |
+  | A query whose rows are no rows of an entity | What one row is | `DailyVisits` |
+
+- **Choose the type of each relationship by what belongs to what, not by where the foreign key is.**
+  - Children, which belong to this row: a list of their projection, `List<PetView>` in `OwnerView`, or of the entity where that holds its parent as a `Ref`. Only where almost every reader needs them and they stay few.
+  - The parent, which this row belongs to: a `Ref` to the entity, `Ref<Owner>` in `PetView`. The entity itself only in a projection that no list holds.
+  - A row that describes this one: the entity, `PetType` in `PetView`. `PetType` gets no list of its pets.
+  - The other side of a many-to-many: a list of the entity, `List<Role>` in `UserView`.
 - **Write a relationship through the entity that holds the foreign key, and only there.** Insert a `Pet` with its owner, insert a `UserRole` for a user and a role, and remove that row to end the link. A list in a projection only reads. A coupling entity has a constructor that takes the related entities and derives the key (/storm-entity-kotlin, /storm-entity-java).
 - **One repository per entity.** Its methods return the entity or a projection of it: `select(OwnerView::class)` in `OwnerRepository`. Choose the repository by what the query starts from, and the type by what it returns: `select(OwnerView::class)` in `PetRepository` returns the owner of each pet, once per pet. A projection gets a repository of its own only when no entity maps its rows, as for a database view or a `@ProjectionQuery`.
-- **Create any other projection only when performance counts or customization is required.** It takes its mapping from the entity, but it is one more type for the table, so it needs a reason. Never add one per screen or endpoint.
-  - First look whether an existing class serves. A query can filter and sort by columns a projection leaves out, a list can be sorted or filtered where it is used, and `fetch` on the query resolves a `Ref`.
-  - Name it after what it adds, `CityWithUsers` or `PetWithOwner`, or `OwnerSummary` for fewer columns. Declare it next to the entity when more than one query can use it, and next to the query when it is made for that query alone.
-  - Customization: a read that needs a shape neither the entity nor that projection gives, such as a foreign key inlined that the entity holds as a `Ref`, or a column mapped through another converter.
-  - Performance: evidence the entity's width is the cost. That is `wide-entity-read` advice under a slow statement, a performance log summary showing a read that maps many columns for a call that uses few, a hot path or a large result set the user names, or the user asking.
-  - Before adding one, consider a `Ref` on the branch the read does not need, which narrows every read of the entity at once.
+- **Create any other projection only when performance counts or customization is required.** It takes its mapping from the entity, but it is one more type for the table, so it needs a reason. First look whether an existing class serves: a query can filter and sort by columns a projection leaves out, a list can be sorted or filtered where it is used, and `fetch` on a query for the entity resolves a `Ref`.
+  - Customization: a read that needs a shape neither the entity nor `OwnerView` gives, such as a foreign key inlined that the entity holds as a `Ref`, or a flat row with columns of several tables.
+  - Performance: evidence the entity's width is the cost. That is `wide-entity-read` advice under a slow statement, a performance log summary showing a read that maps many columns for a call that uses few, a hot path or a large result set the user names, or the user asking. Consider a `Ref` on the branch the read does not need first, which narrows every read of the entity at once.
 - **Write a subset of columns through the same entity.** Neither case needs a partial entity.
   - Rows the transaction did not read take the update builder, which sets the named columns on the rows its conditions select: `pets.update { set(Pet_.owner, newOwner); where(Pet_.owner eq previousOwner) }` in Kotlin, `pets.update().set(Pet_.owner, newOwner).where(Pet_.owner, EQUALS, previousOwner)` in Java.
   - An entity the transaction read takes `update(entity)`, which writes only the columns that changed.
