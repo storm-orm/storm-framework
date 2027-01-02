@@ -10,6 +10,7 @@ import static st.orm.core.template.IntegrityFailure.Kind.NOT_NULL;
 import static st.orm.core.template.IntegrityFailure.Kind.NUMERIC_RANGE;
 import static st.orm.core.template.IntegrityFailure.Kind.UNIQUE;
 
+import java.sql.BatchUpdateException;
 import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -101,6 +102,14 @@ class PostgreSQLSqlFailureClassifierTest {
                 new PSQLException("duplicate", PSQLState.UNIQUE_VIOLATION)).orElseThrow();
         assertEquals(UNIQUE, withoutServerError.kind());
         assertNull(withoutServerError.constraint());
+    }
+
+    @Test
+    void aBatchIsLeftToTheErrorItHolds() {
+        var batch = new BatchUpdateException("aborted", "23505", 0, new int[0], null);
+        assertEquals(UNIQUE, classifier.integrityFailure(batch).orElseThrow().kind());
+        batch.setNextException(new SQLException("duplicate", "23505"));
+        assertTrue(classifier.integrityFailure(batch).isEmpty());
     }
 
     @Test

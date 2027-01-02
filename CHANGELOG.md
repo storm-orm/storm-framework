@@ -154,6 +154,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - `forLock` with a value in its template, such as `forLock { "FOR UPDATE OF ${alias(User::class)}" }`, ran the query without the lock (#1183). A blank lock is refused.
 - An `IntegrityViolationException` for a row that is still referenced could name the wrong table (#1184). This happened on PostgreSQL, where two tables can have a foreign key of the same name. It names the table that the database reports.
 - Removing a row that another row of the same table refers to was reported on PostgreSQL as a reference to a missing row (#1184). It is reported as a row that is still referenced.
+- On PostgreSQL, an `IntegrityViolationException` of a batch named no constraint and no field (#1187). It names them now, as for a single row.
 - The advice `missing-index` and `unindexed-search` names an index only if its key is certain to fit in the limit of the database (#1185). It stated an estimated size, and could say that a column must be shortened where that was not needed.
 
 ## [1.17.0] - 2026-12-27

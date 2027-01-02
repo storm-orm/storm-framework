@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static st.orm.GenerationStrategy.NONE;
+import static st.orm.Polymorphic.Strategy.JOINED;
 import static st.orm.TransactionPropagation.REQUIRED;
 
 import java.math.BigDecimal;
@@ -38,7 +39,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.function.Executable;
 import st.orm.DbTable;
+import st.orm.Discriminator;
 import st.orm.Entity;
 import st.orm.FK;
 import st.orm.IntegrityViolation;
@@ -46,6 +49,7 @@ import st.orm.IntegrityViolationException;
 import st.orm.Metamodel;
 import st.orm.PK;
 import st.orm.PersistenceException;
+import st.orm.Polymorphic;
 import st.orm.Ref;
 import st.orm.TransactionOptions;
 import st.orm.TransientPersistenceException;
@@ -76,6 +80,9 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     protected static final String CHILD_TABLE = "iv_child";
     protected static final String DEFERRED_TABLE = "iv_deferred";
     protected static final String NODE_TABLE = "iv_node";
+    protected static final String CARD_TABLE = "iv_card";
+    protected static final String CASH_TABLE = "iv_cash";
+    protected static final String PAYMENT_TABLE = "iv_payment";
 
     private static final int TIMEOUT_SECONDS = 60;
 
@@ -96,6 +103,21 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     @DbTable(NODE_TABLE)
     public record Node(@PK(generation = NONE) Integer id, @Nullable @FK Ref<Node> parent) implements Entity<Integer> {}
 
+    /** A row whose subtype holds its fields in a table of its own. */
+    @Discriminator
+    @Polymorphic(JOINED)
+    @DbTable(PAYMENT_TABLE)
+    public sealed interface Payment extends Entity<Integer> permits Card, Cash {}
+
+    /** A subtype whose own table references a parent, and has a unique holder. */
+    @DbTable(CARD_TABLE)
+    public record Card(@PK(generation = NONE) Integer id, @FK Ref<Parent> parent, @UK String holder)
+            implements Payment {}
+
+    /** A subtype without the fields of the other, which are therefore not in the table they share. */
+    @DbTable(CASH_TABLE)
+    public record Cash(@PK(generation = NONE) Integer id, String currency) implements Payment {}
+
     protected DataSource dataSource;
     protected ORMTemplate orm;
 
@@ -111,7 +133,7 @@ public abstract class AbstractIntegrityViolationConformanceTest {
                 .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
                 .build();
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            for (var table : List.of(NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
+            for (var table : List.of(CARD_TABLE, CASH_TABLE, PAYMENT_TABLE, NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
                 try {
                     statement.execute("DROP TABLE " + table);
                 } catch (SQLException absent) {
@@ -132,12 +154,12 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     @AfterEach
     final void dropTables() throws SQLException {
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            for (var table : List.of(NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
+            for (var table : List.of(CARD_TABLE, CASH_TABLE, PAYMENT_TABLE, NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
                 try {
                     statement.execute("DROP TABLE " + table);
                 } catch (SQLException absent) {
-                    // The deferred table exists on a database with deferred constraints alone, and the node table in
-                    // the case that creates it.
+                    // The deferred table exists on a database with deferred constraints alone, and the node table and
+                    // the tables of the hierarchy in the cases that create them.
                 }
             }
         }
@@ -320,6 +342,63 @@ public abstract class AbstractIntegrityViolationConformanceTest {
         assertCause(thrown);
     }
 
+    /** Creates the tables of the hierarchy, with one payment by card. */
+    private EntityRepository<Payment, Integer> payments() throws Exception {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE " + PAYMENT_TABLE + " (id INTEGER NOT NULL, dtype VARCHAR(20) NOT NULL, "
+                    + "CONSTRAINT iv_payment_pk PRIMARY KEY (id))");
+            statement.execute("CREATE TABLE " + CARD_TABLE + " (id INTEGER NOT NULL, parent_id INTEGER NOT NULL, "
+                    + "holder VARCHAR(5) NOT NULL, "
+                    + "CONSTRAINT iv_card_pk PRIMARY KEY (id), "
+                    + "CONSTRAINT iv_card_holder_uk UNIQUE (holder), "
+                    + "CONSTRAINT iv_card_payment_fk FOREIGN KEY (id) REFERENCES " + PAYMENT_TABLE + " (id), "
+                    + "CONSTRAINT iv_card_parent_fk FOREIGN KEY (parent_id) REFERENCES " + PARENT_TABLE + " (id))");
+            statement.execute("CREATE TABLE " + CASH_TABLE + " (id INTEGER NOT NULL, currency VARCHAR(5) NOT NULL, "
+                    + "CONSTRAINT iv_cash_pk PRIMARY KEY (id), "
+                    + "CONSTRAINT iv_cash_payment_fk FOREIGN KEY (id) REFERENCES " + PAYMENT_TABLE + " (id))");
+            if (!connection.getAutoCommit()) {
+                connection.commit();
+            }
+        }
+        awaitTables();
+        orm.loadSchema(type -> false);
+        parents().insert(new Parent(1, "A", null));
+        var payments = orm.entity(Payment.class);
+        payments.insert(new Card(1, orm.ref(Parent.class, 1), "1"));
+        return payments;
+    }
+
+    private void assertMissingParentOfACard(Executable write) {
+        var thrown = assertThrows(IntegrityViolationException.class, write);
+        var violation = single(thrown, IntegrityViolation.ForeignKey.class);
+        if (reportsForeignKeyConstraintName()) {
+            assertConstraint(violation, "iv_card_parent_fk");
+            assertTable(violation, CARD_TABLE);
+            assertEquals(List.of("parent"), paths(violation));
+        }
+        assertCause(thrown);
+    }
+
+    @Test
+    public void aMissingParentOfASubtypeNamesTheFieldInItsOwnTable() throws Exception {
+        var payments = payments();
+        var missing = orm.ref(Parent.class, 99);
+        assertMissingParentOfACard(() -> payments.insert(new Card(2, missing, "2")));
+        assertMissingParentOfACard(() -> payments.update(new Card(1, missing, "1")));
+        assertMissingParentOfACard(() -> payments.update(List.of(new Card(1, missing, "1"))));
+    }
+
+    @Test
+    public void aDuplicateInTheTableOfASubtypeNamesTheField() throws Exception {
+        var payments = payments();
+        payments.insert(new Card(2, orm.ref(Parent.class, 1), "2"));
+        var thrown = assertThrows(IntegrityViolationException.class,
+                () -> payments.update(new Card(2, orm.ref(Parent.class, 1), "1")));
+        var violation = single(thrown, IntegrityViolation.Unique.class);
+        assertEquals(List.of("holder"), paths(violation));
+        assertTable(violation, CARD_TABLE);
+    }
+
     @Test
     public void aNullInANonNullableFieldIsRefusedBeforeTheStatement() {
         var thrown = assertThrows(IntegrityViolationException.class, () -> parents().insert(new Parent(1, null, null)));
@@ -374,7 +453,12 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     public void aBatchViolationIsReported() {
         var thrown = assertThrows(IntegrityViolationException.class,
                 () -> parents().insert(List.of(new Parent(1, "A", null), new Parent(2, "A", null))));
-        single(thrown, IntegrityViolation.Unique.class);
+        var violation = single(thrown, IntegrityViolation.Unique.class);
+        assertEquals(List.of("code"), paths(violation));
+        assertTable(violation, PARENT_TABLE);
+        if (reportsUniqueConstraintName()) {
+            assertConstraint(violation, "iv_parent_code_uk");
+        }
         assertCause(thrown);
     }
 
