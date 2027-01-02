@@ -127,30 +127,25 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     }
 
     /**
-     * PostgreSQL reports the partition for a row of a partitioned table. The partitions are read from
-     * {@code pg_inherits}, at any depth and whatever schema they are in.
+     * PostgreSQL reports the partition for a row of a partitioned table. Each partition is listed for the tables that
+     * {@code pg_partition_ancestors} returns for it, at any depth and whatever schema it is in. That function takes no
+     * lock on a table, where {@code pg_partition_tree} locks each partition and waits for one that is being altered.
      *
-     * @return the query on {@code pg_inherits}.
+     * @return the query on {@code pg_partition_ancestors}, which PostgreSQL has since version 12.
      * @since 1.18
      */
     @Override
     public String partitionDiscoveryQuery() {
         return """
-                WITH RECURSIVE partitions(table_oid, partition_oid) AS (
-                    SELECT i.inhparent, i.inhrelid
-                    FROM pg_catalog.pg_inherits i
-                    JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid AND c.relispartition AND c.relkind IN ('r', 'p', 'f')
-                    UNION ALL
-                    SELECT p.table_oid, i.inhrelid
-                    FROM partitions p
-                    JOIN pg_catalog.pg_inherits i ON i.inhparent = p.partition_oid
-                )
                 SELECT t.relname AS TABLE_NAME, c.relname AS PARTITION_NAME
-                FROM partitions p
-                JOIN pg_catalog.pg_class t ON t.oid = p.table_oid
+                FROM pg_catalog.pg_class c
+                CROSS JOIN LATERAL pg_catalog.pg_partition_ancestors(c.oid) a
+                JOIN pg_catalog.pg_class t ON t.oid = a.relid
                 JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
-                JOIN pg_catalog.pg_class c ON c.oid = p.partition_oid
-                WHERE n.nspname = ?""";
+                WHERE c.relispartition
+                  AND c.relkind IN ('r', 'p', 'f')
+                  AND t.oid <> c.oid
+                  AND n.nspname = ?""";
     }
 
     /**
