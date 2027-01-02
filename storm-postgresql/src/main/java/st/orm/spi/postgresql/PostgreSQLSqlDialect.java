@@ -98,6 +98,62 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     }
 
     /**
+     * PostgreSQL keeps the name of a constraint unique per table, and the {@code INFORMATION_SCHEMA} does not say which
+     * table a foreign key of a shared name is on, so the foreign keys are read from {@code pg_constraint}.
+     *
+     * <p>A foreign key to a partitioned table is there once more for each partition of that table, on the same table and
+     * under a name of its own. Those are left out.</p>
+     *
+     * @return the query on {@code pg_constraint}.
+     * @since 1.18
+     */
+    @Override
+    public String foreignKeyDiscoveryQuery() {
+        return """
+                SELECT t.relname AS FK_TABLE, c.conname AS FK_NAME, a.attname AS FK_COLUMN,
+                       rt.relname AS PK_TABLE, ra.attname AS PK_COLUMN
+                FROM pg_catalog.pg_constraint c
+                JOIN pg_catalog.pg_class t ON t.oid = c.conrelid
+                JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_catalog.pg_class rt ON rt.oid = c.confrelid
+                CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k(attnum, refattnum, ordinality)
+                JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+                JOIN pg_catalog.pg_attribute ra ON ra.attrelid = rt.oid AND ra.attnum = k.refattnum
+                LEFT JOIN pg_catalog.pg_constraint p ON p.oid = c.conparentid
+                WHERE c.contype = 'f'
+                  AND p.conrelid IS DISTINCT FROM c.conrelid
+                  AND n.nspname = ?
+                ORDER BY t.relname, c.conname, k.ordinality""";
+    }
+
+    /**
+     * PostgreSQL reports the partition for a row of a partitioned table. The partitions are read from
+     * {@code pg_inherits}, at any depth and whatever schema they are in.
+     *
+     * @return the query on {@code pg_inherits}.
+     * @since 1.18
+     */
+    @Override
+    public String partitionDiscoveryQuery() {
+        return """
+                WITH RECURSIVE partitions(table_oid, partition_oid) AS (
+                    SELECT i.inhparent, i.inhrelid
+                    FROM pg_catalog.pg_inherits i
+                    JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid AND c.relispartition AND c.relkind IN ('r', 'p', 'f')
+                    UNION ALL
+                    SELECT p.table_oid, i.inhrelid
+                    FROM partitions p
+                    JOIN pg_catalog.pg_inherits i ON i.inhparent = p.partition_oid
+                )
+                SELECT t.relname AS TABLE_NAME, c.relname AS PARTITION_NAME
+                FROM partitions p
+                JOIN pg_catalog.pg_class t ON t.oid = p.table_oid
+                JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_catalog.pg_class c ON c.oid = p.partition_oid
+                WHERE n.nspname = ?""";
+    }
+
+    /**
      * PostgreSQL supports multi-value tuples in the IN clause.
      */
     @Override

@@ -197,6 +197,8 @@ public final class DatabaseSchema {
      *                 describes it, or {@code null} to use the strategy.
      * @param foreignKeyQuery the query that lists foreign keys, as {@link SqlDialect#foreignKeyDiscoveryQuery()}
      *                        describes it, or {@code null} to use the strategy.
+     * @param partitionQuery the query that lists partitions, as {@link SqlDialect#partitionDiscoveryQuery()} describes
+     *                       it, or {@code null} to leave them unknown.
      * @param sequenceQuery the query that lists sequences, as {@link SqlDialect#sequenceDiscoveryQuery()} describes
      *                      it, or {@code null} to use the strategy.
      * @param indexQuery the query that lists indexes, as {@link SqlDialect#indexDiscoveryQuery()} describes it, or
@@ -208,6 +210,7 @@ public final class DatabaseSchema {
             ConstraintDiscoveryStrategy constraints,
             @Nullable String keyQuery,
             @Nullable String foreignKeyQuery,
+            @Nullable String partitionQuery,
             @Nullable String sequenceQuery,
             @Nullable String indexQuery
     ) {
@@ -219,7 +222,7 @@ public final class DatabaseSchema {
          * @return the discovery.
          */
         public static Discovery of(SequenceDiscoveryStrategy sequences, ConstraintDiscoveryStrategy constraints) {
-            return new Discovery(sequences, constraints, null, null, null, null);
+            return new Discovery(sequences, constraints, null, null, null, null, null);
         }
 
         /**
@@ -230,8 +233,8 @@ public final class DatabaseSchema {
          */
         public static Discovery of(SqlDialect dialect) {
             return new Discovery(dialect.sequenceDiscoveryStrategy(), dialect.constraintDiscoveryStrategy(),
-                    dialect.keyDiscoveryQuery(), dialect.foreignKeyDiscoveryQuery(), dialect.sequenceDiscoveryQuery(),
-                    dialect.indexDiscoveryQuery());
+                    dialect.keyDiscoveryQuery(), dialect.foreignKeyDiscoveryQuery(), dialect.partitionDiscoveryQuery(),
+                    dialect.sequenceDiscoveryQuery(), dialect.indexDiscoveryQuery());
         }
     }
 
@@ -240,6 +243,7 @@ public final class DatabaseSchema {
     private final SortedMap<String, List<DbPrimaryKey>> primaryKeysByTable;
     private final SortedMap<String, List<DbUniqueKey>> uniqueKeysByTable;
     private final SortedMap<String, List<DbForeignKey>> foreignKeysByTable;
+    private final SortedMap<String, SortedSet<String>> partitionsByTable;
     private final SortedMap<String, List<DbIndex>> indexesByTable;
     private final SortedMap<String, Boolean> sequences;
     private final boolean sequencesDiscovered;
@@ -252,6 +256,7 @@ public final class DatabaseSchema {
             SortedMap<String, List<DbPrimaryKey>> primaryKeysByTable,
             SortedMap<String, List<DbUniqueKey>> uniqueKeysByTable,
             SortedMap<String, List<DbForeignKey>> foreignKeysByTable,
+            SortedMap<String, SortedSet<String>> partitionsByTable,
             SortedMap<String, List<DbIndex>> indexesByTable,
             SortedMap<String, Boolean> sequences,
             boolean sequencesDiscovered,
@@ -263,6 +268,7 @@ public final class DatabaseSchema {
         this.primaryKeysByTable = primaryKeysByTable;
         this.uniqueKeysByTable = uniqueKeysByTable;
         this.foreignKeysByTable = foreignKeysByTable;
+        this.partitionsByTable = partitionsByTable;
         this.indexesByTable = indexesByTable;
         this.sequences = sequences;
         this.sequencesDiscovered = sequencesDiscovered;
@@ -422,6 +428,11 @@ public final class DatabaseSchema {
             readForeignKeys(connection, foreignKeyQuery, List.of(schema), columnsByTable, foreignKeysByTable,
                     discoveredByKind);
         }
+        // Discover partitions, for a database that reports them for a row of a partitioned table.
+        String partitionQuery = schema == null ? null : discovery.partitionQuery();
+        SortedMap<String, SortedSet<String>> partitionsByTable = partitionQuery == null
+                ? Collections.emptySortedMap()
+                : readPartitions(connection, partitionQuery, List.of(schema));
         // Discover indexes with the dialect's query, or per table.
         String indexQuery = schema == null ? null : discovery.indexQuery();
         if (indexQuery == null) {
@@ -436,7 +447,7 @@ public final class DatabaseSchema {
                 ? readSequences(connection, sequenceQuery, List.of(schema), sequences)
                 : readSequences(connection, catalog, schemaPattern, sequences, discovery.sequences());
         return new DatabaseSchema(columnsByTable, primaryKeysByTable, uniqueKeysByTable, foreignKeysByTable,
-                indexesByTable, sequences, sequencesDiscovered, discoveredByKind, views, baseTables);
+                partitionsByTable, indexesByTable, sequences, sequencesDiscovered, discoveredByKind, views, baseTables);
     }
 
     /** The words of a table type that mark an object no entity maps to. */
@@ -854,6 +865,29 @@ public final class DatabaseSchema {
         }
     }
 
+    /**
+     * Reads partitions with a query that selects {@code TABLE_NAME} and {@code PARTITION_NAME}. A query that fails leaves
+     * the partitions unknown.
+     */
+    private static SortedMap<String, SortedSet<String>> readPartitions(
+            Connection connection,
+            String sql,
+            List<String> parameters
+    ) {
+        SortedMap<String, SortedSet<String>> partitionsByTable = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        try (var statement = prepareSchemaQuery(connection, sql, parameters);
+             var resultSet = statement.executeQuery()) {
+            while (resultSet.next()) {
+                partitionsByTable.computeIfAbsent(resultSet.getString("TABLE_NAME"), k -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER))
+                        .add(resultSet.getString("PARTITION_NAME"));
+            }
+        } catch (SQLException e) {
+            // The query is not available; the partitions stay unknown.
+            LOGGER.debug("Failed to read partitions.", e);
+        }
+        return partitionsByTable;
+    }
+
     // ------------------------------------------------------------------------------------------------------------------
     // Index discovery.
     // ------------------------------------------------------------------------------------------------------------------
@@ -1150,6 +1184,19 @@ public final class DatabaseSchema {
             return List.of();
         }
         return List.copyOf(foreignKeys);
+    }
+
+    /**
+     * Returns whether a table is a partition of another one, at any depth. A partition can be in a schema of its own. The
+     * answer is {@code false} where the database does not report partitions in its errors, and they are not read.
+     *
+     * @param tableName the table that can be a partition (case-insensitive).
+     * @param partitionedTable the partitioned table (case-insensitive).
+     * @return {@code true} if the table holds rows of the partitioned table.
+     * @since 1.18
+     */
+    public boolean isPartitionOf(String tableName, String partitionedTable) {
+        return partitionsByTable.getOrDefault(partitionedTable, EMPTY_TABLES).contains(tableName);
     }
 
     /**

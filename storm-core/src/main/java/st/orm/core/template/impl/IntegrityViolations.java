@@ -164,10 +164,13 @@ public final class IntegrityViolations {
         String table = failure.table();
         String constraint = failure.constraint();
         boolean insertsOnly = operation == SqlOperation.INSERT && !upsert;
-        var schema = constraint == null || failure.kind() == CHECK ? null : schema(model.schema());
+        var schema = failure.kind() == CHECK ? null : schema(model.schema());
+        // The database can name the partition that holds the row. Without a loaded schema, any other table counts as one
+        // that refers to the row.
+        boolean partition = schema != null && table != null && schema.isPartitionOf(table, model.name());
+        boolean ownTable = partition || model.name().equalsIgnoreCase(table);
         Kind kind = failure.kind();
-        if (kind == FOREIGN_KEY && (operation == SqlOperation.DELETE
-                || (!insertsOnly && table != null && refersToRow(table, constraint, model.name(), schema)))) {
+        if (kind == FOREIGN_KEY && (operation == SqlOperation.DELETE || (!insertsOnly && table != null && !ownTable))) {
             // A delete breaks no foreign key of the row itself, and an insert no reference to it. For any other
             // operation the table the error names tells.
             kind = REFERENCED;
@@ -177,8 +180,10 @@ public final class IntegrityViolations {
             fields = fieldsOf(model, failure.columns());
         } else if (failure.primaryKey()) {
             fields = model.columns().stream().filter(Column::primaryKey).map(IntegrityViolations::field).toList();
-        } else if (schema != null) {
-            fields = fieldsOf(model, constrainedColumns(schema, model.name(), constraint, kind));
+        } else if (schema != null && constraint != null) {
+            // A partition can name its constraints itself. One in a schema that is not loaded has those of its table.
+            var columns = partition ? constrainedColumns(schema, table, constraint, kind) : List.<String>of();
+            fields = fieldsOf(model, columns.isEmpty() ? constrainedColumns(schema, model.name(), constraint, kind) : columns);
             if (table == null && (kind == REFERENCED || (kind == FOREIGN_KEY && fields.isEmpty() && !insertsOnly))) {
                 // The constraint can belong to a table that references this one: the row is still referenced. Where
                 // several tables hold a constraint of the same name, none of them is certain to be the one.
@@ -191,7 +196,7 @@ public final class IntegrityViolations {
                 }
             }
         }
-        if (schema != null && fields.isEmpty() && kind != REFERENCED) {
+        if (schema != null && constraint != null && fields.isEmpty() && kind != REFERENCED) {
             // The database named a constraint the loaded schema does not know: a misread name, or a constraint added
             // since the load. Either way the violation resolves to no field, which is worth a word to a developer.
             LOGGER.debug("Constraint {} reported for {} is not known for table {}; the violation resolves to no field.",
@@ -201,34 +206,6 @@ public final class IntegrityViolations {
             table = model.name();
         }
         return violation(kind, constraint, table, type, fields);
-    }
-
-    /**
-     * Returns whether the foreign key an error names is one that references a row of the entity's table, rather than
-     * one the row holds. A foreign key of another table references the row, unless that table is a partition, which
-     * holds the row itself: a partition has the foreign key of its table, under the same name and on the same columns.
-     *
-     * @param table the table the error names.
-     * @param constraint the foreign key the error names, or {@code null} when it names none.
-     * @param entityTable the table of the entity.
-     * @param schema the loaded schema, or {@code null}, in which case any other table counts as one that references
-     *               the row.
-     */
-    private static boolean refersToRow(String table, @Nullable String constraint, String entityTable,
-                                       @Nullable DatabaseSchema schema) {
-        if (table.equalsIgnoreCase(entityTable)) {
-            return false;
-        }
-        if (schema == null || constraint == null) {
-            return true;
-        }
-        var ownColumns = constrainedColumns(schema, entityTable, constraint, FOREIGN_KEY);
-        if (ownColumns.isEmpty()) {
-            return true;
-        }
-        // A partition can live in a schema that is not loaded, so a table without the foreign key counts as one.
-        var columns = constrainedColumns(schema, table, constraint, FOREIGN_KEY);
-        return !columns.isEmpty() && !Set.copyOf(columns).equals(Set.copyOf(ownColumns));
     }
 
     /**

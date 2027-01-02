@@ -262,6 +262,46 @@ public class PostgreSQLSchemaValidatorConformanceTest extends AbstractSchemaVali
         }
     }
 
+    /**
+     * The database keeps the name of a foreign key unique per table, and has a foreign key to a partitioned table once
+     * more for each of its partitions. Each one is read once, with the table that it refers to.
+     */
+    @Test
+    public void testAForeignKeyIsReadOnceWithTheTableItRefersTo() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE SCHEMA fk_archive");
+            statement.execute("CREATE TABLE fk_region (code INTEGER PRIMARY KEY, parent_code INTEGER, year INTEGER NOT NULL, "
+                    + "CONSTRAINT parent_code_fk FOREIGN KEY (parent_code) REFERENCES vet (id))");
+            statement.execute("CREATE TABLE fk_city (code INTEGER, parent_code INTEGER, year INTEGER, PRIMARY KEY (code, year), "
+                    + "CONSTRAINT parent_code_fk FOREIGN KEY (parent_code) REFERENCES fk_region (code)) PARTITION BY LIST (year)");
+            statement.execute("CREATE TABLE fk_city_2027 PARTITION OF fk_city FOR VALUES IN (2027) PARTITION BY LIST (code)");
+            statement.execute("CREATE TABLE fk_archive.fk_city_2027_1 PARTITION OF fk_city_2027 FOR VALUES IN (1)");
+            statement.execute("CREATE TABLE fk_street (id INTEGER PRIMARY KEY, city_code INTEGER, city_year INTEGER, "
+                    + "CONSTRAINT city_fk FOREIGN KEY (city_code, city_year) REFERENCES fk_city (code, year))");
+            try {
+                var schema = readSchema(connection);
+                assertEquals(List.of("parent_code_fk parent_code vet.id"), foreignKeys(schema, "fk_region"));
+                assertEquals(List.of("parent_code_fk parent_code fk_region.code"), foreignKeys(schema, "fk_city"));
+                assertEquals(List.of("parent_code_fk parent_code fk_region.code"), foreignKeys(schema, "fk_city_2027"));
+                assertEquals(List.of("city_fk city_code fk_city.code", "city_fk city_year fk_city.year"), foreignKeys(schema, "fk_street"));
+                assertTrue(schema.isPartitionOf("fk_city_2027", "fk_city"));
+                assertTrue(schema.isPartitionOf("FK_CITY_2027_1", "FK_CITY"));
+                assertTrue(schema.isPartitionOf("fk_city_2027_1", "fk_city_2027"));
+                assertFalse(schema.isPartitionOf("fk_city", "fk_city_2027"));
+                assertFalse(schema.isPartitionOf("fk_city", "fk_region"));
+            } finally {
+                statement.execute("DROP TABLE fk_street, fk_city, fk_region");
+                statement.execute("DROP SCHEMA fk_archive");
+            }
+        }
+    }
+
+    private static List<String> foreignKeys(DatabaseSchema schema, String table) {
+        return schema.getForeignKeys(table).stream()
+                .map(key -> "%s %s %s.%s".formatted(key.constraintName(), key.fkColumnName(), key.pkTableName(), key.pkColumnName()))
+                .toList();
+    }
+
     @DbTable("vet_name")
     public record VetName(@PK(constraint = false) Integer id, String firstName) implements Entity<Integer> {}
 

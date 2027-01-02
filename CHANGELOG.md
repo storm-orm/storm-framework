@@ -156,6 +156,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - `forLock` with a value in its template, such as `forLock { "FOR UPDATE OF ${alias(User::class)}" }`, ran the query without the lock (#1183). A blank lock is refused.
 - An `IntegrityViolationException` for a row that is still referenced could name the wrong table (#1184). This happened on PostgreSQL, where two tables can have a foreign key of the same name. It names the table that the database reports.
 - Removing a row that another row of the same table refers to was reported on PostgreSQL as a reference to a missing row (#1184). It is reported as a row that is still referenced.
+- On PostgreSQL, an `IntegrityViolationException` of an update or an upsert could mix up a partition and a table that refers to the row (#1197). A missing parent of a row in an attached partition, whose foreign key has a name of its own, was reported as a row that is still referenced. A table whose foreign key has the name and the column of the one of the row was taken for a partition. Storm reads the partitions with the schema now, and the field is named for an attached partition as well.
+- On PostgreSQL, schema validation could check a foreign key against the table that another one of the same name refers to (#1197). Each foreign key is read with its own table.
 - On PostgreSQL, an `IntegrityViolationException` of a batch named no constraint and no field (#1187). It names them now, as for a single row.
 - The advice `missing-index` and `unindexed-search` names an index only if its key is certain to fit in the limit of the database (#1185). It stated an estimated size, and could say that a column must be shortened where that was not needed.
 

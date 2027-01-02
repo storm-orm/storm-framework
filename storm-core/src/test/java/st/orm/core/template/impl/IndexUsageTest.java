@@ -174,7 +174,7 @@ public class IndexUsageTest {
                     new DatabaseSchema.Discovery(
                             SequenceDiscoveryStrategy.INFORMATION_SCHEMA,
                             ConstraintDiscoveryStrategy.INFORMATION_SCHEMA,
-                            null, null, null, "SELECT * FROM no_such_catalog WHERE schema_name = ?"));
+                            null, null, null, null, "SELECT * FROM no_such_catalog WHERE schema_name = ?"));
             assertNull(IndexCatalog.of(Map.of("", schema)).find("", "customer"));
         }
     }

@@ -100,7 +100,7 @@ public class UnindexedForeignKeyAdviceTest {
                     new DatabaseSchema.Discovery(
                             SequenceDiscoveryStrategy.INFORMATION_SCHEMA,
                             ConstraintDiscoveryStrategy.INFORMATION_SCHEMA,
-                            null, foreignKeyQuery, null, null));
+                            null, foreignKeyQuery, null, null, null));
             return IndexCatalog.of(Map.of("", schema));
         }
     }
