@@ -633,7 +633,7 @@ final class QueryTables {
                     continue;
                 }
                 if (target.isSealed()) {
-                    // A reference to a sealed type names no single table to join, so no path leads to or beyond it.
+                    // A sealed type is named by its path, and is not looked up by type beyond a key that refers to it.
                     continue;
                 }
                 if (target == table) {
