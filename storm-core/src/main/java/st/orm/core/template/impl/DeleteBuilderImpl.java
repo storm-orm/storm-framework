@@ -184,7 +184,7 @@ public class DeleteBuilderImpl<T extends Data, ID> extends QueryBuilderImpl<T, O
     }
 
     /**
-     * Locks the selected rows for reading.
+     * Locks the selected rows for writing.
      *
      * @return the query builder.
      * @throws PersistenceException if the database does not support the specified lock mode, or if the lock mode is

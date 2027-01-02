@@ -663,6 +663,46 @@ class IntegrityViolationsTest {
     }
 
     @Test
+    void theTableTheErrorNamesIsTheOneReported() {
+        // The loaded schema holds the constraint on another table: only the error tells which table refers to the row.
+        var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_other"),
+                SqlOperation.DELETE, Parent.class);
+        assertInstanceOf(IntegrityViolation.Referenced.class, violation);
+        assertEquals("iv_other", violation.table());
+    }
+
+    @Test
+    void aConstraintSeveralTablesHoldNamesNoTable() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE iv_first (id INTEGER PRIMARY KEY, parent_id INTEGER, "
+                    + "CONSTRAINT \"IV_SAME_FK\" FOREIGN KEY (parent_id) REFERENCES iv_parent (id))");
+            statement.execute("CREATE TABLE iv_second (id INTEGER PRIMARY KEY, parent_id INTEGER, "
+                    + "CONSTRAINT \"iv_same_fk\" FOREIGN KEY (parent_id) REFERENCES iv_parent (id))");
+        }
+        orm.loadSchema(type -> false);
+        var violation = translated(IntegrityFailure.of(REFERENCED).withConstraint("iv_same_fk"), SqlOperation.DELETE, Parent.class);
+        assertInstanceOf(IntegrityViolation.Referenced.class, violation);
+        assertNull(violation.table());
+    }
+
+    @Test
+    void aDeleteOfARowItsOwnTableRefersToIsAReferencedRow() {
+        // The constraint is the table's own, and a delete breaks no foreign key of the row it deletes.
+        var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child"),
+                SqlOperation.DELETE, Child.class);
+        assertInstanceOf(IntegrityViolation.Referenced.class, violation);
+        assertEquals("iv_child", violation.table());
+    }
+
+    @Test
+    void anInsertBreaksAForeignKeyOfTheRowItself() {
+        var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child"),
+                INSERT, Parent.class);
+        assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
+        assertEquals("iv_child", violation.table());
+    }
+
+    @Test
     void aForeignKeyTheSchemaDoesNotKnowStaysOneWithoutFields() {
         var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_unknown_fk"), INSERT, Child.class);
         assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);

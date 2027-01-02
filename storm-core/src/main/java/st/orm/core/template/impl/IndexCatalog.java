@@ -64,14 +64,14 @@ final class IndexCatalog {
      *                            starts with, which a delete from the table checks by reading their table in full.
      * @param fewValuedColumns the columns whose type holds few distinct values, by how the type reads in advice.
      * @param indexes the table's indexes with their columns in order, the primary key first.
-     * @param columnBytes the bytes a value of each column takes in an index key at most, by its declared size, for
-     *                    the columns whose type sizes that way.
+     * @param columnBytes the bytes a value of each column takes in an index key at most, for the columns whose type
+     *                    tells.
      * @param expressionIndexed whether an index of the table starts with an expression rather than a column, such
      *                          as {@code lower(last_name)}, which may serve a search that compares that expression.
      */
     record TableIndexes(SortedSet<String> leadingColumns, List<UnindexedReference> unindexedReferences,
                         SortedMap<String, String> fewValuedColumns, List<IndexColumns> indexes,
-                        SortedMap<String, Integer> columnBytes, boolean expressionIndexed) {
+                        SortedMap<String, Long> columnBytes, boolean expressionIndexed) {
         TableIndexes {
             leadingColumns = Collections.unmodifiableSortedSet(leadingColumns);
             unindexedReferences = List.copyOf(unindexedReferences);
@@ -86,15 +86,12 @@ final class IndexCatalog {
         }
 
         /**
-         * Returns the bytes a key on the given columns takes at most, by their declared sizes; a column whose type
-         * is not sized that way counts nothing.
+         * Returns whether a key on the given columns is certain to hold no more than the given bytes. It is not
+         * where the type of a column does not tell its size.
          */
-        int keyBytes(List<String> columns) {
-            int bytes = 0;
-            for (var column : columns) {
-                bytes += columnBytes.getOrDefault(column, 0);
-            }
-            return bytes;
+        boolean keyFits(List<String> columns, int maxBytes) {
+            return columnBytes.keySet().containsAll(columns)
+                    && columns.stream().mapToLong(columnBytes::get).sum() <= maxBytes;
         }
 
         /**
@@ -236,15 +233,13 @@ final class IndexCatalog {
     }
 
     /**
-     * Returns the bytes a value of each column of a table takes in an index key at most, by the column's declared
-     * size, as a database that limits the key by declared sizes counts them: a character column by the bytes its
-     * length takes in its character set, a binary column by its length, a number, date or time by its storage, and
-     * an enumeration by the one or two bytes it is stored as. A column of a type not sized that way is left out.
+     * Returns the bytes a value of each column of a table takes in an index key at most. A column of a type that does
+     * not tell its size is left out.
      */
-    private static SortedMap<String, Integer> columnBytes(DatabaseSchema schema, String tableName) {
-        SortedMap<String, Integer> bytes = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private static SortedMap<String, Long> columnBytes(DatabaseSchema schema, String tableName) {
+        SortedMap<String, Long> bytes = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (var column : schema.getColumns(tableName)) {
-            int size = keyBytes(column);
+            long size = keyBytes(column);
             if (size > 0) {
                 bytes.put(column.columnName(), size);
             }
@@ -252,31 +247,30 @@ final class IndexCatalog {
         return bytes;
     }
 
-    /** Returns the bytes a value of the column takes in an index key at most, or {@code 0} where its type is not sized. */
-    private static int keyBytes(DatabaseSchema.DbColumn column) {
-        String typeName = column.typeName().toUpperCase(Locale.ROOT);
-        if (typeName.startsWith("ENUM")) {
-            return 2;
-        }
-        if (typeName.startsWith("SET")) {
-            return 8;
-        }
-        if (typeName.equals("UUID") || typeName.equals("UNIQUEIDENTIFIER")) {
-            return 16;
-        }
+    /** More bytes than a number, a date, a time or a boolean takes in an index key on any database. */
+    private static final int FIXED_SIZE_BYTES = 32;
+
+    /** More bytes than an index key takes to hold the length of a value. */
+    private static final int LENGTH_BYTES = 4;
+
+    /** The most bytes a character takes in any character set. */
+    private static final int CHARACTER_BYTES = 4;
+
+    /**
+     * Returns the bytes a value of the column takes in an index key at most, or {@code 0} where its type does not
+     * tell. The size is never too low, so that an index that fits by it fits on the database: a number, a date and a
+     * time count for more than they take, and a type of which the driver reports no bytes, such as one that JDBC does
+     * not know, counts for the characters of its declared size.
+     */
+    private static long keyBytes(DatabaseSchema.DbColumn column) {
+        long size = column.columnSize();
         return switch (column.dataType()) {
-            case Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR, Types.NCHAR, Types.NVARCHAR, Types.LONGNVARCHAR,
-                 Types.CLOB, Types.NCLOB ->
-                    column.charOctetLength() > 0 ? column.charOctetLength() : column.columnSize() * 4;
-            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> column.columnSize();
-            case Types.BIT, Types.BOOLEAN, Types.TINYINT -> 1;
-            case Types.SMALLINT -> 2;
-            case Types.INTEGER, Types.REAL, Types.DATE -> 4;
-            case Types.BIGINT, Types.FLOAT, Types.DOUBLE, Types.TIME, Types.TIME_WITH_TIMEZONE, Types.TIMESTAMP,
-                 Types.TIMESTAMP_WITH_TIMEZONE -> 8;
-            // Four bytes per nine digits, as a decimal is packed at most.
-            case Types.DECIMAL, Types.NUMERIC -> (column.columnSize() + 8) / 9 * 4;
-            default -> 0;
+            case Types.BIT, Types.BOOLEAN, Types.TINYINT, Types.SMALLINT, Types.INTEGER, Types.BIGINT, Types.REAL,
+                 Types.FLOAT, Types.DOUBLE, Types.DECIMAL, Types.NUMERIC, Types.DATE, Types.TIME,
+                 Types.TIME_WITH_TIMEZONE, Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE -> FIXED_SIZE_BYTES;
+            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> size <= 0 ? 0 : size + LENGTH_BYTES;
+            default -> size <= 0 ? 0
+                    : (column.charOctetLength() > 0 ? column.charOctetLength() : size * CHARACTER_BYTES) + LENGTH_BYTES;
         };
     }
 

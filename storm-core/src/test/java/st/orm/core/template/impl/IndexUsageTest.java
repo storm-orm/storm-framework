@@ -25,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -224,28 +226,82 @@ public class IndexUsageTest {
     }
 
     @Test
-    public void theCoveringColumnsAreNamedAsWhatWouldPassTheKeyLimit() throws SQLException {
+    public void theCoveringColumnsAreNamedOnlyWhereTheKeyIsCertainToFit() throws SQLException {
         var usage = usageOf("note", "pet_id", Kind.EQUALITY, "title", Kind.GROUP, "body", Kind.WHOLE_SELECT);
         var unlimited = usage.advise(catalog(0)).getFirst();
         assertTrue(unlimited.contains("note(pet_id, title) finds the matching rows and reads them already grouped, "
                 + "without a temporary table or sort\ncovering: with body appended it reads the index alone, since it "
                 + "then holds every column the select reads\nor: note(pet_id)"), unlimited);
         var limited = usage.advise(catalog(3_072)).getFirst();
-        assertTrue(limited.matches("(?s).*note\\(pet_id, title\\) finds the matching rows and reads them already "
-                + "grouped, without a temporary table or sort\ncovering: with body appended it would read the index "
-                + "alone, but its key of about \\d+ bytes would exceed the database's key limit of 3072 bytes\n"
-                + "or: note\\(pet_id\\).*"), limited);
+        assertTrue(limited.contains("note(pet_id, title) finds the matching rows and reads them already grouped, "
+                + "without a temporary table or sort\nor: note(pet_id)"), limited);
     }
 
     @Test
-    public void anIndexWhoseKeyPassesTheLimitIsSaidSo() throws SQLException {
+    public void anIndexIsNamedOnlyWhereItsKeyIsCertainToFit() throws SQLException {
         var usage = usageOf("note", "pet_id", Kind.EQUALITY, "title", Kind.GROUP, "body", Kind.GROUP);
+        var unlimited = usage.advise(catalog(0)).getFirst();
+        assertTrue(unlimited.contains("\nindex: note(pet_id, title, body) finds"), unlimited);
         var limited = usage.advise(catalog(3_072)).getFirst();
-        assertTrue(limited.matches("(?s).*note\\(pet_id, title, body\\) finds the matching rows and reads them already "
-                + "grouped, without a temporary table or sort, though its key of about \\d+ bytes exceeds the "
-                + "database's key limit of 3072 bytes, so a column must be shortened or left out\nor: "
-                + "note\\(pet_id\\).*"), limited);
-        assertFalse(usage.advise(catalog(0)).getFirst().contains("key limit"));
+        assertTrue(limited.contains("into groups.\nindex: note(pet_id) finds them directly when the condition selects "
+                + "few of them.\nsee: "), limited);
+    }
+
+    @Test
+    public void withoutAnIndexThatIsCertainToFitTheAdviceNamesNone() throws SQLException {
+        for (var usage : List.of(usageOf("note", "title", Kind.EQUALITY), usageOf("note", "title", Kind.GROUP),
+                usageOf("note", "title", Kind.RANGE, "body", Kind.ORDER))) {
+            var advice = usage.advise(catalog(1_000)).getFirst();
+            assertTrue(advice.startsWith("no index on note starts with "), advice);
+            assertFalse(advice.contains("index: "), advice);
+            assertFalse(advice.contains("bytes"), advice);
+            assertEquals(2, advice.lines().count(), advice);
+        }
+        index("CREATE INDEX note_pet ON note (pet_id)");
+        var continued = usageOf("note", "pet_id", Kind.EQUALITY, "title", Kind.GROUP).advise(catalog(1_000)).getFirst();
+        assertTrue(continued.startsWith("no index on note starts with the columns pet_id, title, so the database sorts "
+                + "the matching rows into groups.\nsee: "), continued);
+    }
+
+    @Test
+    public void aSearchIsAdvisedAnIndexOnlyWhereItsKeyIsCertainToFit() throws SQLException {
+        for (var form : List.of(MatchForm.PREFIX, MatchForm.PREFIX_IGNORE_CASE)) {
+            var builder = new IndexUsage.Builder();
+            builder.addSearch("", "note", "title", form, "title", form == MatchForm.PREFIX ? "title" : "LOWER(title)");
+            var usage = builder.build();
+            assertTrue(usage.advise(catalog(10_000)).getFirst().contains("\nfix: an index on "));
+            var advice = usage.advise(catalog(1_000)).getFirst();
+            assertTrue(advice.contains("so the database reads note in full to match it.\nsee: "), advice);
+        }
+    }
+
+    /** Returns whether the advice names an index on the column, on a database with the given key limit. */
+    private boolean namesIndex(String column, int maxKeyBytes) throws SQLException {
+        return usageOf("sized", column, Kind.EQUALITY).advise(catalog(maxKeyBytes)).getFirst().contains("\nindex: ");
+    }
+
+    @Test
+    public void aColumnCountsForTheMostItsTypeTakes() throws SQLException {
+        index("CREATE TABLE sized (id INTEGER PRIMARY KEY, amount DECIMAL(38, 10), born DATE, photo VARBINARY(100), "
+                + "name VARCHAR(10))");
+        for (var column : List.of("amount", "born")) {
+            assertTrue(namesIndex(column, 32), column);
+            assertFalse(namesIndex(column, 31), column);
+        }
+        assertTrue(namesIndex("photo", 104));
+        assertFalse(namesIndex("photo", 103));
+        assertTrue(namesIndex("name", 44));
+        assertFalse(namesIndex("name", 13));
+    }
+
+    @Test
+    public void aColumnWhoseTypeDoesNotTellItsSizeIsInNoIndex() {
+        var bytes = new TreeMap<String, Long>(String.CASE_INSENSITIVE_ORDER);
+        bytes.put("name", 100L);
+        var indexes = new IndexCatalog.TableIndexes(new TreeSet<>(), List.of(), new TreeMap<>(), List.of(), bytes, false);
+        assertTrue(indexes.keyFits(List.of("NAME"), 100));
+        assertFalse(indexes.keyFits(List.of("name"), 99));
+        assertFalse(indexes.keyFits(List.of("name", "shape"), 1_000));
     }
 
     @Test

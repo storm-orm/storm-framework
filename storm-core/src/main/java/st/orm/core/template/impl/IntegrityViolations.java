@@ -159,68 +159,84 @@ public final class IntegrityViolations {
         if (model == null) {
             return violation(failure.kind(), failure.constraint(), failure.table(), type, List.of());
         }
-        Kind kind = failure.kind();
         String table = failure.table();
         String constraint = failure.constraint();
+        Kind kind = failure.kind() == FOREIGN_KEY && refersToRow(operation, table, model) ? REFERENCED : failure.kind();
+        var schema = constraint == null || kind == CHECK ? null : schema(model.schema());
         List<Metamodel<?, ?>> fields = List.of();
         if (!failure.columns().isEmpty()) {
             fields = fieldsOf(model, failure.columns());
         } else if (failure.primaryKey()) {
             fields = model.columns().stream().filter(Column::primaryKey).map(IntegrityViolations::field).toList();
-        } else if (constraint != null && kind != CHECK) {
-            var schema = schema(model.schema());
-            if (schema != null) {
-                var uniqueColumns = schema.getUniqueKeys(model.name()).stream()
-                        .filter(key -> constraint.equalsIgnoreCase(key.indexName()))
-                        .sorted(comparingInt(DbUniqueKey::ordinalPosition))
-                        .map(DbUniqueKey::columnName)
-                        .toList();
-                if (uniqueColumns.isEmpty()) {
-                    // A unique index that is no constraint, and the primary key on a database that reports it under
-                    // the name of its index.
-                    uniqueColumns = uniqueIndexColumns(schema.getIndexes(model.name()), constraint);
-                }
-                if (!uniqueColumns.isEmpty()) {
-                    fields = fieldsOf(model, uniqueColumns);
-                } else {
-                    var ownForeignKey = schema.getForeignKeys(model.name()).stream()
-                            .filter(key -> constraint.equalsIgnoreCase(key.constraintName()))
-                            .map(DbForeignKey::fkColumnName)
-                            .toList();
-                    if (!ownForeignKey.isEmpty() && kind == FOREIGN_KEY) {
-                        fields = fieldsOf(model, ownForeignKey);
-                    } else if (kind == FOREIGN_KEY || kind == REFERENCED) {
-                        // The constraint belongs to a table that references this one: the row is still referenced.
-                        var referencing = schema.tableNames().stream()
-                                .filter(name -> schema.getForeignKeys(name).stream()
-                                        .anyMatch(key -> constraint.equalsIgnoreCase(key.constraintName())
-                                                && model.name().equalsIgnoreCase(key.pkTableName())))
-                                .findFirst();
-                        if (referencing.isPresent()) {
-                            kind = REFERENCED;
-                            table = referencing.get();
-                        }
+        } else if (schema != null) {
+            fields = fieldsOf(model, constrainedColumns(schema, model.name(), constraint, kind));
+            if (kind == REFERENCED || (kind == FOREIGN_KEY && fields.isEmpty() && operation != SqlOperation.INSERT)) {
+                // The constraint can belong to a table that references this one: the row is still referenced. Only the
+                // table the error names is certain where several tables hold a constraint of the same name.
+                var referencing = referencingTables(schema, model.name(), constraint);
+                if (!referencing.isEmpty()) {
+                    kind = REFERENCED;
+                    if (table == null && referencing.size() == 1) {
+                        table = referencing.getFirst();
                     }
                 }
             }
         }
-        if (constraint != null && fields.isEmpty() && kind != REFERENCED && kind != CHECK
-                && schema(model.schema()) != null) {
+        if (schema != null && fields.isEmpty() && kind != REFERENCED) {
             // The database named a constraint the loaded schema does not know: a misread name, or a constraint added
             // since the load. Either way the violation resolves to no field, which is worth a word to a developer.
             LOGGER.debug("Constraint {} reported for {} is not known for table {}; the violation resolves to no field.",
                     constraint, type.getSimpleName(), model.name());
         }
-        if (kind == FOREIGN_KEY && fields.isEmpty()
-                && (operation == SqlOperation.DELETE || (table != null && !table.equalsIgnoreCase(model.name())))) {
-            // A delete, or an error that names another table, violates a reference to this row rather than one
-            // this row holds.
-            kind = REFERENCED;
-        }
         if (table == null && kind != REFERENCED) {
             table = model.name();
         }
         return violation(kind, constraint, table, type, fields);
+    }
+
+    /**
+     * Returns whether a violated foreign key is one that references the row, rather than one the row holds. A delete
+     * breaks no foreign key of the row itself, and an insert no reference to it. For any other operation the table the
+     * error names tells.
+     */
+    private static boolean refersToRow(SqlOperation operation, @Nullable String table, Model<?, ?> model) {
+        return switch (operation) {
+            case DELETE -> true;
+            case INSERT -> false;
+            default -> table != null && !table.equalsIgnoreCase(model.name());
+        };
+    }
+
+    /**
+     * Returns the columns of the constraint of the given name on a table, or an empty list when the table has none.
+     */
+    private static List<String> constrainedColumns(DatabaseSchema schema, String table, String constraint, Kind kind) {
+        if (kind == FOREIGN_KEY) {
+            return schema.getForeignKeys(table).stream()
+                    .filter(key -> constraint.equalsIgnoreCase(key.constraintName()))
+                    .map(DbForeignKey::fkColumnName)
+                    .toList();
+        }
+        var columns = schema.getUniqueKeys(table).stream()
+                .filter(key -> constraint.equalsIgnoreCase(key.indexName()))
+                .sorted(comparingInt(DbUniqueKey::ordinalPosition))
+                .map(DbUniqueKey::columnName)
+                .toList();
+        // A unique index that is no constraint, and the primary key on a database that reports it under the name of
+        // its index, are listed as an index alone.
+        return columns.isEmpty() ? uniqueIndexColumns(schema.getIndexes(table), constraint) : columns;
+    }
+
+    /**
+     * Returns the tables that reference the given table by a foreign key of the given name, which a database can hold
+     * once per table.
+     */
+    private static List<String> referencingTables(DatabaseSchema schema, String table, String constraint) {
+        return schema.tableNames().stream()
+                .filter(name -> schema.getForeignKeys(name).stream()
+                        .anyMatch(key -> constraint.equalsIgnoreCase(key.constraintName())
+                                && table.equalsIgnoreCase(key.pkTableName())))
+                .toList();
     }
 
     /**

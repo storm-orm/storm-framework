@@ -1,8 +1,16 @@
 package st.orm.spi.postgresql;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
+import st.orm.IntegrityViolation;
+import st.orm.IntegrityViolationException;
 import st.orm.tck.AbstractIntegrityViolationConformanceTest;
 import st.orm.tck.ContainerDataSource;
 import st.orm.test.StormTest;
@@ -52,5 +60,29 @@ public class PostgreSQLIntegrityViolationConformanceTest extends AbstractIntegri
                 + "CONSTRAINT iv_deferred_pk PRIMARY KEY (id), "
                 + "CONSTRAINT iv_deferred_parent_fk FOREIGN KEY (parent_id) REFERENCES " + PARENT_TABLE + " (id) "
                 + "DEFERRABLE INITIALLY DEFERRED)";
+    }
+
+    /**
+     * PostgreSQL keeps the name of a constraint unique per table, so several tables can refer to a row by a foreign key
+     * of the same name. The error names the one that does.
+     */
+    @Test
+    public void theReferencingTableIsTheOneTheDatabaseNames() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE iv_address (id INTEGER PRIMARY KEY, parent_id INTEGER, "
+                    + "CONSTRAINT iv_child_parent_fk FOREIGN KEY (parent_id) REFERENCES " + PARENT_TABLE + " (id))");
+        }
+        try {
+            orm.loadSchema(type -> false);
+            orm.entity(Parent.class).insert(new Parent(1, "A", null));
+            orm.entity(Child.class).insert(new Child(1, orm.ref(Parent.class, 1)));
+            var thrown = assertThrows(IntegrityViolationException.class, () -> orm.entity(Parent.class).removeById(1));
+            var violation = assertInstanceOf(IntegrityViolation.Referenced.class, thrown.violations().getFirst());
+            assertEquals(CHILD_TABLE, violation.table());
+        } finally {
+            try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+                statement.execute("DROP TABLE iv_address");
+            }
+        }
     }
 }

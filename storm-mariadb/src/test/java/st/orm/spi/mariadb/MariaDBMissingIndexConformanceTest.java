@@ -82,4 +82,8 @@ public class MariaDBMissingIndexConformanceTest extends AbstractMissingIndexConf
         return (plan.contains("range") || plan.contains("ref")) && plan.contains("probe_");
     }
 
+    @Override
+    protected String dropIndex(String index, String table) {
+        return "DROP INDEX " + index + " ON " + table;
+    }
 }

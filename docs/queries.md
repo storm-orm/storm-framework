@@ -2058,6 +2058,58 @@ See [Scrolling a Grouped Query](pagination-and-scrolling.md#scrolling-a-grouped-
 
 ---
 
+## Locking Rows {#row-locks}
+
+Lock the rows that a query reads when the transaction decides something from them and nobody may change them in between. The lock is held until the transaction ends, so use it inside a [transaction](transactions.md).
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+transaction {
+    val user = orm.entity(User::class)
+        .select()
+        .where(User_.id eq userId)
+        .forUpdate()
+        .singleResult
+    // Nobody else can change or lock this user until the transaction ends.
+}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+// Within a transaction.
+User user = orm.entity(User.class)
+    .select()
+    .where(User_.id, EQUALS, userId)
+    .forUpdate()
+    .getSingleResult();
+// Nobody else can change or lock this user until the transaction ends.
+```
+
+</TabItem>
+</Tabs>
+
+- **`forUpdate()`** locks the rows for writing. Use it when you are going to change them.
+- **`forShare()`** locks the rows for reading. Others can read and share-lock them as well, but nobody can change them.
+- **`forLock`** takes the lock as the database writes it, such as `FOR UPDATE SKIP LOCKED`. Use it for what the other two cannot say.
+
+Not every database has both locks. A query never runs without the lock it asks for: where the database has no such lock, `forShare()` or `forUpdate()` raises a `PersistenceException`.
+
+| Database | `forUpdate()` | `forShare()` |
+|----------|---------------|--------------|
+| PostgreSQL, MySQL | `FOR UPDATE` | `FOR SHARE` |
+| MariaDB | `FOR UPDATE` | `LOCK IN SHARE MODE` |
+| SQL Server | `WITH (UPDLOCK)` | `WITH (HOLDLOCK)` |
+| Oracle, H2 | `FOR UPDATE` | Not supported |
+| SQLite | Not supported | Not supported |
+
+To detect a change instead of preventing it, use [`@Version`](entities.md#versioning-optimistic-locking).
+
+---
+
 ## Optimizer Hints
 
 Add `.hint(...)` to pass an optimizer hint to the database, for the rare query that needs one to keep its plan, for example across an upgrade that changes how the optimizer treats a derived table. The hint is the database's own text and Storm passes it through as is; the dialect decides where it goes.

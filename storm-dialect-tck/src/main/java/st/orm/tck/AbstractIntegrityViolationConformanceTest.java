@@ -75,6 +75,7 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     protected static final String PARENT_TABLE = "iv_parent";
     protected static final String CHILD_TABLE = "iv_child";
     protected static final String DEFERRED_TABLE = "iv_deferred";
+    protected static final String NODE_TABLE = "iv_node";
 
     private static final int TIMEOUT_SECONDS = 60;
 
@@ -91,6 +92,10 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     @DbTable(DEFERRED_TABLE)
     public record Deferred(@PK(generation = NONE) Integer id, @FK Ref<Parent> parent) implements Entity<Integer> {}
 
+    /** A row that references another row of its own table. */
+    @DbTable(NODE_TABLE)
+    public record Node(@PK(generation = NONE) Integer id, @Nullable @FK Ref<Node> parent) implements Entity<Integer> {}
+
     protected DataSource dataSource;
     protected ORMTemplate orm;
 
@@ -106,7 +111,7 @@ public abstract class AbstractIntegrityViolationConformanceTest {
                 .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
                 .build();
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            for (var table : List.of(DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
+            for (var table : List.of(NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
                 try {
                     statement.execute("DROP TABLE " + table);
                 } catch (SQLException absent) {
@@ -127,11 +132,12 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     @AfterEach
     final void dropTables() throws SQLException {
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            for (var table : List.of(DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
+            for (var table : List.of(NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
                 try {
                     statement.execute("DROP TABLE " + table);
                 } catch (SQLException absent) {
-                    // The deferred table exists on a database with deferred constraints alone.
+                    // The deferred table exists on a database with deferred constraints alone, and the node table in
+                    // the case that creates it.
                 }
             }
         }
@@ -285,6 +291,31 @@ public abstract class AbstractIntegrityViolationConformanceTest {
         if (reportsForeignKeyConstraintName()) {
             assertConstraint(violation, "iv_child_parent_fk");
             assertTable(violation, CHILD_TABLE);
+        }
+        assertCause(thrown);
+    }
+
+    @Test
+    public void aRemoveOfARowItsOwnTableRefersToNamesTheTable() throws Exception {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE " + NODE_TABLE + " (id INTEGER NOT NULL, parent_id INTEGER, "
+                    + "CONSTRAINT iv_node_pk PRIMARY KEY (id), "
+                    + "CONSTRAINT iv_node_parent_fk FOREIGN KEY (parent_id) REFERENCES " + NODE_TABLE + " (id))");
+            if (!connection.getAutoCommit()) {
+                connection.commit();
+            }
+        }
+        awaitTables();
+        orm.loadSchema(type -> false);
+        var nodes = orm.entity(Node.class);
+        nodes.insert(new Node(1, null));
+        nodes.insert(new Node(2, orm.ref(Node.class, 1)));
+        var thrown = assertThrows(IntegrityViolationException.class, () -> nodes.removeById(1));
+        var violation = single(thrown, IntegrityViolation.Referenced.class);
+        assertEquals(Node.class, violation.type());
+        if (reportsForeignKeyConstraintName()) {
+            assertConstraint(violation, "iv_node_parent_fk");
+            assertTable(violation, NODE_TABLE);
         }
         assertCause(thrown);
     }

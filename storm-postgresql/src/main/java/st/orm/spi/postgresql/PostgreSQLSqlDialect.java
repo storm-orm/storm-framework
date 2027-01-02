@@ -294,17 +294,6 @@ public class PostgreSQLSqlDialect extends DefaultSqlDialect {
     }
 
     /**
-     * Returns the lock hint for a shared reading lock.
-     *
-     * @return the lock hint for a shared reading lock.
-     */
-    @Override
-    public String forShareLockHint() {
-        // We may add configuration flags to use the old PostgreSQL need FOR SHARE instead.
-        return "FOR KEY SHARE";
-    }
-
-    /**
      * Sets a UUID parameter using {@link PreparedStatement#setObject(int, Object)}, which allows the PostgreSQL JDBC
      * driver to bind the value as a native UUID type.
      *

@@ -79,7 +79,7 @@ public class AdvicePageTest {
                     "", "findAllById over the keys reads the rows in one round trip"};
             case REPEATED_FETCH -> new Object[] {10, "City", ", 10 ms, 1.0 ms each", ""};
             case MISSING_INDEX -> new Object[] {"owner", "starts with the column last_name",
-                    "which the statement filters owner by", "an index on owner(last_name) finds them directly"};
+                    "which the statement filters owner by", "\nindex: owner(last_name) finds them directly."};
             case UNINDEXED_FOREIGN_KEY -> new Object[] {"owner", "pet", "owner_id", "owner_id"};
             case IDLE_TRANSACTION -> new Object[] {"2300 ms", "120 ms", "2180 ms", "", "", "",
                     "move that work before the transaction or after it commits"};

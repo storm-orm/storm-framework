@@ -861,7 +861,7 @@ Storm records which columns a statement filters, joins, groups and sorts by, whe
 - **Order of the columns.** Group columns count in any order; sort columns in theirs. An order in mixed directions is left alone, since an index serves it only when declared in the same directions.
 - **Nothing to sort or group.** An equality on every column of a unique index selects at most one row, and a group that holds the primary key puts every row in a group of its own, so neither is advised.
 - **What the select reads.** Where the select names every column it reads, through the metamodel, the `covering:` line says the index then holds every column the select reads. Where part of the select is text Storm cannot see into, it says the index reads alone if the select reads no other columns.
-- **The key limit.** A database that limits the declared size of an index key, through `SqlDialect.maxIndexKeyBytes()`, gets an index it can create. The advice sizes the key from the columns' declared sizes and character set, leaves out the select's columns if appending them would exceed the limit, and says so where the index itself would, so that a column must be shortened or left out.
+- **The key limit.** A database that limits the declared size of an index key, through `SqlDialect.maxIndexKeyBytes()`, is only advised an index it can create. Storm counts a column for the most that its declared type can take. Where the key might not fit, the advice leaves out that index or the `covering:` line. If no index is certain to fit, it says what is missing and names none.
 - **Checked against real databases.** A conformance test per dialect creates the index the advice names and reads the database's own plan to confirm it is used.
 
 Storm stays quiet where it cannot tell:

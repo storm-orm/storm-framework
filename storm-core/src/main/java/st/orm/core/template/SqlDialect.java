@@ -688,17 +688,21 @@ public interface SqlDialect {
     boolean applyLockHintAfterFrom();
 
     /**
-     * Returns the lock hint for a shared reading lock.
+     * Returns the lock hint for a shared reading lock, under which other transactions can read the selected rows and
+     * not change them.
      *
-     * @return the lock hint for a shared reading lock.
+     * @return the lock hint, or an empty string if the database has no such lock, for which {@code forShare()} raises an
+     * exception.
      * @since 1.2
      */
     String forShareLockHint();
 
     /**
-     * Returns the lock hint for a write lock.
+     * Returns the lock hint for a write lock, under which other transactions can neither change nor lock the selected
+     * rows.
      *
-     * @return the lock hint for a write lock.
+     * @return the lock hint, or an empty string if the database has no such lock, for which {@code forUpdate()} raises an
+     * exception.
      * @since 1.2
      */
     String forUpdateLockHint();
@@ -1271,7 +1275,7 @@ public interface SqlDialect {
      *
      * <p>The default is {@code 0}: the database sets no such limit, or checks the values it stores rather than the
      * declared sizes, so an index on wide columns is created and only an outsized value is refused. The missing-index
-     * advice sizes the index it names from the columns' declared sizes and says where the key would pass the limit.</p>
+     * advice names an index only if its key is certain to hold no more than the limit.</p>
      *
      * @return the limit in bytes, or {@code 0} where there is none to check declared sizes against.
      * @since 1.16

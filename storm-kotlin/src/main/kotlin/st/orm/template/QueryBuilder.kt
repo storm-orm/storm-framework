@@ -1000,21 +1000,21 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
     //
 
     /**
-     * Locks the selected rows for reading.
+     * Locks the selected rows for reading: other transactions can read them, and can change them only once this
+     * transaction ends.
      *
      * @return the query builder.
-     * @throws PersistenceException if the database does not support the specified lock mode, or if the lock mode is
-     * not supported for the current query.
+     * @throws PersistenceException if the database has no such lock, or if the query cannot take one.
      * @since 1.2
      */
     public abstract fun forShare(): QueryBuilder<T, R, ID>
 
     /**
-     * Locks the selected rows for reading.
+     * Locks the selected rows for writing: other transactions can neither change nor lock them until this transaction
+     * ends.
      *
      * @return the query builder.
-     * @throws PersistenceException if the database does not support the specified lock mode, or if the lock mode is
-     * not supported for the current query.
+     * @throws PersistenceException if the database has no such lock, or if the query cannot take one.
      * @since 1.2
      */
     public abstract fun forUpdate(): QueryBuilder<T, R, ID>
@@ -1025,8 +1025,9 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * **Note:** This method results in non-portable code, as the lock mode is specific to the
      * underlying database.
      *
+     * @param builder the lock, as the database reads it.
      * @return the query builder.
-     * @throws PersistenceException if the lock mode is not supported for the current query.
+     * @throws PersistenceException if the template is blank, or if the query cannot take a lock.
      * @since 1.2
      */
     public fun forLock(builder: TemplateBuilder): QueryBuilder<T, R, ID> = forLock(builder.build())
@@ -1037,8 +1038,9 @@ public abstract class QueryBuilder<T : Data, R : Any, ID : Any> {
      * **Note:** This method results in non-portable code, as the lock mode is specific to the
      * underlying database.
      *
+     * @param template the lock, as the database reads it.
      * @return the query builder.
-     * @throws PersistenceException if the lock mode is not supported for the current query.
+     * @throws PersistenceException if the template is blank, or if the query cannot take a lock.
      * @since 1.2
      */
     public abstract fun forLock(template: Template): QueryBuilder<T, R, ID>

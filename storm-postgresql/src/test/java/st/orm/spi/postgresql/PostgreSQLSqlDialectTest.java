@@ -156,14 +156,6 @@ class PostgreSQLSqlDialectTest {
         assertEquals("OFFSET 10 LIMIT 20", dialect.limit(10, 20));
     }
 
-    // PostgreSQL-specific lock hints
-
-    @Test
-    void forShareLockShouldUseForKeyShare() {
-        // PostgreSQL uses FOR KEY SHARE (weaker than FOR SHARE) to allow concurrent inserts.
-        assertEquals("FOR KEY SHARE", dialect.forShareLockHint());
-    }
-
     // Sequence SQL: PostgreSQL nextval('name')
 
     @Test
@@ -235,8 +227,8 @@ class PostgreSQLSqlDialectTest {
     }
 
     @Test
-    void forShareLockHintShouldReturnForKeyShare() {
-        assertEquals("FOR KEY SHARE", dialect.forShareLockHint());
+    void forShareLockHintShouldReturnForShare() {
+        assertEquals("FOR SHARE", dialect.forShareLockHint());
     }
 
     @Test
@@ -278,7 +270,7 @@ class PostgreSQLSqlDialectTest {
         assertEquals(SqlDialect.WriteJoinSyntax.SUBQUERY, sqlDialect.writeJoinSyntax());
         assertTrue(sqlDialect.supportsMultiValueTuples());
         assertEquals("FOR UPDATE", sqlDialect.forUpdateLockHint());
-        assertEquals("FOR KEY SHARE", sqlDialect.forShareLockHint());
+        assertEquals("FOR SHARE", sqlDialect.forShareLockHint());
         assertEquals("OFFSET 5", sqlDialect.offset(5));
     }
 
