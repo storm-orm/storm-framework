@@ -612,7 +612,7 @@ val users = orm.entity(User::class)
     .resultList
 ```
 
-When a path passed to `orderBy`, `orderByDescending`, or `groupBy` resolves to multiple columns, it expands to those columns in order, resolved exactly as a predicate on that path would be. An inline record (embedded component) expands into its component columns: if `User_.fullName` is an inline record with `lastName` and `firstName` fields, `orderBy(User_.fullName)` produces `ORDER BY last_name, first_name`. A foreign key expands to its foreign key column(s) on the referencing table, without joining the referenced table, so `orderBy(Visit_.pet)` orders by `visit.pet_id` and a foreign key to a table with a compound primary key contributes every foreign key column once. Grouping states an identity rather than a column, so it resolves differently: see [Grouping by an entity](#grouping-by-an-entity). With `orderByDescending`, `DESC` follows every expanded column.
+When a path passed to `orderBy` or `orderByDescending` resolves to multiple columns, it expands to those columns in order, resolved exactly as a predicate on that path would be. An inline record (embedded component) expands into its component columns: if `User_.fullName` is an inline record with `lastName` and `firstName` fields, `orderBy(User_.fullName)` produces `ORDER BY last_name, first_name`. A foreign key expands to its foreign key column(s) on the referencing table, without joining the referenced table, so `orderBy(Visit_.pet)` orders by `visit.pet_id` and a foreign key to a table with a compound primary key contributes every foreign key column once. With `orderByDescending`, `DESC` follows every expanded column.
 
 For full control over the ORDER BY clause (for example, to use SQL expressions or database-specific syntax), use the template overload. Metamodel fields are resolved to their column names automatically.
 
@@ -671,7 +671,7 @@ List<User> users = orm.entity(User.class)
     .getResultList();
 ```
 
-When a path passed to `orderBy`, `orderByDescending`, or `groupBy` resolves to multiple columns (an inline record, or a foreign key to a table with a compound primary key), it expands to those columns in order, resolved exactly as a predicate on that path would be: component columns for an inline record, the foreign key column(s) on the referencing table for a foreign key.
+When a path passed to `orderBy` or `orderByDescending` resolves to multiple columns (an inline record, or a foreign key to a table with a compound primary key), it expands to those columns in order, resolved exactly as a predicate on that path would be: component columns for an inline record, the foreign key column(s) on the referencing table for a foreign key.
 
 For full control over the ORDER BY clause, use the template overload:
 
@@ -780,22 +780,45 @@ List<CityCount> counts = orm.entity(User.class)
     .getResultList();
 ```
 
-### Aggregation (SQL Templates)
+</TabItem>
+</Tabs>
 
-For aggregation queries that involve multiple tables or CTEs, SQL Templates give you full control over the query structure while still mapping results to typed records. A template renders the clause as written, so the grouping names every table the select list carries; see [Grouping in a template](#grouping-in-a-template).
+These queries start from the users, so a city without users has no row. To count for every city, zero included, start from the cities and join the users with a left join; see [Counting the Children](one-to-many.md#counting-the-children).
+
+An aggregate has no metamodel path, so a template orders by it. The ten cities with the most users:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val largest: List<CityCount> = orm.entity(User::class)
+    .select(CityCount::class) { "${City::class}, COUNT(*)" }
+    .groupBy(User_.city)
+    .orderByDescending { "COUNT(*)" }
+    .orderBy(User_.city)
+    .limit(10)
+    .resultList
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
-List<CityCount> counts = orm.query(sql("""
-        SELECT ${City.class}, COUNT(*)
-        FROM ${User.class}
-        GROUP BY ${City_.id}"""))
-    .getResultList(CityCount.class);
+List<CityCount> largest = orm.entity(User.class)
+    .select(CityCount.class, sql("${City.class}, COUNT(*)"))
+    .groupBy(User_.city)
+    .orderByDescending(sql("COUNT(*)"))
+    .orderBy(User_.city)
+    .limit(10)
+    .getResultList();
 ```
 
 </TabItem>
 </Tabs>
 
-These queries start from the users, so a city without users has no row. To count for every city, zero included, start from the cities and join the users with a left join; see [Counting the Children](one-to-many.md#counting-the-children).
+The second `orderBy` decides between cities with the same number of users, so the result is the same on every call.
+
+The result count of a grouped query, and the total of its `page`, is the number of groups.
 
 ### Grouping by an entity
 
@@ -822,6 +845,13 @@ What matters is how many rows of the selected entity one group has. Take a query
 | `Pet_.type` | Many | Storm refuses the query, and names the path to add: `Pet_.owner` |
 
 The order of the paths does not matter, and Storm never adds a key that gives you more rows than you asked for. Storm follows foreign keys to tell how the rows relate. For a join on anything else, such as a template or a comparison of two dates, it adds no key across that join, and the database decides.
+
+The databases differ in the columns that a grouping has to name. PostgreSQL, MySQL, MariaDB, SQLite and H2 take the key of the entity, and SQL Server and Oracle want every selected column of it. Storm writes what the database asks for, so the query stays the same.
+
+**A foreign key can be empty.** For users without a city, the select list decides:
+
+- `${City::class}` in Kotlin, `${City.class}` in Java, leaves them out. Every group has a city.
+- `${User_.city}` gives them a group of their own, without a city. Declare that component as nullable: `Ref<City>?` in Kotlin, `@Nullable Ref<City>` in Java.
 
 A query that selects two entities is grouped by both. The order, a condition on the groups and the cursor of a scroll can name the same paths:
 
@@ -854,49 +884,69 @@ List<OwnerTypeCount> counts = orm.entity(Pet.class)
 </TabItem>
 </Tabs>
 
-### One query, every dialect
+### Grouping by an expression
 
-How many columns an identity takes is a property of the database, not of the query. The SQL standard lets a grouped key stand for the columns it determines, and products disagree on whether they implement it:
+Where the group is a computed value, such as a year, `groupBy` takes a template. Use the same expression in the select list:
 
-| | GROUP BY emitted |
-| --- | --- |
-| PostgreSQL, MySQL, SQLite, H2 | the key |
-| SQL Server, Oracle | every selected column of that table |
-
-Storm generates the form each product accepts, from the same source. Counting pets per pet type:
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-data class PetTypeCount(val type: PetType, val count: Long)
+data class BirthYearCount(val year: Int, val count: Long)
 
-orm.entity(Pet::class)
-    .select(PetTypeCount::class) { "${PetType::class}, COUNT(*)" }
-    .groupBy(Pet_.type)
+val counts: List<BirthYearCount> = orm.entity(User::class)
+    .select(BirthYearCount::class) { "EXTRACT(YEAR FROM ${User_.birthDate}), COUNT(*)" }
+    .groupBy { "EXTRACT(YEAR FROM ${User_.birthDate})" }
+    .resultList
 ```
 
-```sql
--- PostgreSQL, MySQL, SQLite, H2
-SELECT pt.id, pt.name, COUNT(*) FROM pet p INNER JOIN pet_type pt ON p.type_id = pt.id GROUP BY pt.id
+</TabItem>
+<TabItem value="java" label="Java">
 
--- SQL Server, Oracle
-... GROUP BY pt.id, pt.name
+```java
+record BirthYearCount(int year, long count) {}
+
+List<BirthYearCount> counts = orm.entity(User.class)
+    .select(BirthYearCount.class, sql("EXTRACT(YEAR FROM ${User_.birthDate}), COUNT(*)"))
+    .groupBy(sql("EXTRACT(YEAR FROM ${User_.birthDate})"))
+    .getResultList();
 ```
 
-Writing the second form by hand is what portability used to cost: a column list that exists only for the strictest product, that has to be revisited whenever the entity gains a field, and that says nothing about intent. Stating the identity says what the query means once, and leaves the spelling to the dialect.
+</TabItem>
+</Tabs>
+
+The expression is SQL of your database: SQL Server writes `YEAR(...)`, for example. Write constants in it as SQL text. A value that you interpolate becomes a parameter, and the database can take the two expressions for different ones.
 
 ### Grouping in a template
 
-A template is the SQL you wrote, so a metamodel interpolated into one resolves to its column and nothing is added:
+In a full [SQL template](sql-templates.md) you write the grouping yourself, and nothing is added to it. Name the key of every table whose columns the select list has. Here a city holds its country, so the select list has the columns of both:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+val counts: List<CityCount> = orm.query { """
+    SELECT ${City::class}, COUNT(*)
+    FROM ${User::class}
+    GROUP BY ${City_.id}, ${Country_.id}
+""" }.resultList<CityCount>()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
-orm.query(sql("""
+List<CityCount> counts = orm.query(sql("""
         SELECT ${City.class}, COUNT(*)
         FROM ${User.class}
-        GROUP BY ${City_.id}"""))
+        GROUP BY ${City_.id}, ${Country_.id}"""))
     .getResultList(CityCount.class);
 ```
 
-The grouping has to name every table the select list carries. Where the selected entity has foreign keys of its own, that means their keys as well: the builder adds them for you, a template does not, because it renders what it is given. Reach for the builder when the grouping should follow the entity, and for a template when you want the clause exactly as written.
+</TabItem>
+</Tabs>
 
+SQL Server and Oracle want every selected column here instead of the keys. The `groupBy` of the query builder takes care of both, so prefer it where the query allows it.
 
 ### Filtering Groups
 
@@ -1991,10 +2041,10 @@ ORDER BY o.address DESC, o.city_id DESC
 
 ### GROUP BY
 
-Inline records expand in GROUP BY the same way, and a foreign key groups by its foreign key column(s) on the referencing table: `groupBy(Order_.city)` produces `GROUP BY o.city_id`, without joining the referenced table. When the query selects the city, it groups by the key of the city. Grouping by a column makes it unique in the result set, which is particularly useful in combination with scrolling. Wrap the metamodel with `.key()` to indicate it can serve as a cursor:
+Inline records expand in GROUP BY the same way, and a foreign key groups by its foreign key column(s) on the referencing table: `groupBy(Order_.city)` produces `GROUP BY o.city_id`, without joining the referenced table. When the query selects the city, it groups by the key of the city. A query that groups by one path has one row for each of its values, so that path can be the key of a scroll. Wrap the metamodel with `.key()` to say so:
 
 ```kotlin
-data class CityOrderCount(@FK val city: Ref<City>, val count: Long) : Data
+data class CityOrderCount(val city: Ref<City>, val count: Long)
 
 val orders = orm.entity(Order::class)
 val window = orders.select(CityOrderCount::class) { "${Order_.city}, COUNT(*)" }
@@ -2002,7 +2052,7 @@ val window = orders.select(CityOrderCount::class) { "${Order_.city}, COUNT(*)" }
     .scroll(Scrollable.of(Order_.city.key(), 20))
 ```
 
-See [GROUP BY and Aggregated Projections](pagination-and-scrolling.md#group-by-and-aggregated-projections) for details.
+See [Scrolling a Grouped Query](pagination-and-scrolling.md#scrolling-a-grouped-query) for details, and for a query that groups by more than one path.
 
 ---
 

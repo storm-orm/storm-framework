@@ -457,45 +457,65 @@ var beforeAlice = users.scroll(Scrollable.of(User_.id, 20).sortBy(User_.email).b
 </TabItem>
 </Tabs>
 
-### GROUP BY and Aggregated Projections
+### Scrolling a Grouped Query
 
-When a query uses GROUP BY, the grouped column produces unique values in the result set even if the column itself is not annotated with `@UK`. In this case, wrap the metamodel with `.key()` (Kotlin) or `Metamodel.key()` (Java) to indicate it can serve as the key. A reference field's column carries the referenced key, so the position value is that id.
+A scroll needs a key that is unique in the result. A query that groups by one path has one row for each of its values, so that path can be the key, also without `@UK`. Wrap it with `.key()` (Kotlin) or `Metamodel.key()` (Java):
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
 
 ```kotlin
-data class OrderSummary(@FK val city: Ref<City>, val orderCount: Long) : Data
+data class CityOrderCount(val city: Ref<City>, val count: Long)
 
-val window: Window<OrderSummary> = orm.selectFrom<Order, OrderSummary> {
-    """${Order_.city.id}, COUNT(*)"""
-}
-.groupBy(Order_.city)
-.scroll(Scrollable.of(Order_.city.key(), 20))
+val counts = orm.entity(Order::class)
+    .select(CityOrderCount::class) { "${Order_.city}, COUNT(*)" }
+    .groupBy(Order_.city)
 
-// The custom select type navigates like an entity: the key is read from the row
-val next = window.next<Order>()?.let {
-    orm.selectFrom<Order, OrderSummary> { ... }
-        .groupBy(Order_.city)
-        .scroll(it)
-}
+val window = counts.scroll(Scrollable.of(Order_.city.key(), 20))
+val next = window.next<Order>()?.let { counts.scroll(it) }
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-record OrderSummary(@FK Ref<City> city, long orderCount) implements Data {}
+record CityOrderCount(Ref<City> city, long count) {}
 
-Window<OrderSummary> window = orm.selectFrom(Order.class, OrderSummary.class,
-    sql("${Order_.city.id}, COUNT(*)"))
-    .groupBy(Order_.city)
-    .scroll(Scrollable.of(Metamodel.key(Order_.city), 20));
+var counts = orm.entity(Order.class)
+    .select(CityOrderCount.class, sql("${Order_.city}, COUNT(*)"))
+    .groupBy(Order_.city);
 
-// The custom select type navigates like an entity: the key is read from the row
-Window<OrderSummary> next = orm.selectFrom(Order.class, OrderSummary.class, ...)
-    .groupBy(Order_.city)
-    .scroll(window.next());
+Window<CityOrderCount> window = counts.scroll(Scrollable.of(Metamodel.key(Order_.city), 20));
+Window<CityOrderCount> next = counts.scroll(window.next());
+```
+
+</TabItem>
+</Tabs>
+
+**A query that groups by more than one path** has the same city in several rows, so the city alone is not a key. The paths are unique together: sort by all but one, and use that one as the key. Storm cannot see that a key is not unique, and a scroll by only one of the paths skips rows without an error.
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class CityStatusCount(val city: Ref<City>, val status: String, val count: Long)
+
+val window = orm.entity(Order::class)
+    .select(CityStatusCount::class) { "${Order_.city}, ${Order_.status}, COUNT(*)" }
+    .groupBy(Order_.city, Order_.status)
+    .scroll(Scrollable.of(Order_.status.key(), 20).sortBy(Order_.city))
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record CityStatusCount(Ref<City> city, String status, long count) {}
+
+Window<CityStatusCount> window = orm.entity(Order.class)
+    .select(CityStatusCount.class, sql("${Order_.city}, ${Order_.status}, COUNT(*)"))
+    .groupBy(Order_.city, Order_.status)
+    .scroll(Scrollable.of(Metamodel.key(Order_.status), 20).sortBy(Order_.city));
 ```
 
 </TabItem>
