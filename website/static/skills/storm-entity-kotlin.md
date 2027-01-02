@@ -263,6 +263,7 @@ After generating, remind the user to rebuild for metamodel generation (e.g., `Ci
 
 **Query the sealed type for every kind, the subtype for one kind:**
 - `orm.entity(Treatment::class)` returns `Checkup` and `Surgery` instances; `Treatment_.pet` and `Treatment_.pet.name` filter through the shared foreign key.
+- What the sealed interface declares is a path beyond a reference to it as well: with `@FK val treatment: Ref<Treatment>` in `Invoice`, `Invoice_.treatment.pet.name` joins the hierarchy for a condition or an order. A field of one subtype, such as `surgeon`, is no path there.
 - `orm.entity(Surgery::class)`, or an `EntityRepository<Surgery, Int>`, reads and writes the surgeries in the shared table: every statement carries the discriminator, `removeAll` keeps the checkups, and `Surgery_.surgeon` filters by a field only surgeries have. A Joined Table subtype has no repository of its own.
 - `select(Surgery::class)` returns the surgeries in any query that holds the hierarchy, of either strategy: `orm.entity(Treatment::class)`, or a query with `innerJoin(Treatment::class)`. `select(Treatment::class)` returns every kind; dispatch on the result to read more than one.
 

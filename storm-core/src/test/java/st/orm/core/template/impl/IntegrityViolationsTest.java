@@ -63,6 +63,8 @@ import st.orm.core.template.IntegrityFailure;
 import st.orm.core.template.Model;
 import st.orm.core.template.ORMTemplate;
 import st.orm.core.template.QueryTemplate;
+import st.orm.core.template.SqlDialect.ConstraintDiscoveryStrategy;
+import st.orm.core.template.SqlDialect.SequenceDiscoveryStrategy;
 import st.orm.core.template.SqlFailureClassifier;
 import st.orm.core.template.TemplateString;
 import st.orm.spi.ExceptionContext;
@@ -735,9 +737,22 @@ class IntegrityViolationsTest {
         orm.loadSchema(type -> false);
     }
 
+    /**
+     * Loads the schema as a dialect does whose database has the given table as a partition of the child.
+     */
+    private void loadSchemaWithPartition(String partition) throws SQLException {
+        try (var connection = dataSource.getConnection()) {
+            SchemaCache.publish(dataSource, "", DatabaseSchema.read(connection, connection.getCatalog(), connection.getSchema(),
+                    new DatabaseSchema.Discovery(SequenceDiscoveryStrategy.INFORMATION_SCHEMA, ConstraintDiscoveryStrategy.INFORMATION_SCHEMA,
+                            null, null, "SELECT 'IV_CHILD' AS TABLE_NAME, '%s' AS PARTITION_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?"
+                                    .formatted(partition), null, null)));
+        }
+    }
+
     @Test
     void aPartitionHoldsTheForeignKeyOfTheRow() throws SQLException {
         createTableWithTheForeignKeyOfTheChild("iv_child_2027", "parent_id", "iv_parent");
+        loadSchemaWithPartition("iv_child_2027");
         var named = IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child_2027");
         for (var violation : List.of(translated(named, SqlOperation.UPDATE, Child.class),
                 translated(named, INSERT, true, Child.class), translated(named, INSERT, Child.class))) {
@@ -748,7 +763,30 @@ class IntegrityViolationsTest {
     }
 
     @Test
-    void aPartitionOutsideTheLoadedSchemaHoldsTheForeignKeyOfTheRow() {
+    void anAttachedPartitionKeepsTheNameOfItsForeignKey() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE iv_child_2028 (id INTEGER PRIMARY KEY, parent_id INTEGER, "
+                    + "CONSTRAINT iv_child_2028_fk FOREIGN KEY (parent_id) REFERENCES iv_parent (id), "
+                    + "CONSTRAINT \"iv_child_parent_fk\" FOREIGN KEY (id) REFERENCES iv_parent (id))");
+        }
+        loadSchemaWithPartition("iv_child_2028");
+        var named = IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_2028_fk").withTable("iv_child_2028");
+        for (var violation : List.of(translated(named, SqlOperation.UPDATE, Child.class), translated(named, INSERT, Child.class))) {
+            assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
+            assertEquals("iv_child_2028", violation.table());
+            assertEquals(List.of("parent"), paths(violation));
+        }
+        // The constraint of the partition counts, and not the one of its table that has the same name.
+        assertEquals(List.of("id"), paths(translated(
+                IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child_2028"), INSERT, Child.class)));
+        // The error names no foreign key: the table alone tells that the row holds it.
+        assertInstanceOf(IntegrityViolation.ForeignKey.class,
+                translated(IntegrityFailure.of(FOREIGN_KEY).withTable("iv_child_2028"), SqlOperation.UPDATE, Child.class));
+    }
+
+    @Test
+    void aPartitionOutsideTheLoadedSchemaHoldsTheForeignKeyOfTheRow() throws SQLException {
+        loadSchemaWithPartition("iv_child_2027");
         var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child_2027"),
                 SqlOperation.UPDATE, Child.class);
         assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
@@ -757,7 +795,8 @@ class IntegrityViolationsTest {
 
     @Test
     void anotherTableWithAForeignKeyOfTheSameNameRefersToTheRow() throws SQLException {
-        createTableWithTheForeignKeyOfTheChild("iv_toy", "child_id", "iv_child");
+        // The foreign key has the name and the column of the one of the child, and refers to the child.
+        createTableWithTheForeignKeyOfTheChild("iv_toy", "parent_id", "iv_child");
         var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_toy"),
                 SqlOperation.UPDATE, Child.class);
         assertInstanceOf(IntegrityViolation.Referenced.class, violation);
@@ -765,13 +804,21 @@ class IntegrityViolationsTest {
     }
 
     @Test
-    void aTableTheErrorNamesRefersToTheRowWhereTheSchemaCannotTell() {
+    void aTableTheErrorNamesRefersToTheRowWhereTheSchemaCannotTell() throws SQLException {
         // The entity's table has no foreign key of that name.
         assertInstanceOf(IntegrityViolation.Referenced.class, translated(
                 IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_unknown_fk").withTable("iv_toy"), SqlOperation.UPDATE, Child.class));
         // The error names no foreign key.
         assertInstanceOf(IntegrityViolation.Referenced.class, translated(
                 IntegrityFailure.of(FOREIGN_KEY).withTable("iv_toy"), SqlOperation.UPDATE, Child.class));
+        // The partitions could not be read.
+        try (var connection = dataSource.getConnection()) {
+            SchemaCache.publish(dataSource, "", DatabaseSchema.read(connection, connection.getCatalog(), connection.getSchema(),
+                    new DatabaseSchema.Discovery(SequenceDiscoveryStrategy.INFORMATION_SCHEMA, ConstraintDiscoveryStrategy.INFORMATION_SCHEMA,
+                            null, null, "SELECT nope FROM nowhere WHERE ? = 1", null, null)));
+        }
+        assertInstanceOf(IntegrityViolation.Referenced.class, translated(
+                IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child_2027"), SqlOperation.UPDATE, Child.class));
     }
 
     @Test

@@ -2483,16 +2483,9 @@ public final class MetamodelProcessor extends AbstractProcessor {
         navPath.add(qualifiedName);
         try {
             generateNavigableMetamodelClass(element);
-            for (Element enclosed : element.getEnclosedElements()) {
-                if (getRecordComponentType(enclosed).isEmpty()) continue;
-                String fieldName = enclosed.getSimpleName().toString();
-                TypeMirror fieldType = getTypeElement(element, fieldName);
-                if (fieldType == null) continue;
-                if (isEmbeddedRecord(element, fieldName, fieldType)) {
-                    TypeElement childElement = asTypeElement(fieldType);
-                    if (childElement != null) generateNavigableArtifacts(childElement);
-                } else if (isRefType(fieldType)) {
-                    TypeElement childElement = asTypeElement(unwrapRefType(fieldType));
+            for (NavigableMember member : navigableMembers(element)) {
+                if (member.embedded() || isRefType(member.type())) {
+                    TypeElement childElement = asTypeElement(targetType(member.type()));
                     if (childElement != null) generateNavigableArtifacts(childElement);
                 }
             }
@@ -2510,16 +2503,60 @@ public final class MetamodelProcessor extends AbstractProcessor {
         return targetElement != null && navPath.contains(targetElement.getQualifiedName().toString());
     }
 
+    /**
+     * A component that a path beyond a reference can name: a component of a record, or a getter that a sealed entity
+     * declares, which its subtypes have in the table of the hierarchy.
+     *
+     * @param name        the name of the component.
+     * @param link        the component as a Javadoc link names it.
+     * @param type        the type the component is addressed as.
+     * @param embedded    whether the component is an inline record or a foreign key.
+     * @param data        whether the type of the component is a table, so an embedded one is a foreign key.
+     * @param inlineValue whether the component is an inline record that is read as one value.
+     */
+    private record NavigableMember(String name, String link, TypeMirror type, boolean embedded, boolean data,
+                                   boolean inlineValue) {}
+
+    /** Returns the components of a type that a path beyond a reference to it can name. */
+    private List<NavigableMember> navigableMembers(Element element) {
+        List<NavigableMember> members = new ArrayList<>();
+        if (isSealedEntity(element)) {
+            TypeElement sealedEntity = (TypeElement) element;
+            for (ExecutableElement getter : getDeclaredAbstractGetters(sealedEntity)) {
+                if (isInaccessible(getter.getReturnType())) continue;
+                String name = getter.getSimpleName().toString();
+                TypeMirror type = addressedType(sealedEntity, getter);
+                members.add(new NavigableMember(name, name + "()", type, isEmbeddedRecordGetter(sealedEntity, name, type),
+                        implementsInterface(type, DATA, typeUtils), isInlineValueOnSubclass(sealedEntity, name)));
+            }
+            return members;
+        }
+        for (Element enclosed : element.getEnclosedElements()) {
+            if (getRecordComponentType(enclosed).isEmpty()) continue;
+            String name = enclosed.getSimpleName().toString();
+            TypeMirror type = getTypeElement(element, name);
+            if (type == null) continue;
+            members.add(new NavigableMember(name, name, type, isEmbeddedRecord(element, name, type),
+                    isDataType(element, name), isInlineValue(element, name, type)));
+        }
+        return members;
+    }
+
+    /** Returns whether the type is a sealed interface that is an entity: a hierarchy with a table of its own. */
+    private boolean isSealedEntity(Element element) {
+        return element.getKind() == ElementKind.INTERFACE
+                && element.getModifiers().contains(Modifier.SEALED)
+                && implementsInterface(element.asType(), ENTITY, typeUtils);
+    }
+
     private String buildNavClassFields(Element recordElement, SourceNames names, String typeName) {
         StringBuilder builder = new StringBuilder();
-        for (Element enclosed : recordElement.getEnclosedElements()) {
-            if (getRecordComponentType(enclosed).isEmpty()) continue;
-            String fieldName = enclosed.getSimpleName().toString();
-            TypeMirror fieldType = getTypeElement(recordElement, fieldName);
-            if (fieldType == null) continue;
+        for (NavigableMember member : navigableMembers(recordElement)) {
+            String fieldName = member.name();
+            TypeMirror fieldType = member.type();
             String fieldTypeName = getTypeName(fieldType, names);
-            builder.append("    /** Represents navigation to {@link ").append(typeName).append("#").append(fieldName).append("}. */\n");
-            boolean record = isEmbeddedRecord(recordElement, fieldName, fieldType);
+            builder.append("    /** Represents navigation to {@link ").append(typeName).append("#").append(member.link()).append("}. */\n");
+            boolean record = member.embedded();
             boolean ref = isRefType(fieldType);
             if ((record || ref) && !isCyclicNavChild(fieldType)) {
                 builder.append("    public final ").append(navClassName(generatedTypeName(fieldType, names))).append("<T> ").append(fieldName).append(";\n");
@@ -2534,23 +2571,21 @@ public final class MetamodelProcessor extends AbstractProcessor {
 
     private String initNavClassFields(Element recordElement, SourceNames names) {
         StringBuilder builder = new StringBuilder();
-        for (Element enclosed : recordElement.getEnclosedElements()) {
-            if (getRecordComponentType(enclosed).isEmpty()) continue;
-            String fieldName = enclosed.getSimpleName().toString();
-            TypeMirror fieldType = getTypeElement(recordElement, fieldName);
-            if (fieldType == null) continue;
+        for (NavigableMember member : navigableMembers(recordElement)) {
+            String fieldName = member.name();
+            TypeMirror fieldType = member.type();
             String fieldTypeName = getTypeName(fieldType, names);
-            boolean record = isEmbeddedRecord(recordElement, fieldName, fieldType);
+            boolean record = member.embedded();
             boolean ref = isRefType(fieldType);
             if ((record || ref) && !isCyclicNavChild(fieldType)) {
-                boolean inline = record && !isDataType(recordElement, fieldName);
+                boolean inline = record && !member.data();
                 builder.append("        this.").append(fieldName).append(" = new ").append(navClassName(generatedTypeName(fieldType, names)))
                         .append("<>(subPath, fieldBase + \"").append(fieldName).append("\", ").append(inline ? "true" : "false").append(", this);\n");
             } else {
                 // Scalar column, or a cyclic navigation edge broken to a leaf so eager construction terminates.
                 builder.append("        this.").append(fieldName).append(" = new st.orm.AbstractNavigableMetamodel<T, ")
                         .append(fieldTypeName).append(">(").append(classLiteral(fieldType, names)).append(", subPath, fieldBase + \"")
-                        .append(fieldName).append("\", ").append(isInlineValue(recordElement, fieldName, fieldType)).append(", this) {};\n");
+                        .append(fieldName).append("\", ").append(member.inlineValue()).append(", this) {};\n");
             }
         }
         appendQueryColumnNavInitializers(builder, recordElement, names);

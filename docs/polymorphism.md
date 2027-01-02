@@ -656,6 +656,8 @@ record Visit(@PK Integer id,
                                    └────┴───────┴──────────┴────────┴────────┘
 ```
 
+A path goes beyond the reference as for any other entity: `Visit_.pet.name` joins the `pet` table and reads the name, and `Visit_.pet.owner.lastName` goes on to the owner. The paths are the ones that the sealed interface declares. A field of one subtype, such as `indoor`, is a path of that subtype's own metamodel, `Cat_.indoor`.
+
 A foreign key can also name one subtype, such as `@FK val cat: Cat`, or `@FK Ref<Cat>` that a query resolves with `fetch`. The database cannot keep the column pointing at rows of that subtype, so the join matches the referenced row whatever its subtype is. Storm selects the discriminator with the joined columns and refuses a row of another subtype: reading a visit whose `pet_id` is 3 through `@FK val cat: Cat` fails with an error naming the field, the primary key and the subtype found, rather than reading Rex as a Cat. A query that selects the subtype itself asks for its rows only: `select(Cat::class)` in a query of the visits returns the cats that were visited, and leaves out Rex.
 
 ### Hydration

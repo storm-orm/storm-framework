@@ -253,6 +253,33 @@ public class GroupingIntegrationTest {
         assertRefused(() -> query.groupBy(Visit_.pet.type), "Owner", "Owner_.id", "Visit_.pet.type");
     }
 
+    /** The pet of the visit is the joined pet, and the owner of that pet is the owner of the query. */
+    @Test
+    void pathBackToAJoinedTableIsThatTable() {
+        var query = orm.selectFrom(Owner.class, OwnerCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Pet.class).on(Owner.class)
+                .innerJoin(Visit.class).on(Pet.class);
+        assertGrouping(query.groupBy(Visit_.pet.owner), "o.id", "c.id");
+        assertFalse(statement.contains("p1"), statement);
+        assertGrouping(query.groupBy(Owner_.id, Visit_.pet.owner), "o.id", "o.id", "c.id");
+        assertFalse(statement.contains("p1"), statement);
+        assertGrouping(query.groupBy(Visit_.pet), "v.pet_id", "o.id", "c.id");
+        var visits = orm.selectFrom(Owner.class, VisitOwnerCount.class, raw("\0, \0, COUNT(*)", Visit.class, Owner.class))
+                .innerJoin(Pet.class).on(Owner.class)
+                .innerJoin(Visit.class).on(Pet.class);
+        assertRefused(() -> visits.groupBy(Visit_.pet.owner), "Visit", "Visit_.id", "Visit_.pet.owner");
+    }
+
+    /** A visit that no pet of the query matches has a pet of its own, which the owner of the query says nothing about. */
+    @Test
+    void pathThroughAnOuterJoinIsNotTheJoinedTable() {
+        var query = orm.selectFrom(Owner.class, OwnerCount.class, raw("\0, COUNT(*)", Owner.class))
+                .innerJoin(Pet.class).on(Owner.class)
+                .leftJoin(Visit.class).on(Pet.class);
+        assertRefused(() -> query.groupBy(Visit_.pet.owner), "Owner", "Owner_.id", "Visit_.pet.owner");
+        assertGrouping(query.groupBy(Pet_.owner, Visit_.pet.owner), "o.id", "p1.owner_id", "c.id");
+    }
+
     @Test
     void joinedTableThatTheGroupingDoesNotDetermineIsRefused() {
         var query = orm.selectFrom(Pet.class, VisitCount.class, raw("\0, COUNT(*)", Visit.class))
@@ -288,7 +315,7 @@ public class GroupingIntegrationTest {
     @Test
     void joinOfTheFirstSelectedRecordMatchesInEveryRow() {
         assertGrouping(orm.selectFrom(Pet.class, VisitCount.class, raw("\0, COUNT(*)", Visit.class))
-                .leftJoin(Visit.class).on(Pet.class).groupBy(Visit_.id), "v.id", "p.id", "o.id", "c.id");
+                .leftJoin(Visit.class).on(Pet.class).groupBy(Visit_.id), "v.id", "p1.id", "o1.id", "c1.id");
         assertGrouping(orm.selectFrom(Owner.class, VisitOwnerCount.class, raw("\0, \0, COUNT(*)", Visit.class, Owner.class))
                 .leftJoin(Pet.class).on(Owner.class)
                 .leftJoin(Visit.class).on(Pet.class).groupBy(Visit_.id), "v.id", "p1.id", "o1.id", "c1.id", "o.id", "c.id");
@@ -520,7 +547,7 @@ public class GroupingIntegrationTest {
     void oneToOneRelationshipInALeftJoinIsDeterminedWithoutACondition() {
         var query = orm.selectFrom(Pet.class, PetExtensionCount.class, raw("\0, \0, COUNT(*)", Pet.class, PetExtension.class))
                 .leftJoin(PetExtension.class);
-        assertGrouping(query.on(Pet.class).groupBy(Pet_.id), "p.id", "o.id", "c.id", "pe.pet_id");
+        assertGrouping(query.on(Pet.class).groupBy(Pet_.id), "p.id", "o.id", "c.id", "pe.pet_id", "p1.id", "o1.id", "c1.id");
         assertRefused(() -> query.on(Pet.class, it -> it.where(PetExtension_.notes, EQUALS, "Good cat")).groupBy(Pet_.id),
                 "PetExtension", "PetExtension_.pet", "Pet_.id");
         assertRefused(() -> orm.selectFrom(Pet.class, ExtensionCount.class, raw("\0, COUNT(*)", PetExtension.class))

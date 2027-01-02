@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 package st.orm.core.template.impl;
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -117,10 +118,11 @@ public class AliasMapperSelfReferenceTest {
     public void keyThatAJoinMatchesNamesTheRowOfTheQueryForItsOwnTypeOnly() throws SqlTemplateException {
         var join = new Join(new TableSource(Visit.class), "v", new TableTarget(Pet.class), JoinType.inner());
         var aliasMapper = aliasMapper(from(Pet.class, true), join);
+        var matched = QueryTables.of(List.of(from(Pet.class, true), join), SqlTemplate.PS).matchedRow(Visit.class, join);
         aliasMapper.setAlias(Pet.class, "p", "");
         aliasMapper.setAlias(Visit.class, "v", null);
         aliasMapper.addJoinAlias(Visit.class, "v");
-        aliasMapper.addRedirect("v", "pet", Pet.class, Pet.class, "p", false);
+        aliasMapper.addRedirect("v", requireNonNull(matched), "p", false);
         assertEquals("p", aliasMapper.findAlias(Visit.class, Pet.class, "pet", CASCADE).orElseThrow());
         assertTrue(aliasMapper.findAlias(Visit.class, City.class, "pet", CASCADE).isEmpty());
     }

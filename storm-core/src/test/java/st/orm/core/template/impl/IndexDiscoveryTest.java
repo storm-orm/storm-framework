@@ -72,7 +72,7 @@ class IndexDiscoveryTest {
     private DatabaseSchema read(Connection connection, String indexQuery) throws SQLException {
         return DatabaseSchema.read(connection, connection.getCatalog(), connection.getSchema(),
                 new DatabaseSchema.Discovery(SequenceDiscoveryStrategy.INFORMATION_SCHEMA,
-                        ConstraintDiscoveryStrategy.INFORMATION_SCHEMA, null, null, null, indexQuery));
+                        ConstraintDiscoveryStrategy.INFORMATION_SCHEMA, null, null, null, null, indexQuery));
     }
 
     private static List<DbIndex> index(DatabaseSchema schema, String name) {
@@ -134,7 +134,7 @@ class IndexDiscoveryTest {
         try (var connection = DriverManager.getConnection(jdbcUrl)) {
             var schema = DatabaseSchema.read(connection, null, null,
                     new DatabaseSchema.Discovery(SequenceDiscoveryStrategy.INFORMATION_SCHEMA,
-                            ConstraintDiscoveryStrategy.INFORMATION_SCHEMA, null, null, null,
+                            ConstraintDiscoveryStrategy.INFORMATION_SCHEMA, null, null, null, null,
                             "SELECT * FROM no_such_catalog WHERE schema_name = ?"));
             assertTrue(schema.isDiscovered("probe", ConstraintKind.INDEX));
             assertEquals(2, index(schema, "probe_name_age").size());

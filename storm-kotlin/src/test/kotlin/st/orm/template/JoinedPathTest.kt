@@ -118,7 +118,7 @@ internal class JoinedPathTest {
                 .singleResult
         }
         rows shouldBe 6
-        capture.sql() shouldContain "INNER JOIN pet p1 ON v.pet_id = p1.id INNER JOIN pet_type pt ON p1.type_id = pt.id"
+        capture.sql() shouldContain "INNER JOIN visit v ON v.pet_id = p.id INNER JOIN pet_type pt ON p.type_id = pt.id"
     }
 
     @Test

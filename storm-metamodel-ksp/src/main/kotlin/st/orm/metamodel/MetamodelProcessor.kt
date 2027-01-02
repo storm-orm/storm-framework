@@ -186,6 +186,7 @@ class MetamodelProcessor(
         private const val METAMODEL_TYPE = "st.orm.MetamodelType"
         private const val GENERATE_METAMODEL = "st.orm.GenerateMetamodel"
         private const val DATA = "st.orm.Data"
+        private const val ENTITY = "st.orm.Entity"
         private const val CONVERT = "st.orm.Convert"
         private const val CONVERTER = "st.orm.Converter"
         private const val DEFAULT_CONVERTER = "st.orm.DefaultConverter"
@@ -576,6 +577,17 @@ class MetamodelProcessor(
      * no column, so it carries no metamodel field. Neither does a list of a projection, which holds rows of another table.
      */
     private fun getModelProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = getDeclaredProperties(classDeclaration).filterNot(projectionSources::isList)
+
+    /**
+     * Returns the properties that a path beyond a reference to the class can name. A sealed entity has a table of its
+     * own, which holds what the sealed interface declares. Any other sealed interface is the target of a polymorphic
+     * foreign key, which refers to one of several tables, so no path leads beyond it.
+     */
+    private fun getNavigableProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration) && !classDeclaration.implementsInterface(ENTITY)) {
+        emptySequence()
+    } else {
+        getModelProperties(classDeclaration)
+    }
 
     /** Returns the properties a class declares as its components: columns, and the lists of a projection. */
     private fun getDeclaredProperties(classDeclaration: KSClassDeclaration): Sequence<KSPropertyDeclaration> = if (isSealedInterface(classDeclaration)) {
@@ -1384,7 +1396,7 @@ class MetamodelProcessor(
         navPath.add(qualifiedName)
         try {
             generateNavigableMetamodelClass(classDeclaration, resolver)
-            getModelProperties(classDeclaration).forEach { prop ->
+            getNavigableProperties(classDeclaration).forEach { prop ->
                 val typeRef = prop.type
                 if (isRefType(typeRef)) {
                     val child = unwrapRef(typeRef).actual().declaration as? KSClassDeclaration ?: return@forEach
@@ -1412,7 +1424,7 @@ class MetamodelProcessor(
     private fun buildNavClassFields(classDeclaration: KSClassDeclaration, names: SourceNames): String {
         val builder = StringBuilder()
         val className = nestedName(classDeclaration)
-        getModelProperties(classDeclaration).forEach { prop ->
+        getNavigableProperties(classDeclaration).forEach { prop ->
             val fieldName = prop.simpleName.asString()
             val fieldRef = escaped(fieldName)
             val typeRef = prop.type
@@ -1439,7 +1451,7 @@ class MetamodelProcessor(
 
     private fun initNavClassFields(classDeclaration: KSClassDeclaration, names: SourceNames): String {
         val builder = StringBuilder()
-        getModelProperties(classDeclaration).forEach { prop ->
+        getNavigableProperties(classDeclaration).forEach { prop ->
             val fieldName = prop.simpleName.asString()
             val fieldRef = escaped(fieldName)
             val typeRef = prop.type

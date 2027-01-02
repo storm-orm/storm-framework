@@ -991,6 +991,22 @@ public interface SqlDialect {
     }
 
     /**
+     * Returns a query that lists the partitions of the tables of one schema, or {@code null} for a database whose
+     * errors do not name them. A database that reports the partition for a row of a partitioned table supplies the
+     * query, which tells a partition from a table that refers to the row.
+     *
+     * <p>The query takes the schema name as its only parameter and returns one row per table and partition, with
+     * {@code TABLE_NAME}, the partitioned table, and {@code PARTITION_NAME}. A partition that is partitioned itself is
+     * listed as a table as well, and its partitions are also listed for the tables above it.</p>
+     *
+     * @return the query, or {@code null} where there is nothing to tell apart.
+     * @since 1.18
+     */
+    default @Nullable String partitionDiscoveryQuery() {
+        return null;
+    }
+
+    /**
      * Returns a query that lists the sequences of one schema, or {@code null} to discover them with the
      * {@link #sequenceDiscoveryStrategy()}.
      *

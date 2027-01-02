@@ -45,6 +45,7 @@ import st.orm.SqlTemplateException;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.SqlDialect;
 import st.orm.core.template.TableAliasResolver;
+import st.orm.core.template.impl.QueryTables.MatchedRow;
 import st.orm.mapping.SchemaResolver;
 import st.orm.mapping.TableNameResolver;
 
@@ -129,22 +130,24 @@ final class AliasMapper {
     }
 
     /**
-     * A path from an explicitly joined table that reaches the query's own table: the join equates the foreign key
-     * the path starts with to the query's own table, so the path names that table's occurrence, and the paths
-     * beneath it name the occurrences the query's own paths reach.
+     * A path from an explicitly joined table that reaches the row its join matched: the join equates the foreign key
+     * the path starts with to the query's own table, or to a table that an earlier join names, so the path names the
+     * occurrence of that table, and the paths beneath it name the occurrences that the paths of that table reach.
      *
      * @param origin the alias of the explicitly joined table.
-     * @param prefix the name of the foreign key the join equates to the query's own table.
-     * @param table the query's own table.
-     * @param referenced the type the foreign key refers to, which is the query's own table or another type that maps the
-     *                   same table, and reads the same row.
-     * @param paths the paths of the query's own table that lead to the same tables from the referenced type.
-     * @param alias the alias of the query's own table.
-     * @param conditionOnly whether only the paths in the condition of the join name the query's own table, and the other
-     *                      ones an occurrence of their own.
+     * @param prefix the name of the foreign key the join equates to the other table.
+     * @param table the type by which the query holds the other table.
+     * @param referenced the type the foreign key refers to, which is the type of the other table or another type that
+     *                   maps the same table, and reads the same row.
+     * @param paths the paths of the other table that lead to the same tables from the referenced type.
+     * @param alias the alias of the other table.
+     * @param target the origin of the occurrences that the paths of the other table reach: its alias, or {@code null} for
+     *               the query's own table.
+     * @param conditionOnly whether only the paths in the condition of the join name the other table, and the other ones
+     *                      an occurrence of their own.
      */
     private record Redirect(String origin, String prefix, Class<? extends Data> table, Class<? extends Data> referenced,
-                            Set<String> paths, String alias, boolean conditionOnly) {}
+                            Set<String> paths, String alias, @Nullable String target, boolean conditionOnly) {}
 
     /**
      * An explicitly joined table whose condition is being resolved.
@@ -221,15 +224,7 @@ final class AliasMapper {
      * @param level the current nesting depth: 0=current, 1=parent, etc.
      */
     private Stream<AliasEntry> collectAliasEntries(Class<? extends Data> table, Place place, int level) {
-        // Current level matches. A redirect says what the path names, also where the path has an occurrence of its own.
-        // The condition of a join cannot name the tables that are derived from that join, as they are joined after it.
-        var redirected = redirectedAliasEntries(table, place, level).toList();
-        var local = !redirected.isEmpty()
-                ? redirected.stream()
-                : aliasMap.getOrDefault(table, List.of()).stream()
-                        .filter(ta -> place.finds(ta.place())
-                                && (conditionOf == null || !conditionOf.alias().equals(ta.place().origin())))
-                        .map(ta -> new AliasEntry(ta.alias(), ta.place(), level));
+        var local = localAliasEntries(table, place, level);
         // Recurse to parent if present.
         var parentStream = parent == null
                 ? Stream.<AliasEntry>empty()
@@ -238,8 +233,24 @@ final class AliasMapper {
     }
 
     /**
-     * Returns the entries a redirect at this level yields for the path from the explicitly joined table: the query's
-     * own table for the foreign key the join equates, and the occurrences the query's own paths reach beneath it.
+     * Returns the entries of this level. A redirect says what the path names, also where the path has an occurrence of
+     * its own. The condition of a join cannot name the tables that are derived from that join, as they are joined after
+     * it.
+     */
+    private Stream<AliasEntry> localAliasEntries(Class<? extends Data> table, Place place, int level) {
+        var redirected = redirectedAliasEntries(table, place, level).toList();
+        return !redirected.isEmpty()
+                ? redirected.stream()
+                : aliasMap.getOrDefault(table, List.of()).stream()
+                        .filter(ta -> place.finds(ta.place())
+                                && (conditionOf == null || !conditionOf.alias().equals(ta.place().origin())))
+                        .map(ta -> new AliasEntry(ta.alias(), ta.place(), level));
+    }
+
+    /**
+     * Returns the entries a redirect at this level yields for the path from the explicitly joined table: the table of
+     * the matched row for the foreign key the join equates, and the occurrences the paths of that table reach beneath
+     * it. Those can be redirected in turn, where that table is joined by a key of its own.
      */
     private Stream<AliasEntry> redirectedAliasEntries(Class<? extends Data> table, Place place, int level) {
         var path = place.path();
@@ -263,9 +274,8 @@ final class AliasMapper {
                     if (!redirect.paths().contains(rest)) {
                         return Stream.empty();
                     }
-                    return aliasMap.getOrDefault(table, List.of()).stream()
-                            .filter(ta -> Place.at(rest).finds(ta.place()))
-                            .map(ta -> new AliasEntry(ta.alias(), place, level));
+                    return localAliasEntries(table, new Place(rest, redirect.target(), null), level)
+                            .map(entry -> new AliasEntry(entry.alias(), place, level));
                 });
     }
 
@@ -507,7 +517,7 @@ final class AliasMapper {
                 return new SqlTemplateException("The condition of the join of %1$s names a column of %2$s at '%3$s', a table beyond the rows the join adds, which the condition cannot read. Compare the columns of %1$s itself, or name the table by a path from %4$s."
                         .formatted(joined.getSimpleName(), metamodel.tableType().getSimpleName(),
                                 metamodel.path().isEmpty() ? metamodel.fieldPath() : metamodel.path(),
-                                requireNonNull(mapper.queryTables.root()).getSimpleName()));
+                                requireNonNull(mapper.queryTables.joinedOn(joined)).getSimpleName()));
             }
         }
         return new SqlTemplateException(message);
@@ -771,8 +781,8 @@ final class AliasMapper {
         if (path.isEmpty()) {
             return findAlias(source, source, path);
         }
-        // A path that reads the row of the query's own table leads to the type that the key of a joined table refers to,
-        // which the query can hold as another type.
+        // A path that reads the row a join matched leads to the type that the key of the joined table refers to, which
+        // the query can hold as another type.
         var types = new LinkedHashSet<>(aliasMap.keySet());
         redirects.forEach(redirect -> types.add(redirect.referenced()));
         for (var held : types) {
@@ -1036,34 +1046,45 @@ final class AliasMapper {
     }
 
     /**
-     * Records that the explicit join under {@code origin} equates the foreign key {@code prefix} of the joined table
-     * to the query's own table, so a path from the joined table through that key names the query's own table and,
-     * beneath it, the occurrences the query's own paths reach, instead of occurrences of their own.
+     * Records that the explicit join under {@code origin} matches a row by a foreign key of the joined table, so a path
+     * from the joined table through that key names the table of that row and, beneath it, the occurrences the paths of
+     * that table reach, instead of occurrences of their own. The paths of an earlier joined table are registered, and
+     * its own redirect is recorded, before this is called.
      *
      * @param origin the alias of the explicitly joined table.
-     * @param prefix the name of the foreign key the join equates to the query's own table.
-     * @param table the query's own table.
-     * @param referenced the type the foreign key refers to: the query's own table, or another type of the same table.
-     * @param alias the alias of the query's own table.
+     * @param matched the row that the join matches.
+     * @param alias the alias of the table of that row.
      * @param conditionOnly whether this holds for the condition of the join only, which the matched rows have to meet.
      */
-    public void addRedirect(String origin, String prefix, Class<? extends Data> table,
-                            Class<? extends Data> referenced, String alias, boolean conditionOnly)
-            throws SqlTemplateException {
-        var paths = new HashSet<String>();
+    void addRedirect(String origin, MatchedRow matched, String alias, boolean conditionOnly) throws SqlTemplateException {
+        var target = matched.ownTable() ? null : alias;
+        var reached = new HashSet<String>();
         for (var aliases : aliasMap.values()) {
             for (var registered : aliases) {
-                var path = registered.place().path();
-                if (registered.place().origin() == null && path != null && queryTables.ownTableReaches(referenced, path)) {
-                    paths.add(path);
+                if (registered.place().path() != null && Objects.equals(registered.place().origin(), target)) {
+                    reached.add(registered.place().path());
                 }
             }
         }
-        redirects.add(new Redirect(origin, prefix, table, referenced, paths, alias, conditionOnly));
+        for (var redirect : redirects) {
+            if (redirect.origin().equals(target) && !redirect.conditionOnly()) {
+                reached.add(redirect.prefix());
+                redirect.paths().forEach(path -> reached.add(redirect.prefix() + "." + path));
+            }
+        }
+        var paths = new HashSet<String>();
+        for (var path : reached) {
+            if (queryTables.reaches(matched.table(), matched.referenced(), path)) {
+                paths.add(path);
+            }
+        }
+        redirects.add(new Redirect(origin, matched.key().name(), matched.table(), matched.referenced(), paths, alias, target,
+                conditionOnly));
     }
 
     /**
-     * Returns whether a path from an explicitly joined table names an occurrence that the query's own paths reach.
+     * Returns whether a path from an explicitly joined table names an occurrence that the paths of the row its join
+     * matched reach.
      *
      * @param table the table at the path.
      * @param origin the alias of the explicitly joined table.

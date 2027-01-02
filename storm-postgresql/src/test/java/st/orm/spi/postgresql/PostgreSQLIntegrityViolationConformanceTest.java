@@ -118,6 +118,12 @@ public class PostgreSQLIntegrityViolationConformanceTest extends AbstractIntegri
                     + "CONSTRAINT iv_order_previous_fk FOREIGN KEY (previous_id, year) REFERENCES iv_order (id, year)) "
                     + "PARTITION BY LIST (year)");
             statement.execute("CREATE TABLE iv_order_2027 PARTITION OF iv_order FOR VALUES IN (2027)");
+            // An attached partition keeps the names that its constraints had.
+            statement.execute("CREATE TABLE iv_order_2028 (id INTEGER NOT NULL, year INTEGER NOT NULL, parent_id INTEGER NOT NULL, "
+                    + "previous_id INTEGER, CONSTRAINT iv_order_2028_pk PRIMARY KEY (id, year), "
+                    + "CONSTRAINT iv_order_2028_previous_uk UNIQUE (previous_id, year), "
+                    + "CONSTRAINT iv_order_2028_parent_fk FOREIGN KEY (parent_id) REFERENCES " + PARENT_TABLE + " (id))");
+            statement.execute("ALTER TABLE iv_order ATTACH PARTITION iv_order_2028 FOR VALUES IN (2028)");
             statement.execute("CREATE TABLE iv_order_line (id INTEGER PRIMARY KEY, previous_id INTEGER, year INTEGER, "
                     + "CONSTRAINT iv_order_line_fk FOREIGN KEY (previous_id, year) REFERENCES iv_order (previous_id, year))");
         }
@@ -137,6 +143,20 @@ public class PostgreSQLIntegrityViolationConformanceTest extends AbstractIntegri
                 assertEquals("iv_order_2027", violation.table());
                 assertEquals(List.of("parent"), violation.fields().stream().map(Metamodel::fieldPath).toList());
             }
+            var attached = new OrderPk(1, 2028);
+            orders.insert(new Order(attached, parent, 1));
+            for (Executable write : List.<Executable>of(
+                    () -> orders.update(new Order(attached, missingParent.parent(), 1)),
+                    () -> orders.upsert(new Order(attached, missingParent.parent(), 1)),
+                    () -> orders.insert(new Order(new OrderPk(2, 2028), missingParent.parent(), null)))) {
+                var violation = violation(IntegrityViolation.ForeignKey.class, write);
+                assertEquals("iv_order_2028_parent_fk", violation.constraint());
+                assertEquals("iv_order_2028", violation.table());
+                assertEquals(List.of("parent"), violation.fields().stream().map(Metamodel::fieldPath).toList());
+            }
+            var duplicate = violation(IntegrityViolation.Unique.class, () -> orders.insert(new Order(new OrderPk(2, 2028), parent, 1)));
+            assertEquals("iv_order_2028", duplicate.table());
+            assertEquals(List.of("previousId", "id"), duplicate.fields().stream().map(Metamodel::fieldPath).toList());
             // The foreign key to its own table: the row refers to a missing one.
             var missingPrevious = violation(IntegrityViolation.ForeignKey.class, () -> orders.update(new Order(order, parent, 99)));
             assertEquals("iv_order_previous_fk", missingPrevious.constraint());
@@ -151,6 +171,45 @@ public class PostgreSQLIntegrityViolationConformanceTest extends AbstractIntegri
         } finally {
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.execute("DROP TABLE iv_order_line, iv_order");
+            }
+        }
+    }
+
+    /** A row that refers to a parent by its code, and has a code that other rows refer to. */
+    @DbTable("iv_region")
+    public record Region(@PK(generation = NONE) Integer id, String code, @DbColumn("parent_code") String parentCode)
+            implements Entity<Integer> {}
+
+    /**
+     * A table can refer to the row by a foreign key that has the name and the column of the one that the row holds.
+     */
+    @Test
+    public void aTableWithTheSameForeignKeyRefersToTheRow() throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE iv_region (id INTEGER PRIMARY KEY, code VARCHAR(5) NOT NULL UNIQUE, parent_code VARCHAR(5) NOT NULL, "
+                    + "CONSTRAINT iv_parent_code_fk FOREIGN KEY (parent_code) REFERENCES " + PARENT_TABLE + " (code))");
+            statement.execute("CREATE TABLE iv_city (id INTEGER PRIMARY KEY, parent_code VARCHAR(5) NOT NULL, "
+                    + "CONSTRAINT iv_parent_code_fk FOREIGN KEY (parent_code) REFERENCES iv_region (code))");
+        }
+        try {
+            orm.loadSchema(type -> false);
+            orm.entity(Parent.class).insert(new Parent(1, "A", null));
+            var regions = orm.entity(Region.class);
+            regions.insert(new Region(1, "R", "A"));
+            try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+                statement.execute("INSERT INTO iv_city VALUES (1, 'R')");
+            }
+            var changed = new Region(1, "S", "A");
+            for (Executable write : List.<Executable>of(() -> regions.update(changed), () -> regions.upsert(changed),
+                    () -> regions.removeById(1))) {
+                assertEquals("iv_city", violation(IntegrityViolation.Referenced.class, write).table());
+            }
+            var missing = violation(IntegrityViolation.ForeignKey.class, () -> regions.update(new Region(1, "R", "B")));
+            assertEquals("iv_region", missing.table());
+            assertEquals(List.of("parentCode"), missing.fields().stream().map(Metamodel::fieldPath).toList());
+        } finally {
+            try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+                statement.execute("DROP TABLE iv_city, iv_region");
             }
         }
     }
