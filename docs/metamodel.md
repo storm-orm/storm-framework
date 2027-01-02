@@ -658,34 +658,7 @@ Metamodel.Key<User, String> key = Metamodel.key(Metamodel.of(User.class, "email"
 </TabItem>
 </Tabs>
 
-This is also useful when a column that is not annotated with `@UK` becomes unique in the context of a query, for example because of a GROUP BY clause. In that case, the column can serve as a scrolling cursor even though the metamodel processor did not generate a `Key` for it:
-
-<Tabs groupId="language">
-<TabItem value="kotlin" label="Kotlin" default>
-
-```kotlin
-data class OrderSummary(@FK val city: Ref<City>, val orderCount: Long) : Data
-
-val ordersByCity = orm.selectFrom<Order, OrderSummary> { "${Order_.city.id}, COUNT(*)" }
-    .groupBy(Order_.city)
-    .scroll(Scrollable.of(Order_.city.key(), 20))
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-record OrderSummary(@FK Ref<City> city, long orderCount) implements Data {}
-
-var ordersByCity = orm.selectFrom(Order.class, OrderSummary.class, sql("${Order_.city.id}, COUNT(*)"))
-    .groupBy(Order_.city)
-    .scroll(Scrollable.of(Metamodel.key(Order_.city), 20));
-```
-
-</TabItem>
-</Tabs>
-
-Callers are responsible for ensuring that the column contains unique values in the result set.
+The column must have unique values in the result, which Storm cannot check. A query that groups by one path is a case where a column without `@UK` is unique; see [Scrolling a Grouped Query](pagination-and-scrolling.md#scrolling-a-grouped-query).
 
 ### Nullable Unique Keys
 

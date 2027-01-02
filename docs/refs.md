@@ -669,7 +669,7 @@ Naming the foreign key path selects the key column on the visit table itself, so
 SELECT v.pet_id, COUNT(*) FROM visit v GROUP BY v.pet_id
 ```
 
-The key does not have to be a Ref. Selecting the entity itself, `${Pet::class}` in place of `${Visit_.pet}` with a `Pet` component instead of `Ref<Pet>`, produces a `Map<Pet, Long>` whose keys carry their data, with no later fetch. That form pays for the join, for the pet columns on every row, and for a `GROUP BY` over all of them, and its keys hash across every field rather than the primary key alone. Prefer the Ref form unless you need the records and would have fetched them anyway.
+The key does not have to be a Ref. Selecting the entity itself, `${Pet::class}` in place of `${Visit_.pet}` with a `Pet` component instead of `Ref<Pet>`, produces a `Map<Pet, Long>` whose keys carry their data, with no later fetch. That form pays for the join and for the pet columns on every row, and its keys hash across every field rather than the primary key alone. Prefer the Ref form unless you need the records and would have fetched them anyway.
 
 This is not the same as [`resultGroupedBy`](queries.md#grouped-results). That variant does not change the SQL: it runs the same select and groups the hydrated rows, returning each pet with the visits that belong to it. Reach for it when you want the records themselves, and aggregate in the database, as above, when you only want a number per group.
 

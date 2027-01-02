@@ -180,7 +180,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.5.2</version>
+                    <version>3.7.0</version>
                     <configuration>
                         <!-- Mockito and Spring's test support attach agents at runtime, the first flag declares
                              that as intended; an agent extends the boot class path, which class data sharing does
@@ -211,7 +211,7 @@
                          ordering. -->
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-enforcer-plugin</artifactId>
-                    <version>3.7.0</version>
+                    <version>3.8.0</version>
                 </plugin>
                 <plugin>
                     <groupId>com.diffplug.spotless</groupId>
