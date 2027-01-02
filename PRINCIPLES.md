@@ -5,12 +5,12 @@ These are the ground rules of Storm. They apply to every change, whether a perso
 If your change seems to need an exception, open an issue first, so we can discuss it before you write the code.
 
 1. [Predictable before smart](#1-predictable-before-smart)
-2. [Elements decide, not the text](#2-elements-decide-not-the-text)
-3. [Storm does not parse SQL](#3-storm-does-not-parse-sql)
-4. [Portable across databases](#4-portable-across-databases)
-5. [The code declares, the schema does not steer](#5-the-code-declares-the-schema-does-not-steer)
-6. [Advice is correct, not complete](#6-advice-is-correct-not-complete)
-7. [Clean code and a small API](#7-clean-code-and-a-small-api)
+2. [A small API and clean code](#2-a-small-api-and-clean-code)
+3. [Elements decide, not the text](#3-elements-decide-not-the-text)
+4. [Storm does not parse SQL](#4-storm-does-not-parse-sql)
+5. [Portable across databases](#5-portable-across-databases)
+6. [The code declares, the schema does not steer](#6-the-code-declares-the-schema-does-not-steer)
+7. [Advice is correct, not complete](#7-advice-is-correct-not-complete)
 8. [The contributor is the author](#8-the-contributor-is-the-author)
 
 ## 1. Predictable before smart
@@ -22,7 +22,13 @@ A developer can tell from the code what Storm does. That matters more than savin
 - **The same code with the same data gives the same result.** It never depends on what ran before, or on which thread came first. A cache saves work, but never changes the outcome.
 - **The database has the last word.** Storm refuses a query when it is ambiguous, or when the model shows that it cannot be right. It does not try to prevent every mistake. What Storm does not know goes to the database as it is written.
 
-## 2. Elements decide, not the text
+## 2. A small API and clean code
+
+- **Look at what is there before you add a method.** Often an existing one can do it, or can after a small change. One good way to do something is better than three.
+- **Fix an inconsistency.** Do not document it as an exception.
+- **Clean code comes first, and speed comes second.** Measure before you claim that something is faster.
+
+## 3. Elements decide, not the text
 
 A SQL template consists of text and values. Storm turns each value into an element: a table, a column, a select list, a condition or a parameter.
 
@@ -40,7 +46,7 @@ Here Storm knows four things: the query selects an `Owner`, reads from its table
 - **If the elements do not tell, leave the SQL alone.** For example, to count a query with text in its select list, Storm puts the whole query in a subquery and counts its rows. It does not look for `DISTINCT` or `COUNT(` in the text.
 - **Code that knows something says so.** A repository that writes an upsert states that on the statement. No other code searches the SQL to find out.
 
-## 3. Storm does not parse SQL
+## 4. Storm does not parse SQL
 
 A list of keywords or functions is never complete, and each database has its own. A check on the text works for the cases we thought of, and breaks a correct query that we did not think of.
 
@@ -62,7 +68,7 @@ What follows from this rule:
 - **An unknown statement goes to the database.** A `MERGE` or a procedure call that a developer writes is not recognized, also not in a read-only transaction. There, Storm refuses the writes that it knows, and the database decides on the rest.
 - **The SQL that Storm writes has no `WITH` clause.** A developer who needs one writes the query [as plain SQL](docs/sql-templates.md#queries-with-with).
 
-## 4. Portable across databases
+## 5. Portable across databases
 
 The same entities, repositories and queries work on every database that Storm supports, and mean the same on each.
 
@@ -82,13 +88,13 @@ The same entities, repositories and queries work on every database that Storm su
 - **A bug on one database gets a test for all of them**, if the others could have it too.
 - **A new dialect is complete when it runs every conformance test.**
 
-## 5. The code declares, the schema does not steer
+## 6. The code declares, the schema does not steer
 
 If a value can be stored in more than one way, the entity says which one, as with `@DbEnum`, `@DbUuid` and `@Json`. Storm does not look at the column to decide. Otherwise the same code would do different things on two databases.
 
 Storm does read the schema to validate the model, to give advice, and to explain an error of the database. When the entity and the column do not match, validation says so and names the solution.
 
-## 6. Advice is correct, not complete
+## 7. Advice is correct, not complete
 
 Storm gives advice in the log, such as a missing index or a query that repeats. Advice never changes a statement or its result.
 
@@ -96,12 +102,6 @@ Storm gives advice in the log, such as a missing index or a query that repeats. 
 - **Advice does not cover every case.** It is fine to miss one. If Storm is not sure, it says nothing. So no advice does not mean that there is nothing to improve.
 
 A missing line costs nothing, but a wrong one costs the trust in all the others.
-
-## 7. Clean code and a small API
-
-- **Clean code comes first, and speed comes second.** Measure before you claim that something is faster.
-- **Look at what is there before you add a method.** Often an existing one can do it, or can after a small change. One good way to do something is better than three.
-- **Fix an inconsistency.** Do not document it as an exception.
 
 ## 8. The contributor is the author
 
@@ -115,8 +115,8 @@ AI tools are welcome, and Storm does not prefer one. Whatever tool you use, the 
 Ask yourself these questions:
 
 1. Can a developer tell from the code what Storm will do?
-2. Does a decision depend on the text of the SQL? Only the purposes in [the list above](#3-storm-does-not-parse-sql) are allowed.
-3. Does it work on every database, and does a [conformance test](#the-conformance-tests) show that?
-4. Can the same code with the same data give two different results?
-5. Does Storm refuse something that the database can decide itself?
-6. Can a developer already do this with the API that exists?
+2. Can a developer already do this with the API that exists?
+3. Does a decision depend on the text of the SQL? Only the purposes in [the list above](#4-storm-does-not-parse-sql) are allowed.
+4. Does it work on every database, and does a [conformance test](#the-conformance-tests) show that?
+5. Can the same code with the same data give two different results?
+6. Does Storm refuse something that the database can decide itself?
