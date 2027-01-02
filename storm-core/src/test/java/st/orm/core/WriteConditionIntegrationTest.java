@@ -199,8 +199,8 @@ public class WriteConditionIntegrationTest {
         }
         assertEquals(new Written(PET_ROW + PET_THROUGH_OWNER + "o.last_name = ? AND (first_name = 'Betty') )", 1),
                 updatePets(it -> it.where(Pet_.owner.lastName, EQUALS, "Davis").where(TemplateString.of("first_name = 'Betty'"))));
-        // A text that holds no name is tested on the row.
-        assertEquals(new Written(PET_ROW + "(ABS(p.id) BETWEEN 7 AND 8) AND (p.id) IN ( SELECT p.id FROM pet p INNER JOIN visit v ON v.pet_id = p.id )", 2),
+        // The text is not read, so one that names no column is tested in the subquery as well.
+        assertEquals(new Written(PET_ROW + "(p.id) IN ( SELECT p.id FROM pet p INNER JOIN visit v ON v.pet_id = p.id WHERE ABS(p.id) BETWEEN 7 AND 8 )", 2),
                 updatePets(it -> it.innerJoin(Visit.class).on(Pet.class).where(raw("ABS(\0) BETWEEN 7 AND 8", Pet_.id))));
     }
 

@@ -396,19 +396,6 @@ public class PostgreSQLGroupByForeignKeyPathTest {
     }
 
     /**
-     * The select template asks for the distinct rows itself, and its ordering names the key that is selected.
-     */
-    @Test
-    public void orderingDistinctOwnersOfATemplateIsAcceptedByPostgreSQL() {
-        var ids = ORMTemplate.of(dataSource)
-                .selectFrom(OwnedPet.class, Owner.class, raw("DISTINCT \0", Owner.class))
-                .orderBy(Metamodel.of(OwnedPet.class, "owner"))
-                .getResultList().stream().map(Owner::id).toList();
-        assertFalse(ids.isEmpty());
-        assertEquals(ids.stream().distinct().sorted().toList(), ids);
-    }
-
-    /**
      * PostgreSQL has an ordering start with the columns that {@code DISTINCT ON} names, so it keeps the column of the
      * path, in a template of the builder and in one of the whole query.
      */

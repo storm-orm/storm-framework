@@ -479,6 +479,47 @@ orm.query { """
 """ }
 ```
 
+### Queries with WITH
+
+Write a query with a `WITH` clause as plain SQL: use the names of the tables and columns, and interpolate only the values. The result goes into a class of its own, not into an entity. This query reads a manager and everyone below them:
+
+<Tabs groupId="language">
+<TabItem value="kotlin" label="Kotlin" default>
+
+```kotlin
+data class TeamMember(val id: Int, val name: String)
+
+val team = orm.query { """
+    WITH RECURSIVE team (id, name) AS (
+        SELECT id, name FROM employee WHERE id = ${managerId}
+        UNION ALL
+        SELECT e.id, e.name FROM employee e JOIN team t ON e.manager_id = t.id
+    )
+    SELECT id, name FROM team
+""" }.resultList<TeamMember>()
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+record TeamMember(int id, String name) {}
+
+List<TeamMember> team = orm.query(sql("""
+        WITH RECURSIVE team (id, name) AS (
+            SELECT id, name FROM employee WHERE id = ${managerId}
+            UNION ALL
+            SELECT e.id, e.name FROM employee e JOIN team t ON e.manager_id = t.id
+        )
+        SELECT id, name FROM team"""))
+    .getResultList(TeamMember.class);
+```
+
+</TabItem>
+</Tabs>
+
+The values are still bound as parameters. Names written as text are not checked at compile time, so cover such a query with a test.
+
 ---
 
 ## Template Processing

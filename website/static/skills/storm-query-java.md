@@ -174,7 +174,7 @@ Builder quick reference:
 
 1. **Code-first:** If it can be done with QueryBuilder methods (joins, where, orderBy, groupBy, having), do it in code. Never use a template string for a `WHERE` clause that could be a `.where(field, EQUALS, value)`, or an `ORDER BY` that could be `.orderBy(field)`.
 2. **Metamodel in templates:** When you do need a template fragment (e.g., for `COUNT(*)` in a select clause), still use metamodel references inside it (`${User_.email}`, not `"email"`). This keeps column references type-safe and refactor-proof.
-3. **Full SQL last resort:** Use a full `SELECT ... FROM ...` SQL template only for totally custom queries (CTEs, UNIONs, window functions) that the QueryBuilder cannot build at all. Even then, use bind variables (`${value}`) and metamodel references (`${Entity_.field}`).
+3. **Full SQL last resort:** Use a full `SELECT ... FROM ...` SQL template only for totally custom queries (CTEs, UNIONs, window functions) that the QueryBuilder cannot build at all. Even then, use bind variables (`${value}`) and metamodel references (`${Entity_.field}`). Only a query with a `WITH` clause is plain SQL with bind variables (/storm-sql-java).
 
 Write templates as `sql("...")`. The Storm compiler plugin rewrites each `sql(...)` call at compile time.
 

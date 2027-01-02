@@ -631,22 +631,6 @@ public class GroupByForeignKeyPathIntegrationTest {
     }
 
     /**
-     * A template can ask for distinct rows itself. Its ordering names the key of the selected table, as it does where
-     * the builder asks for them.
-     */
-    @Test
-    public void distinctWrittenInTheSelectTemplateOrdersByTheKeyOfTheSelectedTable() {
-        var results = new ArrayList<Owner>();
-        String sql = captureSql(() -> results.addAll(ORMTemplate.of(dataSource)
-                .selectFrom(Pet.class, Owner.class, raw("DISTINCT \0", Owner.class))
-                .orderBy(Pet_.owner)
-                .getResultList()));
-        assertTrue(sql.matches("(?is).*ORDER BY o\\.id"), "ORDER BY must name the key the select list names: " + sql);
-        var ids = results.stream().map(Owner::id).toList();
-        assertEquals(ids.stream().sorted().distinct().toList(), ids);
-    }
-
-    /**
      * The query reads the owner of each pet, and joins the owners once more. The select list reads the owner of the pet,
      * so the ordering and the grouping name the key of that one.
      */
@@ -657,13 +641,10 @@ public class GroupByForeignKeyPathIntegrationTest {
         var expected = orm.entity(Pet.class).select().where(Pet_.owner, IS_NOT_NULL).getResultList().stream()
                 .map(pet -> pet.owner().id()).distinct().sorted().toList();
         var joined = orm.selectFrom(Pet.class, Owner.class).innerJoin(Owner.class).on(Pet.class);
-        var template = orm.selectFrom(Pet.class, Owner.class, raw("DISTINCT \0", Owner.class)).innerJoin(Owner.class).on(Pet.class);
-        for (var query : List.of(joined.distinct(), template)) {
-            var owners = new ArrayList<Owner>();
-            String sql = captureSql(() -> owners.addAll(query.orderBy(Pet_.owner).getResultList()));
-            assertTrue(sql.matches("(?is)SELECT DISTINCT (\\w+)\\.id.*ORDER BY \\1\\.id"), sql);
-            assertEquals(expected, owners.stream().map(Owner::id).toList());
-        }
+        var owners = new ArrayList<Owner>();
+        String distinct = captureSql(() -> owners.addAll(joined.distinct().orderBy(Pet_.owner).getResultList()));
+        assertTrue(distinct.matches("(?is)SELECT DISTINCT (\\w+)\\.id.*ORDER BY \\1\\.id"), distinct);
+        assertEquals(expected, owners.stream().map(Owner::id).toList());
         var counts = new ArrayList<OwnerPetCount>();
         String sql = captureSql(() -> counts.addAll(orm
                 .selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))

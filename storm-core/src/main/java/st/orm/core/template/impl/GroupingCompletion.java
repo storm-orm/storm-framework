@@ -19,6 +19,7 @@ import static java.util.Objects.requireNonNull;
 import static st.orm.DefaultJoinType.INNER;
 import static st.orm.DefaultJoinType.LEFT;
 import static st.orm.DefaultJoinType.RIGHT;
+import static st.orm.SelectMode.PK;
 import static st.orm.core.template.impl.QueryTables.isUnique;
 import static st.orm.core.template.impl.RecordReflection.findPkField;
 import static st.orm.core.template.impl.RecordReflection.getRecordField;
@@ -36,6 +37,7 @@ import st.orm.Data;
 import st.orm.Metamodel;
 import st.orm.SqlFunction;
 import st.orm.SqlTemplateException;
+import st.orm.core.template.impl.Elements.Select;
 import st.orm.core.template.impl.QueryTables.KeyJoin;
 import st.orm.core.template.impl.QueryTables.Place;
 import st.orm.mapping.RecordField;
@@ -60,7 +62,7 @@ import st.orm.mapping.RecordField;
  */
 final class GroupingCompletion {
 
-    private final List<Class<? extends Data>> selected;
+    private final List<Select> selected;
     private final QueryTables queryTables;
     private final List<KeyJoin> joins;
 
@@ -80,10 +82,10 @@ final class GroupingCompletion {
     private final Set<Place> keyed = new HashSet<>();
 
     /**
-     * @param selected the types of the select list, in order.
+     * @param selected the records of the select list, in order.
      * @param queryTables the tables the query holds.
      */
-    GroupingCompletion(List<Class<? extends Data>> selected, QueryTables queryTables) throws SqlTemplateException {
+    GroupingCompletion(List<Select> selected, QueryTables queryTables) throws SqlTemplateException {
         this.selected = selected;
         this.queryTables = queryTables;
         this.joins = queryTables.keyJoins();
@@ -97,7 +99,7 @@ final class GroupingCompletion {
      * matches has the table it is joined on.
      */
     private Set<KeyJoin> findInnerJoins() throws SqlTemplateException {
-        var leading = selected.isEmpty() ? null : queryTables.placeOf(queryTables.heldType(selected.getFirst()), "");
+        var leading = selected.isEmpty() ? null : queryTables.placeOf(queryTables.heldType(selected.getFirst().table()), "");
         boolean ownRows = leading == null || leading.equals(new Place(null, ""));
         var inner = new HashSet<KeyJoin>();
         for (var join : joins) {
@@ -232,7 +234,8 @@ final class GroupingCompletion {
                 targets.add(join.table());
             }
         }
-        for (var type : selected) {
+        for (var select : selected) {
+            var type = select.table();
             var held = queryTables.heldType(type);
             var heldPlace = queryTables.placeOf(held, "");
             for (var relative : nested ? selectedOccurrences(type).keySet() : Set.of("")) {
@@ -258,7 +261,8 @@ final class GroupingCompletion {
             return keys;
         }
         var determined = determined();
-        for (var type : selected) {
+        for (var select : selected) {
+            var type = select.table();
             var held = queryTables.heldType(type);
             var heldPlace = queryTables.placeOf(held, "");
             for (var occurrence : selectedOccurrences(type).entrySet()) {
@@ -270,11 +274,12 @@ final class GroupingCompletion {
                 if (determined.stream().anyMatch(place -> place.determines(table))) {
                     keys.add(key);
                     named.add(table);
-                } else if (findPkField(occurrence.getValue()).isPresent() && isRelated(table)) {
+                } else if (select.mode() != PK && findPkField(occurrence.getValue()).isPresent() && isRelated(table)) {
                     // The select list carries this table and the grouping neither names it nor determines it, so the
                     // statement asks for columns that hold many values per group. Reported here rather than left to the
                     // database: the permissive products return an arbitrary row instead of refusing, and the model says
-                    // enough to know the query has no answer whichever product runs it.
+                    // enough to know the query has no answer whichever product runs it. A record of which only the key
+                    // is selected is left to the database: one column can be the argument of an aggregate.
                     throw new SqlTemplateException(
                             ("Grouping does not determine %s, whose columns the select list carries. Group by %s as well, "
                                     + "or select fewer columns. Grouped: %s.")

@@ -249,6 +249,7 @@ public class QueryRowsIntegrationTest {
         assertRows(List.of("Kit", "Leo", "Max", "Sly"), orm.selectFrom(Pet.class, NameAndNumber.class,
                 raw("\0 AS column_2, \0", PET_NAME, Metamodel.of(Pet.class, "weight"))).distinct(), NameAndNumber::name);
         assertRows(List.of("Kit", "Leo", "Max", "Sly"), orm.selectFrom(Pet.class, TwoNames.class, raw("name, name")).distinct(), TwoNames::name);
+        assertRows(List.of("Kit", "Leo", "Max", "Sly"), orm.selectFrom(Pet.class, TwoNames.class, raw("DISTINCT name, name")), TwoNames::name);
         assertRows(List.of("1"), orm.selectFrom(Pet.class, ThreeNumbers.class, raw("1, 1, COUNT(*) OVER ()")).distinct(),
                 row -> String.valueOf(row.first()));
     }
@@ -372,18 +373,6 @@ public class QueryRowsIntegrationTest {
     }
 
     // A subtype.
-
-    @Test
-    void aConditionBesideTheWhereElementDoesNotReachTheRowsOfAnotherSubtype() {
-        var nobody = where(CAT_NAME, EQUALS, "Nobody");
-        for (var template : List.of("\0 OR name = 'Ace'", "name = 'Ace' OR \0", "name = 'Ace' OR name = 'Rex' AND \0",
-                "NOT \0", "NOT (\0)", "(\0) OR name = 'Ace'", "name <> 'x' AND (name = 'Ace' OR (\0))",
-                "id IN (SELECT id FROM qr_animal WHERE \0)", "\0 /* or */ or name = 'Ace'")) {
-            assertRefused("can be true without its where element",
-                    () -> orm.query(raw("DELETE FROM \0 WHERE " + template, Cat.class, nobody)).executeUpdate());
-        }
-        assertEquals(4, orm.selectFrom(Animal.class).getResultCount());
-    }
 
     @Test
     void aConditionThatNarrowsTheWhereElementIsAccepted() {

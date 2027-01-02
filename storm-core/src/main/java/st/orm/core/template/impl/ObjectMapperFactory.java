@@ -29,6 +29,7 @@ import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
@@ -136,19 +137,36 @@ public final class ObjectMapperFactory {
                                                Class<?> type,
                                                RefFactory refFactory,
                                                FetchPlan fetchPlan) throws SqlTemplateException {
-        int expected;
-        if (isSealedEntity(type)) {
-            expected = RecordMapper.getSealedColumnCount(type, refFactory);
-        } else if (isRecord(type)) {
-            expected = RecordMapper.getColumnCount(type, fetchPlan);
-        } else if (type.isPrimitive() || type.isEnum() || ValueMapper.isValueType(type)) {
-            expected = 1;
-        } else {
+        var expected = getColumnCount(type, refFactory, fetchPlan);
+        if (expected.isEmpty()) {
             return new SqlTemplateException("%s has no constructor that takes %s."
                     .formatted(type.getSimpleName(), columns(columnCount)));
         }
         return new SqlTemplateException("%s takes %s, but the result has %d."
-                .formatted(type.getSimpleName(), columns(expected), columnCount));
+                .formatted(type.getSimpleName(), columns(expected.getAsInt()), columnCount));
+    }
+
+    /**
+     * Returns the number of columns a result has that is read as the given type, or an empty value for a class that is
+     * no record: each of its constructors takes a number of columns of its own.
+     *
+     * @param type the type the result is read as.
+     * @param refFactory the factory for creating ref instances for entities and projections.
+     * @param fetchPlan the references the statement resolves as part of its select list.
+     * @return the number of columns.
+     * @throws SqlTemplateException if the columns of the type could not be determined.
+     * @since 1.18
+     */
+    static OptionalInt getColumnCount(Class<?> type,
+                                      RefFactory refFactory,
+                                      FetchPlan fetchPlan) throws SqlTemplateException {
+        if (isSealedEntity(type)) {
+            return OptionalInt.of(RecordMapper.getSealedColumnCount(type, refFactory));
+        }
+        if (isRecord(type)) {
+            return OptionalInt.of(RecordMapper.getColumnCount(type, fetchPlan));
+        }
+        return type.isPrimitive() || type.isEnum() || ValueMapper.isValueType(type) ? OptionalInt.of(1) : OptionalInt.empty();
     }
 
     private static String columns(int count) {

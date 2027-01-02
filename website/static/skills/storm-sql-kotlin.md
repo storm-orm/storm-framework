@@ -44,7 +44,7 @@ Full SQL templates still get bind variables (`$value`) and metamodel references 
 - To keep later comparisons truthful, a template mutation whose entity type is known invalidates the observed state of that type. A raw SQL string without type information clears all observed state in the transaction.
 - Repository updates after such a mutation fall back to full-row writes.
 
-**Inside SQL templates, always use metamodel references** (`${User_.email}`, `${City_.id}`) instead of hardcoding column names. This keeps queries type-safe and refactor-proof. Use `${unsafe("raw sql")}` only when there is truly no metamodel equivalent.
+**Inside SQL templates, always use metamodel references** (`${User_.email}`, `${City_.id}`) instead of hardcoding column names. This keeps queries type-safe and refactor-proof. Use `${unsafe("raw sql")}` only when there is truly no metamodel equivalent. A query with a `WITH` clause is the exception, see **Advanced patterns**.
 
 **Name a foreign key by its field: `${User_.city.country}`.** It is the foreign key column (e.g. `country_id`) and does not join the country. `${User_.city.country.id}` is the same column.
 
@@ -115,7 +115,7 @@ Critical rules:
 Advanced patterns:
 - Subqueries: use `table()` for inner FROM, `column()` for inner columns
 - Correlated subqueries: use `column(field, INNER)` / `column(field, OUTER)` for alias scoping; a builder comparison takes `outer(field)` for the enclosing query's column
-- CTEs: write a standard WITH clause, reference types normally
+- CTEs: write the whole query as plain SQL with the names of the tables and columns, interpolate only the values (`$value`), and read it into a result class, not an entity. Do not put entity types or metamodel references in it. Cover it with a test, as the names are not checked at compile time.
 - UNION: combine multiple query blocks
 
 ## Verification
