@@ -66,11 +66,11 @@ What follows from this rule:
 
 The same entities, repositories and queries work on every database that Storm supports, and mean the same on each.
 
-- **Generic code knows no database.** It writes standard SQL. What differs is a method of `SqlDialect`, and the module of the database implements it.
-- **Only a dialect module mentions a database.** In every other module, no name, comment or Javadoc does. Describe the SQL or the behavior instead: "a database that limits the length of an `IN` list", not the name of that database. Only code that cannot do without the name is an exception: the module declarations, the test modules, the CLI, the compiler plugins, and the names that OpenTelemetry prescribes. The user documentation can name a database too.
-- **A feature works everywhere, or says that it does not.** If a database cannot do something, use another form with the same result, or refuse it with a clear message. Never return something else without telling.
+- **Generic code knows no database.** It writes standard SQL. What differs is a method of `SqlDialect`, and the module of the database implements it. SQL that several dialects share can live in a base class in `storm-core`, if only dialect modules use it.
+- **Only a dialect module mentions a database.** In the main code of every other module, no name, comment or Javadoc does. Describe the SQL or the behavior instead: "a database that limits the length of an `IN` list", not the name of that database. Only code that cannot do without the name is an exception: the module declarations, the test modules, the CLI, the compiler plugins, and the names that OpenTelemetry prescribes. Tests and the user documentation can name a database too.
+- **A feature works everywhere, or raises an exception.** If a database cannot do something, use another form with the same result. If there is none, raise an exception that says so. For example, a query that asks for a lock never runs without one. Only what changes nothing but the speed can be left out, such as an optimizer hint.
 - **A feature of one database is no reason for new API.** A developer can write it in a SQL template. That text is as portable as the developer makes it.
-- **Test on every database.** H2 accepts queries that other databases refuse, so a test on H2 alone proves little. Behavior that has to be the same everywhere gets a test in `storm-dialect-tck`, which every dialect runs.
+- **Test on every database.** H2 accepts queries that other databases refuse, so a test on H2 alone proves little. Behavior that has to be the same everywhere gets a test in `storm-dialect-tck`, which every dialect runs. Let the test run the SQL: comparing its text does not show that the database accepts it.
 
 ## 5. The code declares, the schema does not steer
 
@@ -82,7 +82,7 @@ Storm does read the schema to validate the model, to give advice, and to explain
 
 Storm gives advice in the log, such as a missing index or a query that repeats. Advice never changes a statement or its result.
 
-- **Everything that advice states is correct.** This holds for each fact, each number and each solution it names. State what Storm has seen, not an estimate. Name a solution only when it is certain that it fits.
+- **Everything that advice states is correct.** This holds for each fact, each number and each solution it names. State what Storm has seen, not an estimate. Name a solution only when it is certain that it fits. For example, Storm names no index if its key might be too long for the database.
 - **Advice does not cover every case.** It is fine to miss one. If Storm is not sure, it says nothing. So no advice does not mean that there is nothing to improve.
 
 A missing line costs nothing, but a wrong one costs the trust in all the others.

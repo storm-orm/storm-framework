@@ -27,10 +27,10 @@ import javax.sql.DataSource
  * ```
  * storm {
  *     datasource {
- *         jdbcUrl = "jdbc:h2:mem:test"
- *         driverClassName = "org.h2.Driver"
- *         username = "sa"
- *         password = ""
+ *         jdbcUrl = "jdbc:<database>://localhost/petclinic"
+ *         driverClassName = "com.example.Driver"
+ *         username = "petclinic"
+ *         password = "secret"
  *         maximumPoolSize = 10
  *     }
  * }
