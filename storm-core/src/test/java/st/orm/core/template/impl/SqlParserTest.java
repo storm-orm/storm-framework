@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.core.spi.Providers.getSqlDialect;
-import static st.orm.core.template.impl.SqlParser.aggregated;
 import static st.orm.core.template.impl.SqlParser.clearQuotedText;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.hasWhereClause;
@@ -266,28 +265,5 @@ public class SqlParserTest {
     public void testParenthesisDepthsSkipsQuotedText() {
         assertArrayEquals(new int[] {0, 0, 0, 0},
                 parenthesisDepths(List.of("SELECT '(' || ", ", \"a(\" || ", " /* ( ", " */ -- (\n, ", " FROM t"), getSqlDialect()));
-    }
-
-    // aggregated
-
-    @Test
-    public void testAggregatedFindsTheArgumentsOfAnAggregate() {
-        assertArrayEquals(new boolean[] {false, true, false, true, true, false},
-                aggregated(List.of("SELECT ", ", max (", "), COALESCE(", ", '-'), SUM(COALESCE(", ", 0) + ", "), ", " FROM t"), getSqlDialect()));
-        assertArrayEquals(new boolean[] {true, false, false},
-                aggregated(List.of("SELECT COUNT(*) FILTER (WHERE ", " = 1), (", "), my_max(", ")"), getSqlDialect()));
-    }
-
-    @Test
-    public void testAggregatedReadsTheWordAtTheStartOfTheText() {
-        assertArrayEquals(new boolean[] {false}, aggregated(List.of("(", ")"), getSqlDialect()));
-        assertArrayEquals(new boolean[] {true}, aggregated(List.of("MAX(", ")"), getSqlDialect()));
-    }
-
-    /** A parenthesis in a literal opens nothing, and one that closes without an opening ends nothing. */
-    @Test
-    public void testAggregatedSkipsQuotedText() {
-        assertArrayEquals(new boolean[] {false, false},
-                aggregated(List.of("SELECT 'MAX(' || ", "), (", ")"), getSqlDialect()));
     }
 }

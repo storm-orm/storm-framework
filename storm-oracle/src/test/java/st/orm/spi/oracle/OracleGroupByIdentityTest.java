@@ -146,15 +146,16 @@ public class OracleGroupByIdentityTest {
     }
 
     /**
-     * A group of pets has one owner, and so one last name, which the grouping has to name.
+     * A query that selects a column of the owner names it next to the foreign key. Owners with the same last name stay
+     * apart.
      */
     @Test
-    public void groupingByAForeignKeyAddsTheColumnsThatAreComputedForAGroup() {
+    public void groupingByAForeignKeyAndAColumnOfTheOwnerNamesBoth() {
         var lastName = Metamodel.<Pet, String>of(Pet.class, "owner.lastName");
         var orm = ORMTemplate.of(dataSource);
-        var query = orm.selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", lastName)).groupBy(OWNER);
+        var query = orm.selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", lastName)).groupBy(OWNER, lastName);
         assertEquals("p.owner_id, o.last_name", groupingOf(query));
-        assertEquals("p.owner_id, o.last_name, o.first_name",
-                groupingOf(query.orderBy(Metamodel.<Pet, String>of(Pet.class, "owner.firstName"))));
+        assertEquals(query.getResultList().size(), orm.selectFrom(Pet.class, OwnerRefCount.class, raw("\0, COUNT(*)", OWNER))
+                .groupBy(OWNER).getResultList().size());
     }
 }

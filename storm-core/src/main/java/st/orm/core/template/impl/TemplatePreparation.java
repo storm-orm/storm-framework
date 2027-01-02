@@ -49,7 +49,6 @@ import static st.orm.core.template.impl.RecordReflection.isSealedEntity;
 import static st.orm.core.template.impl.RecordReflection.isTypePresent;
 import static st.orm.core.template.impl.RecordReflection.mapForeignKeys;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
-import static st.orm.core.template.impl.SqlParser.aggregated;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
 import static st.orm.core.template.impl.SqlParser.isRequiredCondition;
@@ -829,7 +828,7 @@ class TemplatePreparation {
             }
         }
         if (grouping != null) {
-            var added = grouping.additions(computedColumns(fragments, mutableElements, lastGrouping + 1, groupedKeys, queryTables, dialect));
+            var added = grouping.keysToAdd();
             if (!added.isEmpty()) {
                 var columns = (Columns) mutableElements.get(lastGrouping);
                 mutableElements.set(lastGrouping,
@@ -837,33 +836,6 @@ class TemplatePreparation {
             }
         }
         return groupedKeys;
-    }
-
-    /**
-     * Returns the columns and function calls that a grouped statement computes for a group: those that the select list
-     * names, and those of the clauses that follow the grouping. An aggregate computes its value from the rows of the
-     * group, so what it takes is left out.
-     *
-     * @param fragments the text of the statement, which tells the argument of an aggregate.
-     * @param from the position of the first element that follows the grouping.
-     * @param groupedKeys the keys that the statement names from there on.
-     */
-    private static Set<Metamodel<?, ?>> computedColumns(List<String> fragments,
-                                                        List<Element> elements,
-                                                        int from,
-                                                        GroupedKeys groupedKeys,
-                                                        QueryTables queryTables,
-                                                        SqlDialect dialect) throws SqlTemplateException {
-        var demand = PathDemand.on(requireNonNull(queryTables.root()));
-        boolean[] aggregated = aggregated(fragments, dialect);
-        boolean selects = true;
-        for (int i = 0; i < elements.size(); i++) {
-            selects &= !decidesRows(elements.get(i));
-            if ((selects || i >= from) && !aggregated[i]) {
-                collectReferencedTablePaths(elements.get(i), demand);
-            }
-        }
-        return new LinkedHashSet<>(resolve(List.copyOf(demand.columns()), groupedKeys));
     }
 
     /**
@@ -2008,9 +1980,6 @@ class TemplatePreparation {
      *                 prevents.
      * @param outerPaths whether a path marked as one of the enclosing query names the table in the query, which holds in
      *                   a subquery.
-     * @param columns the columns and function calls the elements name of the query itself, whatever table they start
-     *                from. A subquery names them by paths that are marked as such.
-     * @param depth the number of subqueries around the elements.
      */
     private record PathDemand(Class<? extends Data> rootTable,
                               Set<String> paths,
@@ -2018,13 +1987,11 @@ class TemplatePreparation {
                               Set<Class<? extends Data>> hydratedTables,
                               Set<String> hydratedPaths,
                               boolean ownPaths,
-                              boolean outerPaths,
-                              Set<Metamodel<?, ?>> columns,
-                              int depth) {
+                              boolean outerPaths) {
 
         static PathDemand on(Class<? extends Data> rootTable) {
             return new PathDemand(rootTable, new HashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>(), new HashSet<>(),
-                    true, false, new LinkedHashSet<>(), 0);
+                    true, false);
         }
 
         /** Returns the demand for the elements of a subquery, of which only the paths concern the query. */
@@ -2035,7 +2002,7 @@ class TemplatePreparation {
                 case null, default -> value == rootTable;
             });
             return new PathDemand(rootTable, paths, new HashSet<>(), new HashSet<>(), new HashSet<>(),
-                    ownPaths && !holdsTable, ownPaths, columns, depth + 1);
+                    ownPaths && !holdsTable, ownPaths);
         }
     }
 
@@ -2223,9 +2190,6 @@ class TemplatePreparation {
      * The key of a table reached through a foreign key is a column of the table holding that foreign key.
      */
     private static void addReferencedTablePath(Metamodel<?, ?> metamodel, PathDemand demand) {
-        if (demand.depth() == (OuterPaths.isOuter(metamodel) ? 1 : 0)) {
-            demand.columns().add(OuterPaths.strip(metamodel));
-        }
         if (OuterPaths.isOuter(metamodel) ? !demand.outerPaths() : !demand.ownPaths()) {
             return;     // A path that names a table of another query takes no join in this one.
         }

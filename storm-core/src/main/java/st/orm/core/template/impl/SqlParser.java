@@ -15,8 +15,6 @@
  */
 package st.orm.core.template.impl;
 
-import static java.lang.Boolean.TRUE;
-import static java.lang.Character.isWhitespace;
 import static java.util.Collections.frequency;
 import static java.util.Locale.ROOT;
 import static java.util.stream.IntStream.range;
@@ -26,7 +24,6 @@ import static st.orm.spi.SqlOperation.SELECT;
 import static st.orm.spi.SqlOperation.UNDEFINED;
 import static st.orm.spi.SqlOperation.UPDATE;
 
-import java.util.ArrayDeque;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -60,9 +57,6 @@ final class SqlParser {
     /** The keywords a clause of a statement starts with, where the condition of its WHERE clause starts or ends. */
     private static final Set<String> CLAUSES = Set.of("WHERE", "GROUP", "HAVING", "WINDOW", "ORDER", "LIMIT", "OFFSET",
             "FETCH", "UNION", "EXCEPT", "INTERSECT", "RETURNING");
-
-    /** The words before a parenthesis around what an aggregate reads from each row of a group. */
-    private static final Set<String> AGGREGATES = Set.of("COUNT", "SUM", "AVG", "MIN", "MAX", "FILTER");
 
     private SqlParser() {
     }
@@ -341,7 +335,8 @@ final class SqlParser {
      * @return the depth at each element, in the order of the elements.
      */
     static int[] parenthesisDepths(List<String> fragments, SqlDialect dialect) {
-        String marked = markParentheses(fragments, dialect);
+        String marked = rewriteStatementText(String.join(VALUE, fragments), dialect,
+                text -> text.replace('(', OPENING).replace(')', CLOSING));
         int[] depths = new int[fragments.size() - 1];
         int depth = 0;
         int element = 0;
@@ -356,52 +351,6 @@ final class SqlParser {
             }
         }
         return depths;
-    }
-
-    /**
-     * Returns for each element of a template whether an aggregate computes its value from the rows of a group, as in
-     * {@code MAX(...)} and {@code SUM(COALESCE(..., 0))}. The condition of a {@code FILTER} clause is tested for the
-     * same rows. An aggregate that only some databases have is not recognized.
-     *
-     * @param fragments the text of the template, with an element between each two fragments.
-     * @param dialect the SQL dialect.
-     * @return whether an aggregate takes the element, in the order of the elements.
-     */
-    static boolean[] aggregated(List<String> fragments, SqlDialect dialect) {
-        String marked = markParentheses(fragments, dialect);
-        boolean[] aggregated = new boolean[fragments.size() - 1];
-        var open = new ArrayDeque<Boolean>();
-        int element = 0;
-        for (int i = 0; i < marked.length(); i++) {
-            char character = marked.charAt(i);
-            if (character == OPENING) {
-                open.push(TRUE.equals(open.peek()) || AGGREGATES.contains(wordBefore(marked, i)));
-            } else if (character == CLOSING) {
-                open.poll();
-            } else if (character == VALUE.charAt(0)) {
-                aggregated[element++] = TRUE.equals(open.peek());
-            }
-        }
-        return aggregated;
-    }
-
-    /** Joins the text of a template and marks the parentheses that belong to the statement itself. */
-    private static String markParentheses(List<String> fragments, SqlDialect dialect) {
-        return rewriteStatementText(String.join(VALUE, fragments), dialect,
-                text -> text.replace('(', OPENING).replace(')', CLOSING));
-    }
-
-    /** Returns the word that ends before a position, in upper case. Whitespace can stand between the two. */
-    private static String wordBefore(String text, int position) {
-        int end = position;
-        while (end > 0 && isWhitespace(text.charAt(end - 1))) {
-            end--;
-        }
-        int start = end;
-        while (start > 0 && isIdentifierChar(text.charAt(start - 1))) {
-            start--;
-        }
-        return text.substring(start, end).toUpperCase(ROOT);
     }
 
     /**

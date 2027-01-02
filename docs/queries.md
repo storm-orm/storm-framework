@@ -812,7 +812,7 @@ The first three name an identity. The relationship, the key beyond it, and the q
 
 **Group by each entity that the query selects.** Storm adds the other keys that the database asks for, such as the key of the city that an owner holds.
 
-A group has one value of each column of that entity, so a query can also select, or order by, a column alone. With `groupBy(Pet_.owner)`, `${Pet_.owner.lastName}` gives a row per owner with the last name, and two owners with the same last name stay apart. Storm adds the column to the grouping. A column that differs within a group, such as the name of the pet, belongs in an aggregate.
+To select a single column of an entity instead of the whole entity, name the column in the grouping as well. `groupBy(Pet_.owner, Pet_.owner.lastName)` gives a row per owner with the last name. Keep the owner in the grouping, as two owners can have the same last name.
 
 What matters is how many rows of the selected entity one group has. Take a query for pets that selects the `Owner`:
 
