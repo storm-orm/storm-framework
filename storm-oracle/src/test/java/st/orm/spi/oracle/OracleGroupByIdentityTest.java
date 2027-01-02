@@ -8,6 +8,7 @@ import static st.orm.core.template.TemplateString.raw;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -21,8 +22,10 @@ import st.orm.Entity;
 import st.orm.FK;
 import st.orm.Metamodel;
 import st.orm.PK;
+import st.orm.Ref;
 import st.orm.core.template.Column;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
 import st.orm.tck.ContainerDataSource;
 import st.orm.test.StormTest;
 
@@ -113,5 +116,46 @@ public class OracleGroupByIdentityTest {
         List<Column> key = List.of();
         List<Column> selected = List.of();
         assertEquals(selected, dialect.groupBy(key, selected));
+    }
+
+    private record OwnerRefCount(@Nullable Ref<Owner> owner, long petCount) {}
+
+    private record NameCount(@Nullable String name, long petCount) {}
+
+    private static final Metamodel<Pet, Owner> OWNER = Metamodel.of(Pet.class, "owner");
+
+    /** Runs the query and returns the columns that its statement groups by. */
+    private static String groupingOf(QueryBuilder<?, ?, ?> query) {
+        var groupings = new ArrayList<String>();
+        observe(sql -> groupings.add(sql.statement().replaceAll("(?s).*GROUP BY ([^\n]+).*", "$1")),
+                () -> assertFalse(query.getResultList().isEmpty()));
+        return groupings.getFirst();
+    }
+
+    /**
+     * A foreign key is no key of the pet, whose other columns differ within a group.
+     */
+    @Test
+    public void groupingByAForeignKeyNamesItsColumnAlone() {
+        var orm = ORMTemplate.of(dataSource);
+        var query = orm.selectFrom(Pet.class, OwnerRefCount.class, raw("\0, COUNT(*)", OWNER)).groupBy(OWNER);
+        assertEquals("p.owner_id", groupingOf(query));
+        var owners = orm.selectFrom(Pet.class).getResultList().stream().map(Pet::owner).distinct().count();
+        assertEquals(owners, query.getResultList().size());
+        assertEquals(owners, query.getResultCount());
+    }
+
+    /**
+     * A query that selects a column of the owner names it next to the foreign key. Owners with the same last name stay
+     * apart.
+     */
+    @Test
+    public void groupingByAForeignKeyAndAColumnOfTheOwnerNamesBoth() {
+        var lastName = Metamodel.<Pet, String>of(Pet.class, "owner.lastName");
+        var orm = ORMTemplate.of(dataSource);
+        var query = orm.selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", lastName)).groupBy(OWNER, lastName);
+        assertEquals("p.owner_id, o.last_name", groupingOf(query));
+        assertEquals(query.getResultList().size(), orm.selectFrom(Pet.class, OwnerRefCount.class, raw("\0, COUNT(*)", OWNER))
+                .groupBy(OWNER).getResultList().size());
     }
 }

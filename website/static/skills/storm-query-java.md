@@ -417,6 +417,7 @@ List<CityPostalCodeCount> counts = orm.entity(User.class)
 
 **Always prefer code over templates.** Templates are for expressions QueryBuilder can't produce (e.g., `COUNT(*)`, `AVG()`).
 - `groupBy`, `having`, and `orderBy` accept template forms for computed expressions (e.g., `.having(sql("COUNT(*) >= ${min}"))`, `.orderByDescending(sql("AVG(${User_.age})"))`).
+- To select a single column of an entity instead of the whole entity, name the column in `groupBy` as well: `${Pet_.owner.lastName}` with `.groupBy(Pet_.owner, Pet_.owner.lastName)`. Keep the entity in it, as two owners can have the same last name.
 - Group by the key of an entity the select list holds, as in `.groupBy(City_.id)` for `${City.class}`. The builder adds the keys of the entities that its foreign keys bring, and the order can name any column of them. Where the select list holds two entities, group by both: `.groupBy(Pet_.owner, Pet_.type)`. A group must have one row of each selected entity. Storm refuses the query otherwise, and the message names the path to add.
 - **Group by an expression** with a template, and use the same text in the select list: `.select(YearCount.class, sql("EXTRACT(YEAR FROM ${User_.birthDate}), COUNT(*)")).groupBy(sql("EXTRACT(YEAR FROM ${User_.birthDate})"))`. Write constants in it as SQL text. An interpolated value is a parameter of its own in each of the two, so the database can take them for different expressions.
 - Otherwise **always use the varargs metamodel form for `groupBy`** and **the metamodel form for `orderBy`**.
