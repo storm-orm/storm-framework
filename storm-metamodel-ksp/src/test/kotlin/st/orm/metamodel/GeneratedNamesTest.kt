@@ -471,6 +471,44 @@ class GeneratedNamesTest {
         assertTrue(message in messages, messages)
     }
 
+    private val sealedModel = """
+        import st.orm.*
+        data class Owner(@PK val id: Int = 0, val lastName: String) : Entity<Int>
+        data class Address(val street: String)
+        @Discriminator sealed interface Animal : Entity<Int> {
+            val name: String
+            val owner: Owner
+            val keeper: Ref<Owner>
+            val address: Address
+        }
+        data class Cat(@PK val id: Int = 0, override val name: String, @FK override val owner: Owner, @FK override val keeper: Ref<Owner>, override val address: Address, val indoor: Boolean) : Animal
+        data class Dog(@PK val id: Int = 0, override val name: String, @FK override val owner: Owner, @FK override val keeper: Ref<Owner>, override val address: Address, val weight: Int) : Animal
+        sealed interface Commentable : Data { val title: String }
+        data class Post(@PK val id: Int = 0, override val title: String) : Commentable, Entity<Int>
+        data class Adoption(@PK val id: Int = 0, @FK val animal: Ref<Animal>, @FK val target: Ref<Commentable>) : Entity<Int>
+        data class Visit(@PK val id: Int = 0, @FK val adoption: Ref<Adoption>) : Entity<Int>
+        val paths = listOf<Any>(PATHS)
+    """
+
+    /** A sealed entity has a table of its own, which holds what the sealed interface declares. */
+    @Test
+    fun `fields beyond a reference to a sealed entity`() = assertCompiles(
+        sealedModel.replace(
+            "PATHS",
+            "Adoption_.animal, Adoption_.animal.name, Adoption_.animal.owner.lastName, Adoption_.animal.keeper.lastName, " +
+                "Adoption_.animal.address.street, Visit_.adoption.animal.name, Visit_.adoption.animal.owner.lastName",
+        ),
+    )
+
+    /** A field of a subtype can be in a table of its own, and a polymorphic foreign key refers to one of several tables. */
+    @Test
+    fun `no field beyond a reference for a subtype or a polymorphic foreign key`() {
+        for (path in listOf("Adoption_.animal.indoor", "Adoption_.animal.weight", "Adoption_.target.title")) {
+            val errors = errors(compile(source("clinic", sealedModel.replace("PATHS", path))))
+            assertTrue("Unresolved reference" in errors) { "$path: $errors" }
+        }
+    }
+
     private lateinit var compilation: KotlinCompilation
 
     private fun assertCompiles(model: String) = assertEquals("", errors(compile(source("clinic", model))))
