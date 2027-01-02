@@ -18,6 +18,7 @@ package st.orm.core.template.impl;
 import static java.util.List.copyOf;
 import static java.util.Objects.requireNonNull;
 import static st.orm.core.spi.Providers.getORMConverter;
+import static st.orm.core.template.impl.Elements.Clause.GROUP_BY;
 import static st.orm.core.template.impl.RecordReflection.findRecordFields;
 import static st.orm.core.template.impl.RecordReflection.findSealedParent;
 import static st.orm.core.template.impl.RecordReflection.findSingleTableSealedParent;
@@ -51,6 +52,8 @@ import st.orm.SqlTemplateException;
 import st.orm.UK;
 import st.orm.core.spi.ProjectionSource;
 import st.orm.core.template.SqlTemplate;
+import st.orm.core.template.impl.Elements.Columns;
+import st.orm.core.template.impl.Elements.Distinct;
 import st.orm.core.template.impl.Elements.From;
 import st.orm.core.template.impl.Elements.Table;
 import st.orm.core.template.impl.Elements.TableTarget;
@@ -76,6 +79,7 @@ final class QueryTables {
     private final Set<Class<? extends Data>> linked;
     private final Map<Class<? extends Data>, List<Join>> joins;
     private final Set<Class<? extends Data>> joinedToEveryRow;
+    private final boolean mergesRows;
     private final @Nullable SqlTemplate template;
     private final Map<Class<? extends Data>, Class<? extends Data>> heldTypes = new ConcurrentHashMap<>();
     private final Map<Class<? extends Data>, Set<String>> selectedPaths = new ConcurrentHashMap<>();
@@ -83,13 +87,15 @@ final class QueryTables {
 
     private QueryTables(@Nullable Class<? extends Data> root, boolean autoJoin, Set<Class<? extends Data>> named,
                         Set<Class<? extends Data>> linked, Map<Class<? extends Data>, List<Join>> joins,
-                        Set<Class<? extends Data>> joinedToEveryRow, @Nullable SqlTemplate template) {
+                        Set<Class<? extends Data>> joinedToEveryRow, boolean mergesRows,
+                        @Nullable SqlTemplate template) {
         this.root = root;
         this.autoJoin = autoJoin;
         this.named = named;
         this.linked = linked;
         this.joins = joins;
         this.joinedToEveryRow = joinedToEveryRow;
+        this.mergesRows = mergesRows;
         this.template = template;
     }
 
@@ -99,7 +105,7 @@ final class QueryTables {
      * @param root the query's own table.
      */
     static QueryTables of(Class<? extends Data> root) {
-        return new QueryTables(root, true, Set.of(), Set.of(), Map.of(), Set.of(), null);
+        return new QueryTables(root, true, Set.of(), Set.of(), Map.of(), Set.of(), false, null);
     }
 
     /**
@@ -117,6 +123,8 @@ final class QueryTables {
         // Only a left join keeps every row of the query's own table for the joins after it.
         Set<Class<? extends Data>> joinedToEveryRow = new HashSet<>();
         boolean everyRow = true;
+        // A distinct or a grouped statement makes one row of the rows that have the same values.
+        boolean mergesRows = false;
         for (Element element : elements) {
             if (element instanceof Join join) {
                 if (everyRow && join.source().type() != null) {
@@ -131,6 +139,8 @@ final class QueryTables {
                 }
                 case WrittenTable(var table, var ignore) -> root = table;
                 case Table(var table, var ignore) -> named.add(table);
+                case Distinct ignore -> mergesRows = true;
+                case Columns columns when columns.clause() == GROUP_BY -> mergesRows = true;
                 case Join join when join.source().type() != null -> {
                     named.add(join.source().type());
                     joins.computeIfAbsent(join.source().type(), ignore -> new ArrayList<>()).add(join);
@@ -142,7 +152,7 @@ final class QueryTables {
                 }
             }
         }
-        var queryTables = new QueryTables(root, autoJoin, named, linked, joins, joinedToEveryRow, template);
+        var queryTables = new QueryTables(root, autoJoin, named, linked, joins, joinedToEveryRow, mergesRows, template);
         // The paths are read here, as a statement in the cache keeps its tables, and the elements hold the values of a call.
         for (var table : joins.keySet()) {
             queryTables.namedPaths.put(table, namedPathsFrom(table, elements, queryTables));
@@ -646,7 +656,9 @@ final class QueryTables {
      *       query only has the rows that its join matched.</li>
      *   <li>A left join keeps the rows of the other table without a match. A path through the joined table has no value
      *       there, where the other table has one. A joined record that is selected is absent there, which its own key
-     *       tells, so it can be read from the other table if nothing else names such a path.</li>
+     *       tells, so it can be read from the other table if nothing else names such a path. A distinct or a grouped
+     *       statement compares the columns of that record, also where it is absent. They have to be without a value
+     *       there, so they are never read from the other table.</li>
      * </ul>
      *
      * @param table the joined table.
@@ -655,7 +667,8 @@ final class QueryTables {
      */
     boolean readsMatchedRow(Class<? extends Data> table, Join join, MatchedRow matched) {
         if (join.type() == DefaultJoinType.LEFT) {
-            return namedPaths(table).stream().noneMatch(path -> (path + ".").startsWith(matched.key().name() + "."));
+            return !mergesRows
+                    && namedPaths(table).stream().noneMatch(path -> (path + ".").startsWith(matched.key().name() + "."));
         }
         if (join.type() == DefaultJoinType.RIGHT) {
             return matched.ownTable() && joinedToEveryRow.contains(table)

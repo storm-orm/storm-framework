@@ -29,10 +29,12 @@ import static st.orm.core.template.TemplateString.raw;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -65,6 +67,8 @@ import st.orm.core.model.Visit_;
 import st.orm.core.model.polymorphic.JoinedTreatment;
 import st.orm.core.model.polymorphic.Treatment;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
+import st.orm.core.template.TypedJoinBuilder;
 
 /**
  * A query of owners joins their pets, and the visits of those pets. A path such as {@code Visit_.pet.owner.lastName}
@@ -92,6 +96,10 @@ public class JoinedRowPathIntegrationTest {
 
     public record VisitName(Visit visit, String name) {}
 
+    public record OwnerVisit(@Nullable Owner owner, @Nullable Visit visit) {}
+
+    public record OwnerVisitCount(@Nullable Owner owner, @Nullable Visit visit, long count) {}
+
     private static final List<JoinType> JOIN_TYPES = List.of(JoinType.inner(), JoinType.left(), JoinType.right());
 
     @Autowired
@@ -104,7 +112,10 @@ public class JoinedRowPathIntegrationTest {
     private List<Visit> visits;
     private Map<Integer, String> typeNames;
 
-    /** Adds what leaves each join with a row that has no match: an owner without a pet, and a visit of a pet without an owner. */
+    /**
+     * Adds what leaves each join with a row that has no match: an owner without a pet, an owner with two pets that have no
+     * visit, and a visit of a pet without an owner.
+     */
     @BeforeEach
     void readRows() {
         orm = ORMTemplate.of(dataSource);
@@ -112,6 +123,10 @@ public class JoinedRowPathIntegrationTest {
         orm.entity(Visit.class).insert(new Visit(LocalDate.of(2023, 1, 9), "stray", stray));
         var first = orm.entity(Owner.class).getById(1);
         orm.entity(Owner.class).insert(new Owner(null, "Ann", "Petless", first.address(), null, 0));
+        var unvisited = orm.entity(Owner.class).insertAndFetch(new Owner(null, "Bea", "Unvisited", first.address(), null, 0));
+        for (var name : List.of("Ada", "Bo")) {
+            orm.entity(Pet.class).insert(new Pet(null, name, LocalDate.of(2020, 1, 1), stray.type(), unvisited));
+        }
         owners = orm.entity(Owner.class).findAll();
         pets = orm.entity(Pet.class).findAll();
         visits = orm.entity(Visit.class).findAll();
@@ -139,7 +154,7 @@ public class JoinedRowPathIntegrationTest {
         return left != null && right != null && id.apply(left).equals(id.apply(right));
     }
 
-    private List<Line> lines(JoinType petJoin, JoinType visitJoin) {
+    private List<Line> ownersAndPets(JoinType petJoin) {
         var ownersAndPets = new ArrayList<Line>();
         for (var owner : owners) {
             var matches = pets.stream().filter(pet -> sameKey(pet.owner(), owner, Owner::id)).toList();
@@ -151,9 +166,13 @@ public class JoinedRowPathIntegrationTest {
         if (petJoin == JoinType.right()) {
             pets.stream().filter(pet -> pet.owner() == null).forEach(pet -> ownersAndPets.add(new Line(null, pet, null)));
         }
+        return ownersAndPets;
+    }
+
+    private List<Line> lines(JoinType petJoin, JoinType visitJoin) {
         var lines = new ArrayList<Line>();
         var matched = new HashSet<Visit>();
-        for (var line : ownersAndPets) {
+        for (var line : ownersAndPets(petJoin)) {
             var matches = visits.stream().filter(visit -> sameKey(visit.pet(), line.pet(), Pet::id)).toList();
             matches.forEach(visit -> lines.add(new Line(line.owner(), line.pet(), visit)));
             matched.addAll(matches);
@@ -376,5 +395,77 @@ public class JoinedRowPathIntegrationTest {
         assertEquals(visits.size(), rows.size(), statement);
         assertTrue(rows.contains(new Values("stray", null)), statement);
         assertFalse(statement.contains("INNER JOIN pet_type"), statement);
+    }
+
+    /** The joins of the visits with a left join, and the rows of their owner and visit. */
+    private record LeftJoin(String name, Function<QueryBuilder<?, ?, ?>, QueryBuilder<?, ?, ?>> join, Class<? extends Data> from,
+                            List<OwnerVisit> rows) {}
+
+    /**
+     * Returns the left joins of the visits on the pet of a query of pets, and on a pet that is joined itself, each with
+     * and without a condition next to the key.
+     */
+    private List<LeftJoin> leftJoins() {
+        var joins = new ArrayList<LeftJoin>();
+        for (boolean conditional : List.of(false, true)) {
+            Function<TypedJoinBuilder<?, ?, ?>, QueryBuilder<?, ?, ?>> onPet = join -> conditional
+                    ? join.on(Pet.class, it -> it.where(Visit_.pet.name, EQUALS, "Samantha"))
+                    : join.on(Pet.class);
+            var own = new ArrayList<OwnerVisit>();
+            // Each row has the owner, the first record that the query selects.
+            pets.stream().filter(pet -> pet.owner() != null).forEach(pet -> own.addAll(visitsOf(pet.owner(), pet, conditional)));
+            joins.add(new LeftJoin("own table, condition " + conditional, query -> onPet.apply(query.leftJoin(Visit.class)), Pet.class, own));
+            for (var type : JOIN_TYPES) {
+                var rows = new ArrayList<OwnerVisit>();
+                for (var line : ownersAndPets(type)) {
+                    rows.addAll(visitsOf(line.owner(), line.pet(), conditional));
+                }
+                joins.add(new LeftJoin(type + ", condition " + conditional,
+                        query -> onPet.apply(query.join(type, Pet.class, "").on(Owner.class).leftJoin(Visit.class)), Owner.class, rows));
+            }
+        }
+        return joins;
+    }
+
+    /** Returns a row per visit of a pet that meets the condition, or one without a visit. */
+    private List<OwnerVisit> visitsOf(@Nullable Owner owner, @Nullable Pet pet, boolean conditional) {
+        var matches = visits.stream()
+                .filter(visit -> sameKey(visit.pet(), pet, Pet::id) && (!conditional || visit.pet().name().equals("Samantha")))
+                .map(visit -> new OwnerVisit(owner, visit)).toList();
+        return matches.isEmpty() ? List.of(new OwnerVisit(owner, null)) : matches;
+    }
+
+    /** An owner with two pets that have no visit is one row, as the columns of a visit that is absent hold no pet. */
+    @Test
+    void distinctRowsOfALeftJoinHaveNoDuplicates() {
+        for (var left : leftJoins()) {
+            assertTrue(left.rows().size() > Set.copyOf(left.rows()).size(), left.name());
+            var query = left.join().apply(orm.selectFrom(left.from(), OwnerVisit.class, raw("\0, \0", Owner.class, Visit.class)));
+            var plain = capture(query::getResultList);
+            assertEquals(1, tables("pet"), left.name() + ": " + statement);
+            assertEquals(counts(left.rows()), counts(plain), left.name() + ": " + statement);
+            var rows = capture(() -> query.distinct().getResultList());
+            assertEquals(counts(Set.copyOf(left.rows())), counts(rows), left.name() + ": " + statement);
+            assertEquals(Set.copyOf(left.rows()).size(), query.distinct().getResultCount(), left.name());
+        }
+    }
+
+    /** The key of the visit determines its columns, also in a group of rows without a visit. */
+    @Test
+    void groupedRowsOfALeftJoinAreCountedPerVisit() {
+        for (var left : leftJoins()) {
+            var query = left.join().apply(orm.selectFrom(left.from(), OwnerVisitCount.class, raw("\0, \0, COUNT(*)", Owner.class, Visit.class))).widen();
+            var expected = counts(left.rows());
+            assertTrue(expected.entrySet().stream().anyMatch(group -> group.getKey().visit() == null && group.getValue() == 2), left.name());
+            for (var grouped : List.of(query.groupBy(Owner_.id, Visit_.id), query.groupBy(Visit_.id, Owner_.id))) {
+                var rows = capture(grouped::getResultList);
+                assertEquals(expected, rows.stream().map(OwnerVisitCount.class::cast)
+                        .collect(toMap(row -> new OwnerVisit(row.owner(), row.visit()), OwnerVisitCount::count)), left.name() + ": " + statement);
+            }
+        }
+    }
+
+    private static <T> Map<T, Long> counts(Collection<T> rows) {
+        return rows.stream().collect(groupingBy(it -> it, counting()));
     }
 }
