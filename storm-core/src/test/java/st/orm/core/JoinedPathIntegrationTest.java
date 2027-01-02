@@ -507,7 +507,7 @@ public class JoinedPathIntegrationTest {
     /** A sealed entity has a table of its own, which a path beyond a reference to it joins. */
     @Test
     public void pathBeyondAReferenceToASealedEntityJoinsItsTable() {
-        var animalName = Metamodel.<Adoption, String>of(Adoption.class, "animal.name");
+        var animalName = Adoption_.animal.name;
         var named = capture(() -> orm().selectFrom(Adoption.class).where(animalName, EQUALS, "Rex").getResultList());
         assertEquals(List.of(2), named.stream().map(Adoption::id).toList());
         assertTrue(statement().endsWith("FROM adoption a INNER JOIN animal a1 ON a.animal_id = a1.id WHERE a1.name = ?"), statement());
@@ -520,8 +520,8 @@ public class JoinedPathIntegrationTest {
     /** The row a left join leaves empty has no animal, which the row of the query cannot tell. */
     @Test
     public void pathThroughAnOuterJoinToASealedEntityReadsTheRowItLeadsTo() {
-        var animalName = Metamodel.<Adoption, String>of(Adoption.class, "animal.name");
-        var adoptionId = Metamodel.<Adoption, Integer>of(Adoption.class, "id");
+        var animalName = Adoption_.animal.name;
+        var adoptionId = Adoption_.id;
         var adopted = orm().selectFrom(Animal.class).leftJoin(Adoption.class).on(Animal.class).widen();
         assertEquals(2, capture(() -> adopted.where(animalName, IS_NULL).getResultCount()));
         assertTrue(statement().endsWith("FROM animal a LEFT JOIN adoption a1 ON a1.animal_id = a.id LEFT JOIN animal a2 ON a1.animal_id = a2.id WHERE a2.name IS NULL"), statement());
@@ -546,11 +546,11 @@ public class JoinedPathIntegrationTest {
     /** A foreign key the sealed entity declares is in its own table, also where its subtypes have tables of their own. */
     @Test
     public void pathBeyondAReferenceToASealedEntityFollowsItsForeignKeys() {
-        var petName = Metamodel.<TreatedAdoption, String>of(TreatedAdoption.class, "treatment.pet.name");
+        var petName = JoinedPathIntegrationTest_.TreatedAdoption_.treatment.pet.name;
         var names = capture(() -> orm().selectFrom(TreatedAdoption.class, String.class, raw("\0", petName)).orderBy(petName).getResultList());
         assertEquals(List.of("Leo", "Rosy"), names);
         assertEquals("SELECT p.name FROM adoption ta INNER JOIN treatment t ON ta.animal_id = t.id INNER JOIN pet p ON t.pet_id = p.id ORDER BY p.name", statement());
-        var joinedPetName = Metamodel.<JoinedTreatedAdoption, String>of(JoinedTreatedAdoption.class, "treatment.pet.name");
+        var joinedPetName = JoinedPathIntegrationTest_.JoinedTreatedAdoption_.treatment.pet.name;
         var joinedNames = capture(() -> orm().selectFrom(JoinedTreatedAdoption.class, String.class, raw("\0", joinedPetName)).getResultList());
         assertEquals(List.of("Leo"), joinedNames);
         assertEquals("SELECT p.name FROM adoption jta INNER JOIN joined_treatment jt ON jta.animal_id = jt.id INNER JOIN pet p ON jt.pet_id = p.id", statement());
