@@ -127,6 +127,7 @@ import st.orm.core.template.impl.Elements.Update;
 import st.orm.core.template.impl.Elements.UpdateTarget;
 import st.orm.core.template.impl.Elements.Where;
 import st.orm.core.template.impl.Elements.WrittenTable;
+import st.orm.core.template.impl.QueryTables.MatchedRow;
 import st.orm.core.template.impl.SqlTemplateImpl.ElementNode;
 import st.orm.core.template.impl.SqlTemplateImpl.Wrapped;
 import st.orm.mapping.RecordField;
@@ -1114,7 +1115,7 @@ class TemplatePreparation {
         // demand, so a selected or filtered column beyond the root's own columns (in particular beyond a reference)
         // still resolves. Unreferenced auto-joins are pruned by JoinProcessor.
         addAutoJoins(fromTable, fromTable, customJoins, aliasMapper, tableMapper, joins,
-                referenced.withJoined(redirectedPaths(joinedPaths, queryTables)), !from.autoJoin());
+                referenced.withJoined(passToMatchedRows(joinedPaths, queryTables)), !from.autoJoin());
         addJoinedPathJoins(fromTable, joinedPaths, queryTables, aliasMapper, tableMapper, joins);
         boolean leading = true;
         for (var element : mutableElements) {
@@ -1250,33 +1251,36 @@ class TemplatePreparation {
 
     /**
      * The demand the query puts on an explicitly joined table: the paths from the joined table the query names,
-     * whether the query selects the joined table as a record, and the foreign key the join equates to the query's
-     * own table, when it does, so the paths through that key name the occurrence the query's own paths reach.
+     * whether the query selects the joined table as a record, and the row the join matches by a foreign key of the
+     * joined table, when it does, so the paths through that key name the occurrences the paths of that row reach.
      *
      * @param join the explicit join.
      * @param table the joined table.
-     * @param paths the paths from the joined table the query names.
+     * @param paths the paths from the joined table the query names, to which a later join that reads its row adds.
      * @param hydrated whether the query selects the joined table as a record, which joins its eager foreign keys.
-     * @param matched the foreign key of the joined table the join equates to the query's own table, or {@code null}
-     *                when the join matches the tables otherwise.
-     * @param shared whether the paths through that key read the row of the query's own table.
+     * @param matched the row of the query's own table or of an earlier joined one that the join matches by a foreign key
+     *                of the joined table, or {@code null} when the join matches the tables otherwise.
+     * @param shared whether the paths through that key read the matched row.
      * @param conditionPaths the paths from the joined table that the condition of the join names. Those through the
-     *                       matched key read the row of the query's own table, whatever the other elements name.
+     *                       matched key read the matched row, whatever the other elements name.
+     * @param laterConditionPaths the paths from the joined table that the conditions of later joins name, whose tables
+     *                            have to be joined before those joins.
      */
     private record JoinedPaths(Join join,
                                Class<? extends Data> table,
                                Set<String> paths,
                                boolean hydrated,
-                               @Nullable RecordField matched,
+                               @Nullable MatchedRow matched,
                                boolean shared,
-                               Set<String> conditionPaths) {
+                               Set<String> conditionPaths,
+                               Set<String> laterConditionPaths) {
 
         /** Returns whether the query reads a table beyond the joined one, or a table that holds a part of its rows. */
         boolean isRead() {
             return !paths.isEmpty() || hydrated || isJoinedEntity(table);
         }
 
-        /** Returns the paths from the joined table that read the row of the query's own table and the rows beyond it. */
+        /** Returns the paths from the joined table that read the matched row and the rows beyond it. */
         Set<String> sharedPaths() throws SqlTemplateException {
             var shared = new HashSet<>(conditionPaths);
             if (this.shared) {
@@ -1284,6 +1288,15 @@ class TemplatePreparation {
                 if (hydrated && isRecord(table)) {
                     ProjectionPaths.addTablePaths(getRecordType(table), "", shared);
                 }
+            }
+            return shared;
+        }
+
+        /** Returns the paths from the joined table that read the matched row in the condition of a join. */
+        Set<String> sharedConditionPaths() {
+            var shared = new HashSet<>(conditionPaths);
+            if (this.shared) {
+                shared.addAll(laterConditionPaths);
             }
             return shared;
         }
@@ -1298,8 +1311,7 @@ class TemplatePreparation {
      * @param elements the statement elements, whose metamodels rooted at a joined table name the paths.
      * @param customJoins the explicit joins, with their aliases assigned.
      * @param queryTables the tables the statement holds.
-     * @return the demand per explicitly joined table that the query reads beyond its own columns, or that the join
-     *         matches by a key to the query's own table.
+     * @return the demand per explicitly joined table, in the order of the joins.
      * @throws SqlTemplateException if the keys of a join cannot be resolved.
      */
     private List<JoinedPaths> collectJoinedPaths(
@@ -1314,7 +1326,8 @@ class TemplatePreparation {
             collectReferencedTablePaths(element, demand);
         }
         var hydratedTables = demand.hydratedTables();
-        for (Join join : customJoins) {
+        for (int i = 0; i < customJoins.size(); i++) {
+            var join = customJoins.get(i);
             var table = join.source().type();
             if (table == null) {
                 continue;
@@ -1329,46 +1342,56 @@ class TemplatePreparation {
             }
             var conditionDemand = PathDemand.on(table);
             collectReferencedTablePaths(join, conditionDemand);
-            var matched = queryTables.matchedKey(table, join);
-            var joined = new JoinedPaths(join, table, paths, hydrated, matched,
-                    matched != null && queryTables.readsOwnRow(table, join, matched), conditionDemand.paths());
-            if (matched != null || joined.isRead()) {
-                joinedPaths.add(joined);
-            }
+            var matched = queryTables.matchedRow(table, join);
+            var following = List.<Element>copyOf(customJoins.subList(i + 1, customJoins.size()));
+            joinedPaths.add(new JoinedPaths(join, table, paths, hydrated, matched,
+                    matched != null && queryTables.readsMatchedRow(table, join, matched), conditionDemand.paths(),
+                    namedPathsFrom(table, following, queryTables)));
         }
         return joinedPaths;
     }
 
     /**
-     * Returns the paths from the query's own table that the paths from the joined tables name by reading its row, so the
-     * root's derivation registers the occurrences they reach, beyond a reference included.
+     * Passes the paths from the joined tables that read a matched row on to the table of that row, so its derivation
+     * registers the occurrences they reach, beyond a reference included. The last join comes first, as the matched row
+     * can be that of a joined table, whose own paths read the row that its join matched in turn.
+     *
+     * @return the paths from the query's own table.
      */
-    private static Set<String> redirectedPaths(List<JoinedPaths> joinedPaths, QueryTables queryTables)
+    private static Set<String> passToMatchedRows(List<JoinedPaths> joinedPaths, QueryTables queryTables)
             throws SqlTemplateException {
         Set<String> paths = new HashSet<>();
-        for (var joined : joinedPaths) {
-            if (joined.matched() == null) {
+        for (var joined : joinedPaths.reversed()) {
+            var matched = joined.matched();
+            if (matched == null) {
                 continue;
             }
-            var referenced = requireNonNull(JoinKeys.referenced(joined.matched()));
-            String prefix = joined.matched().name() + ".";
-            for (String path : joined.sharedPaths()) {
-                if (path.startsWith(prefix) && queryTables.ownTableReaches(referenced, path.substring(prefix.length()))) {
-                    paths.add(path.substring(prefix.length()));
-                }
+            var shared = queryTables.pathsBeyond(matched, joined.sharedPaths());
+            if (matched.ownTable()) {
+                paths.addAll(shared);
+            } else {
+                var target = joinedPathsOf(matched.table(), joinedPaths);
+                target.paths().addAll(shared);
+                target.laterConditionPaths().addAll(queryTables.pathsBeyond(matched, joined.sharedConditionPaths()));
             }
         }
         return paths;
+    }
+
+    /** Returns the demand on a table that one join names. */
+    private static JoinedPaths joinedPathsOf(Class<? extends Data> table, List<JoinedPaths> joinedPaths) {
+        return joinedPaths.stream().filter(joined -> joined.table() == table).findFirst().orElseThrow();
     }
 
     /**
      * Derives the joins the paths from the explicitly joined tables need, so a path from a joined table resolves as
      * a path from the root does: the tables it reaches are joined on demand, after the join the path starts from.
      * A joined table the query selects as a record is hydrated as the root is, so its eager foreign keys are joined
-     * with it. The joins derived from a left join are left joins, since the joined row may be absent. The derived
+     * with it. The joins derived from a left join are left joins, since the joined row may be absent, and so are those
+     * derived from a join that a right join follows, which adds rows without the joined one. The derived
      * joins are registered with the join's alias as their origin, which keeps them apart from the occurrences the
-     * root's own paths reach. A foreign key the join equates to the query's own table is not joined again: the paths
-     * through it name the query's own table and the occurrences its paths reach.
+     * root's own paths reach. A foreign key by which the join matches a row is not joined again: the paths through it
+     * name the table of that row, which is the query's own or an earlier joined one, and the occurrences its paths reach.
      *
      * @param fromTable       the root FROM table, which the mappings are registered against.
      * @param joinedPaths     the demand per explicitly joined table.
@@ -1389,16 +1412,17 @@ class TemplatePreparation {
         for (var joined : joinedPaths) {
             var join = joined.join();
             var table = joined.table();
-            String reused = null;
-            var key = joined.matched();
-            if (key != null) {
-                var fromAlias = aliasMapper.findAlias(fromTable, "", INNER).orElse(null);
-                if (fromAlias != null) {
-                    var referenced = requireNonNull(JoinKeys.referenced(key));
-                    aliasMapper.addRedirect(join.sourceAlias(), key.name(), fromTable, referenced, fromAlias, !joined.shared());
+            SharedRow reused = null;
+            var matched = joined.matched();
+            if (matched != null) {
+                var alias = matched.ownTable()
+                        ? aliasMapper.findAlias(fromTable, "", INNER).orElse(null)
+                        : joinedPathsOf(matched.table(), joinedPaths).join().sourceAlias();
+                if (alias != null) {
+                    aliasMapper.addRedirect(join.sourceAlias(), matched, alias, !joined.shared());
                     if (joined.shared() && joined.isRead()) {
-                        tableMapper.mapForeignKey(table, referenced, join.sourceAlias(), key, fromTable, "");
-                        reused = key.name();
+                        tableMapper.mapForeignKey(table, matched.referenced(), join.sourceAlias(), matched.key(), fromTable, "");
+                        reused = new SharedRow(matched, alias);
                     }
                 }
             }
@@ -1406,7 +1430,9 @@ class TemplatePreparation {
                 continue;     // Only the condition of the join can name a path from it, which the redirect resolves.
             }
             int next = joins.indexOf(join) + 1;
-            var following = List.<Element>copyOf(joins.subList(next, joins.size()));
+            // The joined row may be absent: after an outer join, and in the rows that a later right join adds.
+            boolean outerJoin = join.type().isOuter() || joins.subList(next, joins.size()).stream()
+                    .anyMatch(later -> later.type().isOuter() && later.type() != DefaultJoinType.LEFT);
             var derived = new ArrayList<Join>();
             var context = new AutoJoinContext(fromTable, aliasMapper, tableMapper, derived,
                     new ReferencedPaths(joined.paths(), Set.of()), join.sourceAlias(), reused, null);
@@ -1420,14 +1446,14 @@ class TemplatePreparation {
                     joins.addAll(next, extensionJoins);
                     next += extensionJoins.size();
                 }
-                deriveSealedAutoJoins(table, List.of(), join.sourceAlias(), extensionAliases, join.type().isOuter(),
+                deriveSealedAutoJoins(table, List.of(), join.sourceAlias(), extensionAliases, outerJoin,
                         !joined.hydrated(), context);
             } else {
-                deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), join.type().isOuter(),
+                deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), outerJoin,
                         !joined.hydrated(), context);
             }
             // The derived joins come last, unless the condition of a join that follows names a table they add.
-            joins.addAll(namedPathsFrom(table, following, queryTables).isEmpty() ? joins.size() : next, derived);
+            joins.addAll(joined.laterConditionPaths().isEmpty() ? joins.size() : next, derived);
         }
     }
 
@@ -1615,10 +1641,9 @@ class TemplatePreparation {
      * The arguments of an auto-join derivation that stay fixed across the recursion: the root the mappings are
      * registered against, the mappers that receive them, the output join list, the referenced paths the derivation
      * serves, the origin of the derived occurrences: the alias of the explicitly joined table the paths start
-     * from, or {@code null} for the paths from the root, the paths of the foreign keys the join equates to the
-     * query's own table, which are not joined again, and the subtype of a joined hierarchy whose extension table the
-     * paths start at, or {@code null}. Bundling them leaves the genuinely varying traversal state visible in the
-     * recursive signature.
+     * from, or {@code null} for the paths from the root, the row that the join matches, whose table is not joined
+     * again, or {@code null}, and the subtype of a joined hierarchy whose extension table the paths start at, or
+     * {@code null}. Bundling them leaves the genuinely varying traversal state visible in the recursive signature.
      */
     private record AutoJoinContext(
             Class<? extends Data> rootTable,
@@ -1627,7 +1652,7 @@ class TemplatePreparation {
             List<Join> joins,
             ReferencedPaths referenced,
             @Nullable String origin,
-            @Nullable String reused,
+            @Nullable SharedRow reused,
             @Nullable Class<? extends Data> subtype) {
 
         /** Returns the arguments for the fields a subtype has in its extension table. */
@@ -1703,13 +1728,13 @@ class TemplatePreparation {
         var copy = copyOf(list);
         String pkPath = toPathString(copy);
         if (field.isAnnotationPresent(FK.class)) {
-            if (pkPath.equals(context.reused())) {
-                // The join equates the key to the query's own table, whose occurrence the paths through it name.
-                deriveSharedRowJoins(field, copy, pkPath, outerJoin, beyondRef, context);
+            if (context.reused() != null && pkPath.equals(context.reused().matched().key().name())) {
+                // The join matches a row by this key, whose occurrence the paths through it name.
+                deriveSharedRowJoins(context.reused(), copy, pkPath, outerJoin, beyondRef, context);
                 return;
             }
-            if (isSharedWithOwnTable(field, pkPath, context)) {
-                // The query's own table reaches this table by the same path, so the path names that occurrence.
+            if (isSharedWithMatchedRow(field, pkPath, context)) {
+                // The table of the matched row reaches this table by the same path, so the path names that occurrence.
                 return;
             }
             if (Ref.class.isAssignableFrom(field.type())) {
@@ -1787,36 +1812,43 @@ class TemplatePreparation {
     }
 
     /**
-     * Derives the joins of the paths through a foreign key that a join equates to the query's own table, where that key
-     * refers to another type of the same table. The row is the one of the query's own table, so its columns need no join.
-     * A table that the query's own type reaches by the same path is shared with it, and any other table the type of the
-     * key reaches is joined from the query's own table. A key to the type of the query's own table needs nothing.
+     * The row that a join matches, which the paths through the key of the joined table read.
+     *
+     * @param matched the row.
+     * @param alias the alias of the table that holds it.
+     */
+    private record SharedRow(MatchedRow matched, String alias) {}
+
+    /**
+     * Derives the joins of the paths through a foreign key by which a join matches a row, where that key refers to
+     * another type of the same table. The row is there already, so its columns need no join. A table that the type of the
+     * matched row reaches by the same path is shared with it, and any other table the type of the key reaches is joined
+     * from the table of the matched row. A key to the type of the matched row needs nothing.
      */
     private void deriveSharedRowJoins(
-            RecordField key,
+            SharedRow shared,
             List<RecordField> path,
             String pkPath,
             boolean outerJoin,
             boolean beyondRef,
             AutoJoinContext context
     ) throws SqlTemplateException {
-        var referenced = requireNonNull(JoinKeys.referenced(key));
-        if (referenced == context.rootTable()) {
+        var referenced = shared.matched().referenced();
+        if (referenced == shared.matched().table()) {
             return;
         }
-        boolean reference = Ref.class.isAssignableFrom(key.type());
+        boolean reference = Ref.class.isAssignableFrom(shared.matched().key().type());
         if (reference && !isReferencedBeyond(context.referenced().joined(), pkPath)) {
             return;
         }
-        var alias = context.aliasMapper().findAlias(context.rootTable(), "", INNER).orElseThrow();
-        deriveAutoJoins(getRecordType(referenced), referenced, path, alias, outerJoin, reference || beyondRef, context);
+        deriveAutoJoins(getRecordType(referenced), referenced, path, shared.alias(), outerJoin, reference || beyondRef, context);
     }
 
     /**
-     * Returns whether a foreign key beyond a reused key leads to a table that the query's own table reaches by the same
-     * path, as the same type. The paths through the reused key name that occurrence, so it is not joined again.
+     * Returns whether a foreign key beyond a reused key leads to a table that the table of the matched row reaches by the
+     * same path, as the same type. The paths through the reused key name that occurrence, so it is not joined again.
      */
-    private static boolean isSharedWithOwnTable(RecordField field, String pkPath, AutoJoinContext context)
+    private static boolean isSharedWithMatchedRow(RecordField field, String pkPath, AutoJoinContext context)
             throws SqlTemplateException {
         var referenced = context.reused() == null ? null : JoinKeys.referenced(field);
         return referenced != null && context.aliasMapper().isRedirected(referenced, requireNonNull(context.origin()), pkPath);

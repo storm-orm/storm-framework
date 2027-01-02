@@ -186,7 +186,7 @@ public class JoinedPathIntegrationTest {
                 .where(Visit_.pet.type.name, EQUALS, "cat")
                 .getSingleResult());
         assertEquals(6L, count);
-        assertTrue(statement().contains("INNER JOIN pet p1 ON v.pet_id = p1.id INNER JOIN pet_type pt ON p1.type_id = pt.id"), statement());
+        assertTrue(statement().contains("INNER JOIN visit v ON v.pet_id = p.id INNER JOIN pet_type pt ON p.type_id = pt.id"), statement());
     }
 
     @Test

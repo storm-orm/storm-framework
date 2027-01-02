@@ -136,14 +136,7 @@ final class GroupingCompletion {
             return path;
         }
         written.add(describe(path.root(), identity));
-        var place = queryTables.placeOf(path.root(), identity);
-        var occurrence = queryTables.occurrenceAt(place);
-        // The foreign key by which a joined table refers to the query's own table is a column of the joined table, which
-        // a row without a match does not have. Every path beyond it starts at the query's own table.
-        boolean refersToOwnTable = !occurrence.equals(place) && occurrence.path().isEmpty();
-        if (!refersToOwnTable) {
-            place = occurrence;
-        }
+        var place = queryTables.columnAt(queryTables.placeOf(path.root(), identity));
         grouped.add(place);
         addHolders(place);
         if (MetamodelFactory.referencedKey(path) == null) {
@@ -151,7 +144,7 @@ final class GroupingCompletion {
             keyed.add(place);
             return path;
         }
-        var target = selectedTarget(place, refersToOwnTable, true);
+        var target = selectedTarget(place, true);
         if (target == null) {
             return path;
         }
@@ -200,10 +193,7 @@ final class GroupingCompletion {
      * @param nested whether a table that a selected one refers to counts as well.
      */
     private @Nullable Target targetOf(Metamodel<?, ?> path, boolean nested) throws SqlTemplateException {
-        var place = queryTables.placeOf(path.root(), path.fieldPath());
-        var occurrence = queryTables.occurrenceAt(place);
-        boolean refersToOwnTable = !occurrence.equals(place) && occurrence.path().isEmpty();
-        return selectedTarget(refersToOwnTable ? place : occurrence, refersToOwnTable, nested);
+        return selectedTarget(queryTables.columnAt(queryTables.placeOf(path.root(), path.fieldPath())), nested);
     }
 
     /**
@@ -218,15 +208,13 @@ final class GroupingCompletion {
      * Returns the table of the select list that the foreign key at a place refers to, or {@code null} where the select
      * list carries no such table.
      *
-     * @param place the place of the foreign key.
-     * @param refersToOwnTable whether the foreign key is the one by which a joined table refers to the query's own
-     *                         table, whose place is not that of the table it refers to.
+     * @param place the place of the foreign key, which is that of the table it refers to as well, unless it is the key by
+     *              which a joined table refers to the row that its join matched.
      * @param nested whether a table that a selected one refers to counts as well.
      */
-    private @Nullable Target selectedTarget(Place place, boolean refersToOwnTable, boolean nested)
-            throws SqlTemplateException {
+    private @Nullable Target selectedTarget(Place place, boolean nested) throws SqlTemplateException {
         var targets = new HashSet<Place>();
-        if (!refersToOwnTable) {
+        if (queryTables.occurrenceAt(place).equals(place)) {
             targets.add(place);
         }
         for (var join : joins) {
