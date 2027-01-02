@@ -282,30 +282,6 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
         return 999;
     }
 
-    private static final Pattern ON_CONFLICT = Pattern.compile("\\bON\\s+CONFLICT\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DO_UPDATE = Pattern.compile("\\bDO\\s+UPDATE\\b", Pattern.CASE_INSENSITIVE);
-
-    /**
-     * Returns whether the statement is an upsert: an {@code INSERT ... ON CONFLICT ... DO UPDATE}, the database's own
-     * form, or a {@code MERGE} that both updates and inserts. An {@code INSERT ... ON CONFLICT DO NOTHING} inserts
-     * or leaves the row as it is, which updates nothing, so it is none.
-     *
-     * @param sql the compiled statement.
-     * @return {@code true} when the statement is an upsert.
-     * @since 1.16
-     */
-    @Override
-    public boolean isUpsert(String sql) {
-        if (super.isUpsert(sql)) {
-            return true;
-        }
-        if (!"INSERT".equals(statementKeyword(sql)) || !mentions(sql, "CONFLICT")) {
-            return false;
-        }
-        var conflict = ON_CONFLICT.matcher(sql);
-        return conflict.find() && DO_UPDATE.matcher(sql).find(conflict.end());
-    }
-
     /**
      * Returns the classifier of the errors the database reports.
      *

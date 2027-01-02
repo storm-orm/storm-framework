@@ -302,7 +302,7 @@ public abstract class MergeEntityRepositoryImpl<E extends Entity<ID>, ID> extend
             }
         });
         var versionAware = new AtomicBoolean();
-        intercept(sql -> sql.versionAware(versionAware.getPlain()), () -> {
+        intercept(sql -> sql.upsert(true).versionAware(versionAware.getPlain()), () -> {
             var query = ormTemplate.query(mergeStatement(mergeSelect(entity), versionAware)).managed();
             query.executeUpdate();
         });
@@ -313,7 +313,7 @@ public abstract class MergeEntityRepositoryImpl<E extends Entity<ID>, ID> extend
     protected PreparedQuery prepareUpsertQuery() {
         var bindVars = ormTemplate.createBindVars();
         var versionAware = new AtomicBoolean();
-        return intercept(sql -> sql.versionAware(versionAware.getPlain()), () ->
+        return intercept(sql -> sql.upsert(true).versionAware(versionAware.getPlain()), () ->
                 ConsumedQueries.prepare(ormTemplate.query(mergeStatement(mergeSelect(bindVars), versionAware)).managed()));
     }
 

@@ -330,16 +330,16 @@ public class ProjectionThroughIntegrationTest {
         assertEquals("""
                 SELECT r.c1, r.c2, l1.c1, l1.c2
                 FROM (
-                  SELECT v.id AS c1, v.last_name AS c2, v.id AS k1
-                  FROM vet v
+                SELECT v.id AS c1, v.last_name AS c2, v.id AS k1
+                FROM vet v
                 ) r
                 LEFT JOIN (
-                  SELECT vs.vet_id AS k1, vs.specialty_id AS k2
-                  FROM vet_specialty vs
+                SELECT vs.vet_id AS k1, vs.specialty_id AS k2
+                FROM vet_specialty vs
                 ) t1 ON t1.k1 = r.k1
                 LEFT JOIN (
-                  SELECT sv.id AS c1, sv.name AS c2, sv.id AS k1
-                  FROM specialty sv
+                SELECT sv.id AS c1, sv.name AS c2, sv.id AS k1
+                FROM specialty sv
                 ) l1 ON l1.k1 = t1.k2
                 ORDER BY r.k1, l1.k1""", statements.getFirst());
     }
@@ -351,17 +351,17 @@ public class ProjectionThroughIntegrationTest {
         assertEquals("""
                 SELECT r.c1, l1.c1, l1.k1
                 FROM (
-                  SELECT pt.id AS c1, pt.id AS k1
-                  FROM pet_type pt
-                  WHERE pt.id = ?
+                SELECT pt.id AS c1, pt.id AS k1
+                FROM pet_type pt
+                WHERE pt.id = ?
                 ) r
                 LEFT JOIN (
-                  SELECT p.type_id AS k1, p.owner_id AS k2
-                  FROM pet p
+                SELECT p.type_id AS k1, p.owner_id AS k2
+                FROM pet p
                 ) t1 ON t1.k1 = r.k1
                 LEFT JOIN (
-                  SELECT ofn.first_name AS c1, ofn.id AS k1
-                  FROM owner ofn
+                SELECT ofn.first_name AS c1, ofn.id AS k1
+                FROM owner ofn
                 ) l1 ON l1.k1 = t1.k2
                 ORDER BY r.k1, l1.k1""", statements.getFirst());
         var cats = orm.entity(PetType.class).select(TypeNamesJoined.class).where(Ref.of(PetType.class, 0)).getSingleResult();

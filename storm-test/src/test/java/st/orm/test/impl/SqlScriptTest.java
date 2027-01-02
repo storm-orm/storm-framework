@@ -13,26 +13,25 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package st.orm.test;
+package st.orm.test.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static st.orm.test.StormExtension.splitStatements;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class StormExtensionScriptSplitTest {
+class SqlScriptTest {
 
     @Test
     void splitsOnSemicolons() {
-        var statements = splitStatements("create table a (id int);\ncreate table b (id int);");
+        var statements = SqlScript.statements("create table a (id int);\ncreate table b (id int);");
         assertEquals(List.of("create table a (id int)", "create table b (id int)"), statements);
     }
 
     @Test
     void ignoresSemicolonInLineComment() {
-        var statements = splitStatements("""
+        var statements = SqlScript.statements("""
                 -- a comment; with a semicolon
                 create table a (id int);
                 """);
@@ -42,7 +41,7 @@ class StormExtensionScriptSplitTest {
 
     @Test
     void ignoresSemicolonInBlockComment() {
-        var statements = splitStatements("""
+        var statements = SqlScript.statements("""
                 /* block; comment;
                    spanning lines; */
                 create table a (id int);
@@ -53,25 +52,25 @@ class StormExtensionScriptSplitTest {
 
     @Test
     void ignoresSemicolonInStringLiteral() {
-        var statements = splitStatements("insert into a (name) values ('x; y');");
+        var statements = SqlScript.statements("insert into a (name) values ('x; y');");
         assertEquals(List.of("insert into a (name) values ('x; y')"), statements);
     }
 
     @Test
     void handlesDoubledQuoteEscapeInStringLiteral() {
-        var statements = splitStatements("insert into a (name) values ('it''s; fine');");
+        var statements = SqlScript.statements("insert into a (name) values ('it''s; fine');");
         assertEquals(List.of("insert into a (name) values ('it''s; fine')"), statements);
     }
 
     @Test
     void ignoresSemicolonInQuotedIdentifier() {
-        var statements = splitStatements("create table \"weird;name\" (id int);");
+        var statements = SqlScript.statements("create table \"weird;name\" (id int);");
         assertEquals(List.of("create table \"weird;name\" (id int)"), statements);
     }
 
     @Test
     void dropsCommentOnlyFragments() {
-        var statements = splitStatements("""
+        var statements = SqlScript.statements("""
                 create table a (id int);
                 -- trailing comment only
                 """);
@@ -80,19 +79,19 @@ class StormExtensionScriptSplitTest {
 
     @Test
     void dropsEmptyFragments() {
-        var statements = splitStatements(";;create table a (id int);;");
+        var statements = SqlScript.statements(";;create table a (id int);;");
         assertEquals(List.of("create table a (id int)"), statements);
     }
 
     @Test
     void keepsStatementWithoutTrailingSemicolon() {
-        var statements = splitStatements("create table a (id int)");
+        var statements = SqlScript.statements("create table a (id int)");
         assertEquals(List.of("create table a (id int)"), statements);
     }
 
     @Test
     void keepsDollarQuotedBlockWhole() {
-        var statements = splitStatements("""
+        var statements = SqlScript.statements("""
                 DO $$ BEGIN
                     perform 1;
                     perform 2;
@@ -104,49 +103,49 @@ class StormExtensionScriptSplitTest {
 
     @Test
     void keepsTaggedDollarQuoteWhole() {
-        var statements = splitStatements("CREATE FUNCTION f() RETURNS int AS $body$ SELECT 1; $body$ LANGUAGE sql;");
+        var statements = SqlScript.statements("CREATE FUNCTION f() RETURNS int AS $body$ SELECT 1; $body$ LANGUAGE sql;");
         assertEquals(List.of("CREATE FUNCTION f() RETURNS int AS $body$ SELECT 1; $body$ LANGUAGE sql"), statements);
     }
 
     @Test
     void endsDollarQuoteOnlyAtItsOwnDelimiter() {
-        var statements = splitStatements("select $my_tag1$ a; $$ b; $other$ c; $my_tag1$; select 2;");
+        var statements = SqlScript.statements("select $my_tag1$ a; $$ b; $other$ c; $my_tag1$; select 2;");
         assertEquals(List.of("select $my_tag1$ a; $$ b; $other$ c; $my_tag1$", "select 2"), statements);
     }
 
     @Test
     void countsDollarQuoteAtTheStartOfTheScriptAsContent() {
-        var statements = splitStatements("$$ a; b $$; select 1;");
+        var statements = SqlScript.statements("$$ a; b $$; select 1;");
         assertEquals(List.of("$$ a; b $$", "select 1"), statements);
     }
 
     @Test
     void runsUnterminatedDollarQuoteToTheEndOfTheScript() {
-        var statements = splitStatements("DO $$ BEGIN; select 1;");
+        var statements = SqlScript.statements("DO $$ BEGIN; select 1;");
         assertEquals(List.of("DO $$ BEGIN; select 1;"), statements);
     }
 
     @Test
     void opensNoDollarQuoteAtPositionalParameter() {
-        var statements = splitStatements("SELECT $1; SELECT $2$; SELECT 3;");
+        var statements = SqlScript.statements("SELECT $1; SELECT $2$; SELECT 3;");
         assertEquals(List.of("SELECT $1", "SELECT $2$", "SELECT 3"), statements);
     }
 
     @Test
     void opensNoDollarQuoteInsideIdentifier() {
-        var statements = splitStatements("SELECT a$b FROM t; SELECT a$$b; SELECT a_$$ FROM t; SELECT 4;");
+        var statements = SqlScript.statements("SELECT a$b FROM t; SELECT a$$b; SELECT a_$$ FROM t; SELECT 4;");
         assertEquals(List.of("SELECT a$b FROM t", "SELECT a$$b", "SELECT a_$$ FROM t", "SELECT 4"), statements);
     }
 
     @Test
     void opensNoDollarQuoteAtLoneDollarSign() {
-        var statements = splitStatements("select $ from a; select $name; select $");
+        var statements = SqlScript.statements("select $ from a; select $name; select $");
         assertEquals(List.of("select $ from a", "select $name", "select $"), statements);
     }
 
     @Test
     void commentsAndStringsTakePrecedenceOverDollarQuotes() {
-        var statements = splitStatements("""
+        var statements = SqlScript.statements("""
                 -- $$ not a quote;
                 select 1;
                 /* $$ nor this; */ select 2;

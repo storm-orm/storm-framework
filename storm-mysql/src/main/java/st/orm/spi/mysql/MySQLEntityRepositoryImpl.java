@@ -125,7 +125,7 @@ public class MySQLEntityRepositoryImpl<E extends Entity<ID>, ID>
             }
         });
         var versionAware = new AtomicBoolean();
-        intercept(sql -> sql.versionAware(versionAware.getPlain()), () -> {
+        intercept(sql -> sql.upsert(true).versionAware(versionAware.getPlain()), () -> {
              var query = ormTemplate.query(flatten(raw("""
                     INSERT INTO \0
                     VALUES \0\0""", model.type(), entity, onDuplicateKey(versionAware)))).managed();
@@ -149,7 +149,7 @@ public class MySQLEntityRepositoryImpl<E extends Entity<ID>, ID>
             }
         });
         var versionAware = new AtomicBoolean();
-        return intercept(sql -> sql.versionAware(versionAware.getPlain()), () -> {
+        return intercept(sql -> sql.upsert(true).versionAware(versionAware.getPlain()), () -> {
             try (var query = ConsumedQueries.prepare(ormTemplate.query(flatten(raw("""
                     INSERT INTO \0
                     VALUES \0\0""", model.type(), entity, onDuplicateKey(versionAware)))).managed())) {
@@ -179,7 +179,7 @@ public class MySQLEntityRepositoryImpl<E extends Entity<ID>, ID>
     protected PreparedQuery prepareUpsertQuery() {
         var bindVars = ormTemplate.createBindVars();
         var versionAware = new AtomicBoolean();
-        return intercept(sql -> sql.versionAware(versionAware.getPlain()), () ->
+        return intercept(sql -> sql.upsert(true).versionAware(versionAware.getPlain()), () ->
                 ConsumedQueries.prepare(ormTemplate.query(flatten(raw("""
                     INSERT INTO \0
                     VALUES \0\0""", model.type(), bindVars, onDuplicateKey(versionAware)))).managed()));

@@ -54,6 +54,7 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - A `@Json` `Set` read with Jackson keeps the order of its JSON array (#1069).
 - **Breaking:** the classes that the metamodel processors generate next to `Pet_` have a `$` in their name (#1163): `Pet$Metamodel`, `Pet$NullableMetamodel`, `Pet$RefMetamodel`, `Pet$NavigableMetamodel` and `Pet$Instantiator`, and `Clinic$Pet$Metamodel` for a nested type. `Pet_` keeps its name. Only code that names such a class has to change, as in `PetMetamodel<Visit>`. Kotlin writes the name in backticks.
 - The generated Kotlin class for a reference, such as `Owner$RefMetamodel`, has a second type parameter for its value (#1077). Only code that writes that type by hand has to add it.
+- **Breaking:** `SqlDialect.isUpsert(String)` is removed (#1178), and a dialect of your own no longer overrides it. An upsert of a repository is known as one without it. `upsert()` of a captured statement is false for an upsert that you write in SQL.
 
 ### Fixed
 
@@ -144,6 +145,9 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - The MCP server of the CLI opened only one of its connections to MySQL or MariaDB read-only (#1158). Every connection is read-only now, before its first statement. The server itself only writes `SELECT` statements. Run `npx @storm-orm/cli` again to update an installed server.
 - A warning of schema validation, such as a missing foreign key constraint, stopped a Spring Boot application from starting. It is logged now, as in Ktor, and stops the application only with `storm.validation.strict`.
 - H2 and Oracle stored another point in time than an `Instant` holds in a `TIMESTAMP WITH TIME ZONE` column, unless the JVM ran at UTC: they take the UTC time that Storm writes to be in the time zone of the session. Schema validation refuses such a column now. Use a `TIMESTAMP` column, or run the JVM with `-Duser.timezone=UTC`.
+- A `MERGE` that you write reaches the database in a read-only transaction, whatever it does (#1178), as the documentation says. Storm refused one if it found the words of an upsert in the SQL, also inside a value.
+- A subquery sends its text as you write it (#1179). Its lines were indented by two spaces, also inside a quoted text with a line break, so a condition on that text found no rows.
+- `testStormApplication` runs a SQL script with a semicolon in a quoted text, a comment or a dollar-quoted string (#1180), as `@StormTest` does.
 
 ## [1.17.0] - 2026-12-27
 

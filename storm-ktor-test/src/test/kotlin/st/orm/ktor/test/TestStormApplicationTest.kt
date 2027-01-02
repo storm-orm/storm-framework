@@ -47,6 +47,13 @@ class TestStormApplicationTest {
     }
 
     @Test
+    fun `a script can have semicolons in its comments and texts`() = testStormApplication(
+        scripts = listOf("/quoted.sql"),
+    ) { scope ->
+        scope.stormOrm.query("SELECT text FROM note").getSingleResult(String::class) shouldBe "a;b"
+    }
+
+    @Test
     fun `testStormApplication works without scripts`() = testStormApplication { scope ->
         scope.stormDataSource shouldNotBe null
         scope.stormOrm shouldNotBe null

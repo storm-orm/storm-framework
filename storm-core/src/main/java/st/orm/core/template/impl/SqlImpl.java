@@ -34,8 +34,7 @@ import st.orm.spi.StatementOrigin;
  * A result record that contains the generated SQL and the parameters that were used to generate it.
  *
  * @param operation     classifies the kind of SQL statement.
- * @param upsert        whether the statement is an upsert in the database's own form, whatever keyword it starts
- *                      with.
+ * @param upsert        whether the statement is an upsert of a repository, whatever keyword it starts with.
  * @param statement     the generated SQL with all parameters replaced by '?' or named ':name' placeholders.
  * @param parameters    the parameters that were used to generate the SQL.
  * @param bindVariables a bind variables object that can be used to add bind variables to a batch.
@@ -121,6 +120,18 @@ record SqlImpl(
      */
     @Override
     public Sql operation(SqlOperation operation) {
+        return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
+    }
+
+    /**
+     * Returns a new instance of the SQL statement with the upsert flag set to the given value.
+     *
+     * @param upsert the new value of the upsert flag.
+     * @return a new instance of the SQL statement with the upsert flag set to the given value.
+     * @since 1.18
+     */
+    @Override
+    public Sql upsert(boolean upsert) {
         return new SqlImpl(operation, upsert, statement, parameters, bindVariables, generatedKeys, affectedType, dataType, fetchPlan, cursorColumns, versionAware, unsafeWarning, origin, shapeId, advisories, indexUsage);
     }
 

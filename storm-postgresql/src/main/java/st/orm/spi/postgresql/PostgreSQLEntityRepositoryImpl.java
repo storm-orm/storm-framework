@@ -54,7 +54,7 @@ public class PostgreSQLEntityRepositoryImpl<E extends Entity<ID>, ID>
         assert primaryKeyColumns.size() == 1;
         var primaryKeyColumn = primaryKeyColumns.getFirst();
         String pkName = primaryKeyColumn.qualifiedName(ormTemplate.dialect());
-        return intercept(sql -> sql.versionAware(versionAware.getPlain()), () -> {
+        return intercept(sql -> sql.upsert(true).versionAware(versionAware.getPlain()), () -> {
             var query = ormTemplate.query(flatten(raw("""
                     INSERT INTO \0
                     VALUES \0\0

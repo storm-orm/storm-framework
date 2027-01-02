@@ -47,13 +47,23 @@ public interface Sql {
 
     /**
      * Returns whether the statement is an upsert: an insert of the row that updates the one its key names where it
-     * exists, in the database's own form, which the dialect recognizes. The {@link #operation()} stays the keyword
-     * the statement starts with, {@code INSERT} or {@code UNDEFINED} for a {@code MERGE}.
+     * exists. An upsert of a repository is one; a statement the caller writes is known by its keyword alone. The
+     * {@link #operation()} stays the keyword the statement starts with, {@code INSERT}, or {@code UNDEFINED} for a
+     * {@code MERGE}.
      *
      * @return {@code true} when the statement is an upsert.
      * @since 1.16
      */
     boolean upsert();
+
+    /**
+     * Returns a new instance of the SQL statement with the upsert flag set to the given value.
+     *
+     * @param upsert the new value of the upsert flag.
+     * @return a new instance of the SQL statement with the upsert flag set to the given value.
+     * @since 1.18
+     */
+    Sql upsert(boolean upsert);
 
     /**
      * The generated SQL with all parameters replaced by '?' or named ':name' placeholders.

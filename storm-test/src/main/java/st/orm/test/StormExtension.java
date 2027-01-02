@@ -30,9 +30,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
-import java.util.ArrayList;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
 import javax.sql.DataSource;
@@ -47,6 +45,7 @@ import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
 import st.orm.core.spi.ConnectionGuard;
 import st.orm.core.template.impl.AdviceLog;
+import st.orm.test.impl.SqlScript;
 
 /**
  * JUnit 5 extension that provides automatic {@link DataSource} creation and parameter injection for Storm tests.
@@ -119,7 +118,7 @@ public class StormExtension implements BeforeAllCallback, BeforeEachCallback, Af
             try (Connection conn = dataSource.getConnection()) {
                 for (String script : annotation.scripts()) {
                     String sql = readScript(testClass, script);
-                    executeScript(conn, sql);
+                    SqlScript.execute(conn, sql);
                 }
             }
         }
@@ -352,103 +351,6 @@ public class StormExtension implements BeforeAllCallback, BeforeEachCallback, Af
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    private static void executeScript(Connection conn, String sql) throws SQLException {
-        for (String statement : splitStatements(sql)) {
-            try (var stmt = conn.createStatement()) {
-                stmt.execute(statement);
-            }
-        }
-    }
-
-    /**
-     * Splits a SQL script into individual statements on semicolons, ignoring semicolons that appear inside line
-     * comments, block comments, string literals, quoted identifiers and dollar-quoted strings. Fragments that contain
-     * only comments and whitespace are dropped.
-     */
-    static List<String> splitStatements(String script) {
-        var statements = new ArrayList<String>();
-        var current = new StringBuilder();
-        boolean hasContent = false;
-        int length = script.length();
-        int i = 0;
-        while (i < length) {
-            char c = script.charAt(i);
-            char next = i + 1 < length ? script.charAt(i + 1) : '\0';
-            String delimiter = c == '$' ? dollarQuoteDelimiter(script, i) : null;
-            if (c == '-' && next == '-') {
-                int end = script.indexOf('\n', i);
-                end = end == -1 ? length : end;
-                current.append(script, i, end);
-                i = end;
-            } else if (c == '/' && next == '*') {
-                int end = script.indexOf("*/", i + 2);
-                end = end == -1 ? length : end + 2;
-                current.append(script, i, end);
-                i = end;
-            } else if (c == '\'' || c == '"') {
-                int end = i + 1;
-                while (end < length) {
-                    if (script.charAt(end) == c) {
-                        if (c == '\'' && end + 1 < length && script.charAt(end + 1) == '\'') {
-                            end += 2; // A doubled quote escapes itself within a string literal.
-                            continue;
-                        }
-                        end++;
-                        break;
-                    }
-                    end++;
-                }
-                current.append(script, i, end);
-                hasContent = true;
-                i = end;
-            } else if (delimiter != null) {
-                int end = script.indexOf(delimiter, i + delimiter.length());
-                end = end == -1 ? length : end + delimiter.length();
-                current.append(script, i, end);
-                hasContent = true;
-                i = end;
-            } else if (c == ';') {
-                if (hasContent) {
-                    statements.add(current.toString().trim());
-                }
-                current.setLength(0);
-                hasContent = false;
-                i++;
-            } else {
-                current.append(c);
-                hasContent |= !Character.isWhitespace(c);
-                i++;
-            }
-        }
-        if (hasContent) {
-            statements.add(current.toString().trim());
-        }
-        return statements;
-    }
-
-    /**
-     * Returns the delimiter of the dollar-quoted string that opens at the dollar sign, {@code $$} or {@code $tag$}, or
-     * null when none opens there: the sign continues an identifier such as {@code a$b}, starts a positional parameter
-     * such as {@code $1}, or stands alone.
-     */
-    private static @Nullable String dollarQuoteDelimiter(String script, int start) {
-        if (start > 0 && (isDollarTagPart(script.charAt(start - 1)) || script.charAt(start - 1) == '$')) {
-            return null;
-        }
-        int end = start + 1;
-        while (end < script.length() && isDollarTagPart(script.charAt(end))) {
-            end++;
-        }
-        if (end == script.length() || script.charAt(end) != '$' || Character.isDigit(script.charAt(start + 1))) {
-            return null;
-        }
-        return script.substring(start, end + 1);
-    }
-
-    private static boolean isDollarTagPart(char c) {
-        return Character.isLetterOrDigit(c) || c == '_';
     }
 
     /**
