@@ -339,6 +339,44 @@ class GeneratedNamesTest {
                 """));
     }
 
+    private static final String SEALED_MODEL = """
+            import st.orm.*;
+            record Owner(@PK Integer id, String lastName) implements Entity<Integer> {}
+            record Address(String street) {}
+            @Discriminator sealed interface Animal extends Entity<Integer> permits Cat, Dog {
+                Integer id();
+                String name();
+                Owner owner();
+                Ref<Owner> keeper();
+                Address address();
+            }
+            record Cat(@PK Integer id, String name, @FK Owner owner, @FK Ref<Owner> keeper, Address address, boolean indoor)
+                    implements Animal {}
+            record Dog(@PK Integer id, String name, @FK Owner owner, @FK Ref<Owner> keeper, Address address, int weight)
+                    implements Animal {}
+            sealed interface Commentable extends Data permits Post { Integer id(); }
+            record Post(@PK Integer id, String title) implements Commentable, Entity<Integer> {}
+            record Adoption(@PK Integer id, @FK Ref<Animal> animal, @FK Ref<Commentable> target) implements Entity<Integer> {}
+            record Visit(@PK Integer id, @FK Ref<Adoption> adoption) implements Entity<Integer> {}
+            class Paths { Object[] paths = {PATHS}; }
+            """;
+
+    /** A sealed entity has a table of its own, which holds what the sealed interface declares. */
+    @Test
+    void fieldsBeyondAReferenceToASealedEntity() throws Exception {
+        assertCompiles(SEALED_MODEL.replace("PATHS", """
+                Adoption_.animal, Adoption_.animal.id, Adoption_.animal.name, Adoption_.animal.owner.lastName,
+                Adoption_.animal.keeper.lastName, Adoption_.animal.address.street, Visit_.adoption.animal.name,
+                Visit_.adoption.animal.owner.lastName"""));
+    }
+
+    /** A field of a subtype can be in a table of its own, and a polymorphic foreign key refers to one of several tables. */
+    @ParameterizedTest
+    @ValueSource(strings = {"Adoption_.animal.indoor", "Adoption_.animal.weight", "Adoption_.target.id"})
+    void noFieldBeyondAReferenceForASubtypeOrAPolymorphicForeignKey(String path) throws Exception {
+        assertTrue(compile(SEALED_MODEL.replace("PATHS", path)).contains("cannot find symbol"));
+    }
+
     /** A sealed interface addresses a component as its records do. */
     @Test
     void getterOfASealedInterfaceThatIsStoredAsText() throws Exception {
