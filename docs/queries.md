@@ -1066,7 +1066,7 @@ List<CityCount> counts = users.select(CityCount.class, sql("${City.class}, COUNT
 
 ## Distinct Results
 
-Add `.distinct()` to eliminate duplicate rows from the result set. This is useful when selecting a related entity type from a query that could produce duplicates due to one-to-many relationships.
+Add `.distinct()` to eliminate duplicate rows from the result set. This is useful when selecting a related entity type from a query that could produce duplicates due to one-to-many relationships. Use it instead of writing `DISTINCT` in the select template: with `.distinct()`, an `orderBy` on the foreign key names the key of the selected entity, as some databases require.
 
 <Tabs groupId="language">
 <TabItem value="kotlin" label="Kotlin" default>
