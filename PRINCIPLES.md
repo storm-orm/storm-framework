@@ -70,7 +70,17 @@ The same entities, repositories and queries work on every database that Storm su
 - **Only a dialect module mentions a database.** In the main code of every other module, no name, comment or Javadoc does. Describe the SQL or the behavior instead: "a database that limits the length of an `IN` list", not the name of that database. Only code that cannot do without the name is an exception: the module declarations, the test modules, the CLI, the compiler plugins, and the names that OpenTelemetry prescribes. Tests and the user documentation can name a database too.
 - **A feature works everywhere, or raises an exception.** If a database cannot do something, use another form with the same result. If there is none, raise an exception that says so. For example, a query that asks for a lock never runs without one. Only what changes nothing but the speed can be left out, such as an optimizer hint.
 - **A feature of one database is no reason for new API.** A developer can write it in a SQL template. That text is as portable as the developer makes it.
-- **Test on every database.** H2 accepts queries that other databases refuse, so a test on H2 alone proves little. Behavior that has to be the same everywhere gets a test in `storm-dialect-tck`, which every dialect runs. Let the test run the SQL: comparing its text does not show that the database accepts it.
+
+### The conformance tests
+
+`storm-dialect-tck` is the conformance test kit of Storm. Each of its test classes describes a behavior that is the same on every database, and every dialect module runs all of them on its own database. So "it works on every database" is not a promise, but a test.
+
+- **Behavior that has to be the same everywhere gets its test there.** H2 accepts queries that other databases refuse, so a test on H2 alone proves little.
+- **The test runs the SQL and checks the result.** Comparing the text of the SQL does not show that the database accepts it.
+- **A dialect states where its database differs.** It overrides a method of the test class that says so, and the test follows it, for example by checking that Storm raises an exception. Use this for what the database cannot do, never to hide a test that fails.
+- **If a test fails on one database, fix the dialect or the generic code.** Do not make the test weaker for all databases.
+- **A bug on one database gets a test for all of them**, if the others could have it too.
+- **A new dialect is complete when it runs every conformance test.**
 
 ## 5. The code declares, the schema does not steer
 
@@ -106,7 +116,7 @@ Ask yourself these questions:
 
 1. Can a developer tell from the code what Storm will do?
 2. Does a decision depend on the text of the SQL? Only the purposes in [the list above](#3-storm-does-not-parse-sql) are allowed.
-3. Does it work on every database, and does a test show that?
+3. Does it work on every database, and does a [conformance test](#the-conformance-tests) show that?
 4. Can the same code with the same data give two different results?
 5. Does Storm refuse something that the database can decide itself?
 6. Can a developer already do this with the API that exists?

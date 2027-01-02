@@ -79,6 +79,7 @@ storm-framework/
 ├── storm-jackson2/                    # Jackson 2.x JSON support
 ├── storm-jackson3/                    # Jackson 3.x JSON support
 │
+├── storm-dialect-tck/                 # Conformance tests that every dialect runs
 ├── storm-postgresql/                  # PostgreSQL dialect
 ├── storm-mysql/                       # MySQL dialect
 ├── storm-mariadb/                     # MariaDB dialect
