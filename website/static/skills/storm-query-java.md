@@ -415,6 +415,7 @@ List<CityPostalCodeCount> counts = orm.entity(User.class)
 
 **Always prefer code over templates.** Templates are for expressions QueryBuilder can't produce (e.g., `COUNT(*)`, `AVG()`).
 - `groupBy`, `having`, and `orderBy` accept template forms for computed expressions (e.g., `.having(sql("COUNT(*) >= ${min}"))`, `.orderByDescending(sql("AVG(${User_.age})"))`).
+- A column of the entity that a group refers to can be selected and ordered by on its own: `${Pet_.owner.lastName}` with `.groupBy(Pet_.owner)` gives one row per owner. Do not add the column to `groupBy`. A column that differs within a group needs an aggregate.
 - Group by the key of an entity the select list holds, as in `.groupBy(City_.id)` for `${City.class}`. The builder adds the keys of the entities that its foreign keys bring, and the order can name any column of them. Where the select list holds two entities, group by both: `.groupBy(Pet_.owner, Pet_.type)`. A group must have one row of each selected entity. Storm refuses the query otherwise, and the message names the path to add.
 - Otherwise **always use the varargs metamodel form for `groupBy`** and **the metamodel form for `orderBy`**.
 - Never write the entire query as a raw SQL string.

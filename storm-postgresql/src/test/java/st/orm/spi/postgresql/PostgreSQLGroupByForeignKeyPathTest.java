@@ -12,6 +12,7 @@ import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -35,6 +36,7 @@ import st.orm.Ref;
 import st.orm.Scrollable;
 import st.orm.SqlFunction;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.QueryBuilder;
 import st.orm.tck.ContainerDataSource;
 import st.orm.test.StormTest;
 
@@ -646,5 +648,170 @@ public class PostgreSQLGroupByForeignKeyPathTest {
             assertFalse(byOwner.isEmpty());
             assertEquals(byPet.size(), byOwner.stream().mapToLong(OwnerSummaryCount::petCount).sum());
         }
+    }
+
+    private static final Metamodel<Pet, Owner> OWNER = Metamodel.of(Pet.class, "owner");
+
+    private record OwnerRefCount(@Nullable Ref<Owner> owner, long petCount) {}
+
+    private record NameCount(@Nullable String name, long count) {}
+
+    /** Runs the query and returns the columns that its statement groups by. */
+    private static String groupingOf(QueryBuilder<?, ?, ?> query) {
+        var groupings = new ArrayList<String>();
+        observe(sql -> groupings.add(sql.statement().replaceAll("(?s).*GROUP BY ([^\n]+).*", "$1")),
+                () -> assertFalse(query.getResultList().isEmpty()));
+        return groupings.getFirst();
+    }
+
+    /**
+     * A group of pets has one owner, and so one last name. Owners with the same last name stay apart.
+     */
+    @Test
+    public void aColumnOfTheOwnerOfAGroupIsAcceptedByPostgreSQL() {
+        var query = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", OWNER_LAST_NAME))
+                .groupBy(OWNER);
+        assertEquals("p.owner_id, o.last_name", groupingOf(query));
+        var names = query.getResultList().stream().map(NameCount::name).toList();
+        assertEquals(2, names.stream().filter("Davis"::equals).count());
+        assertEquals(names.size(), query.getResultCount());
+        assertEquals(names.size(), query.page(0, 2).totalCount());
+    }
+
+    /**
+     * The order, a condition on the groups and a scroll name a column of the owner that is not selected.
+     */
+    @Test
+    public void orderingGroupsByAColumnOfTheOwnerIsAcceptedByPostgreSQL() {
+        var query = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, OwnerRefCount.class, raw("\0, COUNT(*)", OWNER))
+                .where(OWNER, IS_NOT_NULL)
+                .groupBy(OWNER);
+        assertEquals("p.owner_id", groupingOf(query));
+        assertEquals("p.owner_id, o.last_name", groupingOf(query.orderBy(OWNER_LAST_NAME)));
+        assertEquals("p.owner_id, o.last_name", groupingOf(query.having(OWNER_LAST_NAME, EQUALS, "Davis")));
+        assertEquals(2, query.having(OWNER_LAST_NAME, EQUALS, "Davis").getResultCount());
+    }
+
+    /**
+     * A scroll sorts the groups by a column of the owner, and reads it from each row for the next window.
+     */
+    @Test
+    public void scrollingGroupsByAColumnOfTheOwnerIsAcceptedByPostgreSQL() {
+        var owner = Metamodel.<OwnedPet, Owner>of(OwnedPet.class, "owner");
+        var lastName = Metamodel.<OwnedPet, String>of(OwnedPet.class, "owner.lastName");
+        var query = ORMTemplate.of(dataSource)
+                .selectFrom(OwnedPet.class, OwnerRefCount.class, raw("\0, COUNT(*)", owner))
+                .where(owner, IS_NOT_NULL)
+                .groupBy(owner);
+        var scrolled = new ArrayList<OwnerRefCount>();
+        var window = query.scroll(Scrollable.of(Metamodel.key(owner), 3).sortBy(lastName));
+        scrolled.addAll(window.content());
+        while (window.hasNext()) {
+            window = query.scroll(window.next());
+            scrolled.addAll(window.content());
+        }
+        assertTrue(scrolled.size() > 3);
+        assertEquals(query.orderBy(lastName, owner).getResultList(), scrolled);
+    }
+
+    /**
+     * A function takes one value of a group, and an aggregate takes the values of its rows.
+     */
+    @Test
+    public void onlyAColumnOutsideAnAggregateIsAddedToTheGrouping() {
+        var orm = ORMTemplate.of(dataSource);
+        assertEquals("p.owner_id, o.telephone", groupingOf(orm
+                .selectFrom(Pet.class, NameCount.class, raw("COALESCE(\0, 'none'), COUNT(*)", OWNER_TELEPHONE)).groupBy(OWNER)));
+        assertEquals("p.owner_id, o.last_name", groupingOf(orm
+                .selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", SqlFunction.<String>of("LOWER").apply(OWNER_LAST_NAME))).groupBy(OWNER)));
+        assertEquals("p.owner_id", groupingOf(orm
+                .selectFrom(Pet.class, NameCount.class, raw("MAX(\0), COUNT(DISTINCT \0)", OWNER_LAST_NAME, OWNER_FIRST_NAME)).groupBy(OWNER)));
+    }
+
+    /**
+     * The grouping leads on to the city of the owner, whatever table the path starts from.
+     */
+    @Test
+    public void aColumnBehindTheOwnerOfAGroupIsAcceptedByPostgreSQL() {
+        var orm = ORMTemplate.of(dataSource);
+        var petId = Metamodel.<Pet, Integer>of(Pet.class, "id");
+        for (var cityName : List.of(Metamodel.of(Pet.class, "owner.city.name"), Metamodel.of(City.class, "name"))) {
+            var cities = orm.selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", cityName));
+            assertEquals("p.owner_id, c.name", groupingOf(cities.groupBy(OWNER)));
+            assertEquals("p.id, c.name", groupingOf(cities.groupBy(petId)));
+        }
+    }
+
+    /**
+     * The key of a table covers its other columns, so a statement that names the key names nothing else of the table.
+     */
+    @Test
+    public void aColumnOfATableWhoseKeyIsGroupedIsNotAdded() {
+        var orm = ORMTemplate.of(dataSource);
+        var ownerId = Metamodel.<Owner, Integer>of(Owner.class, "id");
+        var lastName = Metamodel.<Owner, String>of(Owner.class, "lastName");
+        assertEquals("o.id", groupingOf(orm.selectFrom(Owner.class, NameCount.class, raw("\0, COUNT(*)", lastName))
+                .innerJoin(Pet.class).on(Owner.class).groupBy(ownerId)));
+        assertEquals("o.id, c.id", groupingOf(orm.selectFrom(Pet.class, OwnerPetCount.class, raw("\0, COUNT(*)", Owner.class))
+                .groupBy(OWNER).orderBy(OWNER_LAST_NAME)));
+        // The key of the owner is another column than the foreign key that refers to it.
+        assertEquals("p.owner_id, o.id", groupingOf(orm
+                .selectFrom(Pet.class, NameCount.class, raw("CONCAT(\0, \0), COUNT(*)", lastName, ownerId)).groupBy(OWNER)));
+    }
+
+    /**
+     * What the caller groups by is not added once more.
+     */
+    @Test
+    public void aColumnThatIsGroupedAlreadyIsNotAdded() {
+        var lower = SqlFunction.<String>of("LOWER").apply(OWNER_LAST_NAME);
+        var orm = ORMTemplate.of(dataSource);
+        assertEquals("p.owner_id, o.last_name", groupingOf(orm
+                .selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", lower)).groupBy(OWNER, OWNER_LAST_NAME)));
+        assertEquals("p.owner_id, LOWER(o.last_name)", groupingOf(orm
+                .selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", lower)).groupBy(OWNER, lower)));
+    }
+
+    /**
+     * A subquery names a column of the group as one of the query around it.
+     */
+    @Test
+    public void aSubqueryOnAColumnOfTheOwnerOfAGroupIsAcceptedByPostgreSQL() {
+        var orm = ORMTemplate.of(dataSource);
+        var firstName = Metamodel.<Owner, String>of(Owner.class, "firstName");
+        var query = orm.selectFrom(Pet.class, OwnerRefCount.class, raw("\0, COUNT(*)", OWNER))
+                .where(OWNER, IS_NOT_NULL)
+                .groupBy(OWNER);
+        assertEquals("p.owner_id, o.first_name", groupingOf(query
+                .havingExists(orm.selectFrom(Owner.class).where(it -> it.where(firstName, EQUALS, outer(OWNER_FIRST_NAME))))));
+    }
+
+    /**
+     * A join leads to the owner of a group as a foreign key of the model does.
+     */
+    @Test
+    public void aColumnOfAJoinedOwnerIsAcceptedByPostgreSQL() {
+        var orm = ORMTemplate.of(dataSource);
+        var lastName = Metamodel.<Owner, String>of(Owner.class, "lastName");
+        assertEquals("p.owner_id, o.last_name", groupingOf(orm
+                .selectFrom(Owner.class, NameCount.class, raw("\0, COUNT(*)", lastName))
+                .innerJoin(Pet.class).on(Owner.class).groupBy(OWNER)));
+        assertEquals("rp.owner_id, o.last_name", groupingOf(orm
+                .selectFrom(ReferringPet.class, NameCount.class, raw("\0, COUNT(*)", lastName))
+                .innerJoin(Owner.class).on(ReferringPet.class).groupBy(Metamodel.<ReferringPet, Ref<Owner>>of(ReferringPet.class, "owner"))));
+    }
+
+    /**
+     * An owner has many pets, so a column of the pet stays as it is written, and PostgreSQL decides.
+     */
+    @Test
+    public void aColumnWithMoreValuesPerGroupIsRefusedByPostgreSQL() {
+        var query = ORMTemplate.of(dataSource)
+                .selectFrom(Pet.class, NameCount.class, raw("\0, COUNT(*)", Metamodel.of(Pet.class, "name")))
+                .groupBy(OWNER);
+        var exception = assertThrows(PersistenceException.class, query::getResultList);
+        assertTrue(String.valueOf(exception.getCause()).contains("must appear in the GROUP BY clause"), exception.toString());
     }
 }

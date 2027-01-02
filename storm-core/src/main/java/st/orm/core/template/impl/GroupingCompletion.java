@@ -15,6 +15,7 @@
  */
 package st.orm.core.template.impl;
 
+import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 import static st.orm.DefaultJoinType.INNER;
 import static st.orm.DefaultJoinType.LEFT;
@@ -26,6 +27,7 @@ import static st.orm.core.template.impl.RecordReflection.getSealedFields;
 import static st.orm.core.template.impl.RecordReflection.selectedOccurrences;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,9 +50,12 @@ import st.orm.mapping.RecordField;
  * since a foreign key is to-one, but no engine carries the dependency across the join. So every table of the select
  * list that the grouping determines contributes its key too.</p>
  *
- * <p>Adding a key cannot change what the statement returns. It is reached from a grouped table by to-one edges alone, so
- * it holds one value per group and splits nothing: it is the same grouping, spelled so an engine accepts it. A table
- * that the grouping does not determine is never added, as that would split the groups.</p>
+ * <p>The same holds for a single column of such a table, in the select list or in what the statement computes for a
+ * group. Its table is not in the select list, so the column itself is added.</p>
+ *
+ * <p>Adding a key or a column cannot change what the statement returns. It is reached from a grouped table by to-one
+ * edges alone, so it holds one value per group and splits nothing: it is the same grouping, spelled so an engine accepts
+ * it. What the grouping does not determine is never added, as that would split the groups.</p>
  *
  * <p>The edges are the foreign keys of the model, and the joins that match one. Paths are compared by the place in the
  * query they lead to, so the outcome depends neither on the order of the grouped paths nor on the table that each of
@@ -78,6 +83,9 @@ final class GroupingCompletion {
 
     /** The occurrences whose own key the caller groups by, which is not so for a key that is added. */
     private final Set<Place> keyed = new HashSet<>();
+
+    /** The columns and function calls in the grouping. */
+    private final Set<Value> values = new HashSet<>();
 
     /**
      * @param selected the types of the select list, in order.
@@ -128,6 +136,7 @@ final class GroupingCompletion {
      * @param path the path, where the key of a table reached through a foreign key is the foreign key.
      */
     Metamodel<?, ?> group(Metamodel<?, ?> path) throws SqlTemplateException {
+        values.add(valueOf(path));
         // Only an identity grouping determines anything: grouping a value says nothing about other tables.
         String identity = path instanceof SqlFunction.Call<?, ?> ? null : MetamodelFactory.identityPath(path);
         if (identity == null) {
@@ -247,17 +256,75 @@ final class GroupingCompletion {
     }
 
     /**
+     * A column of a table that the query holds, or a function call on one.
+     *
+     * @param table the table that holds the column.
+     * @param sql the field of the column, with the calls around it.
+     */
+    private record Value(Place table, String sql) {
+
+        /** Returns whether the other value is this one, or a column of the inline record that this one is. */
+        boolean covers(Value other) {
+            return table.equals(other.table) && (other.sql.equals(sql) || other.sql.startsWith(sql + "."));
+        }
+    }
+
+    private Value valueOf(Metamodel<?, ?> path) throws SqlTemplateException {
+        var column = FunctionCalls.column(path);
+        return new Value(queryTables.occurrenceAt(queryTables.placeOf(column.root(), column.path())),
+                FunctionCalls.render(path, column.field()));
+    }
+
+    /**
+     * Returns what to add to the grouping: the keys of the tables that the select list carries, and the columns of any
+     * other table that the statement computes for a group, where the grouping determines them without naming them.
+     *
+     * @param computed the columns and function calls that the statement computes for a group, in their canonical form. A
+     *                 column that can have more than one value in a group is left to the database.
+     * @throws SqlTemplateException if the select list carries a table that the grouping does not determine.
+     */
+    List<Metamodel<?, ?>> additions(Collection<Metamodel<?, ?>> computed) throws SqlTemplateException {
+        if (grouped.isEmpty()) {
+            return List.of();
+        }
+        var determined = determined();
+        var additions = keysToAdd(determined);
+        // A key covers the other columns of its table, so the keys come first.
+        var keysFirst = computed.stream().sorted(comparing(path -> !isKey(FunctionCalls.column(path)))).toList();
+        for (var path : keysFirst) {
+            var column = FunctionCalls.column(path);
+            var value = valueOf(column);
+            if (isGrouped(value) || isGrouped(valueOf(path))
+                    || determined.stream().noneMatch(place -> place.determines(value.table()))) {
+                continue;
+            }
+            additions.add(column);
+            values.add(value);
+            if (isKey(column)) {
+                named.add(value.table());
+            }
+        }
+        return additions;
+    }
+
+    private boolean isGrouped(Value value) {
+        return named.contains(value.table()) || values.stream().anyMatch(it -> it.covers(value));
+    }
+
+    /** Returns whether the path names the key of the table it starts from. */
+    private static boolean isKey(Metamodel<?, ?> path) {
+        return MetamodelFactory.referencedKey(path) == null && MetamodelFactory.identityPath(path) != null;
+    }
+
+    /**
      * Returns the keys to add to the grouping: those of the tables that the select list carries and the grouping
      * determines without naming them.
      *
+     * @param determined the places that have one row per group.
      * @throws SqlTemplateException if the select list carries a table that the grouping does not determine.
      */
-    List<Metamodel<?, ?>> keysToAdd() throws SqlTemplateException {
+    private List<Metamodel<?, ?>> keysToAdd(Set<Place> determined) throws SqlTemplateException {
         var keys = new ArrayList<Metamodel<?, ?>>();
-        if (grouped.isEmpty()) {
-            return keys;
-        }
-        var determined = determined();
         for (var type : selected) {
             var held = queryTables.heldType(type);
             var heldPlace = queryTables.placeOf(held, "");

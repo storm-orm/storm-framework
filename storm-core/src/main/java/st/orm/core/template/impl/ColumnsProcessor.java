@@ -94,15 +94,25 @@ final class ColumnsProcessor implements ElementProcessor<Columns> {
             // into groups first. Only the group columns of the query's own table can be read that way.
             ColumnUsage.record(resolved, IndexUsage.Kind.GROUP, compiler);
         }
-        if (columns.clause() == GROUP_BY && MetamodelFactory.identityPath(metamodel) != null) {
-            // An identity grouping: the caller stated one row per row of this table, and the dialect states what it
-            // takes to express that. A value grouping is emitted as written, because it names the rows itself.
-            resolved = compiler.dialect().groupBy(resolved, compiler.getModel(metamodel.tableType()).declaredColumns());
+        if (columns.clause() == GROUP_BY) {
+            var declared = compiler.getModel(metamodel.tableType()).declaredColumns();
+            if (isKey(resolved, declared)) {
+                // The caller stated one row per row of this table, and the dialect states what it takes to express
+                // that. Any other path is emitted as written: a foreign key names a row of the table it refers to, and
+                // the other columns of its own table differ within that group.
+                resolved = compiler.dialect().groupBy(resolved, declared);
+            }
         }
         String prefix = ColumnProcessor.aliasPrefix(metamodel, columns.scope(), compiler);
         return resolved.stream()
                 .map(column -> prefix + column.qualifiedName(compiler.dialect()) + suffix)
                 .collect(joining(", "));
+    }
+
+    /** Returns whether the columns are the key of the table that declares the others. */
+    private static boolean isKey(List<Column> columns, List<Column> declared) {
+        return columns.stream().allMatch(Column::primaryKey)
+                && columns.size() == declared.stream().filter(Column::primaryKey).count();
     }
 
     /**

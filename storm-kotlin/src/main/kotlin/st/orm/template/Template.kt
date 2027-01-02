@@ -18,6 +18,7 @@ package st.orm.template
 import st.orm.core.template.TemplateString
 import st.orm.core.template.impl.StringTemplates
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.reflect.KClass
 
 /**
  * A SQL template: the SQL text and the values that go between its parts.
@@ -45,7 +46,10 @@ public sealed interface Template
 internal fun raw(sql: String): Template = TemplateHolder(TemplateString.of(sql))
 
 /** A template that is a single value. */
-internal fun wrap(value: Any?): Template = TemplateHolder(TemplateString.wrap(value))
+internal fun wrap(value: Any?): Template = TemplateHolder(TemplateString.wrap(engineValue(value)))
+
+/** Returns the value as the template engine takes it, which names a type by its Java class. */
+private fun engineValue(value: Any?): Any? = if (value is KClass<*>) value.java else value
 
 /** Joins templates end to end. */
 internal fun combine(vararg templates: Template): Template = TemplateHolder(TemplateString.combine(*templates.map { it.unwrap }.toTypedArray()))
@@ -128,7 +132,7 @@ public fun TemplateBuilder.build(): Template {
                         nests = true
                         return ctx.interpolate(o.unwrap)
                     }
-                    return ctx.interpolate(o)
+                    return ctx.interpolate(engineValue(o))
                 }
                 override fun autoInterpolation() {
                     autoInterpolation = true
