@@ -1420,7 +1420,7 @@ class TemplatePreparation {
                     joins.addAll(next, extensionJoins);
                     next += extensionJoins.size();
                 }
-                deriveSealedAutoJoins(table, join.sourceAlias(), extensionAliases, join.type().isOuter(),
+                deriveSealedAutoJoins(table, List.of(), join.sourceAlias(), extensionAliases, join.type().isOuter(),
                         !joined.hydrated(), context);
             } else {
                 deriveAutoJoins(getRecordType(table), table, List.of(), join.sourceAlias(), join.type().isOuter(),
@@ -1503,7 +1503,7 @@ class TemplatePreparation {
                         "No alias found for base table %s.".formatted(table.getSimpleName())));
                 extensionAliases = addJoinedExtensionJoins(table, alias, aliasMapper, joins);
             }
-            deriveSealedAutoJoins(table, null, extensionAliases, false, requireOnly, context);
+            deriveSealedAutoJoins(table, List.of(), null, extensionAliases, false, requireOnly, context);
         }
         joins.addAll(customJoins);
     }
@@ -1514,8 +1514,9 @@ class TemplatePreparation {
      * join is an outer join. In a joined hierarchy such a field lives in the declaring subtype's extension table,
      * from which its join starts; without the extension join the field is not reachable and derives no join.
      *
-     * @param sealedType the sealed entity, the FROM table or an explicitly joined one.
-     * @param joinAlias the alias of the explicit join of the sealed entity, or {@code null} for the FROM table.
+     * @param sealedType the sealed entity: the FROM table, an explicitly joined one, or one a reference leads to.
+     * @param path the record field path to the sealed entity, empty for the FROM table and an explicitly joined one.
+     * @param joinAlias the alias of the join of the sealed entity, or {@code null} for the FROM table.
      * @param extensionAliases the aliases of the joined extension tables by subtype, empty when none were joined.
      * @param outerJoin whether the sealed entity's row may be absent, as it may after an outer join.
      * @param beyondRef whether joins are demand-driven.
@@ -1523,6 +1524,7 @@ class TemplatePreparation {
      */
     private void deriveSealedAutoJoins(
             Class<? extends Data> sealedType,
+            List<RecordField> path,
             @Nullable String joinAlias,
             Map<Class<?>, String> extensionAliases,
             boolean outerJoin,
@@ -1542,7 +1544,7 @@ class TemplatePreparation {
                 }
                 fieldContext = context.startingAt(sealedField.owner());
             }
-            deriveAutoJoin(sealedField.field(), getRecordType(sealedField.owner()), fromTable, List.of(), fromAlias,
+            deriveAutoJoin(sealedField.field(), getRecordType(sealedField.owner()), fromTable, path, fromAlias,
                     outerJoin || !sealedField.common(), beyondRef, fieldContext);
         }
     }
@@ -1730,12 +1732,20 @@ class TemplatePreparation {
                                     .formatted(type.type().getSimpleName(), fkPath)));
                     tableMapper.mapForeignKey(table, getRefDataType(field), fromAlias, field, rootTable, fkPath);
                     if (navigated) {
-                        RecordType fieldType = getRecordType(getRefDataType(field));
+                        var target = getRefDataType(field);
                         boolean effectiveOuterJoin = outerJoin || field.nullable();
-                        String alias = addForeignKeyJoin(table, rootTable, field, fieldType, fromAlias, fkPath,
+                        String alias = addForeignKeyJoin(table, rootTable, field, target, fromAlias, fkPath,
                                 pkPath, effectiveOuterJoin, context);
-                        deriveAutoJoins(fieldType, fieldType.requireDataType(), copy, alias,
-                                effectiveOuterJoin, !referenced.hydrated().contains(pkPath), context);
+                        boolean demandDriven = !referenced.hydrated().contains(pkPath);
+                        if (isSealedEntity(target)) {
+                            // A path beyond a reference to a sealed entity names a field of the sealed entity itself,
+                            // which the hierarchy's own table holds, so the tables of its subtypes are not joined.
+                            deriveSealedAutoJoins(target, copy, alias, Map.of(), effectiveOuterJoin, demandDriven,
+                                    context);
+                        } else {
+                            deriveAutoJoins(getRecordType(target), target, copy, alias, effectiveOuterJoin,
+                                    demandDriven, context);
+                        }
                     }
                 }
                 return;
@@ -1758,7 +1768,7 @@ class TemplatePreparation {
             String fromAlias = resolveFromAlias(fkName, table, fkPath, type, aliasMapper);
             RecordType fieldType = getRecordType(field.type());
             boolean effectiveOuterJoin = outerJoin || field.nullable();
-            String alias = addForeignKeyJoin(table, rootTable, field, fieldType, fromAlias, fkPath,
+            String alias = addForeignKeyJoin(table, rootTable, field, fieldType.requireDataType(), fromAlias, fkPath,
                     pkPath, effectiveOuterJoin, context);
             deriveAutoJoins(fieldType, fieldType.requireDataType(), copy, alias, effectiveOuterJoin,
                     beyondRef && !referenced.hydrated().contains(pkPath), context);
@@ -1837,7 +1847,7 @@ class TemplatePreparation {
     }
 
     /**
-     * Generates a foreign key join from {@code fromAlias} on {@code table} to the table backing {@code fieldType},
+     * Generates a foreign key join from {@code fromAlias} on {@code table} to the table of {@code referenced},
      * registers the new alias and foreign key mapping, and appends the join to the context's joins. The join is
      * marked as an auto-join so {@link JoinProcessor} prunes it when the target table is not referenced by the query.
      *
@@ -1847,7 +1857,7 @@ class TemplatePreparation {
             Class<? extends Data> table,
             Class<? extends Data> rootTable,
             RecordField field,
-            RecordType fieldType,
+            Class<? extends Data> referenced,
             String fromAlias,
             String fkPath,
             String pkPath,
@@ -1857,9 +1867,9 @@ class TemplatePreparation {
         var aliasMapper = context.aliasMapper();
         var tableMapper = context.tableMapper();
         var joins = context.joins();
-        String alias = aliasMapper.generateAlias(fieldType.requireDataType(),
+        String alias = aliasMapper.generateAlias(referenced,
                 new Place(pkPath, context.origin(), context.subtype()), table, fromAlias, template.dialect());
-        tableMapper.mapForeignKey(table, fieldType.requireDataType(), fromAlias, field, rootTable, fkPath);
+        tableMapper.mapForeignKey(table, referenced, fromAlias, field, rootTable, fkPath);
         // The join type encodes the declared cardinality of the foreign key. A non-null foreign key asserts that the
         // relationship always resolves, so it is joined with INNER; a nullable foreign key, or any foreign key beneath
         // a nullable ancestor, is joined with LEFT because the child may be absent. INNER is the faithful encoding: a
@@ -1872,16 +1882,16 @@ class TemplatePreparation {
         // separately by schema validation. A foreign key that must neither filter nor join is modeled as a Ref, which
         // selects the foreign key column without a join.
         JoinType joinType = effectiveOuterJoin ? DefaultJoinType.LEFT : DefaultJoinType.INNER;
-        Source source = sourceOf(fieldType.requireDataType());
+        Source source = sourceOf(referenced);
         Target target = source instanceof TableSource
                 ? new TableTarget(table, null, field, null)
                 : getTemplateTarget(
                 fromAlias,
                 alias,
                 field,
-                findPkField(fieldType.type()).orElseThrow(
+                findPkField(referenced).orElseThrow(
                         () -> new SqlTemplateException("Failed to find primary key for table %s."
-                                .formatted(fieldType.type().getSimpleName()))
+                                .formatted(referenced.getSimpleName()))
                 )
         );
         joins.add(new Join(source, alias, target, fromAlias, joinType));

@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
 import static st.orm.Operator.IS_NOT_NULL;
+import static st.orm.Operator.IS_NULL;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 
@@ -65,6 +66,8 @@ import st.orm.core.model.polymorphic.Cat;
 import st.orm.core.model.polymorphic.JoinedAdoption;
 import st.orm.core.model.polymorphic.JoinedAnimal;
 import st.orm.core.model.polymorphic.JoinedCat_;
+import st.orm.core.model.polymorphic.JoinedTreatment;
+import st.orm.core.model.polymorphic.Treatment;
 import st.orm.core.template.ORMTemplate;
 
 /**
@@ -499,5 +502,61 @@ public class JoinedPathIntegrationTest {
                 .where(catIndoor, EQUALS, true).getResultList());
         assertEquals(List.of("Whiskers"), names.stream().map(AnimalName::name).toList());
         assertTrue(statement().contains("INNER JOIN adoption ca ON ca.animal_id = an.id INNER JOIN animal c ON ca.animal_id = c.id"), statement());
+    }
+
+    /** A sealed entity has a table of its own, which a path beyond a reference to it joins. */
+    @Test
+    public void pathBeyondAReferenceToASealedEntityJoinsItsTable() {
+        var animalName = Metamodel.<Adoption, String>of(Adoption.class, "animal.name");
+        var named = capture(() -> orm().selectFrom(Adoption.class).where(animalName, EQUALS, "Rex").getResultList());
+        assertEquals(List.of(2), named.stream().map(Adoption::id).toList());
+        assertTrue(statement().endsWith("FROM adoption a INNER JOIN animal a1 ON a.animal_id = a1.id WHERE a1.name = ?"), statement());
+        var ordered = capture(() -> orm().selectFrom(Adoption.class).orderBy(animalName).getResultList());
+        assertEquals(List.of(2, 1), ordered.stream().map(Adoption::id).toList());
+        var names = capture(() -> orm().selectFrom(Adoption.class, String.class, raw("\0", animalName)).getResultList());
+        assertEquals(List.of("Rex", "Whiskers"), names.stream().sorted().toList());
+    }
+
+    /** The row a left join leaves empty has no animal, which the row of the query cannot tell. */
+    @Test
+    public void pathThroughAnOuterJoinToASealedEntityReadsTheRowItLeadsTo() {
+        var animalName = Metamodel.<Adoption, String>of(Adoption.class, "animal.name");
+        var adoptionId = Metamodel.<Adoption, Integer>of(Adoption.class, "id");
+        var adopted = orm().selectFrom(Animal.class).leftJoin(Adoption.class).on(Animal.class).widen();
+        assertEquals(2, capture(() -> adopted.where(animalName, IS_NULL).getResultCount()));
+        assertTrue(statement().endsWith("FROM animal a LEFT JOIN adoption a1 ON a1.animal_id = a.id LEFT JOIN animal a2 ON a1.animal_id = a2.id WHERE a2.name IS NULL"), statement());
+        assertEquals(2, capture(() -> adopted.where(animalName, IS_NOT_NULL).getResultCount()));
+        var ordered = capture(() -> adopted.orderBy(animalName).getResultList());
+        assertEquals(List.of("Rex", "Whiskers"), ordered.stream().map(Animal::name).skip(2).toList());
+        var first = orm().selectFrom(Animal.class).rightJoin(Adoption.class)
+                .on(Animal.class, it -> it.where(adoptionId, EQUALS, 1)).widen();
+        assertEquals(2, capture(() -> first.where(animalName, IS_NOT_NULL).getResultCount()));
+        assertTrue(statement().endsWith("RIGHT JOIN adoption a1 ON a1.animal_id = a.id AND (a1.id = ?) LEFT JOIN animal a2 ON a1.animal_id = a2.id WHERE a2.name IS NOT NULL"), statement());
+        var matched = orm().selectFrom(Animal.class).innerJoin(Adoption.class).on(Animal.class).widen();
+        assertEquals(2, capture(() -> matched.where(animalName, IS_NOT_NULL).getResultCount()));
+        assertTrue(statement().endsWith("FROM animal a INNER JOIN adoption a1 ON a1.animal_id = a.id WHERE a.name IS NOT NULL"), statement());
+    }
+
+    @DbTable("adoption")
+    public record TreatedAdoption(@PK Integer id, @FK("animal_id") Ref<Treatment> treatment) implements Entity<Integer> {}
+
+    @DbTable("adoption")
+    public record JoinedTreatedAdoption(@PK Integer id, @FK("animal_id") Ref<JoinedTreatment> treatment) implements Entity<Integer> {}
+
+    /** A foreign key the sealed entity declares is in its own table, also where its subtypes have tables of their own. */
+    @Test
+    public void pathBeyondAReferenceToASealedEntityFollowsItsForeignKeys() {
+        var petName = Metamodel.<TreatedAdoption, String>of(TreatedAdoption.class, "treatment.pet.name");
+        var names = capture(() -> orm().selectFrom(TreatedAdoption.class, String.class, raw("\0", petName)).orderBy(petName).getResultList());
+        assertEquals(List.of("Leo", "Rosy"), names);
+        assertEquals("SELECT p.name FROM adoption ta INNER JOIN treatment t ON ta.animal_id = t.id INNER JOIN pet p ON t.pet_id = p.id ORDER BY p.name", statement());
+        var joinedPetName = Metamodel.<JoinedTreatedAdoption, String>of(JoinedTreatedAdoption.class, "treatment.pet.name");
+        var joinedNames = capture(() -> orm().selectFrom(JoinedTreatedAdoption.class, String.class, raw("\0", joinedPetName)).getResultList());
+        assertEquals(List.of("Leo"), joinedNames);
+        assertEquals("SELECT p.name FROM adoption jta INNER JOIN joined_treatment jt ON jta.animal_id = jt.id INNER JOIN pet p ON jt.pet_id = p.id", statement());
+        var untreated = capture(() -> orm().selectFrom(JoinedTreatment.class)
+                .leftJoin(JoinedTreatedAdoption.class).on(JoinedTreatment.class).widen()
+                .where(joinedPetName, IS_NULL).getResultCount());
+        assertEquals(orm().entity(JoinedTreatment.class).count() - 1, untreated);
     }
 }
