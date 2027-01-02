@@ -449,16 +449,18 @@ val cities = orm.entity(City::class)
     .groupBy(City_.id)
     .resultList
 
-// More complex example with WHERE, HAVING, and ORDER BY, all in code:
-data class CityUserStats(val cityName: String, val averageAge: Double, val userCount: Long)
+// With HAVING and ORDER BY, all in code. Grouped by the city, not by its name, which two cities can share:
+data class CityUserStats(val city: City, val averageAge: Double, val userCount: Long)
 
 val minUsers = 10
 val topCities = orm.entity(City::class)
-    .select(CityUserStats::class) { "${City_.name}, AVG(${User_.age}), COUNT(*)" }
+    .select(CityUserStats::class) { "${City::class}, AVG(${User_.age}), COUNT(*)" }
     .innerJoin<User>().on<City>()
-    .groupBy(City_.name)
+    .groupBy(City_.id)
     .having { "COUNT(*) >= $minUsers" }               // template form for aggregate expressions
-    .orderByDescending { "AVG(${User_.age})" }
+    .orderByDescending { "COUNT(*)" }
+    .orderBy(City_.id)                                // decides between equal counts
+    .limit(10)
     .resultList
 
 // Multi-field groupBy: always use the varargs metamodel form
@@ -482,7 +484,11 @@ val counts = orm.entity(User::class)
 **Always prefer code over templates.** Templates are for expressions QueryBuilder can't produce (e.g., `COUNT(*)`, `AVG()`).
 - `groupBy`, `having`, and `orderBy` accept template lambdas for computed expressions (e.g., `.having { "COUNT(*) >= $min" }`, `.orderByDescending { "AVG(${User_.age})" }`).
 - Group by the key of an entity the select list holds, as in `.groupBy(City_.id)` for `${City::class}`. The builder adds the keys of the entities that its foreign keys bring, and the order can name any column of them. Where the select list holds two entities, group by both: `.groupBy(Pet_.owner, Pet_.type)`. A group must have one row of each selected entity. Storm refuses the query otherwise, and the message names the path to add.
+- **Group by an expression** with a template, and use the same text in the select list: `.select(YearCount::class) { "EXTRACT(YEAR FROM ${User_.birthDate}), COUNT(*)" }.groupBy { "EXTRACT(YEAR FROM ${User_.birthDate})" }`. Write constants in it as SQL text. An interpolated value is a parameter of its own in each of the two, so the database can take them for different expressions.
 - Otherwise **always use the varargs metamodel form for `groupBy`** and **the metamodel form for `orderBy`**.
+- **The select list decides on rows whose foreign key is empty.** `${City::class}` leaves out the users without a city. `${User_.city}` gives them a group without a city, so declare that property as `Ref<City>?`.
+- `resultCount` and the total of `page` count the groups.
+- To scroll the groups, see **Keyset Scrolling**.
 - Never write the entire query as a raw SQL string.
 
 ## Row Locking
@@ -885,6 +891,8 @@ val nextCursor: String? = window.nextCursor()                          // null w
 ```
 
 **Tokens for every result type:** the sort and key values are read from the row, so `selectRef().scroll(...)`, `users.scrollRef(...)`, projections read as another type and custom select types all navigate. A compound (inline record) key is read from the row as well, for every result type. Its components are columns or a `Ref`, never an entity.
+
+**Scroll a grouped query by the path it groups by**, wrapped with `.key()`: `.groupBy(Order_.city).scroll(Scrollable.of(Order_.city.key(), 20))`. With more than one path, sort by all but one and use that one as the key: `.groupBy(Order_.city, Order_.status).scroll(Scrollable.of(Order_.status.key(), 20).sortBy(Order_.city))`. A scroll by only one of them skips rows without an error.
 
 **Iterate windows:** `for (user in window)` works: `Window` is a `Slice` and iterates over its content. `window.size()` and `window.isEmpty()` exist too. `Window` is a Java record, so the other accessors are methods: `window.content()`, `window.hasNext()`.
 
