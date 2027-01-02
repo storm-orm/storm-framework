@@ -656,9 +656,10 @@ final class QueryTables {
      *       query only has the rows that its join matched.</li>
      *   <li>A left join keeps the rows of the other table without a match. A path through the joined table has no value
      *       there, where the other table has one. A joined record that is selected is absent there, which its own key
-     *       tells, so it can be read from the other table if nothing else names such a path. A distinct or a grouped
-     *       statement compares the columns of that record, also where it is absent. They have to be without a value
-     *       there, so they are never read from the other table.</li>
+     *       tells, so it can be read from the query's own table if nothing else names such a path. A distinct or a
+     *       grouped statement compares the columns of that record, also where it is absent, so they have to be without a
+     *       value there. A statement can be distinct or grouped by text of its own as well, so the record is not read
+     *       from another joined table in any statement.</li>
      * </ul>
      *
      * @param table the joined table.
@@ -667,7 +668,7 @@ final class QueryTables {
      */
     boolean readsMatchedRow(Class<? extends Data> table, Join join, MatchedRow matched) {
         if (join.type() == DefaultJoinType.LEFT) {
-            return !mergesRows
+            return matched.ownTable() && !mergesRows
                     && namedPaths(table).stream().noneMatch(path -> (path + ".").startsWith(matched.key().name() + "."));
         }
         if (join.type() == DefaultJoinType.RIGHT) {

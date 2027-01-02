@@ -442,7 +442,7 @@ public class JoinedRowPathIntegrationTest {
             assertTrue(left.rows().size() > Set.copyOf(left.rows()).size(), left.name());
             var query = left.join().apply(orm.selectFrom(left.from(), OwnerVisit.class, raw("\0, \0", Owner.class, Visit.class)));
             var plain = capture(query::getResultList);
-            assertEquals(1, tables("pet"), left.name() + ": " + statement);
+            assertEquals(left.from() == Pet.class ? 1 : 2, tables("pet"), left.name() + ": " + statement);
             assertEquals(counts(left.rows()), counts(plain), left.name() + ": " + statement);
             var rows = capture(() -> query.distinct().getResultList());
             assertEquals(counts(Set.copyOf(left.rows())), counts(rows), left.name() + ": " + statement);
@@ -462,6 +462,24 @@ public class JoinedRowPathIntegrationTest {
                 assertEquals(expected, rows.stream().map(OwnerVisitCount.class::cast)
                         .collect(toMap(row -> new OwnerVisit(row.owner(), row.visit()), OwnerVisitCount::count)), left.name() + ": " + statement);
             }
+        }
+    }
+
+    /** A statement can merge rows by text of its own as well, in the select list or in the grouping. */
+    @Test
+    void mergedRowsOfALeftJoinOnAJoinedTableAreWrittenAsText() {
+        for (var left : leftJoins()) {
+            if (left.from() == Pet.class) {
+                continue;
+            }
+            var distinct = left.join().apply(orm.selectFrom(left.from(), OwnerVisit.class, raw("DISTINCT \0, \0", Owner.class, Visit.class)));
+            var rows = capture(distinct::getResultList);
+            assertEquals(counts(Set.copyOf(left.rows())), counts(rows), left.name() + ": " + statement);
+            var grouped = left.join().apply(orm.selectFrom(left.from(), OwnerVisitCount.class, raw("\0, \0, COUNT(*)", Owner.class, Visit.class)))
+                    .groupBy(raw("\0, \0", Owner_.id, Visit_.id));
+            var groups = capture(grouped::getResultList);
+            assertEquals(counts(left.rows()), groups.stream().map(OwnerVisitCount.class::cast)
+                    .collect(toMap(row -> new OwnerVisit(row.owner(), row.visit()), OwnerVisitCount::count)), left.name() + ": " + statement);
         }
     }
 
