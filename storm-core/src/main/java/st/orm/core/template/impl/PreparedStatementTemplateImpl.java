@@ -329,7 +329,7 @@ public final class PreparedStatementTemplateImpl implements PreparedStatementTem
 
     /**
      * Refuses a statement Storm recognises as a write, an {@code INSERT}, {@code UPDATE} or {@code DELETE}, or an
-     * upsert in the database's own form, when the transaction owning the connection is read-only. The refusal
+     * upsert of a repository, when the transaction owning the connection is read-only. The refusal
      * happens before a connection is acquired, so it is the same on every driver; a statement of undefined
      * operation that is no upsert, such as a stored procedure call, is left to the database. The context is the
      * transaction the statement runs in, Storm's own or one it joined, so a template outside any transaction is

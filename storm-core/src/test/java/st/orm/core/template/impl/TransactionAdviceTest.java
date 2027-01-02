@@ -667,24 +667,6 @@ class TransactionAdviceTest {
     }
 
     @Test
-    void aRepeatedUpsertIsNamedOneAndAdvisedAReadFirst() {
-        var line = adviceOf(() -> {
-            for (int i = 1; i <= 10; i++) {
-                // Every customer exists, so every upsert writes back a row that is there. The dialect recognizes the
-                // statement as the upsert it is, a MERGE that both updates and inserts.
-                orm.query(TemplateString.raw("""
-                        MERGE INTO \0 USING (VALUES (\0, \0)) AS src(id, name) ON \0.id = src.id
-                        WHEN MATCHED THEN UPDATE SET name = src.name
-                        WHEN NOT MATCHED THEN INSERT (id, name) VALUES (src.id, src.name)""", Customer.class, i, "c" + i,
-                        Customer.class)).executeUpdate();
-            }
-        });
-        assertTrue(line.startsWith("the same UPSERT of Customer ran 10 times, "), line);
-        assertFinds("\nfix: if the rows mostly exist and rarely change, read them first and write only "
-                + "the new or changed ones, which skips the needless writes\nor: " + BATCH + "\\.\nsee:", line);
-    }
-
-    @Test
     void aRepeatedCountIsAdvisedTheKeysThatExist() {
         var line = adviceOf(() -> {
             for (int i = 1; i <= 10; i++) {

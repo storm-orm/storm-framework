@@ -269,19 +269,19 @@ public class ProjectionListIntegrationTest {
         assertEquals("""
                 SELECT r.c1, r.c2, l1.c1, l1.c2, l1.c3, l1.c4, l2.c1, l2.c2
                 FROM (
-                  SELECT oj.id AS c1, oj.first_name AS c2, oj.id AS k1, oj.first_name AS k2
-                  FROM owner oj
-                  ORDER BY oj.first_name DESC
-                  LIMIT 2
+                SELECT oj.id AS c1, oj.first_name AS c2, oj.id AS k1, oj.first_name AS k2
+                FROM owner oj
+                ORDER BY oj.first_name DESC
+                LIMIT 2
                 ) r
                 LEFT JOIN (
-                  SELECT pj.id AS c1, pj.name AS c2, pj.type_id AS c3, pt.name AS c4, pj.owner_id AS k1, pj.id AS k2
-                  FROM pet pj
-                  INNER JOIN pet_type pt ON pj.type_id = pt.id
+                SELECT pj.id AS c1, pj.name AS c2, pj.type_id AS c3, pt.name AS c4, pj.owner_id AS k1, pj.id AS k2
+                FROM pet pj
+                INNER JOIN pet_type pt ON pj.type_id = pt.id
                 ) l1 ON l1.k1 = r.k1
                 LEFT JOIN (
-                  SELECT vv.id AS c1, vv.visit_date AS c2, vv.pet_id AS k1, vv.id AS k2
-                  FROM visit vv
+                SELECT vv.id AS c1, vv.visit_date AS c2, vv.pet_id AS k1, vv.id AS k2
+                FROM visit vv
                 ) l2 ON l2.k1 = l1.k2
                 ORDER BY r.k2 DESC, r.k1, l1.k2, l2.k2""", statements.getFirst());
     }

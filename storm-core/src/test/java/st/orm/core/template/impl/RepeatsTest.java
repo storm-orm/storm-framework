@@ -128,7 +128,7 @@ class RepeatsTest {
     @Test
     void aStatementWhoseRepetitionCarriesNoAdviceIsNotCounted() {
         assertNull(Repeats.adviceOn(context(SqlOperation.UNDEFINED, false, Owner.class, 7, null, false)));
-        // A MERGE that both updates and inserts: an undefined operation the dialect recognizes as an upsert.
+        // A repository writes the upsert as a MERGE on some databases, which has no operation of its own.
         assertEquals(Advice.REPEATED_WRITE,
                 Repeats.adviceOn(context(SqlOperation.UNDEFINED, true, Owner.class, 7, null, false)));
         var repeats = new Repeats(true);

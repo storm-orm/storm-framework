@@ -20,6 +20,7 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import st.orm.template.ORMTemplate
 import st.orm.test.SqlCapture
+import st.orm.test.impl.SqlScript
 import st.orm.test.kotlin.recording
 import java.sql.Connection
 import java.sql.DriverManager
@@ -78,7 +79,7 @@ fun testStormApplication(
         dataSource.connection.use { connection ->
             for (script in scripts) {
                 val sql = readScript(script)
-                executeScript(connection, sql)
+                SqlScript.execute(connection, sql)
             }
         }
     }
@@ -106,20 +107,6 @@ private fun readScript(resourcePath: String): String {
     val inputStream = StormTestScope::class.java.getResourceAsStream(resourcePath)
         ?: throw IllegalArgumentException("SQL script not found on classpath: $resourcePath")
     return inputStream.bufferedReader().use { it.readText() }
-}
-
-/**
- * Executes a SQL script by splitting on semicolons and executing each statement.
- */
-private fun executeScript(connection: Connection, sql: String) {
-    connection.createStatement().use { statement ->
-        for (line in sql.split(";")) {
-            val trimmed = line.trim()
-            if (trimmed.isNotEmpty()) {
-                statement.execute(trimmed)
-            }
-        }
-    }
 }
 
 /**

@@ -170,8 +170,7 @@ public final class ExceptionHelper {
 
     /**
      * Returns the entity type an integrity violation of the statement resolves against: the type the statement
-     * writes, or, for an upsert in the database's own form, which records no written type, the type the statement
-     * operates on.
+     * writes, or, for an upsert, which records no written type, the type the statement operates on.
      */
     private static @Nullable Class<? extends Data> integrityType(@Nullable Sql sql,
                                                                  @Nullable Class<? extends Data> dataType) {

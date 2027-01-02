@@ -201,7 +201,7 @@ public class MSSQLServerEntityRepositoryImpl<E extends Entity<ID>, ID>
         assert primaryKeyColumns.size() == 1;
         var primaryKeyColumn = primaryKeyColumns.getFirst();
         String pkName = primaryKeyColumn.qualifiedName(ormTemplate.dialect());
-        return intercept(sql -> sql.versionAware(versionAware.getPlain()), () ->
+        return intercept(sql -> sql.upsert(true).versionAware(versionAware.getPlain()), () ->
                 ormTemplate.query(flatten(raw("""
                     MERGE INTO \0 t
                     USING (\0) AS src(\0)

@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
  * Represents a captured SQL statement with its operation type and bind variables.
  *
  * @param operation the type of SQL operation: the keyword the statement starts with.
- * @param upsert whether the statement is an upsert in the database's own form, whatever keyword it starts with.
+ * @param upsert whether the statement is an upsert of a repository, whatever keyword it starts with.
  * @param statement the SQL statement with {@code ?} placeholders.
  * @param parameters the bind variable values; a {@code NULL} bind value is {@code null}.
  * @param origin what caused the statement to execute.

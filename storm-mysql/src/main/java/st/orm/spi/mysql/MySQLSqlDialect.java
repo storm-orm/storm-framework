@@ -480,23 +480,6 @@ public class MySQLSqlDialect extends DefaultSqlDialect {
         return "/*+ %s */".formatted(String.join(" ", hints));
     }
 
-    private static final Pattern ON_DUPLICATE_KEY_UPDATE = Pattern.compile("\\bON\\s+DUPLICATE\\s+KEY\\s+UPDATE\\b", Pattern.CASE_INSENSITIVE);
-
-    /**
-     * Returns whether the statement is an upsert: an {@code INSERT ... ON DUPLICATE KEY UPDATE}, the database's own
-     * form, or a {@code MERGE} that both updates and inserts.
-     *
-     * @param sql the compiled statement.
-     * @return {@code true} when the statement is an upsert.
-     * @since 1.16
-     */
-    @Override
-    public boolean isUpsert(String sql) {
-        return super.isUpsert(sql)
-                || ("INSERT".equals(statementKeyword(sql)) && mentions(sql, "DUPLICATE")
-                        && ON_DUPLICATE_KEY_UPDATE.matcher(sql).find());
-    }
-
     /**
      * Renders a word start as one regular expression, through the {@code REGEXP} operator MySQL and MariaDB share:
      * the word at the start of the value or behind a separator, lowered on both sides.

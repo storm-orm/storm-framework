@@ -1297,23 +1297,6 @@ public interface SqlDialect {
     }
 
     /**
-     * Returns whether the statement is an upsert: an insert of the row that updates the one its key names where it
-     * exists, in the form the database upserts by. The dialect recognizes its own form, so that a compiled statement
-     * reports it as one through {@link Sql#upsert()} whatever keyword it starts with; its operation stays that
-     * keyword.
-     *
-     * <p>The default recognizes none; {@link st.orm.core.spi.DefaultSqlDialect} recognizes a {@code MERGE} that both
-     * updates and inserts, and a dialect with an upsert form of {@code INSERT} adds it.</p>
-     *
-     * @param sql the compiled statement.
-     * @return {@code true} when the statement is an upsert.
-     * @since 1.16
-     */
-    default boolean isUpsert(String sql) {
-        return false;
-    }
-
-    /**
      * Returns the name of the array element type the dialect binds values of the given Java type as, when an
      * {@code IN} list binds as one array parameter, or {@code null} when the dialect binds no array of the type.
      *

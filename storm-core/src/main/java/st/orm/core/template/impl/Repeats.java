@@ -162,13 +162,13 @@ final class Repeats {
 
         /**
          * What the statement did, as the advice names it: the built-in repository call it served, or the same
-         * statement by its operation, UPSERT for an upsert.
+         * statement by its operation.
          */
         String name() {
             if (call != null) {
                 return call.method;
             }
-            return "the same " + (upsert ? "UPSERT" : operation.name());
+            return "the same " + operation.name();
         }
     }
 

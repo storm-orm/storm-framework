@@ -889,8 +889,8 @@ public abstract class AbstractEntityRepositoryConformanceTest {
         var specialties = PreparedStatementTemplate.ORM(dataSource).entity(Specialty.class);
         var sql = assertStatement(Statement.UPSERT_NON_AUTO_GENERATED,
                 () -> specialties.upsert(Specialty_.builder().id(4).name("anaesthetics").build()));
-        // A key the entity supplies takes the SQL-level upsert on every dialect, and the dialect recognizes its own
-        // form of it, whatever keyword the statement starts with.
+        // A key the entity supplies takes the SQL-level upsert on every dialect, whatever keyword the statement starts
+        // with.
         assertTrue(sql.upsert());
         assertFalse(sql.versionAware());
         assertEquals(4, sql.parameters().get(0).dbValue());

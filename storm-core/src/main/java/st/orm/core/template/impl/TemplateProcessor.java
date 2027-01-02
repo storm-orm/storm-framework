@@ -221,12 +221,6 @@ class TemplateProcessor {
     /** What the builder asserts about the statement, applied as the statement compiles. */
     private final StatementFacts facts;
     /**
-     * Compile-time only: whether the compiled statement is an upsert in the database's own form, which the dialect
-     * recognizes.
-     */
-    private boolean upsert;
-
-    /**
      * Compile-time only: the select list the query model generated, which a cursor element finds its columns in.
      */
     @Nullable
@@ -617,7 +611,7 @@ class TemplateProcessor {
      * <p>This method walks fragments and elements in order, compiling each element and appending its SQL representation.
      * It also records bind hints and positional parameter expectations as part of compilation.</p>
      *
-     * <p>If {@code subquery} is {@code true}, the resulting SQL may be indented to align with surrounding formatting.</p>
+     * <p>If {@code subquery} is {@code true}, SQL of more than one line is put on lines of its own.</p>
      *
      * @param context  compilation context holding fragments and elements.
      * @param subquery whether the compilation target is a nested subquery.
@@ -713,11 +707,12 @@ class TemplateProcessor {
         }
         String sql = String.join("", parts);
         if (subquery && !sql.startsWith("\n") && sql.contains("\n")) {
-            sql = "\n" + sql.indent(2);
+            // The text itself stays as it is written, as a literal in it can have a line break.
+            sql = "\n" + sql + "\n";
         }
         if (!subquery) {
             applyFacts();
-            classify(sql, elements);
+            recordFirstTable(elements);
             recordDeleteCheck();
         }
         freeze(sql);
@@ -725,28 +720,17 @@ class TemplateProcessor {
     }
 
     /**
-     * Recognizes an upsert: an INSERT or an undefined statement in the database's own upsert form, which the dialect
-     * recognizes, is reported as one. An upsert written as a MERGE names its target table first,
-     * and no element records the type for it, so the first table named is taken as the type the statement writes.
+     * Takes the first table that a statement of undefined operation names as its type, as no other element records it.
+     * For a MERGE, this is the table it writes.
      */
-    private void classify(String sql, List<Element> elements) {
-        if (operation != SqlOperation.INSERT && operation != SqlOperation.UNDEFINED) {
+    private void recordFirstTable(List<Element> elements) {
+        if (operation != SqlOperation.UNDEFINED) {
             return;
         }
-        if (!template.dialect().isUpsert(sql)) {
-            return;
-        }
-        upsert = true;
-        if (dataType == null) {
-            for (Element element : elements) {
-                var table = element instanceof Wrapped(var wrapped)
-                        ? wrapped.stream().map(SqlTemplateImpl.ElementNode::element).filter(Elements.Table.class::isInstance)
-                                .map(Elements.Table.class::cast).findFirst().orElse(null)
-                        : element instanceof Elements.Table it ? it : null;
-                if (table != null) {
-                    dataType = table.table();
-                    break;
-                }
+        for (Element element : elements) {
+            if (element instanceof Elements.Table first) {
+                dataType = first.table();
+                return;
             }
         }
     }
@@ -885,7 +869,7 @@ class TemplateProcessor {
         }
         return new SqlImpl(
                 operation,
-                upsert,
+                false,
                 sql,
                 session.parameters,
                 ofNullable(session.bindVariables),
