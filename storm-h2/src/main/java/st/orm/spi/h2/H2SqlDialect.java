@@ -179,9 +179,7 @@ public class H2SqlDialect extends DefaultSqlDialect {
     /**
      * Returns the lock hint for a shared reading lock.
      *
-     * <p>H2 does not support {@code FOR SHARE}. An empty string is returned.</p>
-     *
-     * @return an empty string.
+     * @return an empty string, as H2 has no shared lock on a row.
      */
     @Override
     public String forShareLockHint() {

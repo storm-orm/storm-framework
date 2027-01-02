@@ -216,8 +216,8 @@ class MariaDBSqlDialectTest {
     }
 
     @Test
-    void forShareLockHintShouldReturnForShare() {
-        assertEquals("FOR SHARE", dialect.forShareLockHint());
+    void forShareLockHintShouldReturnLockInShareMode() {
+        assertEquals("LOCK IN SHARE MODE", dialect.forShareLockHint());
     }
 
     @Test
@@ -262,7 +262,7 @@ class MariaDBSqlDialectTest {
         assertEquals(SqlDialect.WriteJoinSyntax.MULTI_TABLE, sqlDialect.writeJoinSyntax());
         assertTrue(sqlDialect.supportsMultiValueTuples());
         assertEquals("FOR UPDATE", sqlDialect.forUpdateLockHint());
-        assertEquals("FOR SHARE", sqlDialect.forShareLockHint());
+        assertEquals("LOCK IN SHARE MODE", sqlDialect.forShareLockHint());
     }
 
     @Test

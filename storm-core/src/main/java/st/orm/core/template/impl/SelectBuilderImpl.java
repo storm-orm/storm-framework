@@ -660,29 +660,38 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
     }
 
     /**
-     * Locks the selected rows for reading.
+     * Locks the selected rows for reading: other transactions can read them, and can change them only once this
+     * transaction ends.
      *
      * @return the query builder.
-     * @throws PersistenceException if the database does not support the specified lock mode, or if the lock mode is
-     * not supported for the current query.
+     * @throws PersistenceException if the database has no such lock, or if the query cannot take one.
      * @since 1.2
      */
     @Override
     public QueryBuilder<T, R, ID> forShare() {
-        return forLock(TemplateString.of(queryTemplate.dialect().forShareLockHint()));
+        return forLock(lock("forShare()", queryTemplate.dialect().forShareLockHint()));
     }
 
     /**
-     * Locks the selected rows for reading.
+     * Locks the selected rows for writing: other transactions can neither change nor lock them until this transaction
+     * ends.
      *
      * @return the query builder.
-     * @throws PersistenceException if the database does not support the specified lock mode, or if the lock mode is
-     * not supported for the current query.
+     * @throws PersistenceException if the database has no such lock, or if the query cannot take one.
      * @since 1.2
      */
     @Override
     public QueryBuilder<T, R, ID> forUpdate() {
-        return forLock(TemplateString.of(queryTemplate.dialect().forUpdateLockHint()));
+        return forLock(lock("forUpdate()", queryTemplate.dialect().forUpdateLockHint()));
+    }
+
+    /** Returns the lock of the dialect, or refuses the call where its database has none. */
+    private TemplateString lock(String method, String lockHint) {
+        if (lockHint.isEmpty()) {
+            throw new PersistenceException("%s is not supported: %s has no such lock on a row."
+                    .formatted(method, queryTemplate.dialect().name()));
+        }
+        return TemplateString.of(lockHint);
     }
 
     /**
@@ -691,12 +700,16 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * <p><strong>Note:</strong> This method results in non-portable code, as the lock mode is specific to the
      * underlying database.</p>
      *
+     * @param template the lock, as the database reads it.
      * @return the query builder.
-     * @throws PersistenceException if the lock mode is not supported for the current query.
+     * @throws PersistenceException if the template is blank, or if the query cannot take a lock.
      * @since 1.2
      */
     @Override
     public QueryBuilder<T, R, ID> forLock(TemplateString template) {
+        if (isBlank(template)) {
+            throw new PersistenceException("forLock takes the text of a lock, and the template is blank.");
+        }
         return new SelectBuilderImpl<>(queryTemplate, fromType, selectType, distinct, join, where, limit, offset,
                 template, selectTemplate, groupBy, having, orderBy, hints, orderFirstKeys, subquery, refType, pkType, fetchPlan, modelSupplier);
     }
@@ -735,7 +748,11 @@ public class SelectBuilderImpl<T extends Data, R, ID> extends QueryBuilderImpl<T
      * Returns whether a lock hint has been set via {@code forShare()}, {@code forUpdate()} or {@code forLock()}.
      */
     private boolean hasLockHint() {
-        return forLock.fragments().size() == 1 && !forLock.fragments().getFirst().isEmpty();
+        return !isBlank(forLock);
+    }
+
+    private static boolean isBlank(TemplateString template) {
+        return template.values().isEmpty() && template.fragments().getFirst().isBlank();
     }
 
     /**

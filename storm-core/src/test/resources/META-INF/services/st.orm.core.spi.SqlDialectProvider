@@ -4,3 +4,4 @@ st.orm.core.spi.NoInOverUnionSqlDialectProviderImpl
 st.orm.core.spi.SubstringIndexSqlDialectProviderImpl
 st.orm.core.spi.DirectDateSqlDialectProviderImpl
 st.orm.core.spi.ArrayBindingSqlDialectProviderImpl
+st.orm.core.spi.NoRowLockSqlDialectProviderImpl

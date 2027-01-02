@@ -40,7 +40,7 @@ enum Advice {
      * statement log reports it.
      */
     UNINDEXED_SEARCH("unindexed-search", Category.PERFORMANCE, true,
-            "%1$s, so the database reads %2$s in full to match it.\nfix: %3$s."),
+            "%1$s, so the database reads %2$s in full to match it.%3$s"),
 
     /** A distinct select over a join that repeats its rows. */
     DISTINCT_OVER_JOIN("distinct-over-join", Category.PERFORMANCE, false,
@@ -52,7 +52,7 @@ enum Advice {
      * index cannot be judged worth its cost in advance, so the advice waits for a slow execution to say it is.
      */
     MISSING_INDEX("missing-index", Category.PERFORMANCE, true,
-            "no index on %1$s %2$s, %3$s.\n%4$s."),
+            "no index on %1$s %2$s, %3$s.%4$s"),
 
     /**
      * A delete from a table that a foreign key references, with no index on the referencing table to serve the check

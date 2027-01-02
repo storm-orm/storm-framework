@@ -107,4 +107,13 @@ public class MSSQLServerMissingIndexConformanceTest extends AbstractMissingIndex
         return plan.contains("Index Seek") && plan.contains("probe_");
     }
 
+    @Override
+    protected String dropIndex(String index, String table) {
+        return "DROP INDEX " + index + " ON " + table;
+    }
+
+    @Override
+    protected String uuidType() {
+        return "UNIQUEIDENTIFIER";
+    }
 }

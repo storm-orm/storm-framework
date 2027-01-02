@@ -17,7 +17,9 @@ package st.orm.tck;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static st.orm.GenerationStrategy.NONE;
 import static st.orm.Operator.EQUALS;
 
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -79,6 +82,11 @@ public abstract class AbstractMissingIndexConformanceTest {
     public record AdviceDocument(@PK(generation = NONE) Integer id, @Json Map<String, String> title)
             implements Entity<Integer> {}
 
+    /** A table with a column of the type the database has for a UUID. */
+    @DbTable("advice_link")
+    public record AdviceLink(@PK(generation = NONE) Integer id, UUID reference) implements Entity<Integer> {}
+
+    private static final Metamodel<AdviceLink, UUID> REFERENCE = Metamodel.of(AdviceLink.class, "reference");
     private static final Metamodel<AdvicePet, Integer> TYPE_ID = Metamodel.of(AdvicePet.class, "typeId");
     private static final Metamodel<AdvicePet, String> NAME = Metamodel.of(AdvicePet.class, "name");
     private static final Metamodel<AdviceNote, Integer> PET_ID = Metamodel.of(AdviceNote.class, "petId");
@@ -95,7 +103,8 @@ public abstract class AbstractMissingIndexConformanceTest {
     private static final int TYPES = 4_000;
 
     private static final Pattern ADVISED_INDEX = Pattern.compile("advice_pet\\(([a-z_, ]+)\\)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern KEY_LIMIT = Pattern.compile("the database's key limit of (\\d+) bytes");
+    private static final Pattern ADVISED_NOTE_INDEX = Pattern.compile("advice_note\\(([a-z_, ]+)\\)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern COVERING_COLUMNS = Pattern.compile("covering: with ([a-z_, ]+) appended", Pattern.CASE_INSENSITIVE);
 
     private DataSource dataSource;
     private ORMTemplate orm;
@@ -138,6 +147,11 @@ public abstract class AbstractMissingIndexConformanceTest {
      * turns the sequential scan off here.
      */
     protected void preferIndexes(Statement statement) throws SQLException {
+    }
+
+    /** Returns the type the database has for a UUID, or {@code null} for a database without one, which skips the case. */
+    protected @Nullable String uuidType() {
+        return "UUID";
     }
 
     /** Returns the database's plan for the statement, as text. */
@@ -189,7 +203,7 @@ public abstract class AbstractMissingIndexConformanceTest {
     @AfterEach
     final void drop() throws SQLException {
         SlowStatementLog.threshold(null);
-        for (String table : List.of("advice_pet", "advice_note", "search_probe")) {
+        for (String table : List.of("advice_pet", "advice_note", "advice_link", "search_probe")) {
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.execute("DROP TABLE " + table);
             } catch (SQLException ignore) {
@@ -284,6 +298,22 @@ public abstract class AbstractMissingIndexConformanceTest {
         assertEquals(List.of(), advice);
     }
 
+    @Test
+    public void anIndexOnAUuidIsNamedAndCreated() throws SQLException {
+        var uuidType = uuidType();
+        assumeTrue(uuidType != null, "the database has no type for a UUID");
+        try (var connection = dataSource.getConnection(); var ddl = connection.createStatement()) {
+            ddl.execute("CREATE TABLE advice_link (id INT PRIMARY KEY, reference " + uuidType + " NOT NULL)");
+        }
+        var advice = missingIndexAdvice(() -> orm.entity(AdviceLink.class).select()
+                .where(REFERENCE, EQUALS, new UUID(1, 1)).getResultList());
+        assertTrue(advice.toLowerCase(Locale.ROOT).contains("index: advice_link(reference) "), advice);
+        try (var connection = dataSource.getConnection(); var ddl = connection.createStatement()) {
+            ddl.execute("CREATE INDEX advised_idx ON advice_link (reference)");
+            assertNull(ddl.getWarnings(), "The database warns on advice_link(reference).");
+        }
+    }
+
     /** Returns the missing-index advice the statement draws. */
     private String missingIndexAdvice(Runnable statement) {
         orm.loadSchema();
@@ -295,54 +325,57 @@ public abstract class AbstractMissingIndexConformanceTest {
     }
 
     /**
-     * Creates an index on the columns and returns whether the database took it as is: refusing it, or creating it
-     * with a warning, says the key passes a limit of the database.
+     * Asserts that the database creates an index on the columns without a word: one it refuses, or creates with a
+     * warning, is no solution.
      */
-    private boolean createsIndex(String columns) throws SQLException {
+    private void assertCreates(String columns) throws SQLException {
         try (var connection = dataSource.getConnection(); var ddl = connection.createStatement()) {
-            try {
-                ddl.execute("CREATE INDEX advised_idx ON advice_note (" + columns + ")");
-            } catch (SQLException e) {
-                return false;
-            }
-            return ddl.getWarnings() == null;
+            ddl.execute("CREATE INDEX advised_idx ON advice_note (" + columns + ")");
+            assertNull(ddl.getWarnings(), "The database warns on advice_note(" + columns + ").");
+            ddl.execute(dropIndex("advised_idx", "advice_note"));
         }
     }
 
-    /**
-     * Asserts that the advice sizes a key as the database does: where it says the key passes the database's limit,
-     * the limit is the dialect's, and the database refuses the index or warns on it; where it does not, the database
-     * creates the index without a word.
-     */
-    private void assertKeyLimitIsTheDatabases(String advice, String columns) throws SQLException {
-        var limit = KEY_LIMIT.matcher(advice);
-        if (limit.find()) {
-            assertEquals(orm.dialect().maxIndexKeyBytes(), Integer.parseInt(limit.group(1)), advice);
-            assertFalse(createsIndex(columns), "The database created advice_note(" + columns + ") without a word, "
-                    + "but the advice says its key passes the limit: " + advice);
-        } else {
-            assertTrue(createsIndex(columns), "The database refused advice_note(" + columns + ") or warned on it, "
-                    + "and the advice does not say its key passes the limit: " + advice);
+    /** Returns the statement that drops an index of a table. */
+    protected String dropIndex(String index, String table) {
+        return "DROP INDEX " + index;
+    }
+
+    /** Asserts that the database creates every index the advice names, also with the covering columns appended. */
+    private void assertEveryAdvisedIndexIsCreated(String advice) throws SQLException {
+        var covering = COVERING_COLUMNS.matcher(advice);
+        var index = ADVISED_NOTE_INDEX.matcher(advice);
+        assertTrue(index.find(), advice);
+        if (covering.find()) {
+            assertCreates(index.group(1) + ", " + covering.group(1));
         }
+        do {
+            assertCreates(index.group(1));
+        } while (index.find());
     }
 
     @Test
-    public void theCoveringColumnsAreAppendedOnlyWhereTheKeyStaysWithinTheDatabasesLimit() throws SQLException {
+    public void theCoveringColumnsAreAppendedOnlyWhereTheDatabaseCreatesTheIndex() throws SQLException {
         var advice = missingIndexAdvice(() -> orm.selectFrom(AdviceNote.class, String.class,
                         TemplateString.raw("MAX(\0)", BODY))
                 .where(PET_ID, EQUALS, 7).groupBy(TITLE).getResultList());
         assertTrue(advice.contains("advice_note(pet_id, title) finds the matching rows and reads them already grouped, "
-                + "without a temporary table or sort\ncovering: with body appended it "), advice);
-        assertKeyLimitIsTheDatabases(advice, "pet_id, title, body");
+                + "without a temporary table or sort"), advice);
+        if (orm.dialect().maxIndexKeyBytes() == 0) {
+            assertTrue(advice.contains("covering: with body appended it "), advice);
+        }
+        assertEveryAdvisedIndexIsCreated(advice);
     }
 
     @Test
-    public void anIndexWhoseKeyPassesTheDatabasesLimitIsSaidSo() throws SQLException {
+    public void onlyAnIndexTheDatabaseCreatesIsNamed() throws SQLException {
         var advice = missingIndexAdvice(() -> orm.entity(AdviceNote.class).selectCount()
                 .where(PET_ID, EQUALS, 7).groupBy(TITLE, BODY).getResultList());
-        assertTrue(advice.contains("advice_note(pet_id, title, body) finds the matching rows and reads them already "
-                + "grouped, without a temporary table or sort"), advice);
-        assertKeyLimitIsTheDatabases(advice, "pet_id, title, body");
+        if (orm.dialect().maxIndexKeyBytes() == 0) {
+            assertTrue(advice.contains("advice_note(pet_id, title, body) finds the matching rows and reads them already "
+                    + "grouped, without a temporary table or sort"), advice);
+        }
+        assertEveryAdvisedIndexIsCreated(advice);
     }
 
     @Test

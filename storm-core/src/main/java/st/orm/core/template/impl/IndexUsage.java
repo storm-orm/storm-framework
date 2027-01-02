@@ -279,7 +279,8 @@ final class IndexUsage {
             if (indexes == null) {
                 continue;
             }
-            var piece = searchAdvice(search, indexes, catalog.dialect().substringIndex());
+            var piece = searchAdvice(search, new Sizing(indexes, catalog.maxKeyBytes()),
+                    catalog.dialect().substringIndex());
             if (piece != null) {
                 advice.add(piece);
             }
@@ -371,8 +372,8 @@ final class IndexUsage {
      *
      * @param substringIndex the kind of index the database has for substring matching, or {@code null}.
      */
-    private static @Nullable String searchAdvice(SearchField search, IndexCatalog.TableIndexes indexes,
-                                                 @Nullable String substringIndex) {
+    private static @Nullable String searchAdvice(SearchField search, Sizing sizing, @Nullable String substringIndex) {
+        var indexes = sizing.indexes();
         if (search.bare() ? indexes.leadsWith(search.column()) : indexes.expressionIndexed()) {
             return null;
         }
@@ -383,6 +384,8 @@ final class IndexUsage {
                     ? "%s on %s serves it".formatted(substringIndex, search.expression())
                     : "this database has no index for matching inside a value; store the column's word suffixes in "
                             + "a table of their own and match them with prefix(...), which a plain index serves";
+        } else if (!sizing.fits(List.of(search.column()))) {
+            fix = null;
         } else if (search.bare()) {
             fix = "an index on %s(%s) serves it".formatted(table, search.column());
         } else {
@@ -390,33 +393,19 @@ final class IndexUsage {
                     + "value in a column of its own, declared as a query column, and index that")
                     .formatted(search.expression());
         }
-        return Advice.UNINDEXED_SEARCH.format("no index on %s serves %s".formatted(table, search.match()), table, fix);
+        return Advice.UNINDEXED_SEARCH.format("no index on %s serves %s".formatted(table, search.match()), table,
+                fix == null ? "" : "\nfix: " + fix + ".");
     }
 
     /**
-     * The table's indexes and the key limit the index named by the advice is sized against.
+     * The table's indexes, and the most bytes an index key may hold on the database, {@code 0} where it checks no
+     * declared size. The advice names an index only where its key is certain to fit.
      */
     private record Sizing(IndexCatalog.TableIndexes indexes, int maxKeyBytes) {
 
-        /**
-         * Returns the bytes a key on the columns takes at most, or {@code 0} where the database checks no declared
-         * size, so that no key passes its limit.
-         */
-        int keyBytes(List<String> columns) {
-            return maxKeyBytes == 0 ? 0 : indexes.keyBytes(columns);
-        }
-
-        /** Returns whether a key on the columns passes the limit. */
-        boolean passes(List<String> columns) {
-            return keyBytes(columns) > maxKeyBytes;
-        }
-
-        /** Says that the key of the index passes the limit, or nothing where it fits. */
-        String limit(List<String> columns) {
-            return passes(columns)
-                    ? (", though its key of about %d bytes exceeds the database's key limit of %d bytes, so a column "
-                            + "must be shortened or left out").formatted(keyBytes(columns), maxKeyBytes)
-                    : "";
+        /** Returns whether the database is certain to accept a key on the columns. */
+        boolean fits(List<String> columns) {
+            return maxKeyBytes == 0 || indexes.keyFits(columns, maxKeyBytes);
         }
     }
 
@@ -463,39 +452,41 @@ final class IndexUsage {
                 break;
             }
         }
-        String options;
+        var options = new ArrayList<String>(2);
         if (inOrder.isEmpty()) {
             var single = suggested(keys, range, order);
-            options = "index: %s(%s) %s%s%s".formatted(table, String.join(", ", single),
-                    !filters ? "reads the rows in order and stops at the limit"
-                            : "finds them directly when the condition selects few of them", sizing.limit(single),
-                    fewValued == null ? "" : fewValued);
+            if (sizing.fits(single)) {
+                options.add("%s(%s) %s%s".formatted(table, String.join(", ", single),
+                        !filters ? "reads the rows in order and stops at the limit"
+                                : "finds them directly when the condition selects few of them",
+                        fewValued == null ? "" : fewValued));
+            }
         } else {
             var ordered = inOrderIndex(usage, keys, inOrder);
             String readInOrder = groups
                     ? groupedRead(usage, sizing, ordered, filters)
                     : ("reads the rows in %s order, checks the range on each and stops at the limit, which is best "
-                            + "when the range selects many of them").formatted(String.join(", ", inOrder))
-                            + sizing.limit(ordered);
-            String inOrderOption = "%s(%s) %s".formatted(table, String.join(", ", ordered), readInOrder);
-            if (!filters) {
-                options = "index: " + inOrderOption;
-            } else {
+                            + "when the range selects many of them").formatted(String.join(", ", inOrder));
+            if (sizing.fits(ordered)) {
+                options.add("%s(%s) %s".formatted(table, String.join(", ", ordered), readInOrder));
+            }
+            if (filters) {
                 var find = new ArrayList<String>(keys);
                 if (!range.isEmpty()) {
                     addAbsent(find, List.of(range.getFirst()));
                 }
-                String findOption = "%s(%s) %s%s".formatted(table, String.join(", ", find), groups
-                        ? "finds them directly when the condition selects few of them"
-                        : "finds the matching rows directly, then sorts them, which is best when the range selects "
-                                + "few of them", sizing.limit(find)) + (fewValued == null ? "" : fewValued);
-                options = fewValued != null || groups
-                        ? "index: " + inOrderOption + "\nor: " + findOption
-                        : "index: " + findOption + "\nor: " + inOrderOption;
+                if (sizing.fits(find)) {
+                    options.add(fewValued != null || groups ? options.size() : 0,
+                            "%s(%s) %s%s".formatted(table, String.join(", ", find), groups
+                                    ? "finds them directly when the condition selects few of them"
+                                    : "finds the matching rows directly, then sorts them, which is best when the "
+                                            + "range selects few of them", fewValued == null ? "" : fewValued));
+                }
             }
         }
         String which = "starts with " + anyOf(asked);
-        return Advice.MISSING_INDEX.format(table, which, cost, options);
+        return Advice.MISSING_INDEX.format(table, which, cost, options.isEmpty() ? ""
+                : "\nindex: " + String.join("\nor: ", options) + ".");
     }
 
     /**
@@ -529,9 +520,9 @@ final class IndexUsage {
         }
         String read = groups
                 ? groupedRead(usage, sizing, ordered, true)
-                : "reads the matching rows in order and stops at the limit" + sizing.limit(ordered);
-        String option = "index: %s(%s)%s %s".formatted(table, String.join(", ", ordered),
-                extending == null ? "" : ", extending " + extending + ",", read);
+                : "reads the matching rows in order and stops at the limit";
+        String option = !sizing.fits(ordered) ? "" : "\nindex: %s(%s)%s %s.".formatted(table,
+                String.join(", ", ordered), extending == null ? "" : ", extending " + extending + ",", read);
         return Advice.MISSING_INDEX.format(table, which, cost, option);
     }
 
@@ -553,7 +544,7 @@ final class IndexUsage {
      * Describes what the index that reads in group order does: finds the rows and reads them grouped, in the order
      * of an ORDER BY on the group columns too, and what reading the index alone takes: nothing more where it holds
      * every column the select reads, or the select's columns appended, named apart so the reader can weigh the key
-     * they add. Where the key passes the database's limit, that is said instead.
+     * they add.
      */
     private String groupedRead(TableUsage usage, Sizing sizing, List<String> index, boolean filters) {
         var grouped = new ArrayList<String>(index);
@@ -563,9 +554,6 @@ final class IndexUsage {
         String read = (filters ? "finds the matching rows and reads them already grouped" : "reads the rows already grouped")
                 + (ordersByGroup ? " and in the order the ORDER BY names" : "")
                 + ", without a temporary table or sort";
-        if (sizing.passes(index)) {
-            return read + sizing.limit(index);
-        }
         return read + covering(usage, sizing, index);
     }
 
@@ -586,10 +574,8 @@ final class IndexUsage {
         }
         var widened = new ArrayList<String>(index);
         widened.addAll(appended);
-        if (sizing.passes(widened)) {
-            return ("\ncovering: with %s appended it would read the index alone, but its key of about %d bytes "
-                    + "would exceed the database's key limit of %d bytes").formatted(String.join(", ", appended),
-                    sizing.keyBytes(widened), sizing.maxKeyBytes());
+        if (!sizing.fits(widened)) {
+            return "";
         }
         return "\ncovering: with %s appended it reads the index alone%s".formatted(String.join(", ", appended),
                 selectKnown

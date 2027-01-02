@@ -157,9 +157,7 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     /**
      * Returns the lock hint for a shared reading lock.
      *
-     * <p>SQLite uses file-level locking and does not support row-level lock hints. An empty string is returned.</p>
-     *
-     * @return an empty string.
+     * @return an empty string, as SQLite locks the whole file and has no lock on a row.
      */
     @Override
     public String forShareLockHint() {
@@ -169,9 +167,7 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     /**
      * Returns the lock hint for a write lock.
      *
-     * <p>SQLite uses file-level locking and does not support row-level lock hints. An empty string is returned.</p>
-     *
-     * @return an empty string.
+     * @return an empty string, as SQLite locks the whole file and has no lock on a row.
      */
     @Override
     public String forUpdateLockHint() {

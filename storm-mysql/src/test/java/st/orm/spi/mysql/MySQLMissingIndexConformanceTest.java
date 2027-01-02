@@ -24,6 +24,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.testcontainers.containers.MySQLContainer;
 import st.orm.tck.AbstractMissingIndexConformanceTest;
@@ -82,4 +83,14 @@ public class MySQLMissingIndexConformanceTest extends AbstractMissingIndexConfor
         return (plan.contains("range") || plan.contains("ref")) && plan.contains("probe_");
     }
 
+    @Override
+    protected String dropIndex(String index, String table) {
+        return "DROP INDEX " + index + " ON " + table;
+    }
+
+    /** MySQL has no type for a UUID. */
+    @Override
+    protected @Nullable String uuidType() {
+        return null;
+    }
 }

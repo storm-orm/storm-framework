@@ -230,13 +230,12 @@ public class OracleSqlDialect extends DefaultSqlDialect {
     }
 
     /**
-     * Oracle does not support a shared lock hint for SELECT statements. Return an empty string.
+     * Returns the lock hint for a shared reading lock.
      *
-     * @return an empty string.
+     * @return an empty string, as Oracle has no shared lock on a row.
      */
     @Override
     public String forShareLockHint() {
-        // We may add configuration flags to choose between an empty String and a PersistenceException.
         return "";
     }
 

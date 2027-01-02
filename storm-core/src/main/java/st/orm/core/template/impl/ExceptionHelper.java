@@ -199,7 +199,8 @@ public final class ExceptionHelper {
             return new TransientPersistenceException(failure);
         }
         return integrityViolations != null
-                ? integrityViolations.translate(failure, operation, integrityType(sql, dataType))
+                ? integrityViolations.translate(failure, operation, sql != null && sql.upsert(),
+                        integrityType(sql, dataType))
                 : failure;
     }
 

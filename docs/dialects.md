@@ -205,7 +205,7 @@ var orm = ORMTemplate.of(dataSource);
 </TabItem>
 </Tabs>
 
-Note that SQLite does not support sequences, row-level locking, or `INFORMATION_SCHEMA`. Constraint discovery uses JDBC metadata, and locking relies on SQLite's file-level locking mechanism.
+Note that SQLite does not support sequences, row-level locking, or `INFORMATION_SCHEMA`. Constraint discovery uses JDBC metadata. SQLite locks the whole file for a write, so [`forUpdate()` and `forShare()`](queries.md#row-locks) raise an exception.
 
 ## Testing with H2
 

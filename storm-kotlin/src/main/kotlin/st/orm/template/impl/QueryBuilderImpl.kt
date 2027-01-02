@@ -125,7 +125,7 @@ internal class QueryBuilderImpl<T : Data, R : Any, ID : Any>(
     override fun forShare(): QueryBuilder<T, R, ID> = QueryBuilderImpl<T, R, ID>(core.forShare())
 
     /**
-     * Locks the selected rows for reading.
+     * Locks the selected rows for writing.
      *
      * @return the query builder.
      * @throws PersistenceException if the database does not support the specified lock mode, or if the lock mode is

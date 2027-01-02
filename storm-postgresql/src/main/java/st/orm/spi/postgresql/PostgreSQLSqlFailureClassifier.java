@@ -15,6 +15,7 @@
  */
 package st.orm.spi.postgresql;
 
+import java.sql.BatchUpdateException;
 import java.sql.SQLException;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -50,8 +51,15 @@ public final class PostgreSQLSqlFailureClassifier implements SqlFailureClassifie
         return "40001".equals(sqlState) || "40P01".equals(sqlState);
     }
 
+    /**
+     * Returns the failure with the names of the server's error. The exception of a batch has the SQL state of the error
+     * it holds and none of its fields, so it is left to that error, which is the next in the chain.
+     */
     @Override
     public Optional<IntegrityFailure> integrityFailure(SQLException exception) {
+        if (exception instanceof BatchUpdateException && exception.getNextException() != null) {
+            return Optional.empty();
+        }
         return SqlFailureClassifier.super.integrityFailure(exception).map(failure -> {
             var fields = serverErrorFields(exception);
             if (fields == null) {

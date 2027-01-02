@@ -80,6 +80,17 @@ public class MariaDBSqlDialect extends MySQLSqlDialect {
     }
 
     /**
+     * Returns the lock hint for a shared reading lock, for which MariaDB has no {@code FOR SHARE}.
+     *
+     * @return {@code LOCK IN SHARE MODE}.
+     * @since 1.18
+     */
+    @Override
+    public String forShareLockHint() {
+        return "LOCK IN SHARE MODE";
+    }
+
+    /**
      * The words MariaDB refuses unquoted as a column name or a table alias, from 10.11 through 12.x; {@code WINDOW} is
      * refused as an alias only. MariaDB lists its keywords in {@code information_schema.KEYWORDS} without marking the
      * reserved ones, and reserves a different set from MySQL's. A word that only some of these versions reserve is on

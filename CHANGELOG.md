@@ -55,6 +55,8 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - **Breaking:** the classes that the metamodel processors generate next to `Pet_` have a `$` in their name (#1163): `Pet$Metamodel`, `Pet$NullableMetamodel`, `Pet$RefMetamodel`, `Pet$NavigableMetamodel` and `Pet$Instantiator`, and `Clinic$Pet$Metamodel` for a nested type. `Pet_` keeps its name. Only code that names such a class has to change, as in `PetMetamodel<Visit>`. Kotlin writes the name in backticks.
 - The generated Kotlin class for a reference, such as `Owner$RefMetamodel`, has a second type parameter for its value (#1077). Only code that writes that type by hand has to add it.
 - **Breaking:** `SqlDialect.isUpsert(String)` is removed (#1178), and a dialect of your own no longer overrides it. An upsert of a repository is known as one without it. `upsert()` of a captured statement is false for an upsert that you write in SQL.
+- **Breaking:** `forShare()` raises a `PersistenceException` on Oracle, H2 and SQLite, and `forUpdate()` on SQLite (#1183). These databases have no such lock on a row, and the query ran without one and without a word. A dialect of your own returns an empty string from `forShareLockHint` or `forUpdateLockHint` for a lock that its database does not have.
+- **Breaking:** `forShare()` takes `FOR SHARE` on PostgreSQL instead of `FOR KEY SHARE` (#1183), so nobody can change the row while it is locked, as on the other databases. To keep the weaker lock, use `forLock { "FOR KEY SHARE" }`.
 
 ### Fixed
 
@@ -148,6 +150,12 @@ A projection can hold lists. `@ProjectionOf(Owner::class)` makes a type a projec
 - A `MERGE` that you write reaches the database in a read-only transaction, whatever it does (#1178), as the documentation says. Storm refused one if it found the words of an upsert in the SQL, also inside a value.
 - A subquery sends its text as you write it (#1179). Its lines were indented by two spaces, also inside a quoted text with a line break, so a condition on that text found no rows.
 - `testStormApplication` runs a SQL script with a semicolon in a quoted text, a comment or a dollar-quoted string (#1180), as `@StormTest` does.
+- `forShare()` failed with a syntax error on MariaDB (#1183). It takes `LOCK IN SHARE MODE` now.
+- `forLock` with a value in its template, such as `forLock { "FOR UPDATE OF ${alias(User::class)}" }`, ran the query without the lock (#1183). A blank lock is refused.
+- An `IntegrityViolationException` for a row that is still referenced could name the wrong table (#1184). This happened on PostgreSQL, where two tables can have a foreign key of the same name. It names the table that the database reports.
+- Removing a row that another row of the same table refers to was reported on PostgreSQL as a reference to a missing row (#1184). It is reported as a row that is still referenced.
+- On PostgreSQL, an `IntegrityViolationException` of a batch named no constraint and no field (#1187). It names them now, as for a single row.
+- The advice `missing-index` and `unindexed-search` names an index only if its key is certain to fit in the limit of the database (#1185). It stated an estimated size, and could say that a column must be shortened where that was not needed.
 
 ## [1.17.0] - 2026-12-27
 

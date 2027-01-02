@@ -431,12 +431,16 @@ List<CityPostalCodeCount> counts = orm.entity(User.class)
 ```java
 User user = orm.entity(User.class).select()
     .where(User_.id, EQUALS, userId)
-    .forUpdate()         // SELECT ... FOR UPDATE
+    .forUpdate()         // nobody else can change or lock the row
     .getSingleResult();
 
-// Or shared lock
-    .forShare()          // SELECT ... FOR SHARE
+// Or a shared lock: others can read the row, and nobody can change it
+    .forShare()
 ```
+
+- **Lock inside a transaction.** The lock is gone when the transaction ends.
+- **A database without such a lock refuses it.** `forShare()` and `forUpdate()` raise a `PersistenceException` then. Never catch it to run the query without the lock.
+- `forLock` takes the lock as the database writes it, for example to skip locked rows. It can hold values, as any template.
 
 ## Optimizer Hints
 

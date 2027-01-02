@@ -13,6 +13,7 @@ import static st.orm.ResolveScope.OUTER;
 import static st.orm.core.template.SqlInterceptor.observe;
 import static st.orm.core.template.TemplateString.raw;
 import static st.orm.core.template.Templates.alias;
+import static st.orm.core.template.Templates.unsafe;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -50,7 +51,11 @@ import st.orm.core.model.Vet_;
 import st.orm.core.model.Visit;
 import st.orm.core.model.Visit_;
 import st.orm.core.model.polymorphic.Comment;
+import st.orm.core.spi.NoRowLockSqlDialectProviderImpl;
+import st.orm.core.spi.SqlDialectProvider;
 import st.orm.core.template.ORMTemplate;
+import st.orm.core.template.PreparedStatementTemplate;
+import st.orm.core.template.QueryBuilder;
 import st.orm.core.template.TemplateBuilder;
 import st.orm.core.template.TemplateString;
 
@@ -463,23 +468,52 @@ public class BuilderIntegrationTest {
         assertEquals(6, list.size());
     }
 
-    // 5. forShare - H2 should also support FOR SHARE (newer H2 versions)
+    // 5. Locks
+
+    /** Runs the query and returns its statement. */
+    private static String statement(QueryBuilder<City, City, ?> query) {
+        var statements = new ArrayList<String>();
+        observe(sql -> statements.add(sql.statement()), query::getResultList);
+        assertEquals(1, statements.size());
+        return statements.getFirst();
+    }
 
     @Test
-    public void testForShare() {
-        // H2 may or may not support FOR SHARE depending on version.
-        // We test that it either works or throws PersistenceException.
-        try {
-            var list = ORMTemplate.of(dataSource)
-                    .selectFrom(City.class)
-                    .forShare()
-                    .getResultList();
-            // If it works, we should get 6 cities.
-            assertEquals(6, list.size());
-        } catch (PersistenceException e) {
-            // Expected if H2 does not support FOR SHARE.
-            assertNotNull(e);
+    public void aShareLockIsTheOneOfTheDialect() {
+        // The default dialect writes the lock of the SQL standard, which the test database refuses.
+        var query = ORMTemplate.of(dataSource).selectFrom(City.class).forShare();
+        var refused = assertThrows(PersistenceException.class, query::getResultList);
+        assertTrue(refused.getMessage().contains("FOR SHARE") || String.valueOf(refused.getCause()).contains("FOR SHARE"));
+    }
+
+    @Test
+    public void aLockWithAValueInItsTemplateIsTaken() {
+        var orm = ORMTemplate.of(dataSource);
+        assertTrue(statement(orm.selectFrom(City.class).forLock(TemplateString.of("FOR UPDATE NOWAIT")))
+                .endsWith("\nFOR UPDATE NOWAIT"));
+        assertTrue(statement(orm.selectFrom(City.class).forLock(raw("FOR UPDATE \0", unsafe("NOWAIT"))))
+                .endsWith("\nFOR UPDATE NOWAIT"));
+    }
+
+    @Test
+    public void aBlankLockIsRefused() {
+        var query = ORMTemplate.of(dataSource).selectFrom(City.class);
+        for (var lock : List.of(TemplateString.EMPTY, TemplateString.of(" "))) {
+            var refused = assertThrows(PersistenceException.class, () -> query.forLock(lock));
+            assertEquals("forLock takes the text of a lock, and the template is blank.", refused.getMessage());
         }
+    }
+
+    @Test
+    public void aLockTheDatabaseDoesNotHaveIsRefused() {
+        var query = ORMTemplate.of(dataSource, template -> ((PreparedStatementTemplate) template)
+                        .withProviderFilter(provider -> !(provider instanceof SqlDialectProvider)
+                                || provider instanceof NoRowLockSqlDialectProviderImpl))
+                .selectFrom(City.class);
+        assertEquals("forShare() is not supported: NoRowLockTest has no such lock on a row.",
+                assertThrows(PersistenceException.class, query::forShare).getMessage());
+        assertEquals("forUpdate() is not supported: NoRowLockTest has no such lock on a row.",
+                assertThrows(PersistenceException.class, query::forUpdate).getMessage());
     }
 
     // 6. distinct

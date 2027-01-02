@@ -25,6 +25,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.testcontainers.oracle.OracleContainer;
 import st.orm.tck.AbstractMissingIndexConformanceTest;
@@ -97,4 +98,9 @@ public class OracleMissingIndexConformanceTest extends AbstractMissingIndexConfo
         return (plan.contains("INDEX RANGE SCAN") || plan.contains("INDEX UNIQUE SCAN")) && plan.contains("PROBE_");
     }
 
+    /** Oracle has no type for a UUID. */
+    @Override
+    protected @Nullable String uuidType() {
+        return null;
+    }
 }
