@@ -108,10 +108,12 @@ public final class IntegrityViolations {
      *
      * @param failure the failure a statement or a commit reported.
      * @param operation the operation the failure belongs to.
+     * @param upsert whether the statement inserts a row or updates the one that exists, whatever its operation.
      * @param type the entity type the statement writes, or {@code null} when it writes none.
      * @return the integrity violation, with the failure as its cause, or the failure.
      */
-    public Throwable translate(Throwable failure, SqlOperation operation, @Nullable Class<? extends Data> type) {
+    public Throwable translate(Throwable failure, SqlOperation operation, boolean upsert,
+                               @Nullable Class<? extends Data> type) {
         if (failure instanceof IntegrityViolationException) {
             return failure;
         }
@@ -129,7 +131,7 @@ public final class IntegrityViolations {
                         return failure;
                     }
                     if (classified.isPresent()) {
-                        var violation = resolve(classified.get(), operation, type);
+                        var violation = resolve(classified.get(), operation, upsert, type);
                         return new IntegrityViolationException(
                                 "%s refused by the database: %s".formatted(describe(operation), describe(violation)),
                                 List.of(violation), failure);
@@ -153,7 +155,7 @@ public final class IntegrityViolations {
     /**
      * Resolves the names a failure carries to the entity's fields.
      */
-    private IntegrityViolation resolve(IntegrityFailure failure, SqlOperation operation,
+    private IntegrityViolation resolve(IntegrityFailure failure, SqlOperation operation, boolean upsert,
                                        @Nullable Class<? extends Data> type) {
         Model<?, ?> model = model(type);
         if (model == null) {
@@ -161,8 +163,15 @@ public final class IntegrityViolations {
         }
         String table = failure.table();
         String constraint = failure.constraint();
-        Kind kind = failure.kind() == FOREIGN_KEY && refersToRow(operation, table, model) ? REFERENCED : failure.kind();
-        var schema = constraint == null || kind == CHECK ? null : schema(model.schema());
+        boolean insertsOnly = operation == SqlOperation.INSERT && !upsert;
+        var schema = constraint == null || failure.kind() == CHECK ? null : schema(model.schema());
+        Kind kind = failure.kind();
+        if (kind == FOREIGN_KEY && (operation == SqlOperation.DELETE
+                || (!insertsOnly && table != null && refersToRow(table, constraint, model.name(), schema)))) {
+            // A delete breaks no foreign key of the row itself, and an insert no reference to it. For any other
+            // operation the table the error names tells.
+            kind = REFERENCED;
+        }
         List<Metamodel<?, ?>> fields = List.of();
         if (!failure.columns().isEmpty()) {
             fields = fieldsOf(model, failure.columns());
@@ -170,13 +179,13 @@ public final class IntegrityViolations {
             fields = model.columns().stream().filter(Column::primaryKey).map(IntegrityViolations::field).toList();
         } else if (schema != null) {
             fields = fieldsOf(model, constrainedColumns(schema, model.name(), constraint, kind));
-            if (kind == REFERENCED || (kind == FOREIGN_KEY && fields.isEmpty() && operation != SqlOperation.INSERT)) {
-                // The constraint can belong to a table that references this one: the row is still referenced. Only the
-                // table the error names is certain where several tables hold a constraint of the same name.
+            if (table == null && (kind == REFERENCED || (kind == FOREIGN_KEY && fields.isEmpty() && !insertsOnly))) {
+                // The constraint can belong to a table that references this one: the row is still referenced. Where
+                // several tables hold a constraint of the same name, none of them is certain to be the one.
                 var referencing = referencingTables(schema, model.name(), constraint);
                 if (!referencing.isEmpty()) {
                     kind = REFERENCED;
-                    if (table == null && referencing.size() == 1) {
+                    if (referencing.size() == 1) {
                         table = referencing.getFirst();
                     }
                 }
@@ -195,16 +204,31 @@ public final class IntegrityViolations {
     }
 
     /**
-     * Returns whether a violated foreign key is one that references the row, rather than one the row holds. A delete
-     * breaks no foreign key of the row itself, and an insert no reference to it. For any other operation the table the
-     * error names tells.
+     * Returns whether the foreign key an error names is one that references a row of the entity's table, rather than
+     * one the row holds. A foreign key of another table references the row, unless that table is a partition, which
+     * holds the row itself: a partition has the foreign key of its table, under the same name and on the same columns.
+     *
+     * @param table the table the error names.
+     * @param constraint the foreign key the error names, or {@code null} when it names none.
+     * @param entityTable the table of the entity.
+     * @param schema the loaded schema, or {@code null}, in which case any other table counts as one that references
+     *               the row.
      */
-    private static boolean refersToRow(SqlOperation operation, @Nullable String table, Model<?, ?> model) {
-        return switch (operation) {
-            case DELETE -> true;
-            case INSERT -> false;
-            default -> table != null && !table.equalsIgnoreCase(model.name());
-        };
+    private static boolean refersToRow(String table, @Nullable String constraint, String entityTable,
+                                       @Nullable DatabaseSchema schema) {
+        if (table.equalsIgnoreCase(entityTable)) {
+            return false;
+        }
+        if (schema == null || constraint == null) {
+            return true;
+        }
+        var ownColumns = constrainedColumns(schema, entityTable, constraint, FOREIGN_KEY);
+        if (ownColumns.isEmpty()) {
+            return true;
+        }
+        // A partition can live in a schema that is not loaded, so a table without the foreign key counts as one.
+        var columns = constrainedColumns(schema, table, constraint, FOREIGN_KEY);
+        return !columns.isEmpty() && !Set.copyOf(columns).equals(Set.copyOf(ownColumns));
     }
 
     /**

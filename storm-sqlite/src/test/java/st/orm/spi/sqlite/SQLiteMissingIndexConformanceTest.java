@@ -24,6 +24,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import st.orm.tck.AbstractMissingIndexConformanceTest;
 import st.orm.test.StormTest;
 
@@ -72,4 +73,9 @@ public class SQLiteMissingIndexConformanceTest extends AbstractMissingIndexConfo
         return plan.contains("SEARCH") && plan.contains("probe_");
     }
 
+    /** SQLite has no type for a UUID. */
+    @Override
+    protected @Nullable String uuidType() {
+        return null;
+    }
 }

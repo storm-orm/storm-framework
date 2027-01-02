@@ -196,7 +196,7 @@ class IntegrityViolationsTest {
     private IntegrityViolation resolve(String sql, SqlOperation operation, Class<? extends Data> type)
             throws SQLException {
         var error = error(sql);
-        var translated = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, operation, type));
+        var translated = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, operation, false, type));
         assertSame(error, translated.getCause());
         return translated.violations().getFirst();
     }
@@ -282,7 +282,7 @@ class IntegrityViolationsTest {
         orm.entity(Parent.class).insert(new Parent(1, "A", null, null));
         orm.entity(Child.class).insert(new Child(1, orm.ref(Parent.class, 1)));
         var error = error("DELETE FROM iv_parent WHERE id = 1");
-        var violation = assertInstanceOf(IntegrityViolationException.class, namingTheChild.translate(error, UNDEFINED, Parent.class))
+        var violation = assertInstanceOf(IntegrityViolationException.class, namingTheChild.translate(error, UNDEFINED, false, Parent.class))
                 .violations().getFirst();
         assertInstanceOf(IntegrityViolation.Referenced.class, violation);
         assertEquals("iv_child", violation.table());
@@ -295,7 +295,7 @@ class IntegrityViolationsTest {
     @Test
     void aTypeWithoutAModelResolvesNoField() {
         var error = new SQLException("duplicate", "23505", 23505);
-        var violation = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, INSERT, NotAnEntity.class))
+        var violation = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, INSERT, false, NotAnEntity.class))
                 .violations().getFirst();
         assertInstanceOf(IntegrityViolation.Unique.class, violation);
         assertEquals(NotAnEntity.class, violation.type());
@@ -317,7 +317,7 @@ class IntegrityViolationsTest {
     @Test
     void aConstraintTheSchemaDoesNotKnowKeepsItsNameAndResolvesNoField() {
         var error = new SQLException("Unique index or primary key violation: \"PUBLIC.NOPE ON PUBLIC.IV_PARENT(CODE)\"", "23505", 23505);
-        var violation = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, INSERT, Parent.class))
+        var violation = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, INSERT, false, Parent.class))
                 .violations().getFirst();
         assertInstanceOf(IntegrityViolation.Unique.class, violation);
         assertEquals("NOPE", violation.constraint());
@@ -328,7 +328,7 @@ class IntegrityViolationsTest {
     @Test
     void aViolationWithoutAnEntityKeepsTheNamesTheErrorCarries() throws SQLException {
         var error = error("INSERT INTO iv_parent (id, code) VALUES (1, NULL)");
-        var translated = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, UNDEFINED, null));
+        var translated = assertInstanceOf(IntegrityViolationException.class, naming.translate(error, UNDEFINED, false, null));
         var violation = translated.violations().getFirst();
         assertInstanceOf(IntegrityViolation.NotNull.class, violation);
         assertNull(violation.type());
@@ -342,7 +342,7 @@ class IntegrityViolationsTest {
         orm.entity(Parent.class).insert(new Parent(1, "A", null, null));
         var error = error("INSERT INTO iv_parent (id, code) VALUES (2, 'A')");
         var withoutDataSource = new IntegrityViolations(new NamingDialect(), null, ModelBuilder.newInstance());
-        var violation = assertInstanceOf(IntegrityViolationException.class, withoutDataSource.translate(error, INSERT, Parent.class))
+        var violation = assertInstanceOf(IntegrityViolationException.class, withoutDataSource.translate(error, INSERT, false, Parent.class))
                 .violations().getFirst();
         assertInstanceOf(IntegrityViolation.Unique.class, violation);
         assertNotNull(violation.constraint(), "the name the error carries");
@@ -354,17 +354,17 @@ class IntegrityViolationsTest {
     void theCommitResolutionClassifiesWithoutAnEntity() {
         var violations = IntegrityViolations.of(new NamingDialect());
         var error = new SQLException("Referential integrity constraint violation: \"IV_CHILD_PARENT_FK: PUBLIC.IV_CHILD FOREIGN KEY(PARENT_ID) REFERENCES PUBLIC.IV_PARENT(ID)\"", "23506", 23506);
-        var translated = assertInstanceOf(IntegrityViolationException.class, violations.translate(error, UNDEFINED, null));
+        var translated = assertInstanceOf(IntegrityViolationException.class, violations.translate(error, UNDEFINED, false, null));
         var violation = translated.violations().getFirst();
         assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
         assertEquals("IV_CHILD_PARENT_FK", violation.constraint());
         assertTrue(violation.fields().isEmpty());
         assertSame(error, translated.getCause());
         var other = new SQLException("syntax", "42000", 42000);
-        assertSame(other, violations.translate(other, UNDEFINED, null));
-        assertSame(translated, violations.translate(translated, UNDEFINED, null));
+        assertSame(other, violations.translate(other, UNDEFINED, false, null));
+        assertSame(translated, violations.translate(translated, UNDEFINED, false, null));
         var wrapped = new PersistenceException(new IllegalStateException(error));
-        assertInstanceOf(IntegrityViolationException.class, violations.translate(wrapped, UNDEFINED, null),
+        assertInstanceOf(IntegrityViolationException.class, violations.translate(wrapped, UNDEFINED, false, null),
                 "the chain is walked through the causes");
     }
 
@@ -382,7 +382,7 @@ class IntegrityViolationsTest {
             }
         }, dataSource, ModelBuilder.newInstance());
         var error = new SQLException("duplicate", "23505", 23505);
-        assertSame(error, failing.translate(error, INSERT, Parent.class));
+        assertSame(error, failing.translate(error, INSERT, false, Parent.class));
         assertEquals(1, error.getSuppressed().length);
         assertEquals("classification failed", error.getSuppressed()[0].getMessage());
     }
@@ -539,7 +539,7 @@ class IntegrityViolationsTest {
         int connections = source.connections().get();
         var resolver = new IntegrityViolations(new NamingDialect(), source, ModelBuilder.newInstance());
         var error = new SQLException("Unique index or primary key violation: \"PUBLIC.IV_PARENT_CODE_UK ON PUBLIC.IV_PARENT(CODE)\"", "23505", 23505);
-        var unresolved = assertInstanceOf(IntegrityViolationException.class, resolver.translate(error, INSERT, Parent.class));
+        var unresolved = assertInstanceOf(IntegrityViolationException.class, resolver.translate(error, INSERT, false, Parent.class));
         assertTrue(unresolved.violations().getFirst().fields().isEmpty(), "no field without a loaded schema");
         assertEquals("IV_PARENT_CODE_UK", unresolved.violations().getFirst().constraint());
         assertEquals(connections, source.connections().get(), "a failed write reads no metadata");
@@ -550,7 +550,7 @@ class IntegrityViolationsTest {
         assertNotNull(loaded, "schema validation publishes what it read");
         assertEquals(2, loaded.getColumn("iv_parent", "amount").orElseThrow().decimalDigits());
         connections = source.connections().get();
-        var resolved = assertInstanceOf(IntegrityViolationException.class, resolver.translate(error, INSERT, Parent.class));
+        var resolved = assertInstanceOf(IntegrityViolationException.class, resolver.translate(error, INSERT, false, Parent.class));
         assertEquals(List.of("code"), paths(resolved.violations().getFirst()));
         assertEquals(connections, source.connections().get(), "resolving reads what the load kept");
     }
@@ -567,7 +567,7 @@ class IntegrityViolationsTest {
             resolve("INSERT INTO iv_parent (id, code, amount) VALUES (1, 'A', -1)", INSERT, Parent.class);
             assertEquals(List.of(), appender.list, "a check constraint names no field, by its kind");
             var unknown = new SQLException("Unique index or primary key violation: \"PUBLIC.NOPE ON PUBLIC.IV_PARENT(CODE)\"", "23505", 23505);
-            naming.translate(unknown, INSERT, Parent.class);
+            naming.translate(unknown, INSERT, false, Parent.class);
             assertEquals(1, appender.list.size());
             assertEquals(Level.DEBUG, appender.list.getFirst().getLevel());
             assertTrue(appender.list.getFirst().getFormattedMessage().contains("NOPE"), appender.list.toString());
@@ -591,7 +591,7 @@ class IntegrityViolationsTest {
     void aValueOutOfRangeTheDatabaseReportsCarriesNoLimit() {
         var error = new SQLException("Numeric value out of range", "22003", 22003);
         var violation = assertInstanceOf(IntegrityViolation.NumericRange.class,
-                assertInstanceOf(IntegrityViolationException.class, naming.translate(error, INSERT, Parent.class))
+                assertInstanceOf(IntegrityViolationException.class, naming.translate(error, INSERT, false, Parent.class))
                         .violations().getFirst());
         assertNull(violation.precision());
         assertNull(violation.scale());
@@ -636,8 +636,13 @@ class IntegrityViolationsTest {
     }
 
     private IntegrityViolation translated(IntegrityFailure failure, SqlOperation operation, Class<? extends Data> type) {
+        return translated(failure, operation, false, type);
+    }
+
+    private IntegrityViolation translated(IntegrityFailure failure, SqlOperation operation, boolean upsert,
+                                          Class<? extends Data> type) {
         return assertInstanceOf(IntegrityViolationException.class,
-                reporting(failure).translate(new SQLException("refused"), operation, type)).violations().getFirst();
+                reporting(failure).translate(new SQLException("refused"), operation, upsert, type)).violations().getFirst();
     }
 
     @Test
@@ -703,6 +708,73 @@ class IntegrityViolationsTest {
     }
 
     @Test
+    void anUpsertCanBreakAReferenceToTheRowItUpdates() {
+        var named = IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child");
+        var violation = translated(named, INSERT, true, Parent.class);
+        assertInstanceOf(IntegrityViolation.Referenced.class, violation);
+        assertEquals("iv_child", violation.table());
+        // The error names no table: the schema tells which one holds the foreign key.
+        violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk"), INSERT, true, Parent.class);
+        assertInstanceOf(IntegrityViolation.Referenced.class, violation);
+        assertTrue("iv_child".equalsIgnoreCase(violation.table()), violation.table());
+        // The row the upsert writes refers to a missing one.
+        violation = translated(named, INSERT, true, Child.class);
+        assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
+        assertEquals(List.of("parent"), paths(violation));
+    }
+
+    /**
+     * Creates a table with a foreign key of the name that the child has, in the other case, as the database keeps the
+     * name of a constraint unique per schema.
+     */
+    private void createTableWithTheForeignKeyOfTheChild(String table, String column, String references) throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE %s (id INTEGER PRIMARY KEY, %s INTEGER, CONSTRAINT \"iv_child_parent_fk\" FOREIGN KEY (%2$s) REFERENCES %s (id))"
+                    .formatted(table, column, references));
+        }
+        orm.loadSchema(type -> false);
+    }
+
+    @Test
+    void aPartitionHoldsTheForeignKeyOfTheRow() throws SQLException {
+        createTableWithTheForeignKeyOfTheChild("iv_child_2027", "parent_id", "iv_parent");
+        var named = IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child_2027");
+        for (var violation : List.of(translated(named, SqlOperation.UPDATE, Child.class),
+                translated(named, INSERT, true, Child.class), translated(named, INSERT, Child.class))) {
+            assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
+            assertEquals("iv_child_2027", violation.table());
+            assertEquals(List.of("parent"), paths(violation));
+        }
+    }
+
+    @Test
+    void aPartitionOutsideTheLoadedSchemaHoldsTheForeignKeyOfTheRow() {
+        var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_child_2027"),
+                SqlOperation.UPDATE, Child.class);
+        assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
+        assertEquals(List.of("parent"), paths(violation));
+    }
+
+    @Test
+    void anotherTableWithAForeignKeyOfTheSameNameRefersToTheRow() throws SQLException {
+        createTableWithTheForeignKeyOfTheChild("iv_toy", "child_id", "iv_child");
+        var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_child_parent_fk").withTable("iv_toy"),
+                SqlOperation.UPDATE, Child.class);
+        assertInstanceOf(IntegrityViolation.Referenced.class, violation);
+        assertEquals("iv_toy", violation.table());
+    }
+
+    @Test
+    void aTableTheErrorNamesRefersToTheRowWhereTheSchemaCannotTell() {
+        // The entity's table has no foreign key of that name.
+        assertInstanceOf(IntegrityViolation.Referenced.class, translated(
+                IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_unknown_fk").withTable("iv_toy"), SqlOperation.UPDATE, Child.class));
+        // The error names no foreign key.
+        assertInstanceOf(IntegrityViolation.Referenced.class, translated(
+                IntegrityFailure.of(FOREIGN_KEY).withTable("iv_toy"), SqlOperation.UPDATE, Child.class));
+    }
+
+    @Test
     void aForeignKeyTheSchemaDoesNotKnowStaysOneWithoutFields() {
         var violation = translated(IntegrityFailure.of(FOREIGN_KEY).withConstraint("iv_unknown_fk"), INSERT, Child.class);
         assertInstanceOf(IntegrityViolation.ForeignKey.class, violation);
@@ -737,7 +809,7 @@ class IntegrityViolationsTest {
     void aResolutionWithoutModelsKeepsTheType() {
         var error = new SQLException("duplicate", "23505", 23505);
         var violation = assertInstanceOf(IntegrityViolationException.class,
-                IntegrityViolations.of(new NamingDialect()).translate(error, INSERT, Parent.class)).violations().getFirst();
+                IntegrityViolations.of(new NamingDialect()).translate(error, INSERT, false, Parent.class)).violations().getFirst();
         assertEquals(Parent.class, violation.type());
         assertNull(violation.table());
     }
@@ -749,11 +821,11 @@ class IntegrityViolationsTest {
         var second = new SQLException("second", "42000");
         first.setNextException(second);
         second.setNextException(first);
-        assertSame(first, naming.translate(first, INSERT, Parent.class));
+        assertSame(first, naming.translate(first, INSERT, false, Parent.class));
         var duplicate = new SQLException("third", "23505", 23505);
         var head = new SQLException("head", "42000");
         head.setNextException(duplicate);
-        assertInstanceOf(IntegrityViolationException.class, naming.translate(head, INSERT, Parent.class),
+        assertInstanceOf(IntegrityViolationException.class, naming.translate(head, INSERT, false, Parent.class),
                 "an error further down the chain classifies the failure");
     }
 

@@ -247,7 +247,7 @@ final class IndexCatalog {
         return bytes;
     }
 
-    /** More bytes than a number, a date, a time or a boolean takes in an index key on any database. */
+    /** More bytes than a number, a date, a time, a boolean or a UUID takes in an index key on any database. */
     private static final int FIXED_SIZE_BYTES = 32;
 
     /** More bytes than an index key takes to hold the length of a value. */
@@ -260,9 +260,13 @@ final class IndexCatalog {
      * Returns the bytes a value of the column takes in an index key at most, or {@code 0} where its type does not
      * tell. The size is never too low, so that an index that fits by it fits on the database: a number, a date and a
      * time count for more than they take, and a type of which the driver reports no bytes, such as one that JDBC does
-     * not know, counts for the characters of its declared size.
+     * not know, counts for the characters of its declared size. A UUID is known by its name, as JDBC has no type for
+     * it and a driver can report it without a size.
      */
     private static long keyBytes(DatabaseSchema.DbColumn column) {
+        if (column.typeName().equalsIgnoreCase("UUID")) {
+            return FIXED_SIZE_BYTES;
+        }
         long size = column.columnSize();
         return switch (column.dataType()) {
             case Types.BIT, Types.BOOLEAN, Types.TINYINT, Types.SMALLINT, Types.INTEGER, Types.BIGINT, Types.REAL,

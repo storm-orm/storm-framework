@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static st.orm.GenerationStrategy.NONE;
 import static st.orm.Operator.EQUALS;
 
@@ -35,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -80,6 +82,11 @@ public abstract class AbstractMissingIndexConformanceTest {
     public record AdviceDocument(@PK(generation = NONE) Integer id, @Json Map<String, String> title)
             implements Entity<Integer> {}
 
+    /** A table with a column of the type the database has for a UUID. */
+    @DbTable("advice_link")
+    public record AdviceLink(@PK(generation = NONE) Integer id, UUID reference) implements Entity<Integer> {}
+
+    private static final Metamodel<AdviceLink, UUID> REFERENCE = Metamodel.of(AdviceLink.class, "reference");
     private static final Metamodel<AdvicePet, Integer> TYPE_ID = Metamodel.of(AdvicePet.class, "typeId");
     private static final Metamodel<AdvicePet, String> NAME = Metamodel.of(AdvicePet.class, "name");
     private static final Metamodel<AdviceNote, Integer> PET_ID = Metamodel.of(AdviceNote.class, "petId");
@@ -142,6 +149,11 @@ public abstract class AbstractMissingIndexConformanceTest {
     protected void preferIndexes(Statement statement) throws SQLException {
     }
 
+    /** Returns the type the database has for a UUID, or {@code null} for a database without one, which skips the case. */
+    protected @Nullable String uuidType() {
+        return "UUID";
+    }
+
     /** Returns the database's plan for the statement, as text. */
     protected String plan(Connection connection, String sql) throws SQLException {
         var plan = new StringBuilder();
@@ -191,7 +203,7 @@ public abstract class AbstractMissingIndexConformanceTest {
     @AfterEach
     final void drop() throws SQLException {
         SlowStatementLog.threshold(null);
-        for (String table : List.of("advice_pet", "advice_note", "search_probe")) {
+        for (String table : List.of("advice_pet", "advice_note", "advice_link", "search_probe")) {
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.execute("DROP TABLE " + table);
             } catch (SQLException ignore) {
@@ -284,6 +296,22 @@ public abstract class AbstractMissingIndexConformanceTest {
                 .flatMap(line -> line.advice().stream())
                 .toList();
         assertEquals(List.of(), advice);
+    }
+
+    @Test
+    public void anIndexOnAUuidIsNamedAndCreated() throws SQLException {
+        var uuidType = uuidType();
+        assumeTrue(uuidType != null, "the database has no type for a UUID");
+        try (var connection = dataSource.getConnection(); var ddl = connection.createStatement()) {
+            ddl.execute("CREATE TABLE advice_link (id INT PRIMARY KEY, reference " + uuidType + " NOT NULL)");
+        }
+        var advice = missingIndexAdvice(() -> orm.entity(AdviceLink.class).select()
+                .where(REFERENCE, EQUALS, new UUID(1, 1)).getResultList());
+        assertTrue(advice.toLowerCase(Locale.ROOT).contains("index: advice_link(reference) "), advice);
+        try (var connection = dataSource.getConnection(); var ddl = connection.createStatement()) {
+            ddl.execute("CREATE INDEX advised_idx ON advice_link (reference)");
+            assertNull(ddl.getWarnings(), "The database warns on advice_link(reference).");
+        }
     }
 
     /** Returns the missing-index advice the statement draws. */

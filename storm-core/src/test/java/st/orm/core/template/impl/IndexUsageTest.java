@@ -283,8 +283,8 @@ public class IndexUsageTest {
     @Test
     public void aColumnCountsForTheMostItsTypeTakes() throws SQLException {
         index("CREATE TABLE sized (id INTEGER PRIMARY KEY, amount DECIMAL(38, 10), born DATE, photo VARBINARY(100), "
-                + "name VARCHAR(10))");
-        for (var column : List.of("amount", "born")) {
+                + "name VARCHAR(10), reference UUID)");
+        for (var column : List.of("amount", "born", "reference")) {
             assertTrue(namesIndex(column, 32), column);
             assertFalse(namesIndex(column, 31), column);
         }

@@ -83,6 +83,11 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     protected static final String CARD_TABLE = "iv_card";
     protected static final String CASH_TABLE = "iv_cash";
     protected static final String PAYMENT_TABLE = "iv_payment";
+    protected static final String LABEL_TABLE = "iv_label";
+
+    /** The tables of the suite, each before the ones it refers to. */
+    private static final List<String> TABLES = List.of(LABEL_TABLE, CARD_TABLE, CASH_TABLE, PAYMENT_TABLE, NODE_TABLE,
+            DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE);
 
     private static final int TIMEOUT_SECONDS = 60;
 
@@ -133,7 +138,7 @@ public abstract class AbstractIntegrityViolationConformanceTest {
                 .transactionTemplateProvider(new JdbcTransactionTemplateProviderImpl())
                 .build();
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            for (var table : List.of(CARD_TABLE, CASH_TABLE, PAYMENT_TABLE, NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
+            for (var table : TABLES) {
                 try {
                     statement.execute("DROP TABLE " + table);
                 } catch (SQLException absent) {
@@ -154,12 +159,12 @@ public abstract class AbstractIntegrityViolationConformanceTest {
     @AfterEach
     final void dropTables() throws SQLException {
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            for (var table : List.of(CARD_TABLE, CASH_TABLE, PAYMENT_TABLE, NODE_TABLE, DEFERRED_TABLE, CHILD_TABLE, PARENT_TABLE)) {
+            for (var table : TABLES) {
                 try {
                     statement.execute("DROP TABLE " + table);
                 } catch (SQLException absent) {
-                    // The deferred table exists on a database with deferred constraints alone, and the node table and
-                    // the tables of the hierarchy in the cases that create them.
+                    // The deferred table exists on a database with deferred constraints alone, and the label table, the
+                    // node table and the tables of the hierarchy in the cases that create them.
                 }
             }
         }
@@ -340,6 +345,38 @@ public abstract class AbstractIntegrityViolationConformanceTest {
             assertTable(violation, NODE_TABLE);
         }
         assertCause(thrown);
+    }
+
+    @Test
+    public void aChangeOfAReferencedCodeNamesTheReferencingTable() throws Exception {
+        assumeTrue(reportsForeignKeyConstraintName(), "the error does not tell which row holds the foreign key");
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE " + LABEL_TABLE + " (id INTEGER NOT NULL, parent_code VARCHAR(5) NOT NULL, "
+                    + "CONSTRAINT iv_label_pk PRIMARY KEY (id), "
+                    + "CONSTRAINT iv_label_code_fk FOREIGN KEY (parent_code) REFERENCES " + PARENT_TABLE + " (code))");
+            if (!connection.getAutoCommit()) {
+                connection.commit();
+            }
+        }
+        awaitTables();
+        orm.loadSchema(type -> false);
+        parents().insert(new Parent(1, "A", null));
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("INSERT INTO " + LABEL_TABLE + " (id, parent_code) VALUES (1, 'A')");
+            if (!connection.getAutoCommit()) {
+                connection.commit();
+            }
+        }
+        var changed = new Parent(1, "B", null);
+        for (Executable write : List.<Executable>of(() -> parents().update(changed), () -> parents().upsert(changed),
+                () -> parents().upsert(List.of(changed)))) {
+            var thrown = assertThrows(IntegrityViolationException.class, write);
+            var violation = single(thrown, IntegrityViolation.Referenced.class);
+            assertEquals(Parent.class, violation.type());
+            assertConstraint(violation, "iv_label_code_fk");
+            assertTable(violation, LABEL_TABLE);
+            assertCause(thrown);
+        }
     }
 
     /** Creates the tables of the hierarchy, with one payment by card. */
