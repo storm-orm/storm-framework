@@ -343,7 +343,7 @@ Storm targets Kotlin 2.0+ and Java 21+, and runs on JDK 21 or later. See [String
 
 ## Contributing
 
-We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, and [PRINCIPLES.md](PRINCIPLES.md) for the ground rules that every change follows.
 
 ## Community
 

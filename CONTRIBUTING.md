@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to Storm! This document provides guidelines and information for contributors.
 
+**Start with the [principles](PRINCIPLES.md).** They are the ground rules of Storm: predictable before smart, logic on template elements and not on SQL text, and portable across databases. Every change has to follow them.
+
 ## Ways to Contribute
 
 - **Report bugs:** Open an issue describing the bug, including steps to reproduce
@@ -117,6 +119,7 @@ git config core.hooksPath .githooks
 
 ### General
 
+- Follow the [principles](PRINCIPLES.md)
 - Follow existing code style and conventions
 - Write clear, self-documenting code
 - Keep changes focused; one feature or fix per PR
@@ -154,7 +157,9 @@ mvn test -pl storm-kotlin
 
 AI tools (assistants, code generation, and similar) are welcome in your workflow. The condition is ownership: you are the author of what you submit and take full responsibility for it. Review, understand, and test any AI-assisted output as if you had written it yourself — the same correctness, style, and licensing standards apply.
 
-Because the work is yours, do not add AI attribution to commits or pull requests — no `Co-authored-by:` trailers naming an AI, and no "Generated with …" notes.
+The [principles](PRINCIPLES.md) are the same for everyone, and they do not depend on the tool you use. Let your tool read them before it designs or writes a change.
+
+Because the work is yours, commits and pull requests name no AI: not as the author, not in a `Co-authored-by:` trailer, and not in a "Generated with" note. Many tools add these by default, so turn that off or remove them.
 
 ## Submitting Changes
 

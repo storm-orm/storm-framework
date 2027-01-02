@@ -1220,8 +1220,8 @@ public interface SqlDialect {
     /**
      * Returns the maximum number of elements an {@code IN} list may hold.
      *
-     * <p>A padded {@code IN} list never exceeds it. The default is no limit beyond {@link #maxBindParameters()}; a
-     * database that limits the list itself, as Oracle does at 1,000 elements, overrides it.</p>
+     * <p>A padded {@code IN} list never exceeds it. The default is no limit beyond {@link #maxBindParameters()}; the
+     * dialect of a database that limits the list itself overrides it.</p>
      *
      * @return the maximum number of elements per list.
      * @since 1.16

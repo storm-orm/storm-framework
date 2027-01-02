@@ -40,8 +40,8 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     /**
      * A predicate that always evaluates to true.
      *
-     * <p>It renders as {@code 1 = 1}, a comparison every database reads as a condition, where a boolean literal is
-     * not one on SQL Server or on Oracle before 23.</p>
+     * <p>It renders as {@code 1 = 1}, a comparison every database reads as a condition. Not every database reads a
+     * boolean literal as one.</p>
      */
     public final PredicateBuilder<T, R, ID> TRUE() {
         return where(TemplateString.of("1 = 1"));
@@ -50,8 +50,8 @@ public abstract class WhereBuilder<T extends Data, R, ID> implements SubqueryTem
     /**
      * A predicate that always evaluates to false.
      *
-     * <p>It renders as {@code 1 <> 1}, a comparison every database reads as a condition, where a boolean literal is
-     * not one on SQL Server or on Oracle before 23.</p>
+     * <p>It renders as {@code 1 <> 1}, a comparison every database reads as a condition. Not every database reads a
+     * boolean literal as one.</p>
      */
     public final PredicateBuilder<T, R, ID> FALSE() {
         return where(TemplateString.of("1 <> 1"));
