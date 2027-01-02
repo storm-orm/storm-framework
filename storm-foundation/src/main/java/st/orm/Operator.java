@@ -150,8 +150,8 @@ public interface Operator {
      *
      * <p>The column and the value are both lowered by the database, {@code LOWER(column) = LOWER(?)}, so the
      * comparison ignores case on every database, whatever the column's collation. It ignores case and nothing else:
-     * accents are compared as they are, and a database lowers the letters it knows, which on SQLite without ICU are
-     * the ASCII letters. A plain index on the column does not serve the lowered comparison; index the lowered
+     * accents are compared as they are, and a database lowers the letters it knows, which can be the ASCII
+     * letters alone. A plain index on the column does not serve the lowered comparison; index the lowered
      * expression where it must be served by one, and use {@link #EQUALS} on a column whose collation ignores case
      * already. The operator applies to a single column holding text.</p>
      *

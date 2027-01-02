@@ -42,7 +42,8 @@ import org.jspecify.annotations.Nullable;
  * <p>A comparison applies the function to both sides: to the column, and to the value the column is compared
  * against, so the database computes both and the application computes neither. For the text-matching operators the
  * value is the pattern, escaped and with its wildcards, so a function compared this way must leave the wildcards
- * {@code %} and {@code _}, SQL Server's {@code [}, and the escape character {@code !} as they are.</p>
+ * {@code %} and {@code _}, any other wildcard of the database, such as {@code [}, and the escape character {@code !}
+ * as they are.</p>
  *
  * <p>The path names a single column. A call is not a value the result holds, so a keyset scroll key and a scroll sort
  * field refuse it, and it never equals the path it wraps.</p>

@@ -16,6 +16,7 @@
 
 ## Checklist
 
+- [ ] My change follows the [principles](https://github.com/storm-orm/storm-framework/blob/main/PRINCIPLES.md)
 - [ ] My code follows the project's code style
 - [ ] I have added tests that cover my changes
 - [ ] All new and existing tests pass (`mvn verify`)

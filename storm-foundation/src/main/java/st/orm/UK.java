@@ -37,9 +37,9 @@ import java.lang.annotation.Target;
  * values. This breaks the uniqueness guarantee that scrolling ({@code scroll}) relies on, because
  * {@code WHERE key > cursor} silently excludes NULL rows.</p>
  *
- * <p>Some databases treat NULLs as equal for uniqueness purposes: PostgreSQL 15+ supports
- * {@code NULLS NOT DISTINCT}, and SQL Server allows only one NULL by default. Since Storm cannot determine the
- * database constraint behavior from the code alone, you can declare it explicitly via {@link #nullsDistinct()}.</p>
+ * <p>Some databases treat NULLs as equal for uniqueness purposes, by default or for a constraint that is declared with
+ * {@code NULLS NOT DISTINCT}. Since Storm cannot determine the database constraint behavior from the code alone, you
+ * can declare it explicitly via {@link #nullsDistinct()}.</p>
  *
  * <p>When a nullable field is annotated with {@code @UK} and {@code nullsDistinct} is {@code true} (the
  * default), the metamodel processor emits a compile-time warning, and {@code scroll} methods throw a
@@ -104,9 +104,8 @@ public @interface UK {
      * values in the unique column. This means the uniqueness guarantee is broken for nullable fields, which makes
      * keyset pagination unsafe.</p>
      *
-     * <p>Set to {@code false} when the database treats NULLs as equal (e.g., PostgreSQL 15+ with
-     * {@code NULLS NOT DISTINCT}, or SQL Server which allows only one NULL by default). This tells Storm that
-     * the nullable field is safe for keyset pagination.</p>
+     * <p>Set to {@code false} when the database treats NULLs as equal, by default or because the constraint is declared
+     * with {@code NULLS NOT DISTINCT}. This tells Storm that the nullable field is safe for keyset pagination.</p>
      *
      * <p>This attribute has no effect on fields that are already non-nullable (primitives, {@code @PK}, or any
      * field not marked {@code @Nullable}).</p>
