@@ -51,10 +51,7 @@ import static st.orm.core.template.impl.RecordReflection.mapForeignKeys;
 import static st.orm.core.template.impl.RecordValidation.validateDataType;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.getSqlOperation;
-import static st.orm.core.template.impl.SqlParser.isRequiredCondition;
-import static st.orm.core.template.impl.SqlParser.parenthesisDepths;
 import static st.orm.core.template.impl.SqlParser.removeComments;
-import static st.orm.core.template.impl.SqlParser.selectsDistinct;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
 import static st.orm.core.template.impl.SubtypeDiscriminator.isSingleTableSubtype;
 import static st.orm.spi.SqlOperation.DELETE;
@@ -93,7 +90,6 @@ import st.orm.SqlTemplateException;
 import st.orm.core.spi.ORMReflection;
 import st.orm.core.spi.Providers;
 import st.orm.core.template.Query;
-import st.orm.core.template.SqlDialect;
 import st.orm.core.template.SqlTemplate;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.AliasMapper.Place;
@@ -315,8 +311,7 @@ class TemplatePreparation {
                 correlate ? parentProcessor.aliasMapper() : null
         );
         var postProcessedElements = postProcessElements(bindingContext.operation(), bindingContext.elements(), queryTables, aliasMapper, tableMapper);
-        var groupedKeys = resolveColumns(bindingContext.fragments(), postProcessedElements, queryTables, template.dialect());
-        requireSubtypeRows(bindingContext.fragments(), postProcessedElements);
+        var groupedKeys = resolveColumns(postProcessedElements, queryTables);
         var flattened = postProcessedElements.stream()
                 .flatMap(e -> e instanceof Wrapped(var elements) ? elements.stream().map(ElementNode::element) : Stream.of(e))
                 .toList();
@@ -772,21 +767,18 @@ class TemplatePreparation {
      * individual element renders: the choice is a property of the statement, and asking for it during rendering
      * would mean reading state that rendering itself mutates.</p>
      */
-    private static GroupedKeys resolveColumns(List<String> fragments,
-                                              List<Element> mutableElements,
-                                              QueryTables queryTables,
-                                              SqlDialect dialect) throws SqlTemplateException {
-        List<Class<? extends Data>> selected = null;
+    private static GroupedKeys resolveColumns(List<Element> mutableElements, QueryTables queryTables)
+            throws SqlTemplateException {
+        List<Select> selected = null;
         int lastGrouping = -1;
         int lastRows = -1;
-        // A template can ask for distinct rows itself, as the builder does with an element.
-        boolean distinct = selectsDistinct(fragments.getFirst(), dialect);
+        boolean distinct = false;
         GroupingCompletion grouping = null;
         var keys = new HashMap<GroupedKeys.Path, Metamodel<?, ?>>();
         for (int i = 0; i < mutableElements.size(); i++) {
             if (mutableElements.get(i) instanceof Columns columns && columns.clause() == GROUP_BY) {
                 if (grouping == null) {
-                    selected = selectedRecords(fragments, mutableElements, dialect);
+                    selected = selectedRecords(mutableElements);
                     grouping = new GroupingCompletion(selected, queryTables);
                 }
                 var resolved = new ArrayList<Metamodel<?, ?>>();
@@ -811,7 +803,7 @@ class TemplatePreparation {
         int from = (lastGrouping >= 0 ? lastGrouping : lastRows) + 1;
         if (distinct) {
             if (selected == null) {
-                selected = selectedRecords(fragments, mutableElements, dialect);
+                selected = selectedRecords(mutableElements);
             }
             addDistinctKeys(mutableElements.subList(from, mutableElements.size()),
                     grouping == null ? new GroupingCompletion(selected, queryTables) : grouping, keys);
@@ -840,25 +832,11 @@ class TemplatePreparation {
 
     /**
      * Returns the records that a statement selects. A select list can hold more than one, and each of them selects the
-     * key of its table. A record inside parentheses is the argument of a function, as in {@code COUNT(DISTINCT ...)},
-     * and selects no columns of its own.
-     *
-     * <p>A statement that counts or tests the rows of a select holds none of its records. It counts the groups, which
-     * takes no record for each of them, so its grouping is left as it is written.</p>
-     *
-     * @param fragments the text of the statement, which tells where a record stands.
+     * key of its table. A statement that counts or tests the rows of a record holds none, so its grouping is left as it
+     * is written.
      */
-    private static List<Class<? extends Data>> selectedRecords(List<String> fragments,
-                                                               List<Element> elements,
-                                                               SqlDialect dialect) {
-        var selected = new ArrayList<Class<? extends Data>>();
-        int[] depths = parenthesisDepths(fragments, dialect);
-        for (int i = 0; i < elements.size(); i++) {
-            if (elements.get(i) instanceof Select select && depths[i] == 0) {
-                selected.add(select.table());
-            }
-        }
-        return selected;
+    private static List<Select> selectedRecords(List<Element> elements) {
+        return elements.stream().filter(Select.class::isInstance).map(Select.class::cast).toList();
     }
 
     /**
@@ -1070,25 +1048,6 @@ class TemplatePreparation {
         }
         throw new SqlTemplateException("A statement on %1$s, a subtype of the single-table hierarchy %2$s, selects its rows by the discriminator, which its WHERE clause carries. Query %1$s through the query builder or its repository, or pass the condition as a where element."
                 .formatted(rowType.getSimpleName(), parent.get().getSimpleName()));
-    }
-
-    /**
-     * Refuses a statement whose WHERE clause can be true without the condition that carries the discriminator, as with
-     * an OR beside it: the statement would read or write the rows of another subtype.
-     */
-    private void requireSubtypeRows(List<String> fragments, List<Element> elements) throws SqlTemplateException {
-        for (int i = 0; i < elements.size(); i++) {
-            if (!(elements.get(i) instanceof Where where) || where.subtype() == null) {
-                continue;
-            }
-            boolean whole = endsWithKeyword(fragments.get(i).stripTrailing(), "WHERE")
-                    && fragments.get(i + 1).isBlank() && i == elements.size() - 1;
-            if (!whole && !isRequiredCondition(fragments, i, template.dialect())) {
-                throw new SqlTemplateException("The WHERE clause of a statement on %1$s, a subtype of the single-table hierarchy %2$s, can be true without its where element, which selects the rows of %1$s by the discriminator. Write the whole condition in the where element, or join it to the rest by AND."
-                        .formatted(where.subtype().getSimpleName(), findSingleTableSealedParent(where.subtype()).orElseThrow().getSimpleName()));
-            }
-            return;
-        }
     }
 
     /**

@@ -616,7 +616,7 @@ INNER JOIN pet p ON p.owner_id = o.id AND p.dtype = 'Dog'
 WHERE o.last_name = ?
 ```
 
-A join onto the subtype matches its rows only as well: `innerJoin(Dog::class)` adds the discriminator to its ON clause. A SQL template that reads a subtype carries the discriminator in its WHERE element, so a template whose condition is written out as text, without a `where` element, is refused with a message saying so. Use the query builder or the repository for such a statement.
+A join onto the subtype matches its rows only as well: `innerJoin(Dog::class)` adds the discriminator to its ON clause. A SQL template that reads a subtype carries the discriminator in its WHERE element, so a template whose condition is written out as text, without a `where` element, is refused with a message saying so. Text next to the `where` element is not part of it: write a condition with an `OR` inside the element. Use the query builder or the repository for such a statement.
 
 ### Foreign Keys to Single-Table Entities
 

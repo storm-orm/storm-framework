@@ -40,6 +40,7 @@ import st.orm.core.template.SqlInterceptor;
 import st.orm.core.template.TemplateString;
 import st.orm.tck.model.Owner;
 import st.orm.tck.model.Pet;
+import st.orm.tck.model.PetType;
 import st.orm.tck.model.Vet;
 import st.orm.tck.model.VetSpecialty;
 import st.orm.tck.model.VetSpecialtyPK;
@@ -364,9 +365,13 @@ public abstract class AbstractPaginationConformanceTest {
 
     record TypeCount(@Nullable String type, long count) {}
 
+    record PetAndType(Pet pet, PetType type) {}
+
+    record TypeRecordCount(PetType type, long count) {}
+
     @Test
     public void rowsOfATemplateAreCountedWhenItsColumnsShareAName() {
-        // A derived table refuses two columns of one name, and on some databases a column without any.
+        // Some databases refuse two columns of one name in a derived table, or a column without any.
         var orm = ORMTemplate.of(dataSource);
         var pets = orm.entity(Pet.class);
         var names = pets.select(Names.class, TemplateString.raw("\0, \0", PET_NAME, PET_TYPE_NAME));
@@ -378,7 +383,10 @@ public abstract class AbstractPaginationConformanceTest {
         assertCounted(names.distinct().offset(2).limit(3));
         assertCounted(names.offset(1000));
         assertCounted(pets.select(Names.class, TemplateString.raw("DISTINCT \0, UPPER(\0)", PET_NAME, PET_NAME)));
+        assertCounted(pets.select(Names.class, TemplateString.raw("DISTINCT \0, \0", PET_NAME, PET_NAME)));
         assertCounted(pets.select(Names.class, TemplateString.raw("MIN(\0), MAX(\0)", PET_NAME, PET_NAME)));
+        assertCounted(pets.select(Long.class, TemplateString.of("COUNT(*)")));
+        assertCounted(pets.select(PetAndType.class, TemplateString.raw("\0, \0", Pet.class, PetType.class)));
         assertCounted(pets.select().distinct().orderBy(PET_NAME).offset(2));
         assertCounted(pets.select().distinct().offset(2));
         assertCounted(pets.select().distinct().offset(1000));
@@ -392,6 +400,9 @@ public abstract class AbstractPaginationConformanceTest {
         assertCounted(types.having(TemplateString.of("COUNT(*) > 1")));
         assertCounted(types.having(TemplateString.of("COUNT(*) > 1000")));
         assertCounted(types.limit(2));
+        var records = pets.select(TypeRecordCount.class, TemplateString.raw("\0, COUNT(*)", PetType.class)).groupBy(PET_TYPE);
+        assertCounted(records);
+        assertEquals(records.getResultList().size(), records.page(0, 2).totalCount());
     }
 
     /** Asserts that a query counts the rows it returns, and that it exists if it returns any. */

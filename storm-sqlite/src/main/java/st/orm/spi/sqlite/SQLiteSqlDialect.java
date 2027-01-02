@@ -359,4 +359,12 @@ public class SQLiteSqlDialect extends DefaultSqlDialect {
     public String jdbcTypeName(String typeName) {
         return typeName.equalsIgnoreCase("DATETIME") ? "TIMESTAMP" : typeName;
     }
+
+    /**
+     * SQLite does not know names for the columns of a derived table, and accepts columns that share a name or have none.
+     */
+    @Override
+    public boolean supportsDerivedColumnNames() {
+        return false;
+    }
 }

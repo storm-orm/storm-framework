@@ -22,9 +22,6 @@ import static st.orm.core.template.impl.TemplatePreparation.toColumnMetamodel;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import st.orm.Data;
 import st.orm.Element;
@@ -75,19 +72,6 @@ final class RowCondition {
     record Split(List<Where> row, List<Where> related) {}
 
     private static final ORMReflection REFLECTION = Providers.getORMReflection();
-
-    /** A text value, whose words name nothing. */
-    private static final Pattern TEXT_VALUE = Pattern.compile("'(?:[^']|'')*'");
-
-    /**
-     * A word of a text written by hand, with the parenthesis that makes it the name of a function. The exponent of a
-     * number is no word, and neither is a name behind a dot, which whatever stands before the dot decides.
-     */
-    private static final Pattern WORD = Pattern.compile("(?<![\\p{L}\\p{N}_$.])[\\p{L}_\"`\\[][\\p{L}\\p{N}_$\"`\\]]*(\\s*\\()?");
-
-    /** The words of a condition that name neither a table nor a column. */
-    private static final Set<String> OPERATOR_WORDS = Set.of(
-            "AND", "OR", "NOT", "IS", "NULL", "IN", "LIKE", "BETWEEN", "ESCAPE", "DISTINCT", "FROM", "TRUE", "FALSE");
 
     private final Class<? extends Data> table;
 
@@ -169,19 +153,13 @@ final class RowCondition {
         };
     }
 
-    private boolean isOnRow(TemplateString template) {
-        return template.fragments().stream().allMatch(this::isOnRow)
-                && template.values().stream().allMatch(this::isOnRow);
-    }
-
     /**
-     * Returns whether a text written by hand names the written table alone. Next to another table, a name in it may
-     * be a column or an alias of that table, so the text names the row only where it holds no name: nothing but
-     * operators, functions, numbers and text values.
+     * Returns whether a condition written by hand names the written table alone. Next to another table, its text can
+     * name a column of that table, so it counts only where the condition is a value without text.
      */
-    private boolean isOnRow(String text) {
-        return alone || WORD.matcher(TEXT_VALUE.matcher(text).replaceAll("")).results()
-                .allMatch(word -> word.group(1) != null || OPERATOR_WORDS.contains(word.group().toUpperCase(Locale.ROOT)));
+    private boolean isOnRow(TemplateString template) {
+        return (alone || template.fragments().stream().allMatch(String::isEmpty))
+                && template.values().stream().allMatch(this::isOnRow);
     }
 
     /**
@@ -197,7 +175,7 @@ final class RowCondition {
             case Ref<?> ref -> isKey(ref);
             case Column column -> isColumn(column.field());
             case Alias alias -> tableOf(alias.table()) == table;
-            case Unsafe(var sql) -> isOnRow(sql);
+            case Unsafe ignore -> alone;
             case Param ignore -> true;
             case BindVar ignore -> true;
             case Element ignore -> false;

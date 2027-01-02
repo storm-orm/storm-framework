@@ -401,6 +401,20 @@ public interface SqlDialect {
     }
 
     /**
+     * Returns whether a derived table can name its columns after its alias, as in {@code FROM (...) c (column_1)}.
+     *
+     * <p>A statement that counts the rows of a query uses it, as the query can have columns that share a name or have
+     * none. {@code true} by default, as in standard SQL. A database that does not know these names returns
+     * {@code false}, and then has to accept such columns in a derived table.</p>
+     *
+     * @return {@code true} if a derived table can name its columns.
+     * @since 1.18
+     */
+    default boolean supportsDerivedColumnNames() {
+        return true;
+    }
+
+    /**
      * Returns {@code true} if the limit should be applied after the SELECT clause, {@code false} to apply the limit at
      * the end of the query.
      *

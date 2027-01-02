@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static st.orm.Operator.EQUALS;
 import static st.orm.core.template.TemplateString.raw;
+import static st.orm.core.template.Templates.select;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +23,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import st.orm.PersistenceException;
 import st.orm.Ref;
+import st.orm.SelectMode;
 import st.orm.core.model.CapitalCity;
 import st.orm.core.model.CapitalCity_;
 import st.orm.core.model.City;
@@ -291,6 +293,17 @@ public class RefFetchIntegrationTest {
         var exception = assertThrows(PersistenceException.class,
                 () -> orm.entity(PetOwnerRef.class).select(String.class, raw("\0", PetOwnerRef_.name)).fetch(PetOwnerRef_.owner));
         assertTrue(exception.getMessage().contains("does not select"), exception.getMessage());
+    }
+
+    @Test
+    public void testFetchRejectsACustomSelectList() {
+        var pets = ORMTemplate.of(dataSource).entity(PetOwnerRef.class);
+        for (var list : List.of(raw("DISTINCT \0", PetOwnerRef.class), raw("\0", Owner.class),
+                raw("\0", select(PetOwnerRef.class, SelectMode.DECLARED)))) {
+            var exception = assertThrows(PersistenceException.class,
+                    () -> pets.select(PetOwnerRef.class, list).fetch(PetOwnerRef_.owner));
+            assertTrue(exception.getMessage().contains("selects a custom column list"), exception.getMessage());
+        }
     }
 
     @Test

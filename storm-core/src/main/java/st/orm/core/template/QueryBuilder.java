@@ -813,10 +813,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      */
     @SafeVarargs
     public final QueryBuilder<T, R, ID> orderBy(Navigable<? extends T, ?> path, Navigable<? extends T, ?>... more) {
-        List<TemplateString> templates = paths(path, more).stream()
-                .flatMap(path_ -> Stream.of(wrap(new Columns(List.of(path_.asMetamodel()), CASCADE, ORDER_BY_ASCENDING)), TemplateString.of(", ")))
-                .toList();
-        return orderBy(TemplateString.combine(templates.subList(0, templates.size() - 1).toArray(new TemplateString[0])));
+        return orderBy(wrap(new Columns(metamodels(path, more), CASCADE, ORDER_BY_ASCENDING)));
     }
 
     /**
@@ -830,10 +827,7 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      */
     @SafeVarargs
     public final QueryBuilder<T, R, ID> orderByDescending(Navigable<? extends T, ?> path, Navigable<? extends T, ?>... more) {
-        List<TemplateString> templates = paths(path, more).stream()
-                .<TemplateString>flatMap(path_ -> Stream.of(wrap(new Columns(List.of(path_.asMetamodel()), CASCADE, ORDER_BY_DESCENDING)), TemplateString.of(", ")))
-                .toList();
-        return orderBy(TemplateString.combine(templates.subList(0, templates.size() - 1).toArray(new TemplateString[0])));
+        return orderBy(wrap(new Columns(metamodels(path, more), CASCADE, ORDER_BY_DESCENDING)));
     }
 
     /**
@@ -1691,6 +1685,11 @@ public abstract class QueryBuilder<T extends Data, R, ID> {
      */
     public final int executeUpdate() {
         return build().executeUpdate();
+    }
+
+    /** Lists the metamodels of a required first path followed by further ones, in order. */
+    private static List<Metamodel<?, ?>> metamodels(Navigable<?, ?> path, Navigable<?, ?>[] more) {
+        return paths(path, more).stream().<Metamodel<?, ?>>map(Navigable::asMetamodel).toList();
     }
 
     /**

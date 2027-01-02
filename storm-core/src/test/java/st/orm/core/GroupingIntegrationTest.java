@@ -195,16 +195,16 @@ public class GroupingIntegrationTest {
                 .on(Pet.class, it -> it.where(Visit_.id, EQUALS, 1)).groupBy(Visit_.pet), "Owner", "Pet_.owner", "Visit_.pet");
     }
 
-    /**
-     * A count and a test of the rows count the groups. That takes no record for each group, so they run where the
-     * grouping does not determine a record of the select list, and the list itself is refused.
-     */
+    /** A count and a test of the rows agree with the rows, also where the grouping does not determine them. */
     @Test
     void countAndExistsCountTheGroups() {
         assertRefused(() -> ownersAndTypes().groupBy(Pet_.owner), "PetType", "Pet_.type", "Pet_.owner");
         long owners = run(owners().groupBy(Pet_.owner)).size();
-        assertEquals(owners, ownersAndTypes().groupBy(Pet_.owner).getResultCount());
-        assertTrue(ownersAndTypes().groupBy(Pet_.owner).exists());
+        assertEquals(owners, owners().groupBy(Pet_.owner).getResultCount());
+        assertEquals(owners, orm.selectFrom(Pet.class, Owner.class).groupBy(Pet_.owner).getResultCount());
+        assertTrue(owners().groupBy(Pet_.owner).exists());
+        assertThrows(PersistenceException.class, ownersAndTypes().groupBy(Pet_.owner)::getResultCount);
+        assertThrows(PersistenceException.class, ownersAndTypes().groupBy(Pet_.owner)::exists);
     }
 
     /** A sealed entity has the fields of its subtypes, and the tables that those refer to. */
@@ -216,7 +216,7 @@ public class GroupingIntegrationTest {
         assertEquals(List.of("t.id", "p.id", "o.id", "c.id", "v.id"), grouped(), statement);
     }
 
-    /** A record inside an aggregate selects no columns of its own, so the grouping does not have to determine it. */
+    /** A key can be the argument of an aggregate, so the grouping does not have to determine its table. */
     @Test
     void recordInsideAnAggregateIsNotSelected() {
         record TypeOwners(PetType type, long owners) {}

@@ -1738,7 +1738,7 @@ How it behaves:
 - **DISTINCT, LIMIT, OFFSET and locking are refused**, as is reading results, scrolling, or using the builder as a subquery.
 - **A Joined Table entity is refused**, its sealed type and each subtype: its rows span the base table and an extension table, and a DELETE removes the rows of one. `remove` and `removeById` delete from every table; see [Joined Table Inheritance](polymorphism.md#joined-table-inheritance).
 
-A condition on the table's own columns is tested on the row the statement writes: `DELETE FROM visit v WHERE v.visit_date < ?`. A condition through a path, an explicit join, a semi-join or an anti-join reaches the rows through other tables. On MySQL, MariaDB and SQL Server the statement joins those tables itself, as MySQL refuses a subquery that reads the table being changed; on PostgreSQL, Oracle, H2 and SQLite it matches the rows by primary key in a subquery. The builder reads the same on every database.
+A condition on the table's own columns is tested on the row the statement writes: `DELETE FROM visit v WHERE v.visit_date < ?`. A condition through a path, an explicit join, a semi-join or an anti-join reaches the rows through other tables. A condition written as text goes with them in such a statement, as its text can name a column of another table. On MySQL, MariaDB and SQL Server the statement joins those tables itself, as MySQL refuses a subquery that reads the table being changed; on PostgreSQL, Oracle, H2 and SQLite it matches the rows by primary key in a subquery. The builder reads the same on every database.
 
 ---
 

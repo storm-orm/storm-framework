@@ -1,6 +1,5 @@
 package st.orm.core.template.impl;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,7 +7,6 @@ import static st.orm.core.spi.Providers.getSqlDialect;
 import static st.orm.core.template.impl.SqlParser.clearQuotedText;
 import static st.orm.core.template.impl.SqlParser.endsWithKeyword;
 import static st.orm.core.template.impl.SqlParser.hasWhereClause;
-import static st.orm.core.template.impl.SqlParser.parenthesisDepths;
 import static st.orm.core.template.impl.SqlParser.removeComments;
 import static st.orm.core.template.impl.SqlParser.startsWithKeyword;
 import static st.orm.spi.SqlOperation.DELETE;
@@ -17,7 +15,6 @@ import static st.orm.spi.SqlOperation.SELECT;
 import static st.orm.spi.SqlOperation.UNDEFINED;
 import static st.orm.spi.SqlOperation.UPDATE;
 
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import st.orm.core.template.TemplateString;
 import st.orm.core.template.impl.Elements.Unsafe;
@@ -195,75 +192,5 @@ public class SqlParserTest {
         assertEquals(DELETE, operation(TemplateString.of("/* SELECT */ DELETE FROM t")));
         assertEquals(UPDATE, operation(TemplateString.of("WITH x AS (SELECT 1) UPDATE t SET a = 1")));
         assertEquals(UNDEFINED, operation(TemplateString.of("TRUNCATE TABLE t")));
-    }
-
-    // isRequiredCondition
-
-    /** Whether the value of the index is a condition that each row meets, where a question mark stands for a value. */
-    private static boolean isRequired(String sql, int index) {
-        return SqlParser.isRequiredCondition(List.of(sql.split("\\?", -1)), index, getSqlDialect());
-    }
-
-    @Test
-    public void testConditionThatEachRowMeets() {
-        for (String sql : List.of("SELECT * FROM t WHERE ?", "SELECT * FROM t WHERE (?)", "SELECT * FROM t WHERE ((?) AND a = 1)",
-                "SELECT * FROM t WHERE a = 1 AND ? ORDER BY a", "SELECT * FROM t WHERE ? AND (a = 1 OR b = 2) GROUP BY a",
-                "SELECT * FROM t WHERE ? AND a IN (SELECT b FROM u WHERE c = 1 OR d = 2)", "UPDATE t SET a = 1 WHERE ? AND a <> 'x OR y'")) {
-            assertTrue(isRequired(sql, 0), sql);
-        }
-        assertTrue(isRequired("SELECT * FROM t JOIN u ON ? WHERE a = ? AND ?", 2));
-    }
-
-    @Test
-    public void testConditionThatARowCanLack() {
-        for (String sql : List.of("SELECT * FROM t WHERE a = 1 OR ?", "SELECT * FROM t WHERE ? OR a = 1", "SELECT * FROM t WHERE (? OR a = 1) AND b = 2",
-                "SELECT * FROM t WHERE ? XOR a = 1", "SELECT * FROM t WHERE (? AND a = 1) OR b = 2", "SELECT * FROM t WHERE NOT ?", "SELECT * FROM t WHERE NOT (?)",
-                "SELECT * FROM t WHERE EXISTS (SELECT 1 FROM u WHERE ?)", "SELECT ? FROM t", "SELECT * FROM t JOIN u ON (?)", "(?)", "?")) {
-            assertFalse(isRequired(sql, 0), sql);
-        }
-        assertFalse(isRequired("SELECT * FROM t JOIN u ON ? WHERE a = ? AND ?", 0));
-    }
-
-    /** The text does not tell which value is the condition when another one is in a comment. */
-    @Test
-    public void testConditionBesideAValueInAComment() {
-        assertFalse(isRequired("SELECT * FROM t /* ? */ WHERE ?", 1));
-        assertTrue(isRequired("SELECT * FROM t /* a OR b */ WHERE ?", 0));
-    }
-
-    // selectsDistinct
-
-    @Test
-    public void testSelectsDistinctReadsTheStartOfTheStatement() {
-        assertTrue(SqlParser.selectsDistinct("SELECT DISTINCT ", getSqlDialect()));
-        assertTrue(SqlParser.selectsDistinct("  /* all owners */ select\n  distinct ", getSqlDialect()));
-        assertFalse(SqlParser.selectsDistinct("SELECT ", getSqlDialect()));
-        assertFalse(SqlParser.selectsDistinct("SELECT DISTINCTION, ", getSqlDialect()));
-        assertFalse(SqlParser.selectsDistinct("UPDATE t SET distinct = ", getSqlDialect()));
-        assertFalse(SqlParser.selectsDistinct("", getSqlDialect()));
-    }
-
-    /** {@code DISTINCT ON} names the columns the rows are distinct by, and the database orders by the same ones. */
-    @Test
-    public void testSelectsDistinctLeavesDistinctOnAsWritten() {
-        assertFalse(SqlParser.selectsDistinct("SELECT DISTINCT ON (", getSqlDialect()));
-        assertFalse(SqlParser.selectsDistinct("select distinct\n  on(", getSqlDialect()));
-        assertTrue(SqlParser.selectsDistinct("SELECT DISTINCT only_owner, ", getSqlDialect()));
-    }
-
-    // parenthesisDepths
-
-    @Test
-    public void testParenthesisDepthsCountsTheOpenParenthesesAtEachElement() {
-        assertArrayEquals(new int[] {0, 1, 0, 2, 0},
-                parenthesisDepths(List.of("SELECT ", ", COUNT(DISTINCT ", "), ", ", COALESCE(MAX(", "), 0) FROM ", ""), getSqlDialect()));
-        assertArrayEquals(new int[0], parenthesisDepths(List.of("SELECT 1"), getSqlDialect()));
-    }
-
-    /** A parenthesis in a literal, a quoted identifier or a comment opens nothing, and an element there still counts. */
-    @Test
-    public void testParenthesisDepthsSkipsQuotedText() {
-        assertArrayEquals(new int[] {0, 0, 0, 0},
-                parenthesisDepths(List.of("SELECT '(' || ", ", \"a(\" || ", " /* ( ", " */ -- (\n, ", " FROM t"), getSqlDialect()));
     }
 }

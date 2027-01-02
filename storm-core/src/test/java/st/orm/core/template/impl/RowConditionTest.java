@@ -145,16 +145,22 @@ public class RowConditionTest {
         return new TemplateExpression(search.toTemplate(), search);
     }
 
+    /** Asserts that a condition names the row, unless the statement names another table as well. */
+    private static void assertOnRowAlone(TemplateString template) {
+        for (var expression : List.of(new TemplateExpression(template), new TemplateExpression(template, new Term(template, false)))) {
+            assertEquals(true, isOnRow(false, new Where(expression, null)));
+            assertEquals(false, isOnRow(true, new Where(expression, null)));
+        }
+    }
+
     @Test
-    public void aTemplateNamesTheRowByItsValues() {
-        assertOnRow(true, raw("\0 > \0", Pet_.name, "Leo"));
-        assertOnRow(true, raw("\0 IS NOT DISTINCT FROM \0", Pet_.name, null));
-        assertOnRow(true, raw("\0.name = \0", Pet.class, param("Leo")));
-        assertOnRow(true, raw("\0.name = 'Leo'", alias(Pet.class)));
-        assertOnRow(true, raw("\0 = 'Leo'", column(Pet_.name)));
-        assertOnRow(true, raw("\0", comparison(Pet_.name)));
-        assertOnRow(true, raw("\0", PET));
-        assertOnRow(true, raw("\0 = \0", Pet_.name, bindVar(new BindVarsImpl(), Data::toString)));
+    public void aTemplateWithTextNamesTheRowByItsValuesWhereTheStatementNamesNoOtherTable() {
+        assertOnRowAlone(raw("\0 > \0", Pet_.name, "Leo"));
+        assertOnRowAlone(raw("\0 IS NOT DISTINCT FROM \0", Pet_.name, null));
+        assertOnRowAlone(raw("\0.name = \0", Pet.class, param("Leo")));
+        assertOnRowAlone(raw("\0.name = 'Leo'", alias(Pet.class)));
+        assertOnRowAlone(raw("\0 = 'Leo'", column(Pet_.name)));
+        assertOnRowAlone(raw("\0 = \0", Pet_.name, bindVar(new BindVarsImpl(), Data::toString)));
         assertOnRow(false, raw("\0 > \0", Pet_.owner.lastName, "Leo"));
         assertOnRow(false, raw("\0.last_name = \0", Owner.class, "Davis"));
         assertOnRow(false, raw("\0.last_name = 'Davis'", alias(Owner.class)));
@@ -163,6 +169,12 @@ public class RowConditionTest {
         assertOnRow(false, raw("\0", OWNER));
         assertOnRow(false, raw("\0", new City(1, "Madison")));
         assertOnRow(false, raw("EXISTS (\0)", subquery(TemplateString.of("SELECT 1"), true)));
+    }
+
+    @Test
+    public void aTemplateWithoutTextNamesTheRowByItsValue() {
+        assertOnRow(true, raw("\0", comparison(Pet_.name)));
+        assertOnRow(true, raw("\0", PET));
     }
 
     @Test
@@ -178,15 +190,6 @@ public class RowConditionTest {
                 assertEquals(2, split.related().size(), text);
             }
         }
-    }
-
-    @Test
-    public void aTextWithoutANameNamesTheRowNextToAnotherTableToo() {
-        // Operators, functions, numbers and text values name no table.
-        assertOnRow(true, raw("LOWER(\0) NOT LIKE 'Leo''s name%' ESCAPE '!' AND \0 > 1.5e3 OR \0 IS NOT NULL",
-                Pet_.name, Pet_.id, Pet_.owner));
-        assertOnRow(true, raw("\0 BETWEEN 1 AND 2 OR \0 IN (TRUE, FALSE)", Pet_.id, Pet_.name));
-        assertOnRow(true, raw("\0", unsafe("COALESCE (1, 2) = 1")));
     }
 
     @Test

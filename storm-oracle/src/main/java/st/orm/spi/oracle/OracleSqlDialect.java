@@ -503,4 +503,12 @@ public class OracleSqlDialect extends DefaultSqlDialect {
     public String toBinaryLiteral(byte[] bytes) {
         return "HEXTORAW('%s')".formatted(HexFormat.of().formatHex(bytes));
     }
+
+    /**
+     * Oracle does not know names for the columns of a derived table, and accepts columns that share a name or have none.
+     */
+    @Override
+    public boolean supportsDerivedColumnNames() {
+        return false;
+    }
 }
